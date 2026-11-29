@@ -118,12 +118,34 @@ def main() -> None:
     depth_manifest["compiledSHA256"] = depth_compiled
     depth_manifest_path.write_text(json.dumps(depth_manifest, indent=2), encoding="utf-8")
 
+    vietocr_manifest_path = bundle / "VietOCRModelManifest.json"
+    vietocr_manifest = json.loads(vietocr_manifest_path.read_text(encoding="utf-8"))
+    if vietocr_manifest.get("weightsSHA256") != "0921503a41375a0584268e23ef3d414ea478a8fe8777865c7745d38f2d0bc5db":
+        raise RuntimeError("Invalid VietOCR vgg_seq2seq provenance")
+    vietocr_vocab = json.loads((bundle / "VietOCRVocab.json").read_text(encoding="utf-8"))
+    if vietocr_vocab.get("vocabSize") != 233 or len(vietocr_vocab.get("chars", "")) != 229:
+        raise RuntimeError("VietOCRVocab.json invalid or incomplete")
+    vietocr_decoder_sha = hashlib.sha256((bundle / "VietOCRDecoder.bin").read_bytes()).hexdigest()
+    if vietocr_decoder_sha != vietocr_manifest.get("decoderBinarySHA256"):
+        raise RuntimeError("VietOCRDecoder.bin SHA-256 mismatch")
+    vietocr_parity = vietocr_manifest.get("parity") or {}
+    if (
+        not vietocr_parity.get("checked")
+        or vietocr_parity.get("minEncoderCosine", 0) < 0.99
+        or vietocr_parity.get("charAgreement", 0) < 0.98
+    ):
+        raise RuntimeError(f"VietOCR failed macOS Core ML parity check: {vietocr_parity}")
+    vietocr_compiled = tree_hash(bundle / "VietOCREncoder.mlmodelc")
+    vietocr_manifest["compiledSHA256"] = vietocr_compiled
+    vietocr_manifest_path.write_text(json.dumps(vietocr_manifest, indent=2), encoding="utf-8")
+
     print(f"SigLIP compiled SHA256: {siglip}")
     print(f"YOLO compiled SHA256: {yolo}")
     print(f"SAMP-Net compiled SHA256: {composition}")
     print(f"GAIC compiled SHA256: {gaic_compiled}")
     print(f"OpenWorldPhotoYOLOE compiled SHA256: {ow_compiled}")
     print(f"DepthAnythingV2SmallF16 compiled SHA256: {depth_compiled}")
+    print(f"VietOCREncoder compiled SHA256: {vietocr_compiled}")
 
 
 if __name__ == "__main__":

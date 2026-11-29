@@ -207,6 +207,42 @@ public func noc_qr_estimate_barcode_likelihood_luma(
     _ outScore: UnsafeMutablePointer<Float>
 ) -> Bool
 
+@_silgen_name("noc_ocr_rectify_and_enhance_luma")
+public func noc_ocr_rectify_and_enhance_luma(
+    _ srcPixels: UnsafePointer<UInt8>,
+    _ srcWidth: Int32,
+    _ srcHeight: Int32,
+    _ srcRowBytes: Int32,
+    _ isBGRA: Bool,
+    _ quadXY8: UnsafePointer<Float>,
+    _ dstLuma: UnsafeMutablePointer<UInt8>,
+    _ dstWidth: Int32,
+    _ dstHeight: Int32,
+    _ outInverted: UnsafeMutablePointer<Bool>
+) -> Bool
+
+@_silgen_name("noc_ocr_estimate_text_likelihood_luma")
+public func noc_ocr_estimate_text_likelihood_luma(
+    _ luma: UnsafePointer<UInt8>,
+    _ width: Int32,
+    _ height: Int32,
+    _ rowBytes: Int32,
+    _ outScore: UnsafeMutablePointer<Float>
+) -> Bool
+
+@_silgen_name("noc_vietocr_decode_greedy")
+public func noc_vietocr_decode_greedy(
+    _ decoderBlob: UnsafePointer<UInt8>,
+    _ decoderBlobBytes: Int32,
+    _ encoderOutputs: UnsafePointer<Float>,
+    _ srcLen: Int32,
+    _ initHidden: UnsafePointer<Float>,
+    _ maxSteps: Int32,
+    _ outTokens: UnsafeMutablePointer<Int32>,
+    _ outTokenCount: UnsafeMutablePointer<Int32>,
+    _ outMeanConfidence: UnsafeMutablePointer<Float>
+) -> Bool
+
 // MARK: - Ergonomic Swift Wrappers
 
 @inline(__always)

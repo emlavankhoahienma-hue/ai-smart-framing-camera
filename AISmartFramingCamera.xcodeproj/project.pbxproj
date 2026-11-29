@@ -123,6 +123,9 @@
 		C20000000000000000000076 /* NativeTrackingCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000076 /* NativeTrackingCore.cpp */; };
 		C20000000000000000000079 /* NativeOpticsCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000079 /* NativeOpticsCore.cpp */; };
 		C2000000000000000000007A /* NativeOpticsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000007A /* NativeOpticsBridge.swift */; };
+		C20000000000000000000091 /* StillPhotoTextModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000091 /* StillPhotoTextModels.swift */; };
+		C20000000000000000000092 /* StillPhotoTextRecognitionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */; };
+		C20000000000000000000093 /* StillPhotoTextOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000093 /* StillPhotoTextOverlayView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -246,6 +249,9 @@
 		C10000000000000000000078 /* NativeOpticsCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeOpticsCore.h; sourceTree = "<group>"; };
 		C10000000000000000000079 /* NativeOpticsCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeOpticsCore.cpp; sourceTree = "<group>"; };
 		C1000000000000000000007A /* NativeOpticsBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOpticsBridge.swift; sourceTree = "<group>"; };
+		C10000000000000000000091 /* StillPhotoTextModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextModels.swift; sourceTree = "<group>"; };
+		C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextRecognitionEngine.swift; sourceTree = "<group>"; };
+		C10000000000000000000093 /* StillPhotoTextOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextOverlayView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -299,6 +305,7 @@
 				C10000000000000000000086 /* VintageCameraModels.swift */,
 				C1000000000000000000008A /* PhotoboothModels.swift */,
 				B100000000000000000000B3 /* PhotoDarkroomModels.swift */,
+				C10000000000000000000091 /* StillPhotoTextModels.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -374,6 +381,7 @@
 				C1000000000000000000007A /* NativeOpticsBridge.swift */,
 				C10000000000000000000060 /* PhotographicCompositionModel.swift */,
 				C10000000000000000000077 /* GAICCompositionModel.swift */,
+				C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */,
 				C30000000000000000000001 /* FilmSimulations */,
 			);
 			path = Services;
@@ -431,6 +439,7 @@
 				C10000000000000000000050 /* CompositionPreviewSheet.swift */,
 				B1000000000000000000000E /* CameraControlsView.swift */,
 				B1000000000000000000000F /* CapturedPhotoPreviewView.swift */,
+				C10000000000000000000093 /* StillPhotoTextOverlayView.swift */,
 				B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */,
 				B100000000000000000000010 /* SettingsSheetView.swift */,
 				C10000000000000000000072 /* MasterWatermarkConfigSheet.swift */,
@@ -641,6 +650,9 @@
 				C2000000000000000000007A /* NativeOpticsBridge.swift in Sources */,
 				C20000000000000000000060 /* PhotographicCompositionModel.swift in Sources */,
 				C20000000000000000000077 /* GAICCompositionModel.swift in Sources */,
+				C20000000000000000000091 /* StillPhotoTextModels.swift in Sources */,
+				C20000000000000000000092 /* StillPhotoTextRecognitionEngine.swift in Sources */,
+				C20000000000000000000093 /* StillPhotoTextOverlayView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

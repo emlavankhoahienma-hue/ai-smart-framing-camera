@@ -1079,6 +1079,115 @@ struct PhotoDarkroomEngineRegression {
                              lastSubjBundle?.cutoutCG.width ?? 0,
                              lastSubjBundle?.cutoutCG.height ?? 0))
 
+        // 18. Hybrid Vietnamese + English OCR Models: Phonotactics, Ensemble Arbitration, XY-Cut / Receipt Layout & Smart Entities
+        // 18a. Unicode NFC Normalization (NFD decomposed e + circumflex + acute -> precomposed "ế")
+        let nfdWord = "Ti\u{0065}\u{0302}\u{0301}ng Vi\u{0065}\u{0302}\u{0323}t"
+        let nfcWord = VietnamesePhoneticsAnalyzer.normalizeNFC(nfdWord)
+        check(nfcWord == "Tiếng Việt" && nfcWord.unicodeScalars.count < nfdWord.unicodeScalars.count,
+              "VietnamesePhoneticsAnalyzer normalizes NFD combining accents to clean UTF-8 NFC",
+              detail: "\(nfdWord.unicodeScalars.count) -> \(nfcWord.unicodeScalars.count) scalars")
+
+        // 18b. Exact Vietnamese Syllable Phonotactics (Valid words vs Closed-Obstruent Tone Violations & Orthography)
+        let validVNSyllables = ["một", "được", "Nguyễn", "giữa", "nghiêng", "quốc", "rượu", "kỹ", "chuyện", "gì", "bưởi", "tiếng"]
+        let allValidOK = validVNSyllables.allSatisfy { VietnamesePhoneticsAnalyzer.checkSyllable($0).isValidVietnamese }
+        check(allValidOK, "VietnamesePhoneticsAnalyzer accepts complex valid Vietnamese syllables & diphthongs")
+
+        let badObstruent1 = VietnamesePhoneticsAnalyzer.checkSyllable("môt")
+        let badObstruent2 = VietnamesePhoneticsAnalyzer.checkSyllable("đươc")
+        let badDoubleTone = VietnamesePhoneticsAnalyzer.checkSyllable("tốí")
+        let badOrthoK = VietnamesePhoneticsAnalyzer.checkSyllable("kà")
+        check(!badObstruent1.isValidVietnamese && badObstruent1.violatesObstruentToneRule
+              && !badObstruent2.isValidVietnamese && badObstruent2.violatesObstruentToneRule
+              && !badDoubleTone.isValidVietnamese && badDoubleTone.hasMultipleTones
+              && !badOrthoK.isValidVietnamese,
+              "VietnamesePhoneticsAnalyzer rejects impossible -c/-t tones, multi-tone noise, and invalid onset-vowel spelling")
+
+        // 18c. Pure English / Code lines must NOT be mis-flagged as broken Vietnamese
+        let engAssess = VietnamesePhoneticsAnalyzer.assessLine("Invoice #INV-2026 Total $129.50", ocrConfidence: 0.94)
+        check(engAssess.plausibilityScore >= 0.85 && !engAssess.needsNeuralRescue,
+              "VietnamesePhoneticsAnalyzer preserves high-confidence English & Invoice lines without false rescue",
+              detail: String(format: "plaus=%.2f", engAssess.plausibilityScore))
+
+        // 18d. Ensemble Arbitration: Rescues dropped Vietnamese diacritics while protecting clean Vision numeric STK
+        let vnWinner = VietnamesePhoneticsAnalyzer.chooseBestCandidate(from: [
+            .init(text: "Tôi khong đươc vê muôn", confidence: 0.80, source: .visionStandard),
+            .init(text: "Tôi không được về muộn", confidence: 0.84, source: .vietOCRNeural),
+        ])
+        check(vnWinner?.text == "Tôi không được về muộn" && vnWinner?.source == .vietOCRNeural,
+              "Ensemble arbitrator picks phonetically valid VietOCR candidate over dropped-diacritic Vision line",
+              detail: vnWinner?.text ?? "nil")
+
+        let stkWinner = VietnamesePhoneticsAnalyzer.chooseBestCandidate(from: [
+            .init(text: "STK: 19036888999011", confidence: 0.95, source: .visionHighRes48MP),
+            .init(text: "STK: 190368889901", confidence: 0.84, source: .vietOCRNeural),
+        ])
+        check(stkWinner?.text == "STK: 19036888999011" && stkWinner?.source == .visionHighRes48MP,
+              "Ensemble arbitrator protects clean high-confidence numeric STK against neural digit drift",
+              detail: stkWinner?.text ?? "nil")
+
+        // 18e. 2-Column Newspaper Recursive XY-Cut Reading Order
+        let colRawLines: [StillPhotoTextLayoutEngine.RawLineInput] = [
+            .init(text: "Cột trái dòng một rất dài", quad: StillPhotoTextQuad(rect: CGRect(x: 0.05, y: 0.10, width: 0.38, height: 0.04)), words: [], confidence: 0.95, source: .visionStandard),
+            .init(text: "Cột phải dòng một rất dài", quad: StillPhotoTextQuad(rect: CGRect(x: 0.55, y: 0.10, width: 0.38, height: 0.04)), words: [], confidence: 0.95, source: .visionStandard),
+            .init(text: "Cột trái dòng hai tiếp theo", quad: StillPhotoTextQuad(rect: CGRect(x: 0.05, y: 0.17, width: 0.38, height: 0.04)), words: [], confidence: 0.95, source: .visionStandard),
+            .init(text: "Cột phải dòng hai tiếp theo", quad: StillPhotoTextQuad(rect: CGRect(x: 0.55, y: 0.17, width: 0.38, height: 0.04)), words: [], confidence: 0.95, source: .visionStandard),
+            .init(text: "Cột trái dòng ba kết thúc", quad: StillPhotoTextQuad(rect: CGRect(x: 0.05, y: 0.24, width: 0.38, height: 0.04)), words: [], confidence: 0.95, source: .visionStandard),
+            .init(text: "Cột phải dòng ba kết thúc", quad: StillPhotoTextQuad(rect: CGRect(x: 0.55, y: 0.24, width: 0.38, height: 0.04)), words: [], confidence: 0.95, source: .visionStandard),
+        ]
+        let colDoc = StillPhotoTextLayoutEngine.buildDocument(
+            from: colRawLines, processingMilliseconds: 42, usedHighResRescueCount: 0, usedVietOCRRescueCount: 0
+        )
+        let leftFinishedBeforeRight = colDoc.lines.count == 6
+            && colDoc.lines[0].text.contains("Cột trái dòng một")
+            && colDoc.lines[2].text.contains("Cột trái dòng ba")
+            && colDoc.lines[3].text.contains("Cột phải dòng một")
+        check(leftFinishedBeforeRight,
+              "StillPhotoTextLayoutEngine XY-Cut reads left column completely before right column")
+
+        // 18f. Tabular Receipt / Bill Row Alignment (Item \t Price) & Selection Range Extraction
+        let receiptRawLines: [StillPhotoTextLayoutEngine.RawLineInput] = [
+            .init(text: "Phở bò tái nạm", quad: StillPhotoTextQuad(rect: CGRect(x: 0.06, y: 0.20, width: 0.42, height: 0.035)), words: [], confidence: 0.96, source: .visionStandard),
+            .init(text: "65.000đ", quad: StillPhotoTextQuad(rect: CGRect(x: 0.72, y: 0.202, width: 0.20, height: 0.035)), words: [], confidence: 0.96, source: .visionStandard),
+            .init(text: "Trà đá chanh", quad: StillPhotoTextQuad(rect: CGRect(x: 0.06, y: 0.26, width: 0.36, height: 0.035)), words: [], confidence: 0.96, source: .visionStandard),
+            .init(text: "10.000đ", quad: StillPhotoTextQuad(rect: CGRect(x: 0.72, y: 0.262, width: 0.20, height: 0.035)), words: [], confidence: 0.96, source: .visionStandard),
+            .init(text: "Quẩy nóng", quad: StillPhotoTextQuad(rect: CGRect(x: 0.06, y: 0.32, width: 0.30, height: 0.035)), words: [], confidence: 0.96, source: .visionStandard),
+            .init(text: "15.000đ", quad: StillPhotoTextQuad(rect: CGRect(x: 0.72, y: 0.322, width: 0.20, height: 0.035)), words: [], confidence: 0.96, source: .visionStandard),
+        ]
+        let receiptDoc = StillPhotoTextLayoutEngine.buildDocument(
+            from: receiptRawLines, processingMilliseconds: 35, usedHighResRescueCount: 1, usedVietOCRRescueCount: 0
+        )
+        let fullRange = receiptDoc.fullSelectionRange()
+        let copiedReceipt = fullRange.map { receiptDoc.selectedText(for: $0) } ?? ""
+        check(receiptDoc.fullText.contains("Phở bò tái nạm\t65.000đ")
+              && receiptDoc.fullText.contains("Trà đá chanh\t10.000đ")
+              && copiedReceipt == receiptDoc.fullText,
+              "StillPhotoTextLayoutEngine preserves bill/receipt Item\\tPrice tabular rows across selection copy",
+              detail: receiptDoc.fullText.replacingOccurrences(of: "\n", with: " | "))
+
+        // 18g. Vietnamese Smart Entity Extractor (STK, SĐT, CCCD, Email, URL, VND)
+        let sampleVNText = """
+        Chuyển khoản Vietcombank STK: 1903 6888 999011
+        Số tiền: 1.250.000đ
+        Liên hệ: +84 912.345.678 · support@alignstudio.vn
+        CCCD: 079098012345
+        Website: https://alignstudio.vn/orders
+        """
+        let entities = VietnameseSmartEntityExtractor.extract(from: sampleVNText)
+        let gotBank = entities.first(where: { $0.kind == .bankAccount })
+        let gotPhone = entities.first(where: { $0.kind == .phoneNumber })
+        let gotCCCD = entities.first(where: { $0.kind == .citizenID })
+        let gotEmail = entities.first(where: { $0.kind == .email })
+        let gotURL = entities.first(where: { $0.kind == .url })
+        let gotVND = entities.first(where: { $0.kind == .currencyVND })
+        check(gotBank?.copyValue == "19036888999011" && gotBank?.subtitle == "Vietcombank"
+              && gotPhone?.copyValue == "0912345678"
+              && gotCCCD?.copyValue == "079098012345"
+              && gotEmail?.copyValue == "support@alignstudio.vn"
+              && gotURL?.copyValue == "https://alignstudio.vn/orders"
+              && gotVND?.copyValue == "1.250.000đ",
+              "VietnameseSmartEntityExtractor extracts STK+Bank, Phone, CCCD, Email, URL, and VND accurately",
+              detail: "entities=\(entities.count)")
+
         print("=== Summary: \(passedTests) passed, \(failedTests) failed ===")
         if failedTests > 0 {
             exit(1)

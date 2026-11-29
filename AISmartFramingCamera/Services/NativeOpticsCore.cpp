@@ -1833,3 +1833,739 @@ bool noc_qr_estimate_barcode_likelihood_luma(
     if (outScore) *outScore = finalScore;
     return finalScore >= 0.30f;
 }
+
+// ============================================================================
+// 4. High-Accuracy Optical OCR Line Restoration & VietOCR NEON Decoder (C++20)
+// ============================================================================
+
+namespace {
+
+inline float f16ToF32Scalar(uint16_t h) noexcept {
+    const uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
+    const uint32_t exp = (h >> 10) & 0x1Fu;
+    const uint32_t mant = h & 0x03FFu;
+    uint32_t bits = 0;
+    if (exp == 0u) {
+        if (mant == 0u) {
+            bits = sign;
+        } else {
+            uint32_t m = mant;
+            uint32_t e = 127u - 14u;
+            while ((m & 0x0400u) == 0u) {
+                m <<= 1;
+                --e;
+            }
+            m &= 0x03FFu;
+            bits = sign | (e << 23) | (m << 13);
+        }
+    } else if (exp == 31u) {
+        bits = sign | 0x7F800000u | (mant << 13);
+    } else {
+        bits = sign | ((exp + (127u - 15u)) << 23) | (mant << 13);
+    }
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
+inline float dotF16F32(const uint16_t* __restrict wHalf, const float* __restrict x, int32_t n) noexcept {
+    int32_t i = 0;
+#if defined(__aarch64__) && NOC_HAS_NEON
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    const int32_t n8 = n & ~7;
+    for (; i < n8; i += 8) {
+        const uint16x8_t raw = vld1q_u16(wHalf + i);
+        const float32x4_t w0 = vcvt_f32_f16(vreinterpret_f16_u16(vget_low_u16(raw)));
+        const float32x4_t w1 = vcvt_f32_f16(vreinterpret_f16_u16(vget_high_u16(raw)));
+        const float32x4_t x0 = vld1q_f32(x + i);
+        const float32x4_t x1 = vld1q_f32(x + i + 4);
+        acc0 = vfmaq_f32(acc0, w0, x0);
+        acc1 = vfmaq_f32(acc1, w1, x1);
+    }
+    float sum = vaddvq_f32(vaddq_f32(acc0, acc1));
+#else
+    float sum = 0.0f;
+#endif
+    for (; i < n; ++i) {
+        sum += f16ToF32Scalar(wHalf[i]) * x[i];
+    }
+    return sum;
+}
+
+inline float sigmoidFast(float x) noexcept {
+    if (x >= 16.0f) return 1.0f;
+    if (x <= -16.0f) return 0.0f;
+    return 1.0f / (1.0f + std::exp(-x));
+}
+
+inline uint32_t readU32LE(const uint8_t* ptr) noexcept {
+    return static_cast<uint32_t>(ptr[0])
+        | (static_cast<uint32_t>(ptr[1]) << 8)
+        | (static_cast<uint32_t>(ptr[2]) << 16)
+        | (static_cast<uint32_t>(ptr[3]) << 24);
+}
+
+inline float sampleLumaBilinearRGBA(
+    const uint8_t* src,
+    int32_t w,
+    int32_t h,
+    int32_t rowBytes,
+    bool isBGRA,
+    float fx,
+    float fy
+) noexcept {
+    const float cx = clampf(fx, 0.0f, static_cast<float>(w - 1));
+    const float cy = clampf(fy, 0.0f, static_cast<float>(h - 1));
+    const int32_t x0 = static_cast<int32_t>(cx);
+    const int32_t y0 = static_cast<int32_t>(cy);
+    const int32_t x1 = (x0 + 1 < w) ? (x0 + 1) : x0;
+    const int32_t y1 = (y0 + 1 < h) ? (y0 + 1) : y0;
+    const float tx = cx - static_cast<float>(x0);
+    const float ty = cy - static_cast<float>(y0);
+
+    const uint8_t* r0 = src + static_cast<size_t>(y0) * static_cast<size_t>(rowBytes);
+    const uint8_t* r1 = src + static_cast<size_t>(y1) * static_cast<size_t>(rowBytes);
+
+    const int32_t idxR = isBGRA ? 2 : 0;
+    const int32_t idxG = 1;
+    const int32_t idxB = isBGRA ? 0 : 2;
+
+    const auto pxLuma = [&](const uint8_t* row, int32_t x) noexcept -> float {
+        const uint8_t* p = row + static_cast<size_t>(x) * 4u;
+        return 0.2126f * static_cast<float>(p[idxR])
+             + 0.7152f * static_cast<float>(p[idxG])
+             + 0.0722f * static_cast<float>(p[idxB]);
+    };
+
+    const float v00 = pxLuma(r0, x0);
+    const float v10 = pxLuma(r0, x1);
+    const float v01 = pxLuma(r1, x0);
+    const float v11 = pxLuma(r1, x1);
+
+    const float top = v00 + (v10 - v00) * tx;
+    const float bot = v01 + (v11 - v01) * tx;
+    return top + (bot - top) * ty;
+}
+
+inline void buildSAT(
+    const float* img,
+    int32_t w,
+    int32_t h,
+    std::vector<double>& sat
+) {
+    const size_t stride = static_cast<size_t>(w + 1);
+    sat.assign(static_cast<size_t>(h + 1) * stride, 0.0);
+    for (int32_t y = 0; y < h; ++y) {
+        double rowAcc = 0.0;
+        const float* srcRow = img + static_cast<size_t>(y) * static_cast<size_t>(w);
+        const double* prevSat = sat.data() + static_cast<size_t>(y) * stride;
+        double* curSat = sat.data() + static_cast<size_t>(y + 1) * stride;
+        for (int32_t x = 0; x < w; ++x) {
+            rowAcc += static_cast<double>(srcRow[x]);
+            curSat[x + 1] = prevSat[x + 1] + rowAcc;
+        }
+    }
+}
+
+inline float querySATMean(
+    const std::vector<double>& sat,
+    int32_t w,
+    int32_t h,
+    int32_t x,
+    int32_t y,
+    int32_t r
+) noexcept {
+    const int32_t x0 = clampi(x - r, 0, w - 1);
+    const int32_t y0 = clampi(y - r, 0, h - 1);
+    const int32_t x1 = clampi(x + r + 1, 1, w);
+    const int32_t y1 = clampi(y + r + 1, 1, h);
+    const size_t stride = static_cast<size_t>(w + 1);
+    const double sum = sat[static_cast<size_t>(y1) * stride + static_cast<size_t>(x1)]
+                     - sat[static_cast<size_t>(y0) * stride + static_cast<size_t>(x1)]
+                     - sat[static_cast<size_t>(y1) * stride + static_cast<size_t>(x0)]
+                     + sat[static_cast<size_t>(y0) * stride + static_cast<size_t>(x0)];
+    const double area = static_cast<double>(x1 - x0) * static_cast<double>(y1 - y0);
+    return (area > 0.0) ? static_cast<float>(sum / area) : 128.0f;
+}
+
+} // namespace
+
+bool noc_ocr_rectify_and_enhance_luma(
+    const uint8_t* srcPixels,
+    int32_t srcWidth,
+    int32_t srcHeight,
+    int32_t srcRowBytes,
+    bool isBGRA,
+    const float* quadXY8,
+    uint8_t* dstLuma,
+    int32_t dstWidth,
+    int32_t dstHeight,
+    bool* outInverted
+) {
+    if (outInverted) *outInverted = false;
+    if (!srcPixels || !quadXY8 || !dstLuma) return false;
+    if (srcWidth < 4 || srcHeight < 4 || srcRowBytes < srcWidth * 4) return false;
+    if (dstWidth < 8 || dstHeight < 8 || dstWidth > 2048 || dstHeight > 256) return false;
+
+    for (int i = 0; i < 8; ++i) {
+        if (!std::isfinite(quadXY8[i])) return false;
+    }
+
+    // 1. Exact closed-form unit-square -> arbitrary quad projective homography
+    const double x0 = static_cast<double>(quadXY8[0]);
+    const double y0 = static_cast<double>(quadXY8[1]);
+    const double x1 = static_cast<double>(quadXY8[2]);
+    const double y1 = static_cast<double>(quadXY8[3]);
+    const double x2 = static_cast<double>(quadXY8[4]);
+    const double y2 = static_cast<double>(quadXY8[5]);
+    const double x3 = static_cast<double>(quadXY8[6]);
+    const double y3 = static_cast<double>(quadXY8[7]);
+
+    const double dx1 = x1 - x2;
+    const double dy1 = y1 - y2;
+    const double dx2 = x3 - x2;
+    const double dy2 = y3 - y2;
+    const double sx = x0 - x1 + x2 - x3;
+    const double sy = y0 - y1 + y2 - y3;
+    const double denom = dx1 * dy2 - dx2 * dy1;
+
+    double g = 0.0;
+    double h = 0.0;
+    if (std::abs(denom) > 1e-6) {
+        const double candG = (sx * dy2 - dx2 * sy) / denom;
+        const double candH = (dx1 * sy - sx * dy1) / denom;
+        if ((1.0 + candG) > 0.05 && (1.0 + candH) > 0.05 && (1.0 + candG + candH) > 0.05) {
+            g = candG;
+            h = candH;
+        }
+    }
+
+    const double a = x1 - x0 + g * x1;
+    const double b = x3 - x0 + h * x3;
+    const double c = x0;
+    const double d = y1 - y0 + g * y1;
+    const double e = y3 - y0 + h * y3;
+    const double f = y0;
+
+    const size_t pixelCount = static_cast<size_t>(dstWidth) * static_cast<size_t>(dstHeight);
+    std::vector<float> luma(pixelCount, 0.0f);
+
+    const double invW = 1.0 / static_cast<double>(dstWidth);
+    const double invH = 1.0 / static_cast<double>(dstHeight);
+    uint32_t rawHist[256] = {};
+    double borderSum = 0.0;
+    uint32_t borderCount = 0;
+
+    for (int32_t y = 0; y < dstHeight; ++y) {
+        const double v = (static_cast<double>(y) + 0.5) * invH;
+        const bool isBorderY = (y < 2 || y >= dstHeight - 2);
+        float* rowPtr = luma.data() + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+        for (int32_t x = 0; x < dstWidth; ++x) {
+            const double u = (static_cast<double>(x) + 0.5) * invW;
+            const double wProj = 1.0 + g * u + h * v;
+            const double invProj = (std::abs(wProj) > 1e-6) ? (1.0 / wProj) : 1.0;
+            const float srcX = static_cast<float>((a * u + b * v + c) * invProj);
+            const float srcY = static_cast<float>((d * u + e * v + f) * invProj);
+
+            const float yVal = sampleLumaBilinearRGBA(
+                srcPixels, srcWidth, srcHeight, srcRowBytes, isBGRA, srcX, srcY
+            );
+            rowPtr[x] = yVal;
+            rawHist[floatToU8(yVal)] += 1u;
+
+            if (isBorderY || x < 3 || x >= dstWidth - 3) {
+                borderSum += static_cast<double>(yVal);
+                borderCount += 1u;
+            }
+        }
+    }
+
+    // 2. Auto-detect white-on-black / dark-mode polarity from quiet border + quantile asymmetry
+    const float borderMean = (borderCount > 0u) ? static_cast<float>(borderSum / static_cast<double>(borderCount)) : 128.0f;
+    const uint32_t p15Target = static_cast<uint32_t>(pixelCount * 15u / 100u);
+    const uint32_t p85Target = static_cast<uint32_t>(pixelCount * 85u / 100u);
+    uint32_t acc = 0;
+    int32_t p15 = 0;
+    int32_t p85 = 255;
+    bool got15 = false;
+    for (int32_t bin = 0; bin < 256; ++bin) {
+        acc += rawHist[bin];
+        if (!got15 && acc >= p15Target) {
+            p15 = bin;
+            got15 = true;
+        }
+        if (acc >= p85Target) {
+            p85 = bin;
+            break;
+        }
+    }
+
+    const bool isDarkMode = (borderMean < 108.0f)
+        && ((static_cast<float>(p85) - borderMean) > (borderMean - static_cast<float>(p15)) + 10.0f)
+        && ((p85 - p15) >= 22);
+    if (isDarkMode) {
+        for (size_t i = 0; i < pixelCount; ++i) {
+            luma[i] = 255.0f - luma[i];
+        }
+        if (outInverted) *outInverted = true;
+    }
+
+    // 3. Two-pass 2D integral-image illumination division (flattens phone/hand shadows without hollowing diacritics)
+    std::vector<double> sat;
+    buildSAT(luma.data(), dstWidth, dstHeight, sat);
+    const int32_t bgRadius = clampi(dstHeight / 2, 10, 42);
+
+    std::vector<float> liftedBg(pixelCount, 0.0f);
+    for (int32_t y = 0; y < dstHeight; ++y) {
+        const float* rowIn = luma.data() + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+        float* rowLift = liftedBg.data() + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+        for (int32_t x = 0; x < dstWidth; ++x) {
+            const float localMean = querySATMean(sat, dstWidth, dstHeight, x, y, bgRadius);
+            rowLift[x] = std::max(rowIn[x], localMean);
+        }
+    }
+
+    buildSAT(liftedBg.data(), dstWidth, dstHeight, sat);
+
+    std::vector<float> norm(pixelCount, 0.0f);
+    uint32_t normHist[256] = {};
+    for (int32_t y = 0; y < dstHeight; ++y) {
+        const float* rowIn = luma.data() + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+        float* rowNorm = norm.data() + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+        for (int32_t x = 0; x < dstWidth; ++x) {
+            const float localBg = querySATMean(sat, dstWidth, dstHeight, x, y, bgRadius);
+            const float gain = std::min(3.2f, 228.0f / std::max(localBg, 28.0f));
+            const float v = clampf(rowIn[x] * gain, 0.0f, 255.0f);
+            rowNorm[x] = v;
+            normHist[floatToU8(v)] += 1u;
+        }
+    }
+
+    // 4. Micro-diacritic-preserving contrast stretch (1.5% .. 92% -> 14 .. 246, keeps anti-aliased edges)
+    const uint32_t lowTarget = std::max(1u, static_cast<uint32_t>(pixelCount * 15u / 1000u));
+    const uint32_t highTarget = std::max(lowTarget + 1u, static_cast<uint32_t>(pixelCount * 92u / 100u));
+    acc = 0;
+    int32_t pLow = 0;
+    int32_t pHigh = 255;
+    bool gotLow = false;
+    for (int32_t bin = 0; bin < 256; ++bin) {
+        acc += normHist[bin];
+        if (!gotLow && acc >= lowTarget) {
+            pLow = bin;
+            gotLow = true;
+        }
+        if (acc >= highTarget) {
+            pHigh = bin;
+            break;
+        }
+    }
+
+    const float stretchSpan = static_cast<float>(pHigh - pLow);
+    if (stretchSpan >= 12.0f) {
+        const float scale = 232.0f / stretchSpan;
+        for (size_t i = 0; i < pixelCount; ++i) {
+            norm[i] = clampf(14.0f + (norm[i] - static_cast<float>(pLow)) * scale, 0.0f, 255.0f);
+        }
+    }
+
+    // 5. Gentle clamped 3x3 micro-diacritic unsharp mask (sharpens 1-2px Vietnamese hooks/dots without noise spikes)
+    for (int32_t y = 0; y < dstHeight; ++y) {
+        const int32_t ym = (y > 0) ? (y - 1) : 0;
+        const int32_t yp = (y + 1 < dstHeight) ? (y + 1) : (dstHeight - 1);
+        const float* rM = norm.data() + static_cast<size_t>(ym) * static_cast<size_t>(dstWidth);
+        const float* r0 = norm.data() + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+        const float* rP = norm.data() + static_cast<size_t>(yp) * static_cast<size_t>(dstWidth);
+        uint8_t* outRow = dstLuma + static_cast<size_t>(y) * static_cast<size_t>(dstWidth);
+
+        for (int32_t x = 0; x < dstWidth; ++x) {
+            const int32_t xm = (x > 0) ? (x - 1) : 0;
+            const int32_t xp = (x + 1 < dstWidth) ? (x + 1) : (dstWidth - 1);
+            const float center = r0[x];
+            const float blur = (rM[xm] + 2.0f * rM[x] + rM[xp]
+                              + 2.0f * r0[xm] + 4.0f * center + 2.0f * r0[xp]
+                              + rP[xm] + 2.0f * rP[x] + rP[xp]) * (1.0f / 16.0f);
+            const float detail = clampf((center - blur) * 0.42f, -26.0f, 26.0f);
+            outRow[x] = floatToU8(center + detail);
+        }
+    }
+
+    return true;
+}
+
+bool noc_ocr_estimate_text_likelihood_luma(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    float* outScore
+) {
+    if (outScore) *outScore = 0.0f;
+    if (!luma || width < 24 || height < 24 || rowBytes < width) {
+        return false;
+    }
+
+    // 1. Subsampled 256-bin luminance histogram on stack (0 heap allocations)
+    uint32_t hist[256] = {};
+    uint32_t totalSamples = 0;
+    for (int32_t y = 0; y < height; y += 2) {
+        const uint8_t* row = luma + static_cast<size_t>(y) * static_cast<size_t>(rowBytes);
+        for (int32_t x = 0; x < width; x += 2) {
+            hist[row[x]] += 1u;
+            totalSamples += 1u;
+        }
+    }
+    if (totalSamples < 64u) return false;
+
+    const uint32_t tailCount = std::max(2u, totalSamples / 200u);
+    const uint32_t pHighTarget = (totalSamples > tailCount) ? (totalSamples - tailCount) : totalSamples;
+    uint32_t acc = 0;
+    int32_t pLow = 0;
+    int32_t pHigh = 255;
+    bool gotLow = false;
+    for (int32_t v = 0; v < 256; ++v) {
+        acc += hist[v];
+        if (!gotLow && acc >= tailCount) {
+            pLow = v;
+            gotLow = true;
+        }
+        if (acc >= pHighTarget) {
+            pHigh = v;
+            break;
+        }
+    }
+
+    const int32_t dynRange = pHigh - pLow;
+    if (dynRange < 24) {
+        return false;
+    }
+
+    const int32_t edgeThresh = std::max(14, std::min(42, static_cast<int32_t>(static_cast<float>(dynRange) * 0.22f)));
+    const int32_t maxStrokeWidth = 16;
+
+    // 2. Horizontal scanlines: detect repeated thin stroke pairs (opposite-sign edges 1..16px apart)
+    int32_t hChecked = 0;
+    int32_t hTextRows = 0;
+    for (int32_t y = 1; y < height - 1; y += 2) {
+        hChecked += 1;
+        const uint8_t* row = luma + static_cast<size_t>(y) * static_cast<size_t>(rowBytes);
+        int32_t lastSign = 0;
+        int32_t lastPos = -1000;
+        int32_t strokePairs = 0;
+
+        for (int32_t x = 2; x < width; ++x) {
+            const int32_t cur = static_cast<int32_t>(row[x]);
+            const int32_t d1 = cur - static_cast<int32_t>(row[x - 1]);
+            const int32_t d2 = cur - static_cast<int32_t>(row[x - 2]);
+            const int32_t diff = (std::abs(d1) >= std::abs(d2)) ? d1 : d2;
+            if (std::abs(diff) >= edgeThresh) {
+                const int32_t sign = (diff > 0) ? 1 : -1;
+                if (sign != lastSign) {
+                    if (lastSign != 0 && (x - lastPos) >= 1 && (x - lastPos) <= maxStrokeWidth) {
+                        strokePairs += 1;
+                        if (strokePairs >= 3) {
+                            hTextRows += 1;
+                            break;
+                        }
+                    }
+                    lastSign = sign;
+                    lastPos = x;
+                }
+            }
+        }
+    }
+
+    // 3. Vertical scanlines: verify 2D glyph stroke caps/crossbars/diacritics (rejects pure vertical lines/blinds)
+    int32_t vChecked = 0;
+    int32_t vTextCols = 0;
+    const size_t stride = static_cast<size_t>(rowBytes);
+    for (int32_t x = 1; x < width - 1; x += 2) {
+        vChecked += 1;
+        int32_t lastSign = 0;
+        int32_t lastPos = -1000;
+        int32_t strokePairs = 0;
+
+        for (int32_t y = 2; y < height; ++y) {
+            const int32_t cur = static_cast<int32_t>(luma[static_cast<size_t>(y) * stride + static_cast<size_t>(x)]);
+            const int32_t d1 = cur - static_cast<int32_t>(luma[static_cast<size_t>(y - 1) * stride + static_cast<size_t>(x)]);
+            const int32_t d2 = cur - static_cast<int32_t>(luma[static_cast<size_t>(y - 2) * stride + static_cast<size_t>(x)]);
+            const int32_t diff = (std::abs(d1) >= std::abs(d2)) ? d1 : d2;
+            if (std::abs(diff) >= edgeThresh) {
+                const int32_t sign = (diff > 0) ? 1 : -1;
+                if (sign != lastSign) {
+                    if (lastSign != 0 && (y - lastPos) >= 1 && (y - lastPos) <= maxStrokeWidth + 4) {
+                        strokePairs += 1;
+                        if (strokePairs >= 1) {
+                            vTextCols += 1;
+                            break;
+                        }
+                    }
+                    lastSign = sign;
+                    lastPos = y;
+                }
+            }
+        }
+    }
+
+    if (hChecked <= 0 || vChecked <= 0) return false;
+
+    const float hFrac = static_cast<float>(hTextRows) / static_cast<float>(hChecked);
+    const float vFrac = static_cast<float>(vTextCols) / static_cast<float>(vChecked);
+    const float score = clampf(std::min(hFrac / 0.14f, vFrac / 0.12f), 0.0f, 1.0f);
+    if (outScore) *outScore = score;
+    return score >= 0.28f;
+}
+
+bool noc_vietocr_decode_greedy(
+    const uint8_t* decoderBlob,
+    int32_t decoderBlobBytes,
+    const float* encoderOutputs,
+    int32_t srcLen,
+    const float* initHidden,
+    int32_t maxSteps,
+    int32_t* outTokens,
+    int32_t* outTokenCount,
+    float* outMeanConfidence
+) {
+    if (outTokenCount) *outTokenCount = 0;
+    if (outMeanConfidence) *outMeanConfidence = 0.0f;
+    if (!decoderBlob || !encoderOutputs || !initHidden || !outTokens || !outTokenCount) return false;
+    if (decoderBlobBytes < 32 || srcLen < 1 || srcLen > 512 || maxSteps < 1 || maxSteps > 256) return false;
+
+    // 1. Parse and validate 32-byte little-endian header ("VOCR", version=1)
+    const uint32_t magic = readU32LE(decoderBlob + 0);
+    const uint32_t version = readU32LE(decoderBlob + 4);
+    const uint32_t vocabSizeU = readU32LE(decoderBlob + 8);
+    const uint32_t embDimU = readU32LE(decoderBlob + 12);
+    const uint32_t decHidU = readU32LE(decoderBlob + 16);
+    const uint32_t encOutU = readU32LE(decoderBlob + 20);
+    const uint32_t totalHalfsU = readU32LE(decoderBlob + 24);
+
+    if (magic != 0x52434F56u || version != 1u) return false;
+    if (vocabSizeU < 4u || vocabSizeU > 512u || embDimU < 4u || embDimU > 512u
+        || decHidU < 4u || decHidU > 512u || encOutU < 4u || encOutU > 1024u) {
+        return false;
+    }
+
+    const int32_t V = static_cast<int32_t>(vocabSizeU);
+    const int32_t E = static_cast<int32_t>(embDimU);
+    const int32_t H = static_cast<int32_t>(decHidU);
+    const int32_t C = static_cast<int32_t>(encOutU);
+    const int32_t gruInDim = E + C;
+    const int32_t fcInDim = H + C + E;
+
+    const size_t nEmb = static_cast<size_t>(V) * static_cast<size_t>(E);
+    const size_t nAttnWh = static_cast<size_t>(H) * static_cast<size_t>(H);
+    const size_t nAttnWe = static_cast<size_t>(H) * static_cast<size_t>(C);
+    const size_t nAttnB = static_cast<size_t>(H);
+    const size_t nAttnV = static_cast<size_t>(H);
+    const size_t nGruWih = static_cast<size_t>(3 * H) * static_cast<size_t>(gruInDim);
+    const size_t nGruBih = static_cast<size_t>(3 * H);
+    const size_t nGruWhh = static_cast<size_t>(3 * H) * static_cast<size_t>(H);
+    const size_t nGruBhh = static_cast<size_t>(3 * H);
+    const size_t nFcW = static_cast<size_t>(V) * static_cast<size_t>(fcInDim);
+    const size_t nFcB = static_cast<size_t>(V);
+
+    const size_t expectedHalfs = nEmb + nAttnWh + nAttnWe + nAttnB + nAttnV
+                               + nGruWih + nGruBih + nGruWhh + nGruBhh + nFcW + nFcB;
+    if (expectedHalfs != static_cast<size_t>(totalHalfsU)) return false;
+
+    const size_t requiredBytes = 32u + expectedHalfs * sizeof(uint16_t);
+    if (static_cast<size_t>(decoderBlobBytes) < requiredBytes) return false;
+
+    // Copy FP16 weight payload if unaligned, or view directly when 2-byte aligned
+    std::vector<uint16_t> alignedWeights;
+    const uint16_t* baseHalf = nullptr;
+    if ((reinterpret_cast<uintptr_t>(decoderBlob + 32) & 1u) == 0u) {
+        baseHalf = reinterpret_cast<const uint16_t*>(decoderBlob + 32);
+    } else {
+        alignedWeights.resize(expectedHalfs);
+        std::memcpy(alignedWeights.data(), decoderBlob + 32, expectedHalfs * sizeof(uint16_t));
+        baseHalf = alignedWeights.data();
+    }
+
+    size_t off = 0;
+    const uint16_t* wEmb = baseHalf + off; off += nEmb;
+    const uint16_t* wAttnWh = baseHalf + off; off += nAttnWh;
+    const uint16_t* wAttnWe = baseHalf + off; off += nAttnWe;
+    const uint16_t* bAttn = baseHalf + off; off += nAttnB;
+    const uint16_t* vAttnHalf = baseHalf + off; off += nAttnV;
+    const uint16_t* wGruWih = baseHalf + off; off += nGruWih;
+    const uint16_t* bGruBihHalf = baseHalf + off; off += nGruBih;
+    const uint16_t* wGruWhh = baseHalf + off; off += nGruWhh;
+    const uint16_t* bGruBhhHalf = baseHalf + off; off += nGruBhh;
+    const uint16_t* wFcW = baseHalf + off; off += nFcW;
+    const uint16_t* bFcBHalf = baseHalf + off;
+
+    // 2. Single upfront scratch allocation (0 allocations inside the decoding loop!)
+    std::vector<float> attnBias(static_cast<size_t>(H));
+    std::vector<float> attnV(static_cast<size_t>(H));
+    for (int32_t j = 0; j < H; ++j) {
+        attnBias[static_cast<size_t>(j)] = f16ToF32Scalar(bAttn[j]);
+        attnV[static_cast<size_t>(j)] = f16ToF32Scalar(vAttnHalf[j]);
+    }
+
+    std::vector<float> gruBih(static_cast<size_t>(3 * H));
+    std::vector<float> gruBhh(static_cast<size_t>(3 * H));
+    for (int32_t j = 0; j < 3 * H; ++j) {
+        gruBih[static_cast<size_t>(j)] = f16ToF32Scalar(bGruBihHalf[j]);
+        gruBhh[static_cast<size_t>(j)] = f16ToF32Scalar(bGruBhhHalf[j]);
+    }
+
+    std::vector<float> fcBias(static_cast<size_t>(V));
+    for (int32_t v = 0; v < V; ++v) {
+        fcBias[static_cast<size_t>(v)] = f16ToF32Scalar(bFcBHalf[v]);
+    }
+
+    // Precompute encoder attention projection: encProj[t, j] = dot(W_e[j, :], enc[t, :]) + attnBias[j]
+    std::vector<float> encProj(static_cast<size_t>(srcLen) * static_cast<size_t>(H));
+    for (int32_t t = 0; t < srcLen; ++t) {
+        const float* encRow = encoderOutputs + static_cast<size_t>(t) * static_cast<size_t>(C);
+        float* projRow = encProj.data() + static_cast<size_t>(t) * static_cast<size_t>(H);
+        for (int32_t j = 0; j < H; ++j) {
+            projRow[j] = dotF16F32(wAttnWe + static_cast<size_t>(j) * static_cast<size_t>(C), encRow, C)
+                       + attnBias[static_cast<size_t>(j)];
+        }
+    }
+
+    std::vector<float> hidden(initHidden, initHidden + H);
+    std::vector<float> newHidden(static_cast<size_t>(H));
+    std::vector<float> hidProj(static_cast<size_t>(H));
+    std::vector<float> attnScores(static_cast<size_t>(srcLen));
+    std::vector<float> gruInput(static_cast<size_t>(gruInDim)); // [embedded(E), weighted(C)]
+    std::vector<float> gi(static_cast<size_t>(3 * H));
+    std::vector<float> gh(static_cast<size_t>(3 * H));
+    std::vector<float> fcInput(static_cast<size_t>(fcInDim));   // [hidden(H), weighted(C), embedded(E)]
+    std::vector<float> logits(static_cast<size_t>(V));
+
+    int32_t curToken = 1; // <sos>
+    int32_t emitted = 0;
+    double probSum = 0.0;
+
+    for (int32_t step = 0; step < maxSteps; ++step) {
+        if (curToken < 0 || curToken >= V) break;
+
+        // 2a. Token embedding -> gruInput[0 .. E-1]
+        const uint16_t* embRow = wEmb + static_cast<size_t>(curToken) * static_cast<size_t>(E);
+        for (int32_t i = 0; i < E; ++i) {
+            gruInput[static_cast<size_t>(i)] = f16ToF32Scalar(embRow[i]);
+        }
+
+        // 2b. Bahdanau Attention
+        for (int32_t j = 0; j < H; ++j) {
+            hidProj[static_cast<size_t>(j)] = dotF16F32(
+                wAttnWh + static_cast<size_t>(j) * static_cast<size_t>(H),
+                hidden.data(),
+                H
+            );
+        }
+
+        float maxScore = -1e30f;
+        for (int32_t t = 0; t < srcLen; ++t) {
+            const float* projRow = encProj.data() + static_cast<size_t>(t) * static_cast<size_t>(H);
+            float eScore = 0.0f;
+            for (int32_t j = 0; j < H; ++j) {
+                eScore += attnV[static_cast<size_t>(j)] * std::tanh(hidProj[static_cast<size_t>(j)] + projRow[j]);
+            }
+            attnScores[static_cast<size_t>(t)] = eScore;
+            if (eScore > maxScore) maxScore = eScore;
+        }
+
+        float expSum = 0.0f;
+        for (int32_t t = 0; t < srcLen; ++t) {
+            const float w = std::exp(attnScores[static_cast<size_t>(t)] - maxScore);
+            attnScores[static_cast<size_t>(t)] = w;
+            expSum += w;
+        }
+        const float invExpSum = (expSum > 1e-12f) ? (1.0f / expSum) : (1.0f / static_cast<float>(srcLen));
+
+        // Weighted context -> gruInput[E .. E+C-1]
+        float* weightedPtr = gruInput.data() + E;
+        std::memset(weightedPtr, 0, static_cast<size_t>(C) * sizeof(float));
+        for (int32_t t = 0; t < srcLen; ++t) {
+            const float alpha = attnScores[static_cast<size_t>(t)] * invExpSum;
+            if (alpha < 1e-6f) continue;
+            const float* encRow = encoderOutputs + static_cast<size_t>(t) * static_cast<size_t>(C);
+            int32_t m = 0;
+#if defined(__aarch64__) && NOC_HAS_NEON
+            const float32x4_t vAlpha = vdupq_n_f32(alpha);
+            const int32_t c4 = C & ~3;
+            for (; m < c4; m += 4) {
+                const float32x4_t acc = vld1q_f32(weightedPtr + m);
+                const float32x4_t ev = vld1q_f32(encRow + m);
+                vst1q_f32(weightedPtr + m, vfmaq_f32(acc, ev, vAlpha));
+            }
+#endif
+            for (; m < C; ++m) {
+                weightedPtr[m] += alpha * encRow[m];
+            }
+        }
+
+        // 2c. PyTorch nn.GRU step (gate order: r, z, n)
+        for (int32_t gIdx = 0; gIdx < 3 * H; ++gIdx) {
+            gi[static_cast<size_t>(gIdx)] = dotF16F32(
+                wGruWih + static_cast<size_t>(gIdx) * static_cast<size_t>(gruInDim),
+                gruInput.data(),
+                gruInDim
+            ) + gruBih[static_cast<size_t>(gIdx)];
+
+            gh[static_cast<size_t>(gIdx)] = dotF16F32(
+                wGruWhh + static_cast<size_t>(gIdx) * static_cast<size_t>(H),
+                hidden.data(),
+                H
+            ) + gruBhh[static_cast<size_t>(gIdx)];
+        }
+
+        for (int32_t j = 0; j < H; ++j) {
+            const size_t uJ = static_cast<size_t>(j);
+            const size_t uZ = static_cast<size_t>(H + j);
+            const size_t uN = static_cast<size_t>(2 * H + j);
+            const float r = sigmoidFast(gi[uJ] + gh[uJ]);
+            const float z = sigmoidFast(gi[uZ] + gh[uZ]);
+            const float n = std::tanh(gi[uN] + r * gh[uN]);
+            newHidden[uJ] = (1.0f - z) * n + z * hidden[uJ];
+        }
+        hidden.swap(newHidden);
+
+        // 2d. Output projection: fcInput = cat(hidden[H], weighted[C], embedded[E])
+        std::memcpy(fcInput.data(), hidden.data(), static_cast<size_t>(H) * sizeof(float));
+        std::memcpy(fcInput.data() + H, weightedPtr, static_cast<size_t>(C) * sizeof(float));
+        std::memcpy(fcInput.data() + H + C, gruInput.data(), static_cast<size_t>(E) * sizeof(float));
+
+        int32_t bestTok = 0;
+        float maxLogit = -1e30f;
+        for (int32_t v = 0; v < V; ++v) {
+            const float l = dotF16F32(
+                wFcW + static_cast<size_t>(v) * static_cast<size_t>(fcInDim),
+                fcInput.data(),
+                fcInDim
+            ) + fcBias[static_cast<size_t>(v)];
+            logits[static_cast<size_t>(v)] = l;
+            if (l > maxLogit) {
+                maxLogit = l;
+                bestTok = v;
+            }
+        }
+
+        if (bestTok == 2 || bestTok == 0) { // <eos> or <pad>
+            break;
+        }
+
+        float denomProb = 0.0f;
+        for (int32_t v = 0; v < V; ++v) {
+            denomProb += std::exp(logits[static_cast<size_t>(v)] - maxLogit);
+        }
+        const float tokProb = (denomProb > 1e-12f) ? (1.0f / denomProb) : 0.0f;
+
+        outTokens[emitted] = bestTok;
+        emitted += 1;
+        probSum += static_cast<double>(tokProb);
+        curToken = bestTok;
+    }
+
+    *outTokenCount = emitted;
+    if (outMeanConfidence) {
+        *outMeanConfidence = (emitted > 0) ? static_cast<float>(probSum / static_cast<double>(emitted)) : 0.0f;
+    }
+    return true;
+}

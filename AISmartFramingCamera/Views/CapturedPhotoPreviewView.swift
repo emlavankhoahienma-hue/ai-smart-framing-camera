@@ -86,6 +86,15 @@ public struct CapturedPhotoPreviewView: View {
     @State private var photoQRScanTask: Task<Void, Never>? = nil
     @State private var photoQRToastTask: Task<Void, Never>? = nil
 
+    // High-Accuracy Hybrid Vietnamese + English OCR & Copy Text States
+    @State private var isTextSelectionMode: Bool = false
+    @State private var isScanningPhotoText: Bool = false
+    @State private var recognizedTextDocument: StillPhotoTextDocument? = nil
+    @State private var textSelectionRange: StillPhotoTextSelectionRange? = nil
+    @State private var isShowingTextInspectorSheet: Bool = false
+    @State private var textSessionCache = StillPhotoTextSessionCache()
+    @State private var photoTextScanTask: Task<Void, Never>? = nil
+
     public init(item: CapturedPhotoItem, viewModel: CameraViewModel? = nil) {
         self.item = item
         self.viewModel = viewModel
@@ -232,7 +241,7 @@ public struct CapturedPhotoPreviewView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .preferredColorScheme(.dark)
-            .interactiveDismissDisabled(zoomScale > 1.02 || isSplitCompareMode || isEditDrawerOpen)
+            .interactiveDismissDisabled(zoomScale > 1.02 || isSplitCompareMode || isEditDrawerOpen || isTextSelectionMode)
             .sheet(isPresented: $isShowingInfoSheet) {
                 photoInfoInspectorSheet
                     .presentationDetents([.medium, .large])
@@ -328,6 +337,21 @@ public struct CapturedPhotoPreviewView: View {
                     CapturedPhotoActivityShareSheet(items: [url])
                 }
             }
+            .sheet(isPresented: $isShowingTextInspectorSheet) {
+                if let doc = recognizedTextDocument {
+                    StillPhotoTextInspectorSheetView(
+                        document: doc,
+                        onCopyText: { text, notice in
+                            copyCustomStillPhotoQRText(text, notice: notice)
+                        },
+                        onTapSmartEntity: { entity in
+                            handleSmartTextEntityTap(entity)
+                        }
+                    )
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                }
+            }
             .onAppear {
                 CameraLogger.lifecycle("VIEW_APPEAR", detail: "CapturedPhotoPreviewView \(item.processedImage.width)x\(item.processedImage.height)", category: .photoKit)
                 loadRecipeStoreState()
@@ -344,17 +368,23 @@ public struct CapturedPhotoPreviewView: View {
                 CameraLogger.lifecycle("VIEW_DISAPPEAR", detail: "CapturedPhotoPreviewView", category: .photoKit)
                 photoQRScanTask?.cancel()
                 photoQRToastTask?.cancel()
+                photoTextScanTask?.cancel()
                 liftSessionCache.clearAll()
+                textSessionCache.invalidate()
                 StillPhotoInteractiveLiftEngine.clearCaches()
+                StillPhotoTextRecognitionEngine.clearCaches()
                 coordinator.teardown()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 liftSessionCache.clearAll()
+                textSessionCache.invalidate()
                 StillPhotoInteractiveLiftEngine.clearCaches()
+                StillPhotoTextRecognitionEngine.clearCaches()
             }
             .onChangeCompatible(of: isEditDrawerOpen) { editing in
                 if editing {
                     clearStillPhotoQROverlay(resetScanCache: false)
+                    exitTextSelectionMode(resetCache: false)
                 }
             }
             .onChangeCompatible(of: zoomScale > 2.2) { needsFullRes in
@@ -613,8 +643,8 @@ public struct CapturedPhotoPreviewView: View {
                     .transition(.opacity)
                 }
 
-                // Bottom-Left Floating Active Look Pill (Hidden when 3D lift / QR pill is active so zero overlap)
-                if item.saveFormat != .dng && zoomScale <= 1.05 && !isPeekingOriginal && !isActivelyCropping && !isSplitCompareMode && liftedTarget == nil && activePhotoQR == nil && photoQRToastMessage == nil {
+                // Bottom-Left Floating Active Look Pill (Hidden when 3D lift / QR / Text mode is active so zero overlap)
+                if item.saveFormat != .dng && zoomScale <= 1.05 && !isPeekingOriginal && !isActivelyCropping && !isSplitCompareMode && liftedTarget == nil && activePhotoQR == nil && !isTextSelectionMode && photoQRToastMessage == nil {
                     VStack {
                         Spacer()
                         HStack {
@@ -639,6 +669,45 @@ public struct CapturedPhotoPreviewView: View {
                         }
                     }
                     .transition(.opacity)
+                }
+
+                // Bottom-Right Floating Smoked-Glass Live Text OCR Pill (On-Demand Vietnamese + English Text Copy)
+                if !isEditDrawerOpen && !isActivelyCropping && !isSplitCompareMode && !isPeekingOriginal && liftedTarget == nil && activePhotoQR == nil && !isTextSelectionMode {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Button {
+                                activateTextSelectionMode(preselectNearNormalizedPoint: nil)
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.black.opacity(0.68))
+                                        .frame(width: 40, height: 40)
+                                        .overlay(
+                                            Circle().stroke(Color.white.opacity(0.24), lineWidth: 0.85)
+                                        )
+                                        .shadow(color: Color.black.opacity(0.45), radius: 8, y: 3)
+
+                                    if isScanningPhotoText {
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(0.75)
+                                    } else {
+                                        Image(systemName: "text.viewfinder")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundColor(.white.opacity(0.94))
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isScanningPhotoText)
+                            .accessibilityLabel("Nhận diện và sao chép chữ trong ảnh")
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 12)
+                        }
+                    }
+                    .transition(.scale(scale: 0.90).combined(with: .opacity))
                 }
 
                 // Touch-Point Soft Fluid Ripple Pulse while Vision segments object / decodes QR
@@ -716,9 +785,27 @@ public struct CapturedPhotoPreviewView: View {
                             )
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
+
+                        if isTextSelectionMode, let doc = recognizedTextDocument {
+                            StillPhotoTextFloatingBar(
+                                document: doc,
+                                selectionRange: textSelectionRange,
+                                onCopySelected: { copySelectedPhotoText() },
+                                onCopyAll: { copyAllPhotoText() },
+                                onToggleSelectAll: { toggleSelectAllPhotoText() },
+                                onOpenInspector: {
+                                    viewModel?.haptics.triggerSelectionChange()
+                                    isShowingTextInspectorSheet = true
+                                },
+                                onTapSmartEntity: { entity in handleSmartTextEntityTap(entity) },
+                                onDismiss: { exitTextSelectionMode(resetCache: false) }
+                            )
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                     }
                     .padding(.bottom, 12)
                     .animation(.spring(response: 0.28, dampingFraction: 0.84), value: activePhotoQR?.rawValue)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.84), value: isTextSelectionMode)
                     .animation(.easeInOut(duration: 0.20), value: photoQRToastMessage)
                 }
 
@@ -824,6 +911,23 @@ public struct CapturedPhotoPreviewView: View {
                             }
                         }
                     }
+
+                    // Pixel-locked 120 FPS Native CoreAnimation Vietnamese + English Text Selection Overlay
+                    if isTextSelectionMode, let doc = recognizedTextDocument {
+                        NativeCoreAnimationTextOverlayView(
+                            document: doc,
+                            selectionRange: textSelectionRange,
+                            zoomScale: zoomScale,
+                            onSelectionChanged: { nextRange in
+                                textSelectionRange = nextRange
+                            },
+                            onTapEmptySpace: {
+                                exitTextSelectionMode(resetCache: false)
+                            }
+                        )
+                        .frame(width: fittedRect.width, height: fittedRect.height)
+                        .position(x: fittedRect.midX, y: fittedRect.midY)
+                    }
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -888,7 +992,7 @@ public struct CapturedPhotoPreviewView: View {
                             height: lastPanOffset.height + val.translation.height
                         )
                         panOffset = clampPanOffset(raw, in: size, scale: zoomScale)
-                    } else if !isEditDrawerOpen && val.translation.height > 12 && abs(val.translation.height) > abs(val.translation.width) * 1.35 {
+                    } else if !isEditDrawerOpen && !isTextSelectionMode && val.translation.height > 12 && abs(val.translation.height) > abs(val.translation.width) * 1.35 {
                         dismissDragOffsetY = max(0, val.translation.height * 0.72)
                     }
                 }
@@ -909,11 +1013,14 @@ public struct CapturedPhotoPreviewView: View {
         .highPriorityGesture(
             SpatialTapGesture(count: 2)
                 .onEnded { event in
+                    guard !isTextSelectionMode else { return }
                     dismissDragOffsetY = 0
                     handleDoubleTap(at: event.location, in: size)
-                }
+                },
+            including: isTextSelectionMode ? .subviews : .all
         )
         .onLongPressGesture(minimumDuration: 0.24, maximumDistance: 16, pressing: { pressing in
+            if isTextSelectionMode { return }
             if isEditDrawerOpen {
                 guard item.saveFormat != .dng, zoomScale <= 1.05 else { return }
                 withAnimation(.easeInOut(duration: 0.14)) {
@@ -932,7 +1039,7 @@ public struct CapturedPhotoPreviewView: View {
                 }
             }
         }, perform: {
-            if !isEditDrawerOpen {
+            if !isEditDrawerOpen && !isTextSelectionMode {
                 let touchPoint = touchTracker.touchDownLocation ?? CGPoint(x: size.width * 0.5, y: size.height * 0.5)
                 handleLongPressLiftOrQRScan(at: touchPoint, in: size, displayedImage: activeUIImage)
             }
@@ -1631,18 +1738,38 @@ public struct CapturedPhotoPreviewView: View {
         viewModel?.haptics.triggerLight()
 
         let sessionCache = liftSessionCache
+        let ocrCache = textSessionCache
         let canFallbackPeekOriginal = (item.saveFormat != .dng)
             && (zoomScale <= 1.05)
             && (hasModifiedSinceOpen || item.originalImage !== item.processedImage)
 
         photoQRScanTask = Task {
-            let outcome = await Task.detached(priority: .userInitiated) {
-                StillPhotoInteractiveLiftEngine.analyzeAndLift(
+            let result: (outcome: StillPhotoInteractiveLiftEngine.Outcome, fallbackTextDoc: StillPhotoTextDocument?) = await Task.detached(priority: .userInitiated) {
+                let liftOutcome = StillPhotoInteractiveLiftEngine.analyzeAndLift(
                     displayCG: displayCG,
                     fullResCG: fullResCG,
                     normalizedTouchPoint: normPoint,
                     sessionCache: sessionCache
                 )
+                if liftOutcome.liftedTarget != nil {
+                    return (liftOutcome, nil)
+                }
+                // Fast zero-heap C++20 text-stroke check (< 0.25ms): if user long-pressed directly on text,
+                // seamlessly fall back into 120 FPS Vietnamese + English Text Selection Mode!
+                if StillPhotoTextRecognitionEngine.hasLikelyTextNearTouch(
+                    displayCG: displayCG,
+                    normalizedTouchPoint: normPoint
+                ) {
+                    let doc = StillPhotoTextRecognitionEngine.recognizeDocument(
+                        displayCG: displayCG,
+                        fullResCG: fullResCG,
+                        sessionCache: ocrCache
+                    )
+                    if !doc.isEmpty, doc.wordIndex(nearestTo: normPoint, maxDistance: 0.14) != nil {
+                        return (liftOutcome, doc)
+                    }
+                }
+                return (liftOutcome, nil)
             }.value
 
             guard !Task.isCancelled else { return }
@@ -1651,9 +1778,9 @@ public struct CapturedPhotoPreviewView: View {
                 withAnimation(.easeOut(duration: 0.14)) {
                     isScanningPhotoQR = false
                 }
-                photoQRCodes = outcome.allQRCodes
+                photoQRCodes = result.outcome.allQRCodes
 
-                if let target = outcome.liftedTarget {
+                if let target = result.outcome.liftedTarget {
                     if !touchTracker.isTouchDown {
                         isHoldingLiftFinger = false
                     }
@@ -1662,6 +1789,20 @@ public struct CapturedPhotoPreviewView: View {
                     withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
                         activePhotoQR = target.linkedQR
                     }
+                } else if let textDoc = result.fallbackTextDoc {
+                    isHoldingLiftFinger = false
+                    dismissLiftedTarget()
+                    recognizedTextDocument = textDoc
+                    if let wordIdx = textDoc.wordIndex(nearestTo: normPoint, maxDistance: 0.14) {
+                        textSelectionRange = textDoc.lineSelectionRange(containingWordIndex: wordIdx)
+                    } else {
+                        textSelectionRange = nil
+                    }
+                    viewModel?.haptics.triggerSuccess()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        isTextSelectionMode = true
+                    }
+                    showPhotoQRToast("Đã nhận diện \(textDoc.lines.count) dòng chữ · Kéo để chọn")
                 } else if canFallbackPeekOriginal && touchTracker.isTouchDown {
                     isHoldingLiftFinger = false
                     withAnimation(.easeInOut(duration: 0.14)) {
@@ -1670,7 +1811,7 @@ public struct CapturedPhotoPreviewView: View {
                 } else {
                     isHoldingLiftFinger = false
                     dismissLiftedTarget()
-                    showPhotoQRToast("Nhấn giữ trực tiếp lên mã QR hoặc vật thể nổi bật")
+                    showPhotoQRToast("Nhấn giữ lên mã QR, vật thể hoặc chữ để chọn")
                 }
             }
         }
@@ -1821,7 +1962,136 @@ public struct CapturedPhotoPreviewView: View {
         if resetScanCache {
             liftSessionCache.clearAll()
             photoQRCodes = []
+            exitTextSelectionMode(resetCache: true)
         }
+    }
+
+    // MARK: - 6B. Hybrid Vietnamese + English Still-Photo Text Recognition & Copy Actions
+    private func activateTextSelectionMode(preselectNearNormalizedPoint: CGPoint?) {
+        dismissLiftedTarget()
+        photoTextScanTask?.cancel()
+
+        let displayCG: CGImage = cachedDisplayUIImage.cgImage ?? currentFullResCGImage
+        let fullResCG: CGImage = (fullResNeedsRefresh || hasModifiedSinceOpen)
+            ? displayCG
+            : currentFullResCGImage
+        let fingerprint = StillPhotoTextRecognitionEngine.imageFingerprint(displayCG: displayCG, fullResCG: fullResCG)
+
+        // Instant 0ms cache hit if this exact photo state was already scanned
+        if let cached = textSessionCache.document(for: fingerprint) {
+            guard !cached.isEmpty else {
+                showPhotoQRToast("Không tìm thấy văn bản trong ảnh")
+                return
+            }
+            recognizedTextDocument = cached
+            if let pt = preselectNearNormalizedPoint,
+               let wordIdx = cached.wordIndex(nearestTo: pt, maxDistance: 0.14) {
+                textSelectionRange = cached.lineSelectionRange(containingWordIndex: wordIdx)
+            } else {
+                textSelectionRange = nil
+            }
+            viewModel?.haptics.triggerSuccess()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                isTextSelectionMode = true
+            }
+            return
+        }
+
+        viewModel?.haptics.triggerLight()
+        isScanningPhotoText = true
+        let ocrCache = textSessionCache
+
+        photoTextScanTask = Task {
+            let doc = await Task.detached(priority: .userInitiated) {
+                StillPhotoTextRecognitionEngine.recognizeDocument(
+                    displayCG: displayCG,
+                    fullResCG: fullResCG,
+                    sessionCache: ocrCache
+                )
+            }.value
+
+            guard !Task.isCancelled else { return }
+
+            await MainActor.run {
+                isScanningPhotoText = false
+                guard !doc.isEmpty else {
+                    showPhotoQRToast("Không tìm thấy văn bản trong ảnh")
+                    return
+                }
+                recognizedTextDocument = doc
+                if let pt = preselectNearNormalizedPoint,
+                   let wordIdx = doc.wordIndex(nearestTo: pt, maxDistance: 0.14) {
+                    textSelectionRange = doc.lineSelectionRange(containingWordIndex: wordIdx)
+                } else {
+                    textSelectionRange = nil
+                }
+                viewModel?.haptics.triggerSuccess()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    isTextSelectionMode = true
+                }
+                showPhotoQRToast("Đã nhận diện \(doc.lines.count) dòng chữ · Chạm hoặc kéo để chọn")
+            }
+        }
+    }
+
+    private func exitTextSelectionMode(resetCache: Bool) {
+        photoTextScanTask?.cancel()
+        isScanningPhotoText = false
+        withAnimation(.easeOut(duration: 0.20)) {
+            isTextSelectionMode = false
+            textSelectionRange = nil
+        }
+        isShowingTextInspectorSheet = false
+        if resetCache {
+            recognizedTextDocument = nil
+            textSessionCache.invalidate()
+        }
+    }
+
+    private func copySelectedPhotoText() {
+        guard let doc = recognizedTextDocument, let range = textSelectionRange else {
+            copyAllPhotoText()
+            return
+        }
+        let text = doc.selectedText(for: range)
+        guard !text.isEmpty else { return }
+        UIPasteboard.general.string = text
+        viewModel?.haptics.triggerSuccess()
+        showPhotoQRToast("Đã sao chép \(range.wordCount) từ")
+    }
+
+    private func copyAllPhotoText() {
+        guard let doc = recognizedTextDocument, !doc.fullText.isEmpty else { return }
+        UIPasteboard.general.string = doc.fullText
+        viewModel?.haptics.triggerSuccess()
+        showPhotoQRToast("Đã sao chép toàn bộ \(doc.lines.count) dòng chữ")
+    }
+
+    private func toggleSelectAllPhotoText() {
+        guard let doc = recognizedTextDocument, let fullRange = doc.fullSelectionRange() else { return }
+        viewModel?.haptics.triggerSelectionChange()
+        if textSelectionRange == fullRange {
+            textSelectionRange = nil
+        } else {
+            textSelectionRange = fullRange
+        }
+    }
+
+    private func handleSmartTextEntityTap(_ entity: StillPhotoSmartTextEntity) {
+        if entity.kind == .url {
+            let urlString = entity.copyValue.lowercased().hasPrefix("http")
+                ? entity.copyValue
+                : "https://\(entity.copyValue)"
+            if let url = URL(string: urlString) {
+                viewModel?.haptics.triggerSelectionChange()
+                UIApplication.shared.open(url)
+                return
+            }
+        }
+        UIPasteboard.general.string = entity.copyValue
+        viewModel?.haptics.triggerSuccess()
+        let label = entity.subtitle ?? entity.kind.badgeTitle
+        showPhotoQRToast("Đã sao chép \(label): \(entity.copyValue)")
     }
 
     private func showPhotoQRToast(_ message: String) {

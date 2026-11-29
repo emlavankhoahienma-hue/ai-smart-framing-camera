@@ -249,6 +249,52 @@ bool noc_qr_estimate_barcode_likelihood_luma(
     float* outScore
 );
 
+// ============================================================================
+// 4. High-Accuracy Optical OCR Line Restoration & VietOCR NEON Decoder (C++20)
+// ============================================================================
+
+// Rectifies a skewed/perspective text line quad (in local RGBA/BGRA crop pixels)
+// via exact 4-point projective homography into an upright grayscale strip (`dstLuma`),
+// detects & inverts white-on-black dark-mode text, normalizes uneven shadows via
+// 2D integral-image illumination division, and enhances micro-diacritic contrast
+// (preserving 1-2px Vietnamese hooks, breves, circumflexes, and tone marks).
+bool noc_ocr_rectify_and_enhance_luma(
+    const uint8_t* srcPixels,
+    int32_t srcWidth,
+    int32_t srcHeight,
+    int32_t srcRowBytes,
+    bool isBGRA,
+    const float* quadXY8,
+    uint8_t* dstLuma,
+    int32_t dstWidth,
+    int32_t dstHeight,
+    bool* outInverted
+);
+
+// Fast zero-heap C++20 text-stroke likelihood pre-screen on a local grayscale patch (< 0.25ms).
+bool noc_ocr_estimate_text_likelihood_luma(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    float* outScore
+);
+
+// Exact C++20 ARM64 NEON Bahdanau-Attention GRU greedy decoder for VietOCR vgg_seq2seq.
+// Runs in < 1.5ms per text line with zero CoreML per-token dispatch overhead and zero per-step heap allocs.
+// `decoderBlob` points to the verified `VietOCRDecoder.bin` (32-byte header + FP16 weight tensors).
+bool noc_vietocr_decode_greedy(
+    const uint8_t* decoderBlob,
+    int32_t decoderBlobBytes,
+    const float* encoderOutputs,
+    int32_t srcLen,
+    const float* initHidden,
+    int32_t maxSteps,
+    int32_t* outTokens,
+    int32_t* outTokenCount,
+    float* outMeanConfidence
+);
+
 #ifdef __cplusplus
 }
 #endif

@@ -153,6 +153,10 @@ jobs:
             --precision fp16
           xcrun coremlc compile GAICCompositionScorer.mlpackage .
 
+          # 5. VietOCR vgg_seq2seq (Vietnamese + English neural line OCR encoder + FP16 Bahdanau decoder)
+          python scripts/export_vietocr_coreml.py
+          xcrun coremlc compile VietOCREncoder.mlpackage .
+
           # Stage verified compiled models into cache directory
           CACHE_DIR="${RUNNER_TEMP}/compiled-models"
           rm -rf "$CACHE_DIR"
@@ -165,7 +169,8 @@ jobs:
             DepthAnythingV2SmallF16.mlmodelc DepthAnythingManifest.json \
             SAMPComposition.mlmodelc SAMPModelManifest.json \
             CharmAesthetics.mlmodelc CharmModelManifest.json CharmPositionEmbedding.bin \
-            GAICCompositionScorer.mlmodelc GAICModelManifest.json; do
+            GAICCompositionScorer.mlmodelc GAICModelManifest.json \
+            VietOCREncoder.mlmodelc VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json; do
             cp -R "$item" "$CACHE_DIR/"
           done
           echo "Compiled CoreML model bundle staged to cache ($(du -sh "$CACHE_DIR" | cut -f1))."
@@ -181,7 +186,8 @@ jobs:
             DepthAnythingV2SmallF16.mlmodelc DepthAnythingManifest.json \
             SAMPComposition.mlmodelc SAMPModelManifest.json \
             CharmAesthetics.mlmodelc CharmModelManifest.json CharmPositionEmbedding.bin \
-            GAICCompositionScorer.mlmodelc GAICModelManifest.json; do
+            GAICCompositionScorer.mlmodelc GAICModelManifest.json \
+            VietOCREncoder.mlmodelc VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json; do
             if [ ! -e "$item" ]; then
               test -e "${CACHE_DIR}/${item}"
               cp -cR "${CACHE_DIR}/${item}" "./${item}" 2>/dev/null || cp -R "${CACHE_DIR}/${item}" "./${item}"
@@ -202,7 +208,11 @@ jobs:
           test -d SAMPComposition.mlmodelc
           test -d CharmAesthetics.mlmodelc
           test -d GAICCompositionScorer.mlmodelc
-          echo "All 10 compiled CoreML models & manifests verified in workspace (cache-hit=${{ steps.coreml-cache.outputs.cache-hit || 'false' }})."
+          test -d VietOCREncoder.mlmodelc
+          test -s VietOCRDecoder.bin
+          test -s VietOCRVocab.json
+          test -s VietOCRModelManifest.json
+          echo "All 11 compiled CoreML models & manifests verified in workspace (cache-hit=${{ steps.coreml-cache.outputs.cache-hit || 'false' }})."
 
       - name: Cache Xcode DerivedData (incremental iOS build)
         uses: actions/cache@v5
@@ -318,6 +328,9 @@ jobs:
           test -d DepthAnythingV2SmallF16.mlmodelc
           cp -r DepthAnythingV2SmallF16.mlmodelc Payload/AISmartFramingCamera.app/
           cp DepthAnythingManifest.json Payload/AISmartFramingCamera.app/
+          test -d VietOCREncoder.mlmodelc
+          cp -r VietOCREncoder.mlmodelc Payload/AISmartFramingCamera.app/
+          cp VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json Payload/AISmartFramingCamera.app/
           if [ -s AISmartFramingCamera/Resources/LocalAutoselectThresholds.json ]; then
             cp AISmartFramingCamera/Resources/LocalAutoselectThresholds.json Payload/AISmartFramingCamera.app/
           fi
