@@ -3398,10 +3398,9 @@ public final class CameraViewModel: ObservableObject {
             }
         }()
         CameraLogger.lifecycle("SCENE_PHASE", detail: phaseLabel, category: .general)
-        let isBackground = (phase == .background)
-        isAppInBackground = isBackground
-        updateCameraHibernationState()
-        if isBackground {
+        if phase == .background {
+            isAppInBackground = true
+            updateCameraHibernationState()
             if isDualCameraActive {
                 toggleDualCamera()
             }
@@ -3416,6 +3415,7 @@ public final class CameraViewModel: ObservableObject {
             visionEngine.clearHeldBuffers()
             FilmFilterEngine.shared.clearCache()
             PhotoDarkroomRenderEngine.shared.clearCaches()
+            StillPhotoTextRecognitionEngine.clearCaches()
             UnifiedMetalColorEngine.shared.flushCaches()
             PhotoboothAssetManager.shared.clearCaches()
             UltraWideWarpEngine.shared.clearCaches()
@@ -3426,17 +3426,34 @@ public final class CameraViewModel: ObservableObject {
             NeuralSubjectIntelligenceEngine.shared.scheduleReleaseAllModelCaches()
             cameraService.stop()
         } else if phase == .active {
+            // Only clear background hibernation once the scene is genuinely `.active`
+            // (avoids premature wakeups during Control Center / App Switcher `.inactive` peeks).
+            isAppInBackground = false
+            updateCameraHibernationState()
             SpatialTrackingEngine.shared.prepare()
             syncHorizonLevelerLifecycle()
             refreshPermissionStatuses(autoEnterIfReady: isShowingPermissionGate && !isManualPermissionReview)
             guard hasCameraPermission && !isShowingPermissionGate else { return }
-            if !cameraService.isSessionRunning {
-                cameraService.start { [weak self] running in
-                    self?.isCameraReady = running
-                    if running { self?.applyPendingCaptureModeIfPossible() }
+            // Always enqueue `start` unconditionally onto serial `sessionQueue` so it is guaranteed
+            // FIFO-ordered AFTER any in-flight `stop()` from a rapid <400ms background/foreground bounce!
+            // Gating on stale main-thread `if !cameraService.isSessionRunning` previously skipped restart
+            // while `stopRunning()` was still finishing, leaving the viewfinder stuck black.
+            cameraService.start { [weak self] running in
+                guard let self else { return }
+                self.isCameraReady = running
+                if running {
+                    self.applyPendingCaptureModeIfPossible()
+                } else if !self.isAppInBackground && self.hasCameraPermission && !self.isShowingPermissionGate {
+                    // Safety recovery if AVFoundation briefly stayed interrupted during rapid foreground resume
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                        guard let self, !self.isAppInBackground, !self.isCameraReady,
+                              self.hasCameraPermission, !self.isShowingPermissionGate else { return }
+                        self.cameraService.start { [weak self] retryRunning in
+                            self?.isCameraReady = retryRunning
+                            if retryRunning { self?.applyPendingCaptureModeIfPossible() }
+                        }
+                    }
                 }
-            } else {
-                isCameraReady = true
             }
         }
     }

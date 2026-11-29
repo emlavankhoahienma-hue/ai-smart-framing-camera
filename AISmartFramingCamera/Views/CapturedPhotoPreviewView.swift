@@ -921,6 +921,27 @@ public struct CapturedPhotoPreviewView: View {
                             onSelectionChanged: { nextRange in
                                 textSelectionRange = nextRange
                             },
+                            onSelectionDragStateChanged: { isDraggingCursor in
+                                touchTracker.isDraggingTextSelection = isDraggingCursor
+                            },
+                            onTwoFingerPanChanged: { screenDelta in
+                                guard zoomScale > 1.02 else { return }
+                                if touchTracker.twoFingerBasePanOffset == nil {
+                                    touchTracker.twoFingerBasePanOffset = lastPanOffset
+                                }
+                                let base = touchTracker.twoFingerBasePanOffset ?? lastPanOffset
+                                let raw = CGSize(
+                                    width: base.width + screenDelta.width,
+                                    height: base.height + screenDelta.height
+                                )
+                                panOffset = clampPanOffset(raw, in: size, scale: zoomScale)
+                            },
+                            onTwoFingerPanEnded: {
+                                if touchTracker.twoFingerBasePanOffset != nil {
+                                    lastPanOffset = panOffset
+                                    touchTracker.twoFingerBasePanOffset = nil
+                                }
+                            },
                             onTapEmptySpace: {
                                 exitTextSelectionMode(resetCache: false)
                             }
@@ -985,6 +1006,18 @@ public struct CapturedPhotoPreviewView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .named("capturedPhotoHeroSpace"))
                 .onChanged { val in
+                    // Latch parent-drag lockout on the very first event of each drag so dragging a text
+                    // cursor handle or sweeping words NEVER slides or jumps the zoomed photo!
+                    if touchTracker.activeParentDragStartLocation != val.startLocation {
+                        touchTracker.activeParentDragStartLocation = val.startLocation
+                        touchTracker.isCurrentParentDragLockedOut = isTextSelectionMode
+                            && (touchTracker.isDraggingTextSelection || touchTracker.twoFingerBasePanOffset != nil)
+                    }
+                    if touchTracker.isCurrentParentDragLockedOut
+                        || (isTextSelectionMode && (touchTracker.isDraggingTextSelection || touchTracker.twoFingerBasePanOffset != nil)) {
+                        return
+                    }
+
                     if zoomScale > 1.02 {
                         dismissDragOffsetY = 0
                         let raw = CGSize(
@@ -997,6 +1030,12 @@ public struct CapturedPhotoPreviewView: View {
                     }
                 }
                 .onEnded { val in
+                    let wasLockedOut = touchTracker.isCurrentParentDragLockedOut
+                        || (isTextSelectionMode && (touchTracker.isDraggingTextSelection || touchTracker.twoFingerBasePanOffset != nil))
+                    touchTracker.activeParentDragStartLocation = nil
+                    touchTracker.isCurrentParentDragLockedOut = false
+                    if wasLockedOut { return }
+
                     if zoomScale > 1.02 {
                         lastPanOffset = panOffset
                     } else if dismissDragOffsetY > 0 {
@@ -2037,6 +2076,7 @@ public struct CapturedPhotoPreviewView: View {
     private func exitTextSelectionMode(resetCache: Bool) {
         photoTextScanTask?.cancel()
         isScanningPhotoText = false
+        touchTracker.resetTextDragLocks()
         withAnimation(.easeOut(duration: 0.20)) {
             isTextSelectionMode = false
             textSelectionRange = nil
@@ -2117,6 +2157,17 @@ public struct CapturedPhotoPreviewView: View {
 private final class PhotoHeroTouchTracker {
     var isTouchDown: Bool = false
     var touchDownLocation: CGPoint? = nil
+    var isDraggingTextSelection: Bool = false
+    var activeParentDragStartLocation: CGPoint? = nil
+    var isCurrentParentDragLockedOut: Bool = false
+    var twoFingerBasePanOffset: CGSize? = nil
+
+    func resetTextDragLocks() {
+        isDraggingTextSelection = false
+        activeParentDragStartLocation = nil
+        isCurrentParentDragLockedOut = false
+        twoFingerBasePanOffset = nil
+    }
 }
 
 private final class StillPhotoLiftSessionCache: @unchecked Sendable {

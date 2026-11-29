@@ -689,24 +689,18 @@ public class PreviewContainerView: UIView {
         guard hibernating != isHibernating else { return }
         isHibernating = hibernating
         metalRenderer?.setHibernating(hibernating)
+        // NOTE: Never mutate `previewLayer?.connection?.isEnabled` on the main thread!
+        // Mutating AVCaptureConnection.isEnabled synchronously acquires AVCaptureSession's internal
+        // FigCapture lock, which can stall the main thread or leave preview disabled if `stopRunning()`
+        // is simultaneously executing on `camera.sessionQueue` during rapid background/foreground switches.
+        // Pausing MTKView + covering with CameraHibernationStandbyView + stopping frameProcessor is
+        // 100% main-thread safe and immune to black-screen resume races.
         if hibernating {
             if metalView?.isPaused == false {
                 metalView?.isPaused = true
                 CameraLogger.lifecycle("METAL_PAUSE", detail: "Camera hibernating", category: .capture)
             }
-            if let conn = previewLayer?.connection, conn.isEnabled {
-                conn.isEnabled = false
-            }
-            if let multiConn = multiCamOverlayLayer?.connection, multiConn.isEnabled {
-                multiConn.isEnabled = false
-            }
         } else {
-            if let conn = previewLayer?.connection, !conn.isEnabled {
-                conn.isEnabled = true
-            }
-            if let multiConn = multiCamOverlayLayer?.connection, !multiConn.isEnabled {
-                multiConn.isEnabled = true
-            }
             if metalView?.isPaused != !lastDesiredMetalRender {
                 metalView?.isPaused = !lastDesiredMetalRender
             }

@@ -9,6 +9,9 @@ public struct NativeCoreAnimationTextOverlayView: UIViewRepresentable {
     public let selectionRange: StillPhotoTextSelectionRange?
     public let zoomScale: CGFloat
     public let onSelectionChanged: (StillPhotoTextSelectionRange?) -> Void
+    public let onSelectionDragStateChanged: (Bool) -> Void
+    public let onTwoFingerPanChanged: (CGSize) -> Void
+    public let onTwoFingerPanEnded: () -> Void
     public let onTapEmptySpace: () -> Void
 
     public init(
@@ -16,18 +19,27 @@ public struct NativeCoreAnimationTextOverlayView: UIViewRepresentable {
         selectionRange: StillPhotoTextSelectionRange?,
         zoomScale: CGFloat,
         onSelectionChanged: @escaping (StillPhotoTextSelectionRange?) -> Void,
+        onSelectionDragStateChanged: @escaping (Bool) -> Void = { _ in },
+        onTwoFingerPanChanged: @escaping (CGSize) -> Void = { _ in },
+        onTwoFingerPanEnded: @escaping () -> Void = {},
         onTapEmptySpace: @escaping () -> Void
     ) {
         self.document = document
         self.selectionRange = selectionRange
         self.zoomScale = zoomScale
         self.onSelectionChanged = onSelectionChanged
+        self.onSelectionDragStateChanged = onSelectionDragStateChanged
+        self.onTwoFingerPanChanged = onTwoFingerPanChanged
+        self.onTwoFingerPanEnded = onTwoFingerPanEnded
         self.onTapEmptySpace = onTapEmptySpace
     }
 
     public func makeUIView(context: Context) -> NativeTextOverlayCanvasView {
         let view = NativeTextOverlayCanvasView()
         view.onSelectionChanged = onSelectionChanged
+        view.onSelectionDragStateChanged = onSelectionDragStateChanged
+        view.onTwoFingerPanChanged = onTwoFingerPanChanged
+        view.onTwoFingerPanEnded = onTwoFingerPanEnded
         view.onTapEmptySpace = onTapEmptySpace
         view.applyState(document: document, selectionRange: selectionRange, zoomScale: zoomScale, animateEntrance: true)
         return view
@@ -35,6 +47,9 @@ public struct NativeCoreAnimationTextOverlayView: UIViewRepresentable {
 
     public func updateUIView(_ uiView: NativeTextOverlayCanvasView, context: Context) {
         uiView.onSelectionChanged = onSelectionChanged
+        uiView.onSelectionDragStateChanged = onSelectionDragStateChanged
+        uiView.onTwoFingerPanChanged = onTwoFingerPanChanged
+        uiView.onTwoFingerPanEnded = onTwoFingerPanEnded
         uiView.onTapEmptySpace = onTapEmptySpace
         uiView.applyState(document: document, selectionRange: selectionRange, zoomScale: zoomScale, animateEntrance: false)
     }
@@ -43,6 +58,9 @@ public struct NativeCoreAnimationTextOverlayView: UIViewRepresentable {
 @MainActor
 public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDelegate {
     var onSelectionChanged: ((StillPhotoTextSelectionRange?) -> Void)?
+    var onSelectionDragStateChanged: ((Bool) -> Void)?
+    var onTwoFingerPanChanged: ((CGSize) -> Void)?
+    var onTwoFingerPanEnded: (() -> Void)?
     var onTapEmptySpace: (() -> Void)?
 
     private var document: StillPhotoTextDocument?
@@ -52,10 +70,39 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
     // Single-path batched GPU layers (0 SwiftUI body invalidations during 120Hz drag)
     private let detectedLinesLayer = CAShapeLayer()
     private let selectionFillLayer = CAShapeLayer()
+    private let selectionShimmerContainer = CALayer()
+    private let selectionShimmerMask = CAShapeLayer()
+    private let selectionShimmerGradient = CAGradientLayer()
+    private let wordStepPulseLayer = CAShapeLayer()
+    private let activeHandleGlowLayer = CAShapeLayer()
     private let startHandleLayer = CAShapeLayer()
     private let endHandleLayer = CAShapeLayer()
 
+    // Floating Smoked-Glass Optical Loupe Pill (GPU CALayer + CATextLayer — 120Hz smooth follow!)
+    private let loupeContainerLayer = CALayer()
+    private let loupeTextLayer = CATextLayer()
+    private var isLoupeVisible: Bool = false
+
     private let selectionFeedback = UISelectionFeedbackGenerator()
+    private let impactFeedback = UIImpactFeedbackGenerator(style: .light)
+
+    private lazy var singleFingerPanGesture: UIPanGestureRecognizer = {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.minimumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delegate = self
+        return pan
+    }()
+
+    private lazy var twoFingerPanGesture: UIPanGestureRecognizer = {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleTwoFingerPan(_:)))
+        pan.minimumNumberOfTouches = 2
+        pan.maximumNumberOfTouches = 2
+        pan.cancelsTouchesInView = false
+        pan.delegate = self
+        return pan
+    }()
 
     private enum DragMode {
         case none
@@ -63,10 +110,21 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         case draggingStartHandle(fixedEnd: Int)
         case draggingEndHandle(fixedStart: Int)
     }
+
+    private enum ActiveHandle {
+        case none
+        case start
+        case end
+    }
+
     private var dragMode: DragMode = .none
+    private var activeHandle: ActiveHandle = .none
     private var lastEmittedRange: StillPhotoTextSelectionRange?
+    private var lastPulsedWordIndex: Int = -1
     private var cachedStartHandleCenter: CGPoint = .zero
     private var cachedEndHandleCenter: CGPoint = .zero
+    private var cachedStartBarMid: CGPoint = .zero
+    private var cachedEndBarMid: CGPoint = .zero
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -81,30 +139,81 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         layer.addSublayer(detectedLinesLayer)
 
         let accentBlue = UIColor(red: 0.16, green: 0.56, blue: 1.0, alpha: 1.0)
-        selectionFillLayer.fillColor = accentBlue.withAlphaComponent(0.34).cgColor
-        selectionFillLayer.strokeColor = accentBlue.withAlphaComponent(0.75).cgColor
+        let brightCyan = UIColor(red: 0.45, green: 0.82, blue: 1.0, alpha: 1.0)
+
+        selectionFillLayer.fillColor = accentBlue.withAlphaComponent(0.35).cgColor
+        selectionFillLayer.strokeColor = accentBlue.withAlphaComponent(0.78).cgColor
         selectionFillLayer.lineWidth = 1.0
         selectionFillLayer.lineJoin = .round
         layer.addSublayer(selectionFillLayer)
 
+        // Liquid-blue diagonal glint sweep masked to exact selected text quads
+        selectionShimmerMask.fillColor = UIColor.white.cgColor
+        selectionShimmerContainer.mask = selectionShimmerMask
+        selectionShimmerGradient.colors = [
+            UIColor.clear.cgColor,
+            brightCyan.withAlphaComponent(0.42).cgColor,
+            UIColor.white.withAlphaComponent(0.60).cgColor,
+            brightCyan.withAlphaComponent(0.42).cgColor,
+            UIColor.clear.cgColor,
+        ]
+        selectionShimmerGradient.locations = [0.0, 0.34, 0.50, 0.66, 1.0]
+        selectionShimmerGradient.startPoint = CGPoint(x: 0.0, y: 0.25)
+        selectionShimmerGradient.endPoint = CGPoint(x: 1.0, y: 0.75)
+        selectionShimmerGradient.opacity = 0.0
+        selectionShimmerContainer.addSublayer(selectionShimmerGradient)
+        layer.addSublayer(selectionShimmerContainer)
+
+        // Per-word magnetic snap bloom layer
+        wordStepPulseLayer.fillColor = brightCyan.withAlphaComponent(0.55).cgColor
+        wordStepPulseLayer.strokeColor = UIColor.white.withAlphaComponent(0.85).cgColor
+        wordStepPulseLayer.lineWidth = 1.2
+        wordStepPulseLayer.opacity = 0.0
+        layer.addSublayer(wordStepPulseLayer)
+
+        // Active grabbed handle luminous sky-blue halo
+        activeHandleGlowLayer.fillColor = accentBlue.withAlphaComponent(0.28).cgColor
+        activeHandleGlowLayer.strokeColor = brightCyan.withAlphaComponent(0.88).cgColor
+        activeHandleGlowLayer.lineWidth = 1.5
+        activeHandleGlowLayer.shadowColor = accentBlue.cgColor
+        activeHandleGlowLayer.shadowOpacity = 0.75
+        activeHandleGlowLayer.shadowRadius = 7.0
+        activeHandleGlowLayer.shadowOffset = .zero
+        activeHandleGlowLayer.isHidden = true
+        layer.addSublayer(activeHandleGlowLayer)
+
         for handle in [startHandleLayer, endHandleLayer] {
             handle.fillColor = accentBlue.cgColor
-            handle.strokeColor = UIColor.white.withAlphaComponent(0.95).cgColor
+            handle.strokeColor = UIColor.white.withAlphaComponent(0.96).cgColor
             handle.lineWidth = 1.4
             handle.shadowColor = UIColor.black.cgColor
-            handle.shadowOpacity = 0.40
-            handle.shadowRadius = 2.5
+            handle.shadowOpacity = 0.44
+            handle.shadowRadius = 2.6
             handle.shadowOffset = CGSize(width: 0, height: 1)
             handle.isHidden = true
             layer.addSublayer(handle)
         }
 
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-        pan.maximumNumberOfTouches = 1
-        pan.minimumNumberOfTouches = 1
-        pan.cancelsTouchesInView = true
-        pan.delegate = self
-        addGestureRecognizer(pan)
+        // Smoked-Glass Floating Word Loupe Pill (GPU-accelerated)
+        loupeContainerLayer.backgroundColor = UIColor(white: 0.07, alpha: 0.92).cgColor
+        loupeContainerLayer.borderColor = brightCyan.withAlphaComponent(0.68).cgColor
+        loupeContainerLayer.borderWidth = 1.0
+        loupeContainerLayer.shadowColor = UIColor.black.cgColor
+        loupeContainerLayer.shadowOpacity = 0.55
+        loupeContainerLayer.shadowRadius = 8.0
+        loupeContainerLayer.shadowOffset = CGSize(width: 0, height: 3)
+        loupeContainerLayer.opacity = 0.0
+        loupeContainerLayer.isHidden = true
+
+        loupeTextLayer.alignmentMode = .center
+        loupeTextLayer.truncationMode = .end
+        loupeTextLayer.foregroundColor = UIColor.white.cgColor
+        loupeTextLayer.contentsScale = currentDisplayScale
+        loupeContainerLayer.addSublayer(loupeTextLayer)
+        layer.addSublayer(loupeContainerLayer)
+
+        addGestureRecognizer(singleFingerPanGesture)
+        addGestureRecognizer(twoFingerPanGesture)
 
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
         doubleTap.numberOfTapsRequired = 2
@@ -126,6 +235,16 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         CATransaction.setDisableActions(true)
         detectedLinesLayer.frame = bounds
         selectionFillLayer.frame = bounds
+        selectionShimmerContainer.frame = bounds
+        selectionShimmerMask.frame = bounds
+        selectionShimmerGradient.frame = CGRect(
+            x: -bounds.width * 0.4,
+            y: 0,
+            width: bounds.width * 1.8,
+            height: bounds.height
+        )
+        wordStepPulseLayer.frame = bounds
+        activeHandleGlowLayer.frame = bounds
         startHandleLayer.frame = bounds
         endHandleLayer.frame = bounds
         CATransaction.commit()
@@ -145,7 +264,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         self.document = document
         self.currentZoomScale = max(1.0, zoomScale)
 
-        // Avoid fighting an active user finger drag with stale SwiftUI state bounce-back
+        // Never fight an active finger drag with stale SwiftUI state bounce-back
         if case .none = dragMode {
             self.selectionRange = selectionRange
             self.lastEmittedRange = selectionRange
@@ -169,7 +288,71 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         }
     }
 
-    // MARK: - Path Construction (Zero Allocations Beyond 2 CGPaths)
+    // MARK: - Instant Touch-Down Ownership (0ms Separation Between Text Cursor Drag & Photo Pan!)
+
+    /// Screen-consistent local-coordinate handle hit radius (~40 screen pt regardless of 1x..8x zoom).
+    private var localHandleHitRadius: CGFloat {
+        max(12.0, 42.0 / max(1.0, currentZoomScale))
+    }
+
+    private func hitTestHandleOrText(at localPoint: CGPoint) -> Bool {
+        guard let doc = document, !doc.allWords.isEmpty else { return false }
+
+        // 1. Generous hit test around both teardrop handles AND vertical caret bars
+        if selectionRange != nil {
+            let r = localHandleHitRadius
+            let dStartKnob = hypot(localPoint.x - cachedStartHandleCenter.x, localPoint.y - cachedStartHandleCenter.y)
+            let dStartBar = hypot(localPoint.x - cachedStartBarMid.x, localPoint.y - cachedStartBarMid.y)
+            let dEndKnob = hypot(localPoint.x - cachedEndHandleCenter.x, localPoint.y - cachedEndHandleCenter.y)
+            let dEndBar = hypot(localPoint.x - cachedEndBarMid.x, localPoint.y - cachedEndBarMid.y)
+            if min(min(dStartKnob, dStartBar), min(dEndKnob, dEndBar)) <= r {
+                return true
+            }
+        }
+
+        // 2. Direct touch on any detected word (tighter when zoomed in so empty margin pans effortlessly!)
+        let norm = toNormalizedPoint(localPoint)
+        let wordTol: CGFloat = (currentZoomScale > 1.05) ? 0.036 : 0.075
+        if doc.wordIndex(nearestTo: norm, maxDistance: wordTol) != nil {
+            return true
+        }
+
+        // 3. At 1x zoom (unzoomed), lock single-finger drags to text selection so the modal never slides away
+        return currentZoomScale <= 1.02
+    }
+
+    public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        let totalTouches = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled }.count ?? touches.count
+        if totalTouches >= 2 {
+            // 2-finger pinch/pan immediately yields text-drag lock to photo zoom/pan
+            onSelectionDragStateChanged?(false)
+            return
+        }
+        guard let touch = touches.first else { return }
+        let loc = touch.location(in: self)
+        let ownsTouch = hitTestHandleOrText(at: loc)
+        onSelectionDragStateChanged?(ownsTouch)
+    }
+
+    public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        if case .none = dragMode {
+            let remaining = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled }.count ?? 0
+            if remaining == 0 {
+                onSelectionDragStateChanged?(false)
+            }
+        }
+    }
+
+    public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        if case .none = dragMode {
+            onSelectionDragStateChanged?(false)
+        }
+    }
+
+    // MARK: - Path Construction (Zero Allocations Beyond Batched CGPaths)
 
     private func rebuildAllPaths() {
         rebuildDetectedLinesPath()
@@ -181,14 +364,14 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
             detectedLinesLayer.path = nil
             return
         }
-        let comp = max(1.0, sqrt(currentZoomScale))
+        let invScale = 1.0 / max(1.0, currentZoomScale)
         let path = CGMutablePath()
         for line in doc.lines {
-            appendQuad(line.quad, to: path, inflatePx: 1.5 / comp)
+            appendQuad(line.quad, to: path, inflatePx: 1.6 * invScale)
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        detectedLinesLayer.lineWidth = 0.85 / comp
+        detectedLinesLayer.lineWidth = 0.9 * invScale
         detectedLinesLayer.path = path
         CATransaction.commit()
     }
@@ -202,15 +385,17 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             selectionFillLayer.path = nil
+            selectionShimmerMask.path = nil
             startHandleLayer.isHidden = true
             endHandleLayer.isHidden = true
+            activeHandleGlowLayer.isHidden = true
             CATransaction.commit()
             return
         }
 
         let lo = max(0, min(range.startWordIndex, doc.allWords.count - 1))
         let hi = max(lo, min(range.endWordIndex, doc.allWords.count - 1))
-        let comp = max(1.0, sqrt(currentZoomScale))
+        let invScale = 1.0 / max(1.0, currentZoomScale)
 
         // Group selected words by line so each continuous line segment gets one clean seamless highlight ribbon
         let selPath = CGMutablePath()
@@ -228,10 +413,9 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
                 bottomRight: last.quad.bottomRight,
                 bottomLeft: first.quad.bottomLeft
             )
-            appendQuad(mergedQuad, to: selPath, inflatePx: 2.0 / comp)
+            appendQuad(mergedQuad, to: selPath, inflatePx: 2.2 * invScale)
         }
 
-        // Start & End Caret + Teardrop Lollipop Handles
         let firstWord = doc.allWords[lo]
         let lastWord = doc.allWords[hi]
 
@@ -240,27 +424,65 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         let endTop = toViewPoint(lastWord.quad.topRight)
         let endBot = toViewPoint(lastWord.quad.bottomRight)
 
-        let knobR = 5.4 / comp
-        let barW = 2.0 / comp
+        let baseKnobR = 6.0 * invScale
+        let baseBarW = 2.2 * invScale
+        let startKnobR = (activeHandle == .start) ? baseKnobR * 1.36 : baseKnobR
+        let endKnobR = (activeHandle == .end) ? baseKnobR * 1.36 : baseKnobR
 
-        let startPath = makeHandlePath(top: startTop, bottom: startBot, knobAtTop: true, radius: knobR, barWidth: barW)
-        let endPath = makeHandlePath(top: endTop, bottom: endBot, knobAtTop: false, radius: knobR, barWidth: barW)
+        let startBuilt = makeHandlePath(top: startTop, bottom: startBot, knobAtTop: true, radius: startKnobR, barWidth: baseBarW)
+        let endBuilt = makeHandlePath(top: endTop, bottom: endBot, knobAtTop: false, radius: endKnobR, barWidth: baseBarW)
 
-        cachedStartHandleCenter = CGPoint(x: startTop.x, y: startTop.y - knobR)
-        cachedEndHandleCenter = CGPoint(x: endBot.x, y: endBot.y + knobR)
+        cachedStartHandleCenter = startBuilt.knobCenter
+        cachedEndHandleCenter = endBuilt.knobCenter
+        cachedStartBarMid = CGPoint(x: (startTop.x + startBot.x) * 0.5, y: (startTop.y + startBot.y) * 0.5)
+        cachedEndBarMid = CGPoint(x: (endTop.x + endBot.x) * 0.5, y: (endTop.y + endBot.y) * 0.5)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        selectionFillLayer.lineWidth = 1.0 / comp
+        selectionFillLayer.lineWidth = 1.05 * invScale
         selectionFillLayer.path = selPath
+        selectionShimmerMask.path = selPath
 
         startHandleLayer.isHidden = false
-        startHandleLayer.lineWidth = 1.35 / comp
-        startHandleLayer.path = startPath
+        startHandleLayer.lineWidth = (activeHandle == .start ? 1.85 : 1.35) * invScale
+        startHandleLayer.path = startBuilt.path
 
         endHandleLayer.isHidden = false
-        endHandleLayer.lineWidth = 1.35 / comp
-        endHandleLayer.path = endPath
+        endHandleLayer.lineWidth = (activeHandle == .end ? 1.85 : 1.35) * invScale
+        endHandleLayer.path = endBuilt.path
+
+        // Luminous halo ring around whichever handle is currently grabbed
+        switch activeHandle {
+        case .start:
+            let haloR = startKnobR * 2.15
+            activeHandleGlowLayer.isHidden = false
+            activeHandleGlowLayer.lineWidth = 1.4 * invScale
+            activeHandleGlowLayer.path = CGPath(
+                ellipseIn: CGRect(
+                    x: cachedStartHandleCenter.x - haloR,
+                    y: cachedStartHandleCenter.y - haloR,
+                    width: haloR * 2.0,
+                    height: haloR * 2.0
+                ),
+                transform: nil
+            )
+        case .end:
+            let haloR = endKnobR * 2.15
+            activeHandleGlowLayer.isHidden = false
+            activeHandleGlowLayer.lineWidth = 1.4 * invScale
+            activeHandleGlowLayer.path = CGPath(
+                ellipseIn: CGRect(
+                    x: cachedEndHandleCenter.x - haloR,
+                    y: cachedEndHandleCenter.y - haloR,
+                    width: haloR * 2.0,
+                    height: haloR * 2.0
+                ),
+                transform: nil
+            )
+        case .none:
+            activeHandleGlowLayer.isHidden = true
+            activeHandleGlowLayer.path = nil
+        }
         CATransaction.commit()
     }
 
@@ -270,14 +492,13 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         knobAtTop: Bool,
         radius: CGFloat,
         barWidth: CGFloat
-    ) -> CGPath {
+    ) -> (path: CGPath, knobCenter: CGPoint) {
         let p = CGMutablePath()
         let dx = bottom.x - top.x
         let dy = bottom.y - top.y
-        let len = max(8.0, hypot(dx, dy))
+        let len = max(6.0, hypot(dx, dy))
         let ux = dx / len
         let uy = dy / len
-        // Perpendicular unit vector
         let px = -uy * (barWidth * 0.5)
         let py = ux * (barWidth * 0.5)
 
@@ -299,7 +520,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
             width: radius * 2.0,
             height: radius * 2.0
         ))
-        return p
+        return (p, knobCenter)
     }
 
     private func appendQuad(_ quad: StillPhotoTextQuad, to path: CGMutablePath, inflatePx: CGFloat) {
@@ -323,7 +544,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         let p2 = expand(br)
         let p3 = expand(bl)
 
-        let cornerR = min(4.0, hypot(p3.x - p0.x, p3.y - p0.y) * 0.22)
+        let cornerR = min(4.0 / max(1.0, currentZoomScale), hypot(p3.x - p0.x, p3.y - p0.y) * 0.22)
         let pts = [p0, p1, p2, p3]
         let mid03 = CGPoint(x: (p3.x + p0.x) * 0.5, y: (p3.y + p0.y) * 0.5)
         path.move(to: mid03)
@@ -333,6 +554,150 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
             path.addArc(tangent1End: curr, tangent2End: next, radius: cornerR)
         }
         path.closeSubpath()
+    }
+
+    // MARK: - 120 FPS CoreAnimation Cursor Effects (Word Ripple, Shimmer Sweep, Floating Loupe)
+
+    private func triggerWordStepPulse(forWordIndex wordIdx: Int) {
+        guard let doc = document, wordIdx >= 0, wordIdx < doc.allWords.count else { return }
+        guard wordIdx != lastPulsedWordIndex else { return }
+        lastPulsedWordIndex = wordIdx
+
+        let invScale = 1.0 / max(1.0, currentZoomScale)
+        let path = CGMutablePath()
+        appendQuad(doc.allWords[wordIdx].quad, to: path, inflatePx: 3.4 * invScale)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        wordStepPulseLayer.lineWidth = 1.3 * invScale
+        wordStepPulseLayer.path = path
+        CATransaction.commit()
+
+        wordStepPulseLayer.removeAnimation(forKey: "wordSnapBloom")
+        let opacityAnim = CABasicAnimation(keyPath: "opacity")
+        opacityAnim.fromValue = 0.72
+        opacityAnim.toValue = 0.0
+        opacityAnim.duration = 0.26
+        opacityAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        wordStepPulseLayer.add(opacityAnim, forKey: "wordSnapBloom")
+    }
+
+    private func triggerSelectionShimmerSweep() {
+        guard selectionRange != nil, bounds.width > 1 else { return }
+        selectionShimmerGradient.removeAnimation(forKey: "selectionShimmerSweep")
+
+        let slide = CABasicAnimation(keyPath: "position.x")
+        slide.fromValue = -bounds.width * 0.35
+        slide.toValue = bounds.width * 1.35
+
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0.0, 0.92, 0.92, 0.0]
+        fade.keyTimes = [0.0, 0.18, 0.72, 1.0]
+
+        let group = CAAnimationGroup()
+        group.animations = [slide, fade]
+        group.duration = 0.48
+        group.timingFunction = CAMediaTimingFunction(name: .easeInOut)
+        selectionShimmerGradient.add(group, forKey: "selectionShimmerSweep")
+    }
+
+    private func triggerHandleGrabHaloPulse() {
+        activeHandleGlowLayer.removeAnimation(forKey: "handleHaloBreathe")
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.45
+        pulse.toValue = 0.98
+        pulse.duration = 0.55
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInOut)
+        activeHandleGlowLayer.add(pulse, forKey: "handleHaloBreathe")
+    }
+
+    private func updateFloatingLoupe(wordIndex: Int, anchorPoint: CGPoint, isStartCursor: Bool) {
+        guard let doc = document, wordIndex >= 0, wordIndex < doc.allWords.count, bounds.width > 1, bounds.height > 1 else {
+            return
+        }
+        let invScale = 1.0 / max(1.0, currentZoomScale)
+        let wordText = doc.allWords[wordIndex].text
+        let badgeString = isStartCursor ? "◀ \(wordText)" : "\(wordText) ▶"
+
+        let fontSize: CGFloat = 13.0 * invScale
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let textSize = (badgeString as NSString).size(withAttributes: [.font: font])
+
+        let padX = 11.0 * invScale
+        let padY = 6.0 * invScale
+        let pillW = min(bounds.width * 0.78, max(54.0 * invScale, textSize.width + padX * 2.0))
+        let pillH = textSize.height + padY * 2.0
+        let liftY = 42.0 * invScale
+
+        let margin = 8.0 * invScale
+        let clampedX = min(max(anchorPoint.x, pillW * 0.5 + margin), bounds.width - pillW * 0.5 - margin)
+        let preferredY = anchorPoint.y - liftY - pillH * 0.5
+        let finalY: CGFloat
+        if preferredY - pillH * 0.5 < margin {
+            // Flip neatly below caret if touching the very top edge of the photo
+            finalY = min(bounds.height - pillH * 0.5 - margin, anchorPoint.y + liftY + pillH * 0.5)
+        } else {
+            finalY = preferredY
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        loupeContainerLayer.bounds = CGRect(x: 0, y: 0, width: pillW, height: pillH)
+        loupeContainerLayer.position = CGPoint(x: clampedX, y: finalY)
+        loupeContainerLayer.cornerRadius = pillH * 0.5
+        loupeContainerLayer.borderWidth = 1.05 * invScale
+        loupeContainerLayer.shadowRadius = 7.0 * invScale
+        loupeContainerLayer.shadowOffset = CGSize(width: 0, height: 2.5 * invScale)
+
+        loupeTextLayer.font = font
+        loupeTextLayer.fontSize = fontSize
+        loupeTextLayer.string = badgeString
+        loupeTextLayer.contentsScale = min(currentDisplayScale * currentZoomScale, 8.0)
+        loupeTextLayer.frame = CGRect(
+            x: padX * 0.5,
+            y: (pillH - textSize.height) * 0.5,
+            width: pillW - padX,
+            height: textSize.height + 2.0 * invScale
+        )
+        CATransaction.commit()
+
+        if !isLoupeVisible {
+            isLoupeVisible = true
+            loupeContainerLayer.isHidden = false
+            loupeContainerLayer.opacity = 1.0
+            let scaleIn = CABasicAnimation(keyPath: "transform.scale")
+            scaleIn.fromValue = 0.80
+            scaleIn.toValue = 1.0
+            let fadeIn = CABasicAnimation(keyPath: "opacity")
+            fadeIn.fromValue = 0.0
+            fadeIn.toValue = 1.0
+            let grp = CAAnimationGroup()
+            grp.animations = [scaleIn, fadeIn]
+            grp.duration = 0.14
+            grp.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            loupeContainerLayer.add(grp, forKey: "loupeShow")
+        }
+    }
+
+    private func hideFloatingLoupe() {
+        guard isLoupeVisible else { return }
+        isLoupeVisible = false
+        loupeContainerLayer.removeAnimation(forKey: "loupeShow")
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        loupeContainerLayer.opacity = 0.0
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, !self.isLoupeVisible else { return }
+            self.loupeContainerLayer.isHidden = true
+        }
+        CATransaction.commit()
+    }
+
+    private var currentDisplayScale: CGFloat {
+        let s = window?.windowScene?.screen.scale ?? traitCollection.displayScale
+        return s > 0 ? s : 2.0
     }
 
     private func toViewPoint(_ norm: CGPoint) -> CGPoint {
@@ -347,30 +712,50 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         )
     }
 
-    // MARK: - Native UIKit Gestures (Zero Lag 120Hz Selection)
+    // MARK: - Native UIKit Gestures (Zero-Conflict 1-Finger Cursor vs 2-Finger/Margin Photo Pan)
 
     public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-        guard let doc = document, !doc.allWords.isEmpty else { return false }
-        let loc = pan.location(in: self)
-        let handleHitRadius = max(26.0, 34.0 / max(1.0, sqrt(currentZoomScale)))
-        if selectionRange != nil {
-            let dStart = hypot(loc.x - cachedStartHandleCenter.x, loc.y - cachedStartHandleCenter.y)
-            let dEnd = hypot(loc.x - cachedEndHandleCenter.x, loc.y - cachedEndHandleCenter.y)
-            if dStart <= handleHitRadius || dEnd <= handleHitRadius {
-                return true
-            }
+        if gestureRecognizer === twoFingerPanGesture {
+            return currentZoomScale > 1.02
         }
-        let norm = toNormalizedPoint(loc)
-        return doc.wordIndex(nearestTo: norm, maxDistance: 0.075) != nil
+        guard gestureRecognizer === singleFingerPanGesture else { return true }
+        let loc = singleFingerPanGesture.location(in: self)
+        let shouldOwn = hitTestHandleOrText(at: loc)
+        if !shouldOwn {
+            onSelectionDragStateChanged?(false)
+        }
+        return shouldOwn
     }
 
     public func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        // Allow two-finger pinch to pass through while single-finger pan stays dedicated to text selection
+        if gestureRecognizer === twoFingerPanGesture {
+            return otherGestureRecognizer is UIPinchGestureRecognizer
+        }
+        // Single-finger text cursor pan MUST NEVER run simultaneously with any pan/drag recognizer!
+        if gestureRecognizer === singleFingerPanGesture {
+            return false
+        }
         return otherGestureRecognizer is UIPinchGestureRecognizer
+    }
+
+    @objc private func handleTwoFingerPan(_ gesture: UIPanGestureRecognizer) {
+        guard currentZoomScale > 1.02 else { return }
+        switch gesture.state {
+        case .began, .changed:
+            let localDelta = gesture.translation(in: self)
+            let screenDelta = CGSize(
+                width: localDelta.x * currentZoomScale,
+                height: localDelta.y * currentZoomScale
+            )
+            onTwoFingerPanChanged?(screenDelta)
+        case .ended, .cancelled, .failed:
+            onTwoFingerPanEnded?()
+        default:
+            break
+        }
     }
 
     @objc private func handleSingleTap(_ gesture: UITapGestureRecognizer) {
@@ -381,7 +766,6 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         if let wordIdx = doc.wordIndex(nearestTo: norm, maxDistance: 0.032) {
             let nextRange: StillPhotoTextSelectionRange
             if let cur = selectionRange, cur.closedRange.contains(wordIdx), cur.wordCount == 1 {
-                // Tapping an already single-selected word expands to the entire line
                 nextRange = doc.lineSelectionRange(containingWordIndex: wordIdx)
                     ?? StillPhotoTextSelectionRange(startWordIndex: wordIdx, endWordIndex: wordIdx)
             } else {
@@ -389,13 +773,17 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
             }
             selectionRange = nextRange
             lastEmittedRange = nextRange
+            activeHandle = .none
             rebuildSelectionPath()
+            triggerWordStepPulse(forWordIndex: wordIdx)
+            triggerSelectionShimmerSweep()
             selectionFeedback.selectionChanged()
             onSelectionChanged?(nextRange)
         } else {
             if selectionRange != nil {
                 selectionRange = nil
                 lastEmittedRange = nil
+                activeHandle = .none
                 rebuildSelectionPath()
                 onSelectionChanged?(nil)
             } else {
@@ -413,8 +801,10 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         }
         selectionRange = blockRange
         lastEmittedRange = blockRange
+        activeHandle = .none
         rebuildSelectionPath()
-        selectionFeedback.selectionChanged()
+        triggerSelectionShimmerSweep()
+        impactFeedback.impactOccurred()
         onSelectionChanged?(blockRange)
     }
 
@@ -422,62 +812,110 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         guard let doc = document, !doc.allWords.isEmpty else { return }
         let loc = gesture.location(in: self)
         let norm = toNormalizedPoint(loc)
-        let handleHitRadius = max(24.0, 32.0 / max(1.0, sqrt(currentZoomScale)))
+        let handleHitRadius = localHandleHitRadius
 
         switch gesture.state {
         case .began:
+            onSelectionDragStateChanged?(true)
             selectionFeedback.prepare()
+            impactFeedback.prepare()
+            lastPulsedWordIndex = -1
+
             if let current = selectionRange {
-                let dStart = hypot(loc.x - cachedStartHandleCenter.x, loc.y - cachedStartHandleCenter.y)
-                let dEnd = hypot(loc.x - cachedEndHandleCenter.x, loc.y - cachedEndHandleCenter.y)
+                let dStart = min(
+                    hypot(loc.x - cachedStartHandleCenter.x, loc.y - cachedStartHandleCenter.y),
+                    hypot(loc.x - cachedStartBarMid.x, loc.y - cachedStartBarMid.y)
+                )
+                let dEnd = min(
+                    hypot(loc.x - cachedEndHandleCenter.x, loc.y - cachedEndHandleCenter.y),
+                    hypot(loc.x - cachedEndBarMid.x, loc.y - cachedEndBarMid.y)
+                )
                 if dStart <= handleHitRadius && dStart <= dEnd {
                     dragMode = .draggingStartHandle(fixedEnd: current.endWordIndex)
+                    activeHandle = .start
+                    impactFeedback.impactOccurred()
+                    rebuildSelectionPath()
+                    triggerHandleGrabHaloPulse()
+                    updateFloatingLoupe(wordIndex: current.startWordIndex, anchorPoint: loc, isStartCursor: true)
                     return
                 } else if dEnd <= handleHitRadius {
                     dragMode = .draggingEndHandle(fixedStart: current.startWordIndex)
+                    activeHandle = .end
+                    impactFeedback.impactOccurred()
+                    rebuildSelectionPath()
+                    triggerHandleGrabHaloPulse()
+                    updateFloatingLoupe(wordIndex: current.endWordIndex, anchorPoint: loc, isStartCursor: false)
                     return
                 }
             }
 
-            if let anchorIdx = doc.wordIndex(nearestTo: norm, maxDistance: 0.075) {
+            if let anchorIdx = doc.wordIndex(nearestTo: norm, maxDistance: 0.085) {
                 dragMode = .sweepingFromAnchor(anchorIdx)
+                activeHandle = .end
+                impactFeedback.impactOccurred()
                 let nextRange = StillPhotoTextSelectionRange(startWordIndex: anchorIdx, endWordIndex: anchorIdx)
-                updateDragSelection(nextRange)
+                updateDragSelection(nextRange, activeWordIndex: anchorIdx, anchorPoint: loc, isStartCursor: false)
+                triggerHandleGrabHaloPulse()
             } else {
                 dragMode = .none
+                activeHandle = .none
             }
 
         case .changed:
-            guard let targetIdx = doc.wordIndex(nearestTo: norm, maxDistance: 0.22) else { return }
+            guard let targetIdx = doc.wordIndex(nearestTo: norm, maxDistance: 0.25) else { return }
             let nextRange: StillPhotoTextSelectionRange
+            let isStart: Bool
             switch dragMode {
             case .none:
                 return
             case .sweepingFromAnchor(let anchor):
                 nextRange = StillPhotoTextSelectionRange(startWordIndex: anchor, endWordIndex: targetIdx)
+                isStart = targetIdx < anchor
+                activeHandle = isStart ? .start : .end
             case .draggingStartHandle(let fixedEnd):
                 nextRange = StillPhotoTextSelectionRange(startWordIndex: targetIdx, endWordIndex: fixedEnd)
+                isStart = targetIdx <= fixedEnd
+                activeHandle = isStart ? .start : .end
             case .draggingEndHandle(let fixedStart):
                 nextRange = StillPhotoTextSelectionRange(startWordIndex: fixedStart, endWordIndex: targetIdx)
+                isStart = targetIdx < fixedStart
+                activeHandle = isStart ? .start : .end
             }
-            updateDragSelection(nextRange)
+            updateDragSelection(nextRange, activeWordIndex: targetIdx, anchorPoint: loc, isStartCursor: isStart)
 
         case .ended, .cancelled, .failed:
+            let hadActiveDrag: Bool
+            if case .none = dragMode { hadActiveDrag = false } else { hadActiveDrag = true }
             dragMode = .none
+            activeHandle = .none
+            activeHandleGlowLayer.removeAnimation(forKey: "handleHaloBreathe")
+            hideFloatingLoupe()
+            rebuildSelectionPath()
+            if hadActiveDrag && selectionRange != nil {
+                triggerSelectionShimmerSweep()
+            }
             if selectionRange != lastEmittedRange {
                 lastEmittedRange = selectionRange
                 onSelectionChanged?(selectionRange)
             }
+            onSelectionDragStateChanged?(false)
 
         default:
             break
         }
     }
 
-    private func updateDragSelection(_ nextRange: StillPhotoTextSelectionRange) {
+    private func updateDragSelection(
+        _ nextRange: StillPhotoTextSelectionRange,
+        activeWordIndex: Int,
+        anchorPoint: CGPoint,
+        isStartCursor: Bool
+    ) {
+        updateFloatingLoupe(wordIndex: activeWordIndex, anchorPoint: anchorPoint, isStartCursor: isStartCursor)
         guard nextRange != selectionRange else { return }
         selectionRange = nextRange
         rebuildSelectionPath()
+        triggerWordStepPulse(forWordIndex: activeWordIndex)
         selectionFeedback.selectionChanged()
         lastEmittedRange = nextRange
         onSelectionChanged?(nextRange)
