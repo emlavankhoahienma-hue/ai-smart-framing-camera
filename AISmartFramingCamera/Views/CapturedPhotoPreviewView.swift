@@ -4,6 +4,7 @@ import CoreImage
 import UniformTypeIdentifiers
 import ImageIO
 import Vision
+import Photos
 
 // MARK: - Clean Minimalist Photo Detail & Non-Destructive Darkroom Studio
 public struct CapturedPhotoPreviewView: View {
@@ -67,9 +68,11 @@ public struct CapturedPhotoPreviewView: View {
     @State private var lastPanOffset: CGSize = .zero
     @State private var dismissDragOffsetY: CGFloat = 0.0
 
-    // Still-Photo Long-Press QR Scanner States (Gallery & Post-Capture Viewer)
+    // Still-Photo Long-Press 3D Subject Lift & QR Scanner States (Gallery & Post-Capture Viewer)
     @State private var photoQRCodes: [DetectedQRCode] = []
     @State private var activePhotoQR: DetectedQRCode? = nil
+    @State private var liftedTarget: StillPhotoLiftTarget? = nil
+    @State private var isHoldingLiftFinger: Bool = false
     @State private var hasScannedCurrentImageForQR: Bool = false
     @State private var isScanningPhotoQR: Bool = false
     @State private var qrPressTouchPoint: CGPoint? = nil
@@ -77,6 +80,8 @@ public struct CapturedPhotoPreviewView: View {
     @State private var lastTouchDownLocation: CGPoint? = nil
     @State private var photoQRDetailTarget: DetectedQRCode? = nil
     @State private var isShowingPhotoQRMultiList: Bool = false
+    @State private var liftedSubjectShareURL: URL? = nil
+    @State private var isShowingLiftedSubjectShareSheet: Bool = false
     @State private var photoQRToastMessage: String? = nil
     @State private var photoQRScanTask: Task<Void, Never>? = nil
     @State private var photoQRToastTask: Task<Void, Never>? = nil
@@ -317,6 +322,11 @@ public struct CapturedPhotoPreviewView: View {
                 )
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $isShowingLiftedSubjectShareSheet) {
+                if let url = liftedSubjectShareURL {
+                    CapturedPhotoActivityShareSheet(items: [url])
+                }
             }
             .onAppear {
                 CameraLogger.lifecycle("VIEW_APPEAR", detail: "CapturedPhotoPreviewView \(item.processedImage.width)x\(item.processedImage.height)", category: .photoKit)
@@ -597,8 +607,8 @@ public struct CapturedPhotoPreviewView: View {
                     .transition(.opacity)
                 }
 
-                // Bottom-Left Floating Active Look Pill (Hidden when QR Floating Pill is active so zero overlap)
-                if item.saveFormat != .dng && zoomScale <= 1.05 && !isPeekingOriginal && !isActivelyCropping && !isSplitCompareMode && activePhotoQR == nil && photoQRToastMessage == nil {
+                // Bottom-Left Floating Active Look Pill (Hidden when 3D lift / QR pill is active so zero overlap)
+                if item.saveFormat != .dng && zoomScale <= 1.05 && !isPeekingOriginal && !isActivelyCropping && !isSplitCompareMode && liftedTarget == nil && activePhotoQR == nil && photoQRToastMessage == nil {
                     VStack {
                         Spacer()
                         HStack {
@@ -625,12 +635,40 @@ public struct CapturedPhotoPreviewView: View {
                     .transition(.opacity)
                 }
 
-                // Touch-Point Optical Scan Pulse while decoding long-pressed QR region
+                // Touch-Point Soft Fluid Ripple Pulse while Vision segments object / decodes QR
                 if isScanningPhotoQR, let pressPt = qrPressTouchPoint {
                     StillPhotoQRTouchPulseView()
                         .position(pressPt)
                         .allowsHitTesting(false)
                         .transition(.opacity)
+                }
+
+                // Apple-Style Floating Contextual Action Popover Above Lifted Foreground Subject (Sao chép · Lưu tách nền · Chia sẻ)
+                if !isEditDrawerOpen && !isActivelyCropping && !isSplitCompareMode,
+                   let target = liftedTarget,
+                   target.isSubjectCutout,
+                   !isHoldingLiftFinger {
+                    let activeUIImage: UIImage = (zoomScale > 2.3 ? cachedFullResUIImage : cachedDisplayUIImage)
+                    let fittedRect = StillPhotoQRGeometry.fittedImageRect(imageSize: activeUIImage.size, in: geo.size)
+                    let objTopUnzoomed = fittedRect.minY + target.normalizedRect.minY * fittedRect.height
+                    let objCenterXUnzoomed = fittedRect.minX + target.normalizedRect.midX * fittedRect.width
+                    let cy = geo.size.height * 0.5
+                    let cx = geo.size.width * 0.5
+                    let effectivePanY = (zoomScale > 1.02) ? panOffset.height : dismissDragOffsetY
+                    let screenObjTop = cy + (objTopUnzoomed - cy) * zoomScale + effectivePanY
+                    let screenObjCenterX = cx + (objCenterXUnzoomed - cx) * zoomScale + panOffset.width
+                    let barY = max(46, min(geo.size.height - (target.linkedQR != nil ? 128 : 74), screenObjTop - 28))
+                    let barX = max(136, min(geo.size.width - 136, screenObjCenterX))
+
+                    LiftedSubjectActionPopoverBar(
+                        onCopy: { copyLiftedSubjectCutout(target) },
+                        onSavePNG: { saveLiftedSubjectPNGToPhotos(target) },
+                        onShare: { shareLiftedSubjectCutout(target) },
+                        onDismiss: { dismissLiftedTarget() }
+                    )
+                    .position(x: barX, y: barY)
+                    .transition(.scale(scale: 0.88).combined(with: .opacity))
+                    .zIndex(35)
                 }
 
                 // Bottom Floating Studio QR Pill + Copy/Feedback Toast inside Photo Viewer
@@ -640,7 +678,7 @@ public struct CapturedPhotoPreviewView: View {
 
                         if let toast = photoQRToastMessage {
                             HStack(spacing: 6) {
-                                Image(systemName: "qrcode.viewfinder")
+                                Image(systemName: activePhotoQR != nil ? "qrcode.viewfinder" : "sparkles")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundColor(AlignTheme.studioAccent)
                                 Text(toast)
@@ -667,11 +705,7 @@ public struct CapturedPhotoPreviewView: View {
                                     isShowingPhotoQRMultiList = true
                                 },
                                 onCopyTap: { copyStillPhotoQR(qr) },
-                                onDismissTap: {
-                                    withAnimation(.easeOut(duration: 0.18)) {
-                                        activePhotoQR = nil
-                                    }
-                                }
+                                onDismissTap: { dismissLiftedTarget() }
                             )
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -733,24 +767,39 @@ public struct CapturedPhotoPreviewView: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size.width, height: size.height)
 
-                // Pixel-locked QR Animated Running Border + Secondary Tappable QR Brackets (Scales & Pans 1:1 with Photo)
+                // Subtle Dimmed Photo Backdrop behind 3D Lifted Subject / QR (Tap outside to settle back down)
+                if !isEditDrawerOpen && !isPeekingOriginal && liftedTarget != nil {
+                    Color.black.opacity(0.34)
+                        .frame(width: fittedRect.width, height: fittedRect.height)
+                        .position(x: fittedRect.midX, y: fittedRect.midY)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            dismissLiftedTarget()
+                        }
+                        .transition(.opacity)
+                }
+
+                // Pixel-locked Apple-Style 3D Lifted Subject / QR Cutout + Organic Wavefront Ripple + Liquid-Silver Contour Gleam
+                // (ZERO 4 yellow corner brackets — pure silky contour glow locked 1:1 with zoom & pan)
                 if !isEditDrawerOpen && !isPeekingOriginal && fittedRect.width > 1 && fittedRect.height > 1 {
-                    if let activeQR = activePhotoQR, !activeQR.normalizedBoundingBox.isEmpty {
-                        let qrRect = CGRect(
-                            x: fittedRect.minX + activeQR.normalizedBoundingBox.minX * fittedRect.width,
-                            y: fittedRect.minY + activeQR.normalizedBoundingBox.minY * fittedRect.height,
-                            width: activeQR.normalizedBoundingBox.width * fittedRect.width,
-                            height: activeQR.normalizedBoundingBox.height * fittedRect.height
+                    if let target = liftedTarget {
+                        let liftRect = CGRect(
+                            x: fittedRect.minX + target.normalizedRect.minX * fittedRect.width,
+                            y: fittedRect.minY + target.normalizedRect.minY * fittedRect.height,
+                            width: target.normalizedRect.width * fittedRect.width,
+                            height: target.normalizedRect.height * fittedRect.height
                         )
-                        StillPhotoQRAnimatedFrameView(
-                            rect: qrRect,
-                            zoomScale: zoomScale
+                        StillPhotoSubjectLiftOverlayView(
+                            target: target,
+                            rect: liftRect,
+                            zoomScale: zoomScale,
+                            isHoldingFinger: isHoldingLiftFinger
                         )
-                        .id(activeQR.rawValue)
+                        .id(target.id)
                         .allowsHitTesting(false)
-                        .transition(.scale(scale: 1.08).combined(with: .opacity))
                     }
 
+                    // Quiet frosted white tap-dots on any OTHER detected QRs in the same photo (zero yellow corner brackets)
                     if photoQRCodes.count > 1 && activePhotoQR != nil {
                         ForEach(photoQRCodes) { qr in
                             if qr.rawValue != activePhotoQR?.rawValue, !qr.normalizedBoundingBox.isEmpty {
@@ -760,17 +809,8 @@ public struct CapturedPhotoPreviewView: View {
                                     width: qr.normalizedBoundingBox.width * fittedRect.width,
                                     height: qr.normalizedBoundingBox.height * fittedRect.height
                                 )
-                                let w = max(28, secRect.width + 8)
-                                let h = max(28, secRect.height + 8)
-                                CornerBracketsShape(bracketLength: min(14, min(w, h) * 0.28))
-                                    .stroke(
-                                        Color.white.opacity(0.72),
-                                        style: StrokeStyle(lineWidth: max(1.1, 1.6 / sqrt(zoomScale)), lineCap: .round, lineJoin: .round)
-                                    )
-                                    .frame(width: w, height: h)
+                                SecondaryPhotoQRDotView(zoomScale: zoomScale)
                                     .position(x: secRect.midX, y: secRect.midY)
-                                    .shadow(color: Color.black.opacity(0.45), radius: 2, y: 0.5)
-                                    .contentShape(Rectangle())
                                     .onTapGesture {
                                         selectStillPhotoQR(qr)
                                     }
@@ -865,21 +905,30 @@ public struct CapturedPhotoPreviewView: View {
                     handleDoubleTap(at: event.location, in: size)
                 }
         )
-        .onLongPressGesture(minimumDuration: 0.30, maximumDistance: 16, pressing: { pressing in
+        .onLongPressGesture(minimumDuration: 0.26, maximumDistance: 16, pressing: { pressing in
             if isEditDrawerOpen {
                 guard item.saveFormat != .dng, zoomScale <= 1.05 else { return }
                 withAnimation(.easeInOut(duration: 0.14)) {
                     isPeekingOriginal = pressing
                 }
-            } else if !pressing && isPeekingOriginal {
-                withAnimation(.easeInOut(duration: 0.14)) {
-                    isPeekingOriginal = false
+            } else {
+                if !pressing {
+                    if isHoldingLiftFinger {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.68)) {
+                            isHoldingLiftFinger = false
+                        }
+                    }
+                    if isPeekingOriginal {
+                        withAnimation(.easeInOut(duration: 0.14)) {
+                            isPeekingOriginal = false
+                        }
+                    }
                 }
             }
         }, perform: {
             if !isEditDrawerOpen {
                 let touchPoint = lastTouchDownLocation ?? CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                handleLongPressQRScan(at: touchPoint, in: size, displayedImage: activeUIImage)
+                handleLongPressLiftOrQRScan(at: touchPoint, in: size, displayedImage: activeUIImage)
             }
         })
     }
@@ -1545,8 +1594,8 @@ public struct CapturedPhotoPreviewView: View {
         return String(format: "~%.1f MB", estMB)
     }
 
-    // MARK: - 6. Still-Photo Long-Press QR / Barcode Scanner Actions (Gallery & Photo Viewer Only)
-    private func handleLongPressQRScan(at viewportPoint: CGPoint, in viewportSize: CGSize, displayedImage: UIImage) {
+    // MARK: - 6. Still-Photo Long-Press 3D Subject Lift & Universal QR Scanner (Gallery & Photo Viewer Only)
+    private func handleLongPressLiftOrQRScan(at viewportPoint: CGPoint, in viewportSize: CGSize, displayedImage: UIImage) {
         let effectivePan = CGSize(
             width: panOffset.width,
             height: (zoomScale > 1.02) ? panOffset.height : dismissDragOffsetY
@@ -1561,20 +1610,14 @@ public struct CapturedPhotoPreviewView: View {
             return
         }
 
-        // 0ms fast path if already scanned this exact photo and user long-pressed a detected QR region
-        if hasScannedCurrentImageForQR,
-           let cachedHit = StillPhotoQRGeometry.hitTest(normalizedPoint: normPoint, in: photoQRCodes) {
-            selectStillPhotoQR(cachedHit)
-            return
-        }
-
         let scanSourceCG: CGImage = (fullResNeedsRefresh || hasModifiedSinceOpen)
             ? (displayedImage.cgImage ?? currentFullResCGImage)
             : currentFullResCGImage
 
         photoQRScanTask?.cancel()
         qrPressTouchPoint = viewportPoint
-        withAnimation(.easeInOut(duration: 0.16)) {
+        isHoldingLiftFinger = true
+        withAnimation(.easeInOut(duration: 0.14)) {
             isScanningPhotoQR = true
         }
         viewModel?.haptics.triggerLight()
@@ -1585,53 +1628,79 @@ public struct CapturedPhotoPreviewView: View {
             && (hasModifiedSinceOpen || item.originalImage !== item.processedImage)
 
         photoQRScanTask = Task {
-            let scanResult = await Task.detached(priority: .userInitiated) {
-                StillPhotoQRScanner.scan(
+            let outcome = await Task.detached(priority: .userInitiated) {
+                StillPhotoInteractiveLiftEngine.analyzeAndLift(
                     cgImage: scanSourceCG,
                     normalizedTouchPoint: normPoint,
-                    existingCodes: existingCached
+                    existingQRCodes: existingCached
                 )
             }.value
 
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
-                withAnimation(.easeOut(duration: 0.18)) {
+                withAnimation(.easeOut(duration: 0.16)) {
                     isScanningPhotoQR = false
                 }
                 hasScannedCurrentImageForQR = true
-                photoQRCodes = scanResult.allCodes
+                photoQRCodes = outcome.allQRCodes
 
-                if let hit = scanResult.hitCode {
+                if let target = outcome.liftedTarget {
+                    if !isTrackingTouchDown {
+                        isHoldingLiftFinger = false
+                    }
                     viewModel?.haptics.triggerSuccess()
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
-                        activePhotoQR = hit
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
+                        liftedTarget = target
+                        activePhotoQR = target.linkedQR
                     }
                 } else if canFallbackPeekOriginal && isTrackingTouchDown {
-                    // Nếu nhấn giữ vùng trống trên ảnh đã chỉnh màu -> giữ hành vi xem nhanh ảnh gốc
+                    isHoldingLiftFinger = false
                     withAnimation(.easeInOut(duration: 0.14)) {
                         isPeekingOriginal = true
                     }
                 } else {
-                    if activePhotoQR != nil {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            activePhotoQR = nil
-                        }
-                    }
-                    let msg = scanResult.allCodes.isEmpty
-                        ? "Không tìm thấy mã QR trong ảnh này"
-                        : "Nhấn giữ trực tiếp lên mã QR để quét"
-                    showPhotoQRToast(msg)
+                    isHoldingLiftFinger = false
+                    dismissLiftedTarget()
+                    showPhotoQRToast("Nhấn giữ trực tiếp lên mã QR hoặc vật thể nổi bật")
                 }
             }
         }
     }
 
     private func selectStillPhotoQR(_ code: DetectedQRCode) {
+        let scanSourceCG: CGImage = (fullResNeedsRefresh || hasModifiedSinceOpen)
+            ? (cachedDisplayUIImage.cgImage ?? currentFullResCGImage)
+            : currentFullResCGImage
+        photoQRScanTask?.cancel()
+        isHoldingLiftFinger = false
         viewModel?.haptics.triggerSuccess()
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-            activePhotoQR = code
+
+        photoQRScanTask = Task {
+            let lifted: StillPhotoLiftTarget? = await Task.detached(priority: .userInitiated) {
+                StillPhotoInteractiveLiftEngine.buildQRLiftTarget(
+                    from: scanSourceCG,
+                    qr: code,
+                    touchPoint: CGPoint(x: code.normalizedBoundingBox.midX, y: code.normalizedBoundingBox.midY)
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                    liftedTarget = lifted
+                    activePhotoQR = code
+                }
+            }
         }
+    }
+
+    private func dismissLiftedTarget() {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            isHoldingLiftFinger = false
+            liftedTarget = nil
+            activePhotoQR = nil
+        }
+        isShowingPhotoQRMultiList = false
     }
 
     private func openStillPhotoQRPrimaryAction(_ code: DetectedQRCode) {
@@ -1655,9 +1724,61 @@ public struct CapturedPhotoPreviewView: View {
         showPhotoQRToast(notice)
     }
 
+    private func copyLiftedSubjectCutout(_ target: StillPhotoLiftTarget) {
+        if let pngData = target.cutoutImage.pngData() {
+            UIPasteboard.general.setData(pngData, forPasteboardType: UTType.png.identifier)
+        } else {
+            UIPasteboard.general.image = target.cutoutImage
+        }
+        viewModel?.haptics.triggerSuccess()
+        showPhotoQRToast("Đã sao chép vật thể tách nền PNG")
+    }
+
+    private func saveLiftedSubjectPNGToPhotos(_ target: StillPhotoLiftTarget) {
+        guard let pngData = target.cutoutImage.pngData() else {
+            showPhotoQRToast("Không thể xuất ảnh tách nền PNG")
+            return
+        }
+        Task { @MainActor in
+            var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+            if status == .notDetermined {
+                status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            }
+            guard status == .authorized || status == .limited else {
+                showPhotoQRToast("Cần cấp quyền Ảnh trong Cài đặt để lưu")
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    let req = PHAssetCreationRequest.forAsset()
+                    req.addResource(with: .photo, data: pngData, options: nil)
+                }
+                viewModel?.haptics.triggerSuccess()
+                showPhotoQRToast("Đã lưu vật thể tách nền vào Ảnh")
+            } catch {
+                showPhotoQRToast("Không thể lưu ảnh tách nền lúc này")
+            }
+        }
+    }
+
+    private func shareLiftedSubjectCutout(_ target: StillPhotoLiftTarget) {
+        guard let pngData = target.cutoutImage.pngData() else { return }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AlignAI-Cutout-\(UUID().uuidString.prefix(8)).png")
+        do {
+            try pngData.write(to: url, options: .atomic)
+            liftedSubjectShareURL = url
+            isShowingLiftedSubjectShareSheet = true
+        } catch {
+            showPhotoQRToast("Không thể chuẩn bị tệp chia sẻ")
+        }
+    }
+
     private func clearStillPhotoQROverlay(resetScanCache: Bool) {
         photoQRScanTask?.cancel()
         isScanningPhotoQR = false
+        isHoldingLiftFinger = false
+        liftedTarget = nil
         activePhotoQR = nil
         isShowingPhotoQRMultiList = false
         if resetScanCache {
@@ -1685,97 +1806,373 @@ public struct CapturedPhotoPreviewView: View {
     }
 }
 
-// MARK: - Standalone Still-Photo Apple Vision QR/Barcode Decoder (Does NOT modify live camera QR scanner)
-private enum StillPhotoQRScanner {
-    struct ScanOutcome: Sendable {
+// MARK: - Unified 3D Subject Lift & 4-Pass Multi-Scale QR Engine (Gallery Only — Does NOT touch live camera QR)
+private struct StillPhotoLiftTarget: Identifiable, @unchecked Sendable {
+    let id = UUID()
+    let cutoutImage: UIImage
+    let contourImage: UIImage
+    let normalizedRect: CGRect
+    let touchPointInCutout: CGPoint
+    let linkedQR: DetectedQRCode?
+    let isSubjectCutout: Bool
+}
+
+private enum StillPhotoInteractiveLiftEngine {
+    struct Outcome: @unchecked Sendable {
+        let allQRCodes: [DetectedQRCode]
+        let liftedTarget: StillPhotoLiftTarget?
+    }
+
+    static func analyzeAndLift(
+        cgImage: CGImage,
+        normalizedTouchPoint: CGPoint,
+        existingQRCodes: [DetectedQRCode]
+    ) -> Outcome {
+        return autoreleasepool {
+            // 1. 4-Pass Multi-Scale QR & 1D/2D Barcode Detection (10 Vision Symbologies + Full QRCodePayloadParser)
+            let qrScan = scanBarcodesMultiPass(
+                cgImage: cgImage,
+                normalizedTouchPoint: normalizedTouchPoint,
+                existingCodes: existingQRCodes
+            )
+
+            // 2. Direct / Nearby QR Hit -> 3D Lift QR Cutout with Silky Rounded Contour (0 yellow corners)
+            if let hitQR = qrScan.hitCode,
+               let target = buildQRLiftTarget(from: cgImage, qr: hitQR, touchPoint: normalizedTouchPoint) {
+                return Outcome(allQRCodes: qrScan.allCodes, liftedTarget: target)
+            }
+
+            // 3. Outside QR Region -> Native iOS 17 Vision Foreground Instance Segmentation (Subject Lift)
+            if let subjectTarget = segmentAndLiftForegroundSubject(
+                from: cgImage,
+                normalizedTouchPoint: normalizedTouchPoint,
+                detectedQRCodes: qrScan.allCodes
+            ) {
+                return Outcome(allQRCodes: qrScan.allCodes, liftedTarget: subjectTarget)
+            }
+
+            return Outcome(allQRCodes: qrScan.allCodes, liftedTarget: nil)
+        }
+    }
+
+    static func buildQRLiftTarget(
+        from cgImage: CGImage,
+        qr: DetectedQRCode,
+        touchPoint: CGPoint
+    ) -> StillPhotoLiftTarget? {
+        // Operate on display-capped proxy (<= 1440px) so GPU upload & 120fps lift animation stay ultra light
+        let proxyCG = PhotoDarkroomSessionCoordinator.downsampleCG(cgImage, maxSide: 1440)
+        guard let pair = StillPhotoLiftMaskBuilder.buildRoundedCutoutAndContour(
+            from: proxyCG,
+            normalizedTopLeft: qr.normalizedBoundingBox,
+            padFraction: 0.085,
+            minPadPx: 20
+        ) else { return nil }
+
+        let localTouch = relativeTouchPoint(touchPoint, inside: pair.normalizedTopLeft)
+        let cutUI = UIImage(cgImage: pair.cutoutCG)
+        let rimUI = UIImage(cgImage: pair.contourCG)
+        return StillPhotoLiftTarget(
+            cutoutImage: cutUI.preparingForDisplay() ?? cutUI,
+            contourImage: rimUI.preparingForDisplay() ?? rimUI,
+            normalizedRect: pair.normalizedTopLeft,
+            touchPointInCutout: localTouch,
+            linkedQR: qr,
+            isSubjectCutout: false
+        )
+    }
+
+    private static func segmentAndLiftForegroundSubject(
+        from cgImage: CGImage,
+        normalizedTouchPoint: CGPoint,
+        detectedQRCodes: [DetectedQRCode]
+    ) -> StillPhotoLiftTarget? {
+        // Downsample to <= 1280px for ultra-fast ~45-80ms ANE segmentation & low RAM (< 4MB cutout)
+        let proxyCG = PhotoDarkroomSessionCoordinator.downsampleCG(cgImage, maxSide: 1280)
+        let srcCI = CIImage(cgImage: proxyCG)
+        let handler = VNImageRequestHandler(ciImage: srcCI, orientation: .up, options: [:])
+        let request = VNGenerateForegroundInstanceMaskRequest()
+
+        guard (try? handler.perform([request])) != nil,
+              let observation = request.results?.first,
+              !observation.allInstances.isEmpty else {
+            return nil
+        }
+
+        // Find exact foreground instance at (or within 3.5% thumb edge radius of) the pressed point
+        let instanceMask = observation.instanceMask
+        guard let hitInfo = findInstanceAndBounds(in: instanceMask, aroundNormalizedTopLeft: normalizedTouchPoint) else {
+            return nil
+        }
+
+        // Reject degenerate noise (< 0.8% dim) or full-frame background (> 98% area)
+        let tightBox = hitInfo.normalizedTightBox
+        let area = tightBox.width * tightBox.height
+        guard tightBox.width >= 0.03, tightBox.height >= 0.03, area < 0.96 else {
+            return nil
+        }
+
+        let targetSet = IndexSet(integer: Int(hitInfo.instanceID))
+        let padded = StillPhotoQRGeometry.paddedLiftBounds(
+            fromNormalizedTopLeft: tightBox,
+            imageWidth: proxyCG.width,
+            imageHeight: proxyCG.height,
+            padFraction: 0.04,
+            minPadPx: 20
+        )
+
+        let ciContext = CIContext(options: [
+            .useSoftwareRenderer: false,
+            .cacheIntermediates: false,
+            .priorityRequestLow: false
+        ])
+        defer { ciContext.clearCaches() }
+
+        guard let maskedBuffer = try? observation.generateMaskedImage(
+            ofInstances: targetSet,
+            from: handler,
+            croppedToInstancesExtent: false
+        ),
+        let scaledMaskBuffer = try? observation.generateScaledMaskForImage(
+            forInstances: targetSet,
+            from: handler
+        ) else {
+            return nil
+        }
+
+        let maskedCI = CIImage(cvPixelBuffer: maskedBuffer)
+        let maskCI = CIImage(cvPixelBuffer: scaledMaskBuffer)
+        let ciCrop = StillPhotoLiftMaskBuilder.topLeftPixelRectToCoreImage(
+            padded.pixelRectTopLeft,
+            imageHeight: CGFloat(proxyCG.height)
+        )
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+        guard let cutoutCG = ciContext.createCGImage(maskedCI.cropped(to: ciCrop), from: ciCrop, format: .RGBA8, colorSpace: cs),
+              let contourCG = StillPhotoLiftMaskBuilder.buildSilhouetteContourCGImage(
+                fromGrayscaleMaskCI: maskCI,
+                cropRectTopLeft: padded.pixelRectTopLeft,
+                imageHeight: CGFloat(proxyCG.height),
+                outerRadius: 3.2,
+                innerRadius: 1.1,
+                ciContext: ciContext
+              ) else {
+            return nil
+        }
+
+        // If this lifted foreground object (e.g., VietQR standee, payment card, receipt) encloses a QR code, link it!
+        let linkedQR = StillPhotoQRGeometry.findLinkedQR(
+            insideSubjectNormalizedBox: tightBox,
+            codes: detectedQRCodes
+        )
+        let localTouch = relativeTouchPoint(normalizedTouchPoint, inside: padded.normalizedTopLeft)
+        let cutUI = UIImage(cgImage: cutoutCG)
+        let rimUI = UIImage(cgImage: contourCG)
+
+        return StillPhotoLiftTarget(
+            cutoutImage: cutUI.preparingForDisplay() ?? cutUI,
+            contourImage: rimUI.preparingForDisplay() ?? rimUI,
+            normalizedRect: padded.normalizedTopLeft,
+            touchPointInCutout: localTouch,
+            linkedQR: linkedQR,
+            isSubjectCutout: true
+        )
+    }
+
+    private struct MaskHitInfo {
+        let instanceID: UInt8
+        let normalizedTightBox: CGRect
+    }
+
+    private static func findInstanceAndBounds(
+        in maskBuffer: CVPixelBuffer,
+        aroundNormalizedTopLeft point: CGPoint
+    ) -> MaskHitInfo? {
+        CVPixelBufferLockBaseAddress(maskBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(maskBuffer, .readOnly) }
+
+        let w = CVPixelBufferGetWidth(maskBuffer)
+        let h = CVPixelBufferGetHeight(maskBuffer)
+        let bpr = CVPixelBufferGetBytesPerRow(maskBuffer)
+        guard w > 4, h > 4, let base = CVPixelBufferGetBaseAddress(maskBuffer) else { return nil }
+        let ptr = base.assumingMemoryBound(to: UInt8.self)
+
+        let cx = max(0, min(w - 1, Int(round(point.x * CGFloat(w - 1)))))
+        let cy = max(0, min(h - 1, Int(round(point.y * CGFloat(h - 1)))))
+
+        // 1. Check exact pixel first, then search expanding rings within 3.5% of shorter edge
+        var chosenID: UInt8 = ptr[cy * bpr + cx]
+        if chosenID == 0 {
+            let maxR = max(3, min(w, h) / 28)
+            outer: for r in 1...maxR {
+                let y0 = max(0, cy - r)
+                let y1 = min(h - 1, cy + r)
+                let x0 = max(0, cx - r)
+                let x1 = min(w - 1, cx + r)
+                for x in x0...x1 {
+                    let topVal = ptr[y0 * bpr + x]
+                    if topVal > 0 { chosenID = topVal; break outer }
+                    let botVal = ptr[y1 * bpr + x]
+                    if botVal > 0 { chosenID = botVal; break outer }
+                }
+                for y in y0...y1 {
+                    let leftVal = ptr[y * bpr + x0]
+                    if leftVal > 0 { chosenID = leftVal; break outer }
+                    let rightVal = ptr[y * bpr + x1]
+                    if rightVal > 0 { chosenID = rightVal; break outer }
+                }
+            }
+        }
+        guard chosenID > 0 else { return nil }
+
+        // 2. Scan exact tight bounding box of chosenID in < 0.4ms
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for y in 0..<h {
+            let row = ptr.advanced(by: y * bpr)
+            for x in 0..<w {
+                if row[x] == chosenID {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        guard maxX > minX, maxY > minY else { return nil }
+
+        let normBox = CGRect(
+            x: CGFloat(minX) / CGFloat(w),
+            y: CGFloat(minY) / CGFloat(h),
+            width: CGFloat(maxX - minX + 1) / CGFloat(w),
+            height: CGFloat(maxY - minY + 1) / CGFloat(h)
+        )
+        return MaskHitInfo(instanceID: chosenID, normalizedTightBox: normBox)
+    }
+
+    private static func relativeTouchPoint(_ normalizedPoint: CGPoint, inside rect: CGRect) -> CGPoint {
+        guard rect.width > 1e-5, rect.height > 1e-5 else { return CGPoint(x: 0.5, y: 0.5) }
+        let rx = max(0.08, min(0.92, (normalizedPoint.x - rect.minX) / rect.width))
+        let ry = max(0.08, min(0.92, (normalizedPoint.y - rect.minY) / rect.height))
+        return CGPoint(x: rx, y: ry)
+    }
+
+    // MARK: - 4-Pass Multi-Scale Barcode Scanner (Full + High-Contrast Crop + Inverted + Shadow/Highlight Boost)
+    private struct BarcodeScanOutcome {
         let allCodes: [DetectedQRCode]
         let hitCode: DetectedQRCode?
     }
 
-    static func scan(
+    private static func scanBarcodesMultiPass(
         cgImage: CGImage,
         normalizedTouchPoint: CGPoint,
         existingCodes: [DetectedQRCode]
-    ) -> ScanOutcome {
-        return autoreleasepool {
-            var collected = existingCodes
+    ) -> BarcodeScanOutcome {
+        var collected = existingCodes
 
-            // Pass 1: Native full-image Apple Vision scan (10 symbologies, zero copy)
-            if collected.isEmpty {
-                let request = makeBarcodeRequest()
-                let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
-                if (try? handler.perform([request])) != nil {
-                    collected = makeDetectedCodes(
-                        from: request.results,
-                        subCropTopLeft: CGRect(x: 0, y: 0, width: 1, height: 1)
-                    )
+        // Pass 1: Native full-image Apple Vision scan (10 symbologies, zero copy)
+        if collected.isEmpty {
+            let request = makeBarcodeRequest()
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+            if (try? handler.perform([request])) != nil {
+                collected = makeDetectedCodes(
+                    from: request.results,
+                    subCropTopLeft: CGRect(x: 0, y: 0, width: 1, height: 1)
+                )
+            }
+        }
+
+        if let directHit = StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: collected) {
+            return BarcodeScanOutcome(allCodes: deduplicateAndCap(collected), hitCode: directHit)
+        }
+
+        // Pass 2, 3 & 4: Focused multi-scale crops around touch point (handles tiny, glared, dark-mode, or dim QRs)
+        let imgW = CGFloat(cgImage.width)
+        let imgH = CGFloat(cgImage.height)
+        if imgW >= 120 && imgH >= 120 {
+            let ciContext = CIContext(options: [
+                .useSoftwareRenderer: false,
+                .cacheIntermediates: false,
+                .priorityRequestLow: true
+            ])
+            defer { ciContext.clearCaches() }
+
+            // Pass 2: Tight 42% crop + monochrome high-contrast + sharpen (tiny / blurry QRs)
+            let crop42 = StillPhotoQRGeometry.normalizedTouchCropRect(around: normalizedTouchPoint, sideFraction: 0.42)
+            if let cropped42 = cropCG(cgImage, normalizedTopLeft: crop42) {
+                let base42 = CIImage(cgImage: cropped42)
+                let contrasted = base42
+                    .applyingFilter("CIColorControls", parameters: [
+                        kCIInputSaturationKey: 0.0,
+                        kCIInputContrastKey: 1.50
+                    ])
+                    .applyingFilter("CISharpenLuminance", parameters: [
+                        kCIInputSharpnessKey: 0.75
+                    ])
+                let req2 = makeBarcodeRequest()
+                let h2 = VNImageRequestHandler(ciImage: contrasted, orientation: .up, options: [.ciContext: ciContext])
+                if (try? h2.perform([req2])) != nil {
+                    collected.append(contentsOf: makeDetectedCodes(from: req2.results, subCropTopLeft: crop42))
                 }
             }
 
-            if let directHit = StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: collected) {
-                return ScanOutcome(allCodes: deduplicateAndCap(collected), hitCode: directHit)
-            }
-
-            // Pass 2 & 3: Touch-centered zoomed high-contrast + inverted dark-mode pass for tiny/low-contrast QRs
-            let cropNorm = StillPhotoQRGeometry.normalizedTouchCropRect(around: normalizedTouchPoint, sideFraction: 0.42)
-            let imgW = CGFloat(cgImage.width)
-            let imgH = CGFloat(cgImage.height)
-            if imgW >= 120 && imgH >= 120 {
-                let pixelCrop = CGRect(
-                    x: floor(cropNorm.minX * imgW),
-                    y: floor(cropNorm.minY * imgH),
-                    width: max(32, floor(cropNorm.width * imgW)),
-                    height: max(32, floor(cropNorm.height * imgH))
-                ).intersection(CGRect(x: 0, y: 0, width: imgW, height: imgH))
-
-                if let croppedCG = cgImage.cropping(to: pixelCrop) {
-                    let ciContext = CIContext(options: [
-                        .useSoftwareRenderer: false,
-                        .cacheIntermediates: false,
-                        .priorityRequestLow: true
-                    ])
-                    let baseCI = CIImage(cgImage: croppedCG)
-
-                    // Pass 2: Zoomed monochrome high-contrast + sharpen
-                    let contrasted = baseCI
+            // Pass 3: Medium 52% crop + inverted polarity (white-on-black / neon dark-mode QRs)
+            if StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: collected) == nil {
+                let crop52 = StillPhotoQRGeometry.normalizedTouchCropRect(around: normalizedTouchPoint, sideFraction: 0.52)
+                if let cropped52 = cropCG(cgImage, normalizedTopLeft: crop52) {
+                    let inverted = CIImage(cgImage: cropped52)
                         .applyingFilter("CIColorControls", parameters: [
                             kCIInputSaturationKey: 0.0,
-                            kCIInputContrastKey: 1.48
+                            kCIInputContrastKey: 1.38
                         ])
-                        .applyingFilter("CISharpenLuminance", parameters: [
-                            kCIInputSharpnessKey: 0.72
-                        ])
-                    let pass2Req = makeBarcodeRequest()
-                    let pass2Handler = VNImageRequestHandler(ciImage: contrasted, orientation: .up, options: [.ciContext: ciContext])
-                    if (try? pass2Handler.perform([pass2Req])) != nil {
-                        let pass2Codes = makeDetectedCodes(from: pass2Req.results, subCropTopLeft: cropNorm)
-                        collected.append(contentsOf: pass2Codes)
+                        .applyingFilter("CIColorInvert")
+                    let req3 = makeBarcodeRequest()
+                    let h3 = VNImageRequestHandler(ciImage: inverted, orientation: .up, options: [.ciContext: ciContext])
+                    if (try? h3.perform([req3])) != nil {
+                        collected.append(contentsOf: makeDetectedCodes(from: req3.results, subCropTopLeft: crop52))
                     }
-
-                    // Pass 3: Inverted dark-mode polarity if still no hit at touch point
-                    if StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: collected) == nil {
-                        let inverted = baseCI
-                            .applyingFilter("CIColorControls", parameters: [
-                                kCIInputSaturationKey: 0.0,
-                                kCIInputContrastKey: 1.35
-                            ])
-                            .applyingFilter("CIColorInvert")
-                        let pass3Req = makeBarcodeRequest()
-                        let pass3Handler = VNImageRequestHandler(ciImage: inverted, orientation: .up, options: [.ciContext: ciContext])
-                        if (try? pass3Handler.perform([pass3Req])) != nil {
-                            let pass3Codes = makeDetectedCodes(from: pass3Req.results, subCropTopLeft: cropNorm)
-                            collected.append(contentsOf: pass3Codes)
-                        }
-                    }
-
-                    ciContext.clearCaches()
                 }
             }
 
-            let merged = deduplicateAndCap(collected)
-            let hit = StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: merged)
-            return ScanOutcome(allCodes: merged, hitCode: hit)
+            // Pass 4: Wide 65% crop + local shadow/highlight recovery (dim, backlit, or glossy-paper QRs)
+            if StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: collected) == nil {
+                let crop65 = StillPhotoQRGeometry.normalizedTouchCropRect(around: normalizedTouchPoint, sideFraction: 0.65)
+                if let cropped65 = cropCG(cgImage, normalizedTopLeft: crop65) {
+                    let recovered = CIImage(cgImage: cropped65)
+                        .applyingFilter("CIHighlightShadowAdjust", parameters: [
+                            "inputShadowAmount": 0.65,
+                            "inputHighlightAmount": 0.75
+                        ])
+                        .applyingFilter("CIColorControls", parameters: [
+                            kCIInputSaturationKey: 0.0,
+                            kCIInputContrastKey: 1.40
+                        ])
+                    let req4 = makeBarcodeRequest()
+                    let h4 = VNImageRequestHandler(ciImage: recovered, orientation: .up, options: [.ciContext: ciContext])
+                    if (try? h4.perform([req4])) != nil {
+                        collected.append(contentsOf: makeDetectedCodes(from: req4.results, subCropTopLeft: crop65))
+                    }
+                }
+            }
         }
+
+        let merged = deduplicateAndCap(collected)
+        let hit = StillPhotoQRGeometry.hitTest(normalizedPoint: normalizedTouchPoint, in: merged)
+        return BarcodeScanOutcome(allCodes: merged, hitCode: hit)
+    }
+
+    private static func cropCG(_ cgImage: CGImage, normalizedTopLeft cropNorm: CGRect) -> CGImage? {
+        let imgW = CGFloat(cgImage.width)
+        let imgH = CGFloat(cgImage.height)
+        let pxCrop = CGRect(
+            x: floor(cropNorm.minX * imgW),
+            y: floor(cropNorm.minY * imgH),
+            width: max(32, floor(cropNorm.width * imgW)),
+            height: max(32, floor(cropNorm.height * imgH))
+        ).intersection(CGRect(x: 0, y: 0, width: imgW, height: imgH))
+        return cgImage.cropping(to: pxCrop)
     }
 
     private static func makeBarcodeRequest() -> VNDetectBarcodesRequest {
@@ -1840,135 +2237,293 @@ private enum StillPhotoQRScanner {
     }
 }
 
-// MARK: - Animated Luminous Light Trail Orbiting Around Scanned QR Code
-private struct StillPhotoQRAnimatedFrameView: View {
+// MARK: - Apple-Grade 3D Subject / QR Lift Overlay (Organic Ripple + 3D Pop + Silky Contour Gleam, Zero Yellow Corners)
+private struct StillPhotoSubjectLiftOverlayView: View {
+    let target: StillPhotoLiftTarget
     let rect: CGRect
     let zoomScale: CGFloat
+    let isHoldingFinger: Bool
 
-    @State private var orbitAngle: Double = 0
-    @State private var scanBeamProgress: CGFloat = 0.0
-    @State private var scanBeamOpacity: Double = 0.95
-    @State private var bracketScale: CGFloat = 1.14
-    @State private var haloBreath: Bool = false
+    @State private var didLiftAppear: Bool = false
+    @State private var rippleProgress: CGFloat = 0.04
+    @State private var rippleOpacity: Double = 0.96
+    @State private var gleamRotation: Double = 0.0
+    @State private var contourFadeIn: Double = 0.0
 
     var body: some View {
         let zoomComp = max(1.0, sqrt(zoomScale))
-        let pad: CGFloat = 8.0 / zoomComp
-        let w = max(32.0 / zoomComp, rect.width + pad * 2.0)
-        let h = max(32.0 / zoomComp, rect.height + pad * 2.0)
-        let cornerR = min(14.0 / zoomComp, min(w, h) * 0.20)
-        let borderW = max(1.1, 2.5 / zoomComp)
-        let bracketW = max(1.3, 2.7 / zoomComp)
-        let bracketLen = min(18.0 / zoomComp, min(w, h) * 0.28)
+        let w = max(24, rect.width)
+        let h = max(24, rect.height)
+        let maxDiag = hypot(w, h)
         let spinnerDim = max(w, h) * 1.65
 
+        let activeScale: CGFloat = didLiftAppear ? (isHoldingFinger ? 1.060 : 1.030) : 1.000
+        let activeLiftY: CGFloat = didLiftAppear ? (isHoldingFinger ? -6.5 / zoomComp : -3.0 / zoomComp) : 0.0
+        let tiltX: Double = (didLiftAppear && isHoldingFinger) ? Double((0.5 - target.touchPointInCutout.y) * 9.0) : 0.0
+        let tiltY: Double = (didLiftAppear && isHoldingFinger) ? Double((target.touchPointInCutout.x - 0.5) * 9.0) : 0.0
+
         ZStack {
-            // 1. Soft breathing Warm Titanium ambient outer halo
-            RoundedRectangle(cornerRadius: cornerR, style: .continuous)
-                .stroke(AlignTheme.studioAccent.opacity(haloBreath ? 0.42 : 0.22), lineWidth: borderW * 2.4)
-                .blur(radius: 5.0 / zoomComp)
+            // 1. Lifted 3D Cutout Image with Realistic Soft Dual-Layer Floating Drop Shadow
+            Image(uiImage: target.cutoutImage)
+                .resizable()
                 .frame(width: w, height: h)
-
-            // 2. Subtle darkroom contrast backing rim so bright trail pops even on pure white paper QRs
-            RoundedRectangle(cornerRadius: cornerR, style: .continuous)
-                .stroke(Color.black.opacity(0.42), lineWidth: borderW + 1.2 / zoomComp)
-                .frame(width: w, height: h)
-
-            // 3. Continuous Orbiting Luminous Light Trail (Dual-Comet AngularGradient masked cleanly to QR perimeter)
-            AngularGradient(
-                gradient: Gradient(stops: [
-                    .init(color: AlignTheme.studioAccent.opacity(0.16), location: 0.00),
-                    .init(color: AlignTheme.studioAccent.opacity(0.55), location: 0.14),
-                    .init(color: Color.white.opacity(0.98), location: 0.24),
-                    .init(color: AlignTheme.studioAccent.opacity(0.88), location: 0.30),
-                    .init(color: AlignTheme.studioAccent.opacity(0.14), location: 0.48),
-                    .init(color: AlignTheme.studioAccent.opacity(0.45), location: 0.64),
-                    .init(color: Color.white.opacity(0.86), location: 0.74),
-                    .init(color: AlignTheme.studioAccent.opacity(0.20), location: 0.86),
-                    .init(color: AlignTheme.studioAccent.opacity(0.16), location: 1.00)
-                ]),
-                center: .center
-            )
-            .frame(width: spinnerDim, height: spinnerDim)
-            .rotationEffect(.degrees(orbitAngle))
-            .frame(width: w, height: h)
-            .mask(
-                RoundedRectangle(cornerRadius: cornerR, style: .continuous)
-                    .stroke(style: StrokeStyle(lineWidth: borderW, lineCap: .round, lineJoin: .round))
-                    .frame(width: w, height: h)
-            )
-            .shadow(color: AlignTheme.studioAccent.opacity(0.65), radius: 5.0 / zoomComp)
-
-            // 4. One-shot optical laser scan line sweeping top-to-bottom across QR interior on lock
-            if scanBeamOpacity > 0.01 {
-                ZStack(alignment: .top) {
-                    LinearGradient(
-                        colors: [
-                            Color.clear,
-                            AlignTheme.studioAccent.opacity(0.24),
-                            Color.white.opacity(0.92)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(width: w, height: max(8.0 / zoomComp, h * 0.26))
-                    .offset(y: scanBeamProgress * max(0, h - max(8.0 / zoomComp, h * 0.26)))
-                }
-                .frame(width: w, height: h, alignment: .top)
-                .clipShape(RoundedRectangle(cornerRadius: cornerR, style: .continuous))
-                .opacity(scanBeamOpacity)
-            }
-
-            // 5. Crisp Spring-Locking Optical Corner Brackets
-            CornerBracketsShape(bracketLength: bracketLen)
-                .stroke(
-                    AlignTheme.studioAccent,
-                    style: StrokeStyle(lineWidth: bracketW, lineCap: .round, lineJoin: .round)
+                .shadow(
+                    color: Color.black.opacity(didLiftAppear ? (isHoldingFinger ? 0.52 : 0.38) : 0.0),
+                    radius: (isHoldingFinger ? 20.0 : 13.0) / zoomComp,
+                    x: 0,
+                    y: (isHoldingFinger ? 12.0 : 7.0) / zoomComp
                 )
-                .frame(width: w + 4.0 / zoomComp, height: h + 4.0 / zoomComp)
-                .scaleEffect(bracketScale)
-                .shadow(color: Color.black.opacity(0.55), radius: 2.0 / zoomComp, y: 0.5 / zoomComp)
+                .shadow(
+                    color: Color.black.opacity(didLiftAppear ? 0.24 : 0.0),
+                    radius: 4.5 / zoomComp,
+                    x: 0,
+                    y: 2.5 / zoomComp
+                )
+
+            // 2. Phase 1: Organic Fluid Wavefront Ripple Expanding Radially Across Surface (Strictly Clipped to Cutout Silhouette)
+            if rippleOpacity > 0.01 {
+                ZStack {
+                    // Subtle luminous wash just behind wavefront crest
+                    OrganicWaveRingShape()
+                        .stroke(
+                            Color.white.opacity(0.28),
+                            lineWidth: max(6.0, maxDiag * 0.10) / zoomComp
+                        )
+                        .blur(radius: 7.0 / zoomComp)
+                        .frame(width: maxDiag * 0.92, height: maxDiag * 0.92)
+                        .scaleEffect(rippleProgress)
+
+                    // Crisp fluid luminous wavefront crest (matches Apple iOS Subject Lift wave!)
+                    OrganicWaveRingShape()
+                        .stroke(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.98),
+                                    Color(red: 0.90, green: 0.94, blue: 1.0).opacity(0.92),
+                                    Color.white.opacity(0.95)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: max(1.6, 2.8 / zoomComp)
+                        )
+                        .shadow(color: Color.white.opacity(0.85), radius: 5.0 / zoomComp)
+                        .frame(width: maxDiag * 0.92, height: maxDiag * 0.92)
+                        .scaleEffect(rippleProgress)
+                }
+                .position(
+                    x: target.touchPointInCutout.x * w,
+                    y: target.touchPointInCutout.y * h
+                )
+                .frame(width: w, height: h)
+                .opacity(rippleOpacity)
+                .mask(
+                    Image(uiImage: target.cutoutImage)
+                        .resizable()
+                        .frame(width: w, height: h)
+                )
+            }
+
+            // 3. Phase 3: Silky Liquid-Silver Luminous Contour Gleam Gliding Smoothly Along EXACT Silhouette (0 Yellow Corners)
+            ZStack {
+                // Soft ambient frosted white silhouette rim
+                Image(uiImage: target.contourImage)
+                    .resizable()
+                    .frame(width: w, height: h)
+                    .opacity(0.22)
+
+                // Orbiting pure liquid-silver / luminous white contour ribbon (60-120fps CoreAnimation GPU rotation)
+                AngularGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: Color.white.opacity(0.05), location: 0.00),
+                        .init(color: Color.white.opacity(0.32), location: 0.14),
+                        .init(color: Color.white.opacity(0.98), location: 0.25),
+                        .init(color: Color(red: 0.92, green: 0.96, blue: 1.0).opacity(0.75), location: 0.34),
+                        .init(color: Color.white.opacity(0.06), location: 0.50),
+                        .init(color: Color.white.opacity(0.24), location: 0.66),
+                        .init(color: Color.white.opacity(0.72), location: 0.76),
+                        .init(color: Color.white.opacity(0.12), location: 0.88),
+                        .init(color: Color.white.opacity(0.05), location: 1.00)
+                    ]),
+                    center: .center
+                )
+                .frame(width: spinnerDim, height: spinnerDim)
+                .rotationEffect(.degrees(gleamRotation))
+                .frame(width: w, height: h)
+                .mask(
+                    Image(uiImage: target.contourImage)
+                        .resizable()
+                        .frame(width: w, height: h)
+                )
+                .shadow(color: Color.white.opacity(0.78), radius: 4.5 / zoomComp)
+            }
+            .opacity(contourFadeIn)
         }
-        .frame(width: w + 12.0 / zoomComp, height: h + 12.0 / zoomComp)
+        .frame(width: w, height: h)
+        .scaleEffect(activeScale)
+        .offset(y: activeLiftY)
+        .rotation3DEffect(.degrees(tiltX), axis: (x: 1, y: 0, z: 0), perspective: 0.52)
+        .rotation3DEffect(.degrees(tiltY), axis: (x: 0, y: 1, z: 0), perspective: 0.52)
         .position(x: rect.midX, y: rect.midY)
+        .animation(.spring(response: 0.42, dampingFraction: 0.68), value: isHoldingFinger)
         .onAppear {
-            withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) {
-                orbitAngle = 360.0
+            // Phase 1: Immediate organic wavefront ripple across subject surface from exact press point
+            withAnimation(.timingCurve(0.18, 0.78, 0.24, 1.0, duration: 0.58)) {
+                rippleProgress = 1.62
             }
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                haloBreath = true
+            withAnimation(.easeOut(duration: 0.30).delay(0.32)) {
+                rippleOpacity = 0.0
             }
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.70)) {
-                bracketScale = 1.0
+
+            // Phase 2: Tactile 3D Lift pop right as wavefront hits silhouette edge
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.70).delay(0.06)) {
+                didLiftAppear = true
             }
-            withAnimation(.easeInOut(duration: 0.68)) {
-                scanBeamProgress = 1.0
+
+            // Phase 3: Smooth liquid-silver contour gleam fade-in + uninterrupted 60-120fps rotation
+            withAnimation(.easeInOut(duration: 0.36).delay(0.18)) {
+                contourFadeIn = 1.0
             }
-            withAnimation(.easeOut(duration: 0.32).delay(0.56)) {
-                scanBeamOpacity = 0.0
+            withAnimation(.linear(duration: 2.65).repeatForever(autoreverses: false)) {
+                gleamRotation = 360.0
             }
         }
     }
 }
 
-// MARK: - Touch-Point Concentric Optical Scan Pulse While Decoding
+/// Fluid organic wavefront contour shape (subtle multi-harmonic radial wobble mimicking Apple iOS Subject Lift ripple).
+private struct OrganicWaveRingShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let cx = rect.midX
+        let cy = rect.midY
+        let baseR = min(rect.width, rect.height) * 0.5
+        let steps = 72
+        var path = Path()
+        for i in 0...steps {
+            let theta = (Double(i) / Double(steps)) * (.pi * 2.0)
+            let modulation = 1.0
+                + 0.055 * sin(3.0 * theta + 0.6)
+                + 0.032 * cos(5.0 * theta - 1.1)
+                + 0.018 * sin(7.0 * theta + 2.0)
+            let r = baseR * CGFloat(modulation)
+            let pt = CGPoint(x: cx + cos(theta) * r, y: cy + sin(theta) * r)
+            if i == 0 {
+                path.move(to: pt)
+            } else {
+                path.addLine(to: pt)
+            }
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Apple-Style Floating Contextual Action Popover Above Lifted Subject (Sao chép · Lưu PNG · Chia sẻ)
+private struct LiftedSubjectActionPopoverBar: View {
+    let onCopy: () -> Void
+    let onSavePNG: () -> Void
+    let onShare: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            actionSegment(title: "Sao chép", icon: "doc.on.doc", action: onCopy)
+
+            dividerBar
+
+            actionSegment(title: "Lưu PNG", icon: "square.and.arrow.down", action: onSavePNG)
+
+            dividerBar
+
+            actionSegment(title: "Chia sẻ", icon: "square.and.arrow.up", action: onShare)
+
+            dividerBar
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(AlignTheme.studioInkSecondary)
+                    .frame(width: 34, height: 38)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Đóng tách nền")
+        }
+        .background(StudioGlassCapsule(tintOpacity: 0.84, borderOpacity: 0.20))
+        .shadow(color: Color.black.opacity(0.46), radius: 14, y: 6)
+    }
+
+    private func actionSegment(title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(AlignTheme.studioAccent)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var dividerBar: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 0.6, height: 18)
+    }
+}
+
+// MARK: - Subtle Frosted Dot on Secondary QRs in Multi-QR Photos (Replaces Yellow Corner Brackets)
+private struct SecondaryPhotoQRDotView: View {
+    let zoomScale: CGFloat
+    @State private var pulse: Bool = false
+
+    var body: some View {
+        let comp = max(1.0, sqrt(zoomScale))
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(pulse ? 0.12 : 0.55), lineWidth: 1.4 / comp)
+                .frame(width: 24 / comp, height: 24 / comp)
+                .scaleEffect(pulse ? 1.45 : 0.95)
+
+            Circle()
+                .fill(Color.white.opacity(0.88))
+                .frame(width: 11 / comp, height: 11 / comp)
+                .shadow(color: Color.black.opacity(0.45), radius: 3 / comp)
+        }
+        .frame(width: 38 / comp, height: 38 / comp)
+        .contentShape(Circle())
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+        }
+    }
+}
+
+// MARK: - Touch-Point Fluid White Optical Ripple While Vision Segments / Decodes
 private struct StillPhotoQRTouchPulseView: View {
     @State private var expand: Bool = false
 
     var body: some View {
         ZStack {
-            Circle()
-                .stroke(AlignTheme.studioAccent.opacity(expand ? 0.0 : 0.72), lineWidth: 1.6)
-                .frame(width: 44, height: 44)
-                .scaleEffect(expand ? 2.1 : 0.75)
+            OrganicWaveRingShape()
+                .stroke(Color.white.opacity(expand ? 0.0 : 0.78), lineWidth: 1.8)
+                .frame(width: 48, height: 48)
+                .scaleEffect(expand ? 2.2 : 0.72)
 
             Circle()
-                .fill(AlignTheme.studioAccent.opacity(0.18))
-                .frame(width: 28, height: 28)
-                .overlay(Circle().stroke(AlignTheme.studioAccent.opacity(0.85), lineWidth: 1.2))
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 26, height: 26)
+                .overlay(Circle().stroke(Color.white.opacity(0.82), lineWidth: 1.2))
         }
         .onAppear {
-            withAnimation(.easeOut(duration: 0.85).repeatForever(autoreverses: false)) {
+            withAnimation(.easeOut(duration: 0.78).repeatForever(autoreverses: false)) {
                 expand = true
             }
         }

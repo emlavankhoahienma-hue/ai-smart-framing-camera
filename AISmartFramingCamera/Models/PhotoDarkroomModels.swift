@@ -2612,7 +2612,7 @@ public enum StillPhotoQRGeometry {
     public static func hitTest(
         normalizedPoint: CGPoint,
         in codes: [DetectedQRCode],
-        padding: CGFloat = 0.075
+        padding: CGFloat = 0.105
     ) -> DetectedQRCode? {
         guard !codes.isEmpty else { return nil }
 
@@ -2640,5 +2640,63 @@ public enum StillPhotoQRGeometry {
             }
         }
         return bestCode
+    }
+
+    public struct PaddedLiftBounds: Equatable, Sendable {
+        public let pixelRectTopLeft: CGRect
+        public let normalizedTopLeft: CGRect
+    }
+
+    /// Computes an integer-aligned padded pixel crop rect & its exact normalized top-left box
+    /// so a 3D lifted cutout overlays the original photo at 0.0px drift without clipping outer glow.
+    public static func paddedLiftBounds(
+        fromNormalizedTopLeft box: CGRect,
+        imageWidth: Int,
+        imageHeight: Int,
+        padFraction: CGFloat = 0.04,
+        minPadPx: CGFloat = 16
+    ) -> PaddedLiftBounds {
+        let w = CGFloat(max(1, imageWidth))
+        let h = CGFloat(max(1, imageHeight))
+        let padX = max(minPadPx, box.width * w * padFraction)
+        let padY = max(minPadPx, box.height * h * padFraction)
+
+        let rawMinX = floor(box.minX * w - padX)
+        let rawMinY = floor(box.minY * h - padY)
+        let rawMaxX = ceil(box.maxX * w + padX)
+        let rawMaxY = ceil(box.maxY * h + padY)
+
+        let minX = max(0, min(w - 2, rawMinX))
+        let minY = max(0, min(h - 2, rawMinY))
+        let maxX = max(minX + 2, min(w, rawMaxX))
+        let maxY = max(minY + 2, min(h, rawMaxY))
+
+        let pxRect = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        let normRect = CGRect(
+            x: pxRect.minX / w,
+            y: pxRect.minY / h,
+            width: pxRect.width / w,
+            height: pxRect.height / h
+        )
+        return PaddedLiftBounds(pixelRectTopLeft: pxRect, normalizedTopLeft: normRect)
+    }
+
+    /// If a foreground subject cutout (e.g., a cafe QR standee or payment card) encloses a detected QR code,
+    /// returns that linked QR so the user gets both the 3D lifted silhouette AND instant QR action.
+    public static func findLinkedQR(
+        insideSubjectNormalizedBox subjectBox: CGRect,
+        codes: [DetectedQRCode]
+    ) -> DetectedQRCode? {
+        guard !codes.isEmpty, !subjectBox.isEmpty else { return nil }
+        let generousBox = subjectBox.insetBy(dx: -0.02, dy: -0.02)
+        let matching = codes.filter { qr in
+            let c = CGPoint(x: qr.normalizedBoundingBox.midX, y: qr.normalizedBoundingBox.midY)
+            return generousBox.contains(c)
+        }
+        return matching.max { a, b in
+            let areaA = a.normalizedBoundingBox.width * a.normalizedBoundingBox.height
+            let areaB = b.normalizedBoundingBox.width * b.normalizedBoundingBox.height
+            return areaA < areaB
+        }
     }
 }

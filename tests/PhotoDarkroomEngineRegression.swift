@@ -867,6 +867,98 @@ struct PhotoDarkroomEngineRegression {
               hitEmptySky == nil,
               "StillPhotoQRGeometry hits direct & thumb-padded QR boxes while rejecting empty photo regions")
 
+        // 15. 3D Subject Lift Bounds, Standee-QR Linking & CoreImage Silhouette Contour Pixel Verification
+        let liftBounds = StillPhotoQRGeometry.paddedLiftBounds(
+            fromNormalizedTopLeft: CGRect(x: 0.25, y: 0.25, width: 0.50, height: 0.50),
+            imageWidth: 1000,
+            imageHeight: 800,
+            padFraction: 0.04,
+            minPadPx: 20
+        )
+        check(abs(liftBounds.pixelRectTopLeft.minX - 230) < 0.5 &&
+              abs(liftBounds.pixelRectTopLeft.minY - 180) < 0.5 &&
+              abs(liftBounds.normalizedTopLeft.width - liftBounds.pixelRectTopLeft.width / 1000.0) < 1e-5,
+              "StillPhotoQRGeometry.paddedLiftBounds produces exact pixel-locked lift bounds",
+              detail: String(format: "px=(%.0f,%.0f,%.0f,%.0f)",
+                             liftBounds.pixelRectTopLeft.minX, liftBounds.pixelRectTopLeft.minY,
+                             liftBounds.pixelRectTopLeft.width, liftBounds.pixelRectTopLeft.height))
+
+        let standeeSubjectBox = CGRect(x: 0.65, y: 0.60, width: 0.30, height: 0.35)
+        let linkedQR = StillPhotoQRGeometry.findLinkedQR(
+            insideSubjectNormalizedBox: standeeSubjectBox,
+            codes: [qrTopLeft, qrBotRight]
+        )
+        let unlinkedQR = StillPhotoQRGeometry.findLinkedQR(
+            insideSubjectNormalizedBox: CGRect(x: 0.42, y: 0.42, width: 0.16, height: 0.16),
+            codes: [qrTopLeft, qrBotRight]
+        )
+        check(linkedQR?.rawValue == "https://right.vn" && unlinkedQR == nil,
+              "StillPhotoQRGeometry.findLinkedQR links enclosed standee QR and ignores unrelated QRs")
+
+        // Real CoreImage pixel test on synthetic circular subject mask (200x200, white circle radius=50 at center)
+        let maskDim = 200
+        let csRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let maskCtx = CGContext(
+            data: nil,
+            width: maskDim,
+            height: maskDim,
+            bitsPerComponent: 8,
+            bytesPerRow: maskDim * 4,
+            space: csRGB,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        maskCtx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        maskCtx.fill(CGRect(x: 0, y: 0, width: maskDim, height: maskDim))
+        maskCtx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        maskCtx.fillEllipse(in: CGRect(x: 50, y: 50, width: 100, height: 100))
+        let syntheticMaskCG = maskCtx.makeImage()!
+        let testCICtx = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+        if let contourCG = StillPhotoLiftMaskBuilder.buildSilhouetteContourCGImage(
+            fromGrayscaleMaskCI: CIImage(cgImage: syntheticMaskCG),
+            cropRectTopLeft: CGRect(x: 0, y: 0, width: maskDim, height: maskDim),
+            imageHeight: CGFloat(maskDim),
+            outerRadius: 3.2,
+            innerRadius: 1.1,
+            ciContext: testCICtx
+        ) {
+            var rgba = [UInt8](repeating: 0, count: maskDim * maskDim * 4)
+            let inspectCtx = CGContext(
+                data: &rgba,
+                width: maskDim,
+                height: maskDim,
+                bitsPerComponent: 8,
+                bytesPerRow: maskDim * 4,
+                space: csRGB,
+                bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            inspectCtx.draw(contourCG, in: CGRect(x: 0, y: 0, width: maskDim, height: maskDim))
+            func alphaAt(_ x: Int, _ y: Int) -> Double {
+                Double(rgba[(y * maskDim + x) * 4 + 3]) / 255.0
+            }
+            let centerA = alphaAt(100, 100)
+            let cornerA = alphaAt(10, 10)
+            let rimA = max(alphaAt(150, 100), max(alphaAt(151, 100), alphaAt(149, 100)))
+            check(centerA < 0.02 && cornerA < 0.02 && rimA > 0.65,
+                  "StillPhotoLiftMaskBuilder generates zero-veil silhouette contour strictly on object perimeter",
+                  detail: String(format: "centerA=%.3f cornerA=%.3f rimA=%.3f", centerA, cornerA, rimA))
+        } else {
+            check(false, "StillPhotoLiftMaskBuilder generates zero-veil silhouette contour strictly on object perimeter")
+        }
+        testCICtx.clearCaches()
+
+        if let roundedPair = StillPhotoLiftMaskBuilder.buildRoundedCutoutAndContour(
+            from: chart,
+            normalizedTopLeft: CGRect(x: 0.25, y: 0.25, width: 0.50, height: 0.50)
+        ) {
+            check(roundedPair.cutoutCG.width == roundedPair.contourCG.width &&
+                  roundedPair.cutoutCG.height == roundedPair.contourCG.height &&
+                  roundedPair.cutoutCG.width > 120 && roundedPair.cutoutCG.height > 90,
+                  "StillPhotoLiftMaskBuilder creates matched rounded QR cutout + smooth contour pair",
+                  detail: "\(roundedPair.cutoutCG.width)x\(roundedPair.cutoutCG.height)")
+        } else {
+            check(false, "StillPhotoLiftMaskBuilder creates matched rounded QR cutout + smooth contour pair")
+        }
+
         print("=== Summary: \(passedTests) passed, \(failedTests) failed ===")
         if failedTests > 0 {
             exit(1)

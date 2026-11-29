@@ -1736,3 +1736,141 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
     }
 }
 #endif
+
+// MARK: - Cross-Platform Silhouette Contour & 3D Lift Cutout Builder (iOS + macOS CI Unit Tested)
+public enum StillPhotoLiftMaskBuilder {
+    public struct CutoutPair {
+        public let cutoutCG: CGImage
+        public let contourCG: CGImage
+        public let normalizedTopLeft: CGRect
+    }
+
+    public static func topLeftPixelRectToCoreImage(_ topLeftRect: CGRect, imageHeight: CGFloat) -> CGRect {
+        CGRect(
+            x: topLeftRect.minX,
+            y: max(0, imageHeight - topLeftRect.maxY),
+            width: topLeftRect.width,
+            height: topLeftRect.height
+        )
+    }
+
+    /// Generates a crisp, silky pure-white silhouette rim `CGImage` (transparent interior & exterior)
+    /// directly from a grayscale/alpha subject mask using symmetric `CIDifferenceBlendMode` on dilated vs eroded masks.
+    public static func buildSilhouetteContourCGImage(
+        fromGrayscaleMaskCI maskCI: CIImage,
+        cropRectTopLeft: CGRect,
+        imageHeight: CGFloat,
+        outerRadius: Double = 3.2,
+        innerRadius: Double = 1.2,
+        ciContext: CIContext
+    ) -> CGImage? {
+        let ciCrop = topLeftPixelRectToCoreImage(cropRectTopLeft, imageHeight: imageHeight)
+        guard ciCrop.width >= 4, ciCrop.height >= 4 else { return nil }
+
+        // Pad filter input slightly so morphological dilation never hits image edge artifacts
+        let clampedMask = maskCI.clampedToExtent()
+        let dilated = clampedMask
+            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: outerRadius])
+            .cropped(to: ciCrop.insetBy(dx: -8, dy: -8))
+        let eroded = clampedMask
+            .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: innerRadius])
+            .cropped(to: ciCrop.insetBy(dx: -8, dy: -8))
+
+        // Symmetric |dilated - eroded| guarantees positive outline strictly on perimeter regardless of blend order.
+        // Zero-bias CIColorMatrix amplifies rim intensity while keeping interior & exterior strictly alpha = 0.0!
+        let rawOutline = dilated
+            .applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: eroded])
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 1.65, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 1.65, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 1.65, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
+            ])
+            .applyingFilter("CIMaskToAlpha")
+            .cropped(to: ciCrop)
+
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return ciContext.createCGImage(rawOutline, from: ciCrop, format: .RGBA8, colorSpace: cs)
+    }
+
+    /// Builds a pixel-locked rounded cutout `CGImage` + exact matching smooth white contour `CGImage`
+    /// around a QR/barcode region (with generous inset margin so outer glow never clips and zero corner brackets are needed).
+    public static func buildRoundedCutoutAndContour(
+        from sourceCG: CGImage,
+        normalizedTopLeft box: CGRect,
+        padFraction: CGFloat = 0.08,
+        minPadPx: CGFloat = 20
+    ) -> CutoutPair? {
+        let bounds = StillPhotoQRGeometry.paddedLiftBounds(
+            fromNormalizedTopLeft: box,
+            imageWidth: sourceCG.width,
+            imageHeight: sourceCG.height,
+            padFraction: padFraction,
+            minPadPx: minPadPx
+        )
+        let pxRect = bounds.pixelRectTopLeft
+        let outW = Int(pxRect.width)
+        let outH = Int(pxRect.height)
+        guard outW >= 8, outH >= 8,
+              let croppedRaw = sourceCG.cropping(to: pxRect) else {
+            return nil
+        }
+
+        // Inset rounded cutout slightly inside the padded tile so contour glow has breathing room on all 4 sides
+        let glowInset = min(10.0, min(pxRect.width, pxRect.height) * 0.12)
+        let cardRect = CGRect(
+            x: glowInset,
+            y: glowInset,
+            width: max(4, pxRect.width - glowInset * 2.0),
+            height: max(4, pxRect.height - glowInset * 2.0)
+        )
+        let cornerR = min(22.0, min(cardRect.width, cardRect.height) * 0.14)
+        let roundedPath = CGPath(roundedRect: cardRect, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil)
+
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+
+        // 1. Cutout RGBA image (rounded card pixels inside, transparent outside)
+        guard let cutCtx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        cutCtx.setAllowsAntialiasing(true)
+        cutCtx.setShouldAntialias(true)
+        cutCtx.addPath(roundedPath)
+        cutCtx.clip()
+        cutCtx.draw(croppedRaw, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+        guard let cutoutCG = cutCtx.makeImage() else { return nil }
+
+        // 2. Smooth anti-aliased white contour outline matching the rounded card edge 1:1
+        guard let rimCtx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: bitmapInfo
+        ) else { return nil }
+        rimCtx.setAllowsAntialiasing(true)
+        rimCtx.setShouldAntialias(true)
+        let strokeW = max(2.2, min(4.2, min(cardRect.width, cardRect.height) * 0.014))
+        rimCtx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        rimCtx.setLineWidth(strokeW)
+        rimCtx.addPath(roundedPath)
+        rimCtx.strokePath()
+        guard let contourCG = rimCtx.makeImage() else { return nil }
+
+        return CutoutPair(
+            cutoutCG: cutoutCG,
+            contourCG: contourCG,
+            normalizedTopLeft: bounds.normalizedTopLeft
+        )
+    }
+}
