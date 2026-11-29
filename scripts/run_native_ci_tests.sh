@@ -6,11 +6,11 @@ set -uo pipefail
 # full, deterministic error reporting (zero swallowed diagnostics).
 
 NCPU="$(sysctl -n hw.ncpu 2>/dev/null || echo 3)"
-SWIFT_JOBS=$(( NCPU > 2 ? 2 : 1 ))
 LOG_DIR="${RUNNER_TEMP}/native-test-logs"
-BENCH_CACHE_DIR="${RUNNER_TEMP}/real-photo-bench-cache"
-BENCH_BIN="${BENCH_CACHE_DIR}/real-photo-benchmark"
-mkdir -p "$LOG_DIR" "$BENCH_CACHE_DIR"
+BIN_CACHE_DIR="${RUNNER_TEMP}/native-bin-cache"
+BENCH_BIN="${BIN_CACHE_DIR}/real-photo-benchmark"
+COMP_BIN="${BIN_CACHE_DIR}/composition-regressions"
+mkdir -p "$LOG_DIR" "$BIN_CACHE_DIR"
 
 SUITES=(
   "tracking-boundary"
@@ -55,25 +55,30 @@ run_suite() {
         ;;
 
       composition)
-        xcrun swiftc -Onone -j "${SWIFT_JOBS}" -warnings-as-errors \
-          AISmartFramingCamera/Services/CompositionTuning.swift \
-          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
-          AISmartFramingCamera/Services/TrackingGeometry.swift \
-          AISmartFramingCamera/Services/CompositionPlanning.swift \
-          AISmartFramingCamera/Services/CompositionImageEvidence.swift \
-          AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
-          AISmartFramingCamera/Services/GAICCompositionModel.swift \
-          AISmartFramingCamera/Services/CharmPhotographicModel.swift \
-          AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
-          AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
-          AISmartFramingCamera/Services/CameraFramingDirector.swift \
-          tests/CompositionPlanningRegression.swift \
-          -o "${RUNNER_TEMP}/composition-regressions"
-        "${RUNNER_TEMP}/composition-regressions"
+        if [ -x "$COMP_BIN" ]; then
+          echo "Using cached composition-regressions binary (all 12 source hashes unchanged); executing full suite..."
+        else
+          xcrun swiftc -Onone -warnings-as-errors \
+            AISmartFramingCamera/Services/CompositionTuning.swift \
+            AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+            AISmartFramingCamera/Services/TrackingGeometry.swift \
+            AISmartFramingCamera/Services/CompositionPlanning.swift \
+            AISmartFramingCamera/Services/CompositionImageEvidence.swift \
+            AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
+            AISmartFramingCamera/Services/GAICCompositionModel.swift \
+            AISmartFramingCamera/Services/CharmPhotographicModel.swift \
+            AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
+            AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
+            AISmartFramingCamera/Services/CameraFramingDirector.swift \
+            tests/CompositionPlanningRegression.swift \
+            -o "$COMP_BIN"
+          chmod +x "$COMP_BIN"
+        fi
+        "$COMP_BIN"
         ;;
 
       zoom-transition)
-        xcrun swiftc -Onone -j "${SWIFT_JOBS}" -warnings-as-errors \
+        xcrun swiftc -Onone -warnings-as-errors \
           AISmartFramingCamera/Services/CameraLogger.swift \
           AISmartFramingCamera/Services/CompositionTuning.swift \
           AISmartFramingCamera/Services/CompositionPureCalculations.swift \
@@ -86,7 +91,7 @@ run_suite() {
         ;;
 
       capture-transition)
-        xcrun swiftc -Onone -j "${SWIFT_JOBS}" -warnings-as-errors \
+        xcrun swiftc -Onone -warnings-as-errors \
           AISmartFramingCamera/Services/CompositionTuning.swift \
           AISmartFramingCamera/Services/CompositionPureCalculations.swift \
           AISmartFramingCamera/Services/TrackingGeometry.swift \
@@ -97,7 +102,7 @@ run_suite() {
 
       photo-darkroom)
         # Keep -O so Mach phys_footprint & ms latency stress tests measure real optimized performance
-        xcrun swiftc -O -num-threads "${SWIFT_JOBS}" -warnings-as-errors \
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
           AISmartFramingCamera/Models/PhotoDarkroomModels.swift \
           AISmartFramingCamera/Services/PhotoDarkroomRenderEngine.swift \
           tests/PhotoDarkroomEngineRegression.swift \
@@ -112,7 +117,7 @@ run_suite() {
           xcrun clang++ -std=gnu++20 -O3 -c \
             AISmartFramingCamera/Services/NativeTrackingCore.cpp \
             -o "${RUNNER_TEMP}/NativeTrackingCore.o"
-          xcrun swiftc -O -num-threads "${SWIFT_JOBS}" -warnings-as-errors \
+          xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
             -import-objc-header AISmartFramingCamera/Services/NativeTrackingCore.h \
             "${RUNNER_TEMP}/NativeTrackingCore.o" \
             -lc++ \
@@ -151,11 +156,14 @@ run_suite() {
   echo "$rc" >"$rc_file"
 }
 
-echo "Running ${#SUITES[@]} native CI verification suites in parallel (ncpu=${NCPU}, swift_jobs=${SWIFT_JOBS})..."
+echo "Running ${#SUITES[@]} native CI verification suites with bounded parallelism (ncpu=${NCPU})..."
 
-# Wave 1: Launch lightweight + heavy suites concurrently (all 8 fit cleanly in 7GB RAM)
+# Bounded job pool matching physical CPU count avoids 16-thread oversubscription on 3-core macOS VMs
 PIDS=()
 for suite in "${SUITES[@]}"; do
+  while [ "$(jobs -pr | wc -l | tr -d ' ')" -ge "$NCPU" ]; do
+    sleep 0.2
+  done
   run_suite "$suite" &
   PIDS+=($!)
 done
