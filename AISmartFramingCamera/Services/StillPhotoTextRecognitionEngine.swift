@@ -85,7 +85,7 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
         _ = unloadReturningWasLoaded()
     }
 
-    private func locateResource(named name: String, ext: String) -> URL? {
+    private func locateResource(named name: String, withExtension ext: String) -> URL? {
         if let url = Bundle.main.url(forResource: name, withExtension: ext) {
             return url
         }

@@ -830,6 +830,8 @@ static void testVietOCRNEONBahdanauDecoderParity() {
     }
     const double refConf = refProbSum / static_cast<double>(refTokens.size());
     assert(std::abs(static_cast<double>(gotConf) - refConf) < 1e-3);
+    const int32_t verifiedSteps = gotCount;
+    const float verifiedConf = gotConf;
 
     // Verify corrupt / truncated blobs fail cleanly without reading out-of-bounds
     assert(!noc_vietocr_decode_greedy(blob.data(), 16, encOut.data(), srcLen, initHid.data(), maxSteps, gotTokens, &gotCount, &gotConf));
@@ -838,7 +840,7 @@ static void testVietOCRNEONBahdanauDecoderParity() {
     assert(!noc_vietocr_decode_greedy(badMagic.data(), static_cast<int32_t>(badMagic.size()), encOut.data(), srcLen, initHid.data(), maxSteps, gotTokens, &gotCount, &gotConf));
 
     std::printf("PASS: testVietOCRNEONBahdanauDecoderParity (steps=%d conf=%.5f refConf=%.5f exactTokenMatch=YES)\n",
-                gotCount, gotConf, refConf);
+                verifiedSteps, verifiedConf, refConf);
 }
 
 int main() {
