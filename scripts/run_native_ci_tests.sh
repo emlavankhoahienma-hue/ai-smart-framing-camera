@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Runs all native Swift/C++20 regression suites + boundary guard + benchmark build
+# in parallel across available macOS CPU cores with isolated per-suite logs and
+# full, deterministic error reporting (zero swallowed diagnostics).
+
+NCPU="$(sysctl -n hw.ncpu 2>/dev/null || echo 3)"
+SWIFT_JOBS=$(( NCPU > 2 ? 2 : 1 ))
+LOG_DIR="${RUNNER_TEMP}/native-test-logs"
+BENCH_CACHE_DIR="${RUNNER_TEMP}/real-photo-bench-cache"
+BENCH_BIN="${BENCH_CACHE_DIR}/real-photo-benchmark"
+mkdir -p "$LOG_DIR" "$BENCH_CACHE_DIR"
+
+SUITES=(
+  "tracking-boundary"
+  "cpp-tracking"
+  "cpp-optics"
+  "composition"
+  "zoom-transition"
+  "capture-transition"
+  "photo-darkroom"
+  "real-photo-benchmark-build"
+)
+
+run_suite() {
+  local name="$1"
+  local log_file="${LOG_DIR}/${name}.log"
+  local time_file="${LOG_DIR}/${name}.sec"
+  local rc_file="${LOG_DIR}/${name}.rc"
+  local start_ts
+  start_ts="$(date +%s)"
+
+  (
+    set -euo pipefail
+    case "$name" in
+      tracking-boundary)
+        python scripts/verify_tracking_boundary.py
+        ;;
+
+      cpp-tracking)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeTrackingCore.cpp \
+          tests/NativeTrackingCoreRegression.cpp \
+          -o "${RUNNER_TEMP}/native-tracking-core-regressions"
+        "${RUNNER_TEMP}/native-tracking-core-regressions"
+        ;;
+
+      cpp-optics)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeOpticsCore.cpp \
+          tests/NativeOpticsCoreRegression.cpp \
+          -o "${RUNNER_TEMP}/native-optics-core-regressions"
+        "${RUNNER_TEMP}/native-optics-core-regressions"
+        ;;
+
+      composition)
+        xcrun swiftc -Onone -j "${SWIFT_JOBS}" -warnings-as-errors \
+          AISmartFramingCamera/Services/CompositionTuning.swift \
+          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+          AISmartFramingCamera/Services/TrackingGeometry.swift \
+          AISmartFramingCamera/Services/CompositionPlanning.swift \
+          AISmartFramingCamera/Services/CompositionImageEvidence.swift \
+          AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
+          AISmartFramingCamera/Services/GAICCompositionModel.swift \
+          AISmartFramingCamera/Services/CharmPhotographicModel.swift \
+          AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
+          AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
+          AISmartFramingCamera/Services/CameraFramingDirector.swift \
+          tests/CompositionPlanningRegression.swift \
+          -o "${RUNNER_TEMP}/composition-regressions"
+        "${RUNNER_TEMP}/composition-regressions"
+        ;;
+
+      zoom-transition)
+        xcrun swiftc -Onone -j "${SWIFT_JOBS}" -warnings-as-errors \
+          AISmartFramingCamera/Services/CameraLogger.swift \
+          AISmartFramingCamera/Services/CompositionTuning.swift \
+          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+          AISmartFramingCamera/Services/TrackingGeometry.swift \
+          AISmartFramingCamera/Services/ZoomTransitionController.swift \
+          AISmartFramingCamera/Services/TrackingPerformanceMonitor.swift \
+          tests/ZoomTransitionRegression.swift \
+          -o "${RUNNER_TEMP}/zoom-transition-regressions"
+        "${RUNNER_TEMP}/zoom-transition-regressions"
+        ;;
+
+      capture-transition)
+        xcrun swiftc -Onone -j "${SWIFT_JOBS}" -warnings-as-errors \
+          AISmartFramingCamera/Services/CompositionTuning.swift \
+          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+          AISmartFramingCamera/Services/TrackingGeometry.swift \
+          tests/CaptureTransitionRegression.swift \
+          -o "${RUNNER_TEMP}/capture-transition-regressions"
+        "${RUNNER_TEMP}/capture-transition-regressions"
+        ;;
+
+      photo-darkroom)
+        # Keep -O so Mach phys_footprint & ms latency stress tests measure real optimized performance
+        xcrun swiftc -O -num-threads "${SWIFT_JOBS}" -warnings-as-errors \
+          AISmartFramingCamera/Models/PhotoDarkroomModels.swift \
+          AISmartFramingCamera/Services/PhotoDarkroomRenderEngine.swift \
+          tests/PhotoDarkroomEngineRegression.swift \
+          -o "${RUNNER_TEMP}/photo-darkroom-regressions"
+        "${RUNNER_TEMP}/photo-darkroom-regressions"
+        ;;
+
+      real-photo-benchmark-build)
+        if [ -x "$BENCH_BIN" ]; then
+          echo "Using cached real-photo-benchmark binary (all 21 source hashes unchanged)."
+        else
+          xcrun clang++ -std=gnu++20 -O3 -c \
+            AISmartFramingCamera/Services/NativeTrackingCore.cpp \
+            -o "${RUNNER_TEMP}/NativeTrackingCore.o"
+          xcrun swiftc -O -num-threads "${SWIFT_JOBS}" -warnings-as-errors \
+            -import-objc-header AISmartFramingCamera/Services/NativeTrackingCore.h \
+            "${RUNNER_TEMP}/NativeTrackingCore.o" \
+            -lc++ \
+            AISmartFramingCamera/Services/CameraLogger.swift \
+            AISmartFramingCamera/Services/CompositionTuning.swift \
+            AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+            AISmartFramingCamera/Services/CompositionExperiments.swift \
+            AISmartFramingCamera/Services/SmartSceneExposureEngine.swift \
+            AISmartFramingCamera/Services/TrackingGeometry.swift \
+            AISmartFramingCamera/Services/CompositionPlanning.swift \
+            AISmartFramingCamera/Services/CompositionImageEvidence.swift \
+            AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
+            AISmartFramingCamera/Services/GAICCompositionModel.swift \
+            AISmartFramingCamera/Services/CharmPhotographicModel.swift \
+            AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
+            AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
+            AISmartFramingCamera/Services/YOLODetectionEngine.swift \
+            AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift \
+            AISmartFramingCamera/Services/CameraFramingDirector.swift \
+            AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift \
+            tests/LegacyFramingSnapshot.swift \
+            tests/RealPhotoPipelineBenchmark.swift \
+            -o "$BENCH_BIN"
+          chmod +x "$BENCH_BIN"
+          echo "Compiled fresh real-photo-benchmark binary cleanly."
+        fi
+        cp -f "$BENCH_BIN" "${RUNNER_TEMP}/real-photo-benchmark"
+        chmod +x "${RUNNER_TEMP}/real-photo-benchmark"
+        ;;
+    esac
+  ) >"$log_file" 2>&1
+  local rc=$?
+  local end_ts
+  end_ts="$(date +%s)"
+  echo "$((end_ts - start_ts))" >"$time_file"
+  echo "$rc" >"$rc_file"
+}
+
+echo "Running ${#SUITES[@]} native CI verification suites in parallel (ncpu=${NCPU}, swift_jobs=${SWIFT_JOBS})..."
+
+# Wave 1: Launch lightweight + heavy suites concurrently (all 8 fit cleanly in 7GB RAM)
+PIDS=()
+for suite in "${SUITES[@]}"; do
+  run_suite "$suite" &
+  PIDS+=($!)
+done
+
+for pid in "${PIDS[@]}"; do
+  wait "$pid" || true
+done
+
+FAILED_SUITES=()
+echo ""
+echo "=== Native Regression & Verification Summary ==="
+for suite in "${SUITES[@]}"; do
+  rc="$(cat "${LOG_DIR}/${suite}.rc" 2>/dev/null || echo 1)"
+  sec="$(cat "${LOG_DIR}/${suite}.sec" 2>/dev/null || echo 0)"
+  if [ "$rc" -eq 0 ]; then
+    echo "  [PASS] ${suite} (${sec}s)"
+  else
+    echo "  [FAIL] ${suite} (exit ${rc}, ${sec}s)"
+    FAILED_SUITES+=("$suite")
+  fi
+done
+echo ""
+
+# Emit full logs for every suite in deterministic order; failed suites print uncollapsed with ::error::
+for suite in "${SUITES[@]}"; do
+  rc="$(cat "${LOG_DIR}/${suite}.rc" 2>/dev/null || echo 1)"
+  sec="$(cat "${LOG_DIR}/${suite}.sec" 2>/dev/null || echo 0)"
+  if [ "$rc" -eq 0 ]; then
+    echo "::group::[PASS] ${suite} (${sec}s)"
+    cat "${LOG_DIR}/${suite}.log"
+    echo "::endgroup::"
+  else
+    echo "::error::Native CI suite '${suite}' failed with exit code ${rc} (${sec}s)"
+    echo "================ [FAIL] ${suite} (exit ${rc}) ================"
+    cat "${LOG_DIR}/${suite}.log"
+    echo "=============================================================="
+  fi
+done
+
+if [ "${#FAILED_SUITES[@]}" -gt 0 ]; then
+  echo "FAILED SUITES (${#FAILED_SUITES[@]}): ${FAILED_SUITES[*]}"
+  exit 1
+fi
+
+echo "ALL ${#SUITES[@]} NATIVE CI SUITES PASSED!"

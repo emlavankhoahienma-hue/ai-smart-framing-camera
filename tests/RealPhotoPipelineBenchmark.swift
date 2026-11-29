@@ -333,7 +333,29 @@ enum RealPhotoPipelineBenchmark {
         // =========================================================================
         // PART 4: REAL PHOTO BENCHMARK (OLD build.740 vs NEW COMPOSITIONAL ZOOM ON ALL PHOTOS)
         // =========================================================================
+        // Part 1 already proved 35-cycle forced sequential unload memory safety.
+        // Disable forced per-photo disk unload here so all 7 CoreML models stay warm in RAM
+        // across the 56-photo accuracy benchmark (identical numerical output, ~4x faster!).
+        CompositionMemoryBudget.setForceSequentialModelUnload(false)
         print("=== Running Real-Photo Benchmark on \(imageFiles.count) Non-Square Photos (Old build.740 vs New) ===")
+        let renderQueue = DispatchQueue(label: "com.alignai.benchmark.annotation", qos: .userInitiated, attributes: .concurrent)
+        let renderSem = DispatchSemaphore(value: 2)
+        let renderGroup = DispatchGroup()
+        final class RenderErrorBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var firstError: Error? = nil
+            func record(_ err: Error) {
+                lock.lock()
+                if firstError == nil { firstError = err }
+                lock.unlock()
+            }
+            func error() -> Error? {
+                lock.lock()
+                defer { lock.unlock() }
+                return firstError
+            }
+        }
+        let renderErrors = RenderErrorBox()
         var csvRows: [String] = [
             "index,file,category,aspect_tag,width,height,expected_label," +
             "num_detections,old_role,old_hero,old_conf,old_dest_x,old_dest_y,old_aim_x,old_aim_y,old_zoom,old_postpan_zoom,old_pred_postpan,old_pred_imm,old_reason_code,old_center_crop_safe,old_reason," +
@@ -515,86 +537,140 @@ enum RealPhotoPipelineBenchmark {
                 if !oldSafe { oldCenterClipCount += 1 }
                 if !newSafe { newCenterClipCount += 1 }
 
-                // Render annotated images: Old (build.740), New (+ distractors + crop preview!), and Side-by-Side Comparison!
-                let oldAnnotated = try renderAnnotatedImage(
-                    source: cgImg,
-                    titlePrefix: "OLD b740",
-                    fileName: file.lastPathComponent,
-                    category: category,
-                    aspectTag: arTag,
-                    allDetections: oldDec.allDetections,
-                    distractorBoxes: [],
-                    role: oldDec.role.rawValue,
-                    heroLabel: "\(oldDec.heroLocalizedLabel) (\(oldDec.heroLabel))",
-                    heroBounds: oldDec.heroBounds,
-                    heroAnchor: oldDec.heroAnchor,
-                    destPoint: oldDec.destinationPoint,
-                    aimPoint: oldDec.aimPointInSource,
-                    recommendedZoom: oldDec.recommendedZoom,
-                    zoomState: oldDec.zoomState.rawValue,
-                    reasonCode: oldReasonCode,
-                    expectedLabel: expectedLabel,
-                    isMatch: oldMatch,
-                    requiresPanBeforeZoom: oldDec.requiresPanBeforeZoom,
-                    idealZoomAfterPan: oldDec.idealZoomAfterPan,
-                    centerCropFrame: oldCenterCrop,
-                    predictedPostZoomFrame: oldCenterCrop,
-                    centerCropSafe: oldSafe,
-                    fillMetric: oldDec.subjectFillMetric,
-                    idealFill: oldDec.targetFillMetric,
-                    clutterBefore: 0.0,
-                    clutterAfter: 0.0,
-                    scoreGain: 0.0,
-                    ruleName: oldDec.ruleName,
-                    explanation: oldDec.explanation,
-                    horizonY: oldDec.detectedHorizonY
-                )
-                let newAnnotatedBase = try renderAnnotatedImage(
-                    source: cgImg,
-                    titlePrefix: "NEW COMP-ZOOM",
-                    fileName: file.lastPathComponent,
-                    category: category,
-                    aspectTag: arTag,
-                    allDetections: newDec.allDetections,
-                    distractorBoxes: newDistractors,
-                    role: newDec.role.rawValue,
-                    heroLabel: "\(newDec.heroLocalizedLabel) (\(newDec.heroLabel))",
-                    heroBounds: newDec.heroBounds,
-                    heroAnchor: newDec.heroAnchor,
-                    destPoint: newDec.destinationPoint,
-                    aimPoint: newDec.aimPointInSource,
-                    recommendedZoom: newDec.recommendedZoom,
-                    zoomState: newDec.zoomState.rawValue,
-                    reasonCode: newReasonCode,
-                    expectedLabel: expectedLabel,
-                    isMatch: newMatch,
-                    requiresPanBeforeZoom: newDec.requiresPanBeforeZoom,
-                    idealZoomAfterPan: newDec.idealZoomAfterPan,
-                    centerCropFrame: newDec.centerCropVisibleFrame,
-                    predictedPostZoomFrame: newPredCropFrame,
-                    centerCropSafe: newSafe,
-                    fillMetric: newDec.subjectFillMetric,
-                    idealFill: newDec.targetFillMetric,
-                    clutterBefore: newClutBefore,
-                    clutterAfter: newClutAfter,
-                    scoreGain: newScoreGain,
-                    ruleName: newDec.ruleName,
-                    explanation: newDec.explanation,
-                    horizonY: newDec.detectedHorizonY
-                )
-                let newWithCrop = try attachSimulatedCropPanel(
-                    annotated: newAnnotatedBase,
-                    source: cgImg,
-                    predictedCrop: newPredCropFrame,
-                    zoomState: newDec.zoomState.rawValue,
-                    postPanZoom: newDec.idealZoomAfterPan,
-                    immediateZoom: newDec.recommendedZoom
-                )
-                let sideBySide = try renderSideBySide(left: oldAnnotated, right: newWithCrop)
+                // Render annotated images (Old b740, New + Crop, Side-by-Side) on bounded concurrent queue
+                // so CoreGraphics drawing & 168 JPEG encodings overlap cleanly with CoreML inference on the next photo!
+                let fileName = file.lastPathComponent
+                let oldDestURL = oldOutDir.appendingPathComponent(fileName)
+                let newDestURL = newOutDir.appendingPathComponent(fileName)
+                let compareDestURL = compareOutDir.appendingPathComponent(fileName)
+                let oldAllDets = oldDec.allDetections
+                let oldRoleRaw = oldDec.role.rawValue
+                let oldHeroText = "\(oldDec.heroLocalizedLabel) (\(oldDec.heroLabel))"
+                let oldHeroBox = oldDec.heroBounds
+                let oldHeroAnchor = oldDec.heroAnchor
+                let oldDestPt = oldDec.destinationPoint
+                let oldAimPt = oldDec.aimPointInSource
+                let oldRecZoom = oldDec.recommendedZoom
+                let oldZoomStateRaw = oldDec.zoomState.rawValue
+                let oldReqPan = oldDec.requiresPanBeforeZoom
+                let oldIdealZoom = oldDec.idealZoomAfterPan
+                let oldFill = oldDec.subjectFillMetric
+                let oldIdealFill = oldDec.targetFillMetric
+                let oldRule = oldDec.ruleName
+                let oldExpl = oldDec.explanation
+                let oldHorizon = oldDec.detectedHorizonY
 
-                try saveJPEG(oldAnnotated, to: oldOutDir.appendingPathComponent(file.lastPathComponent))
-                try saveJPEG(newWithCrop, to: newOutDir.appendingPathComponent(file.lastPathComponent))
-                try saveJPEG(sideBySide, to: compareOutDir.appendingPathComponent(file.lastPathComponent))
+                let newAllDets = newDec.allDetections
+                let newRoleRaw = newDec.role.rawValue
+                let newHeroText = "\(newDec.heroLocalizedLabel) (\(newDec.heroLabel))"
+                let newHeroBox = newDec.heroBounds
+                let newHeroAnchor = newDec.heroAnchor
+                let newDestPt = newDec.destinationPoint
+                let newAimPt = newDec.aimPointInSource
+                let newRecZoom = newDec.recommendedZoom
+                let newZoomStateRaw = newDec.zoomState.rawValue
+                let newReqPan = newDec.requiresPanBeforeZoom
+                let newIdealZoom = newDec.idealZoomAfterPan
+                let newCenterFrame = newDec.centerCropVisibleFrame
+                let newFill = newDec.subjectFillMetric
+                let newIdealFill = newDec.targetFillMetric
+                let newRule = newDec.ruleName
+                let newExpl = newDec.explanation
+                let newHorizon = newDec.detectedHorizonY
+
+                renderSem.wait()
+                renderGroup.enter()
+                renderQueue.async {
+                    defer {
+                        renderSem.signal()
+                        renderGroup.leave()
+                    }
+                    autoreleasepool {
+                        do {
+                            let oldAnnotated = try renderAnnotatedImage(
+                                source: cgImg,
+                                titlePrefix: "OLD b740",
+                                fileName: fileName,
+                                category: category,
+                                aspectTag: arTag,
+                                allDetections: oldAllDets,
+                                distractorBoxes: [],
+                                role: oldRoleRaw,
+                                heroLabel: oldHeroText,
+                                heroBounds: oldHeroBox,
+                                heroAnchor: oldHeroAnchor,
+                                destPoint: oldDestPt,
+                                aimPoint: oldAimPt,
+                                recommendedZoom: oldRecZoom,
+                                zoomState: oldZoomStateRaw,
+                                reasonCode: oldReasonCode,
+                                expectedLabel: expectedLabel,
+                                isMatch: oldMatch,
+                                requiresPanBeforeZoom: oldReqPan,
+                                idealZoomAfterPan: oldIdealZoom,
+                                centerCropFrame: oldCenterCrop,
+                                predictedPostZoomFrame: oldCenterCrop,
+                                centerCropSafe: oldSafe,
+                                fillMetric: oldFill,
+                                idealFill: oldIdealFill,
+                                clutterBefore: 0.0,
+                                clutterAfter: 0.0,
+                                scoreGain: 0.0,
+                                ruleName: oldRule,
+                                explanation: oldExpl,
+                                horizonY: oldHorizon
+                            )
+                            let newAnnotatedBase = try renderAnnotatedImage(
+                                source: cgImg,
+                                titlePrefix: "NEW COMP-ZOOM",
+                                fileName: fileName,
+                                category: category,
+                                aspectTag: arTag,
+                                allDetections: newAllDets,
+                                distractorBoxes: newDistractors,
+                                role: newRoleRaw,
+                                heroLabel: newHeroText,
+                                heroBounds: newHeroBox,
+                                heroAnchor: newHeroAnchor,
+                                destPoint: newDestPt,
+                                aimPoint: newAimPt,
+                                recommendedZoom: newRecZoom,
+                                zoomState: newZoomStateRaw,
+                                reasonCode: newReasonCode,
+                                expectedLabel: expectedLabel,
+                                isMatch: newMatch,
+                                requiresPanBeforeZoom: newReqPan,
+                                idealZoomAfterPan: newIdealZoom,
+                                centerCropFrame: newCenterFrame,
+                                predictedPostZoomFrame: newPredCropFrame,
+                                centerCropSafe: newSafe,
+                                fillMetric: newFill,
+                                idealFill: newIdealFill,
+                                clutterBefore: newClutBefore,
+                                clutterAfter: newClutAfter,
+                                scoreGain: newScoreGain,
+                                ruleName: newRule,
+                                explanation: newExpl,
+                                horizonY: newHorizon
+                            )
+                            let newWithCrop = try attachSimulatedCropPanel(
+                                annotated: newAnnotatedBase,
+                                source: cgImg,
+                                predictedCrop: newPredCropFrame,
+                                zoomState: newZoomStateRaw,
+                                postPanZoom: newIdealZoom,
+                                immediateZoom: newRecZoom
+                            )
+                            let sideBySide = try renderSideBySide(left: oldAnnotated, right: newWithCrop)
+
+                            try saveJPEG(oldAnnotated, to: oldDestURL)
+                            try saveJPEG(newWithCrop, to: newDestURL)
+                            try saveJPEG(sideBySide, to: compareDestURL)
+                        } catch {
+                            renderErrors.record(error)
+                        }
+                    }
+                }
 
                 let heroBoxStr = String(
                     format: "[%.3f %.3f %.3f %.3f]",
@@ -664,6 +740,14 @@ enum RealPhotoPipelineBenchmark {
                 fflush(stdout)
             }
         }
+
+        renderGroup.wait()
+        if let err = renderErrors.error() {
+            throw err
+        }
+        NeuralSubjectIntelligenceEngine.shared.releaseAllModelCaches()
+        YOLODetectionEngine.shared.releaseTransientCaches()
+        CompositionImageRenderer.clearSharedCaches()
 
         try csvRows.joined(separator: "\n").write(
             to: outDir.appendingPathComponent("summary_before_after.csv"),

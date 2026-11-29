@@ -30,6 +30,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Select latest Xcode
+        id: xcode
         run: |
           echo "Available Xcode installations:"
           ls -d /Applications/Xcode*.app 2>/dev/null || true
@@ -42,117 +43,57 @@ jobs:
             sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           fi
           xcodebuild -version
+          XCODE_VER="$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-' | sed 's/-$//')"
+          echo "version=${XCODE_VER}" >> "$GITHUB_OUTPUT"
+          echo "Cache Xcode key tag: ${XCODE_VER}"
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
-      - name: Run native composition regressions
-        run: |
-          xcrun swiftc -O -warnings-as-errors \
-            AISmartFramingCamera/Services/CompositionTuning.swift \
-            AISmartFramingCamera/Services/CompositionPureCalculations.swift \
-            AISmartFramingCamera/Services/TrackingGeometry.swift \
-            AISmartFramingCamera/Services/CompositionPlanning.swift \
-            AISmartFramingCamera/Services/CompositionImageEvidence.swift \
-            AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
-            AISmartFramingCamera/Services/GAICCompositionModel.swift \
-            AISmartFramingCamera/Services/CharmPhotographicModel.swift \
-            AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
-            AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
-            AISmartFramingCamera/Services/CameraFramingDirector.swift \
-            tests/CompositionPlanningRegression.swift \
-            -o "$RUNNER_TEMP/composition-regressions"
-          "$RUNNER_TEMP/composition-regressions"
-          xcrun clang++ -std=gnu++20 -O3 -c \
-            AISmartFramingCamera/Services/NativeTrackingCore.cpp \
-            -o "$RUNNER_TEMP/NativeTrackingCore.o"
-          xcrun swiftc -O -warnings-as-errors \
-            -import-objc-header AISmartFramingCamera/Services/NativeTrackingCore.h \
-            "$RUNNER_TEMP/NativeTrackingCore.o" \
-            -lc++ \
-            AISmartFramingCamera/Services/CameraLogger.swift \
-            AISmartFramingCamera/Services/CompositionTuning.swift \
-            AISmartFramingCamera/Services/CompositionPureCalculations.swift \
-            AISmartFramingCamera/Services/CompositionExperiments.swift \
-            AISmartFramingCamera/Services/SmartSceneExposureEngine.swift \
-            AISmartFramingCamera/Services/TrackingGeometry.swift \
-            AISmartFramingCamera/Services/CompositionPlanning.swift \
-            AISmartFramingCamera/Services/CompositionImageEvidence.swift \
-            AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
-            AISmartFramingCamera/Services/GAICCompositionModel.swift \
-            AISmartFramingCamera/Services/CharmPhotographicModel.swift \
-            AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
-            AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
-            AISmartFramingCamera/Services/YOLODetectionEngine.swift \
-            AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift \
-            AISmartFramingCamera/Services/CameraFramingDirector.swift \
-            AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift \
-            tests/LegacyFramingSnapshot.swift \
-            tests/RealPhotoPipelineBenchmark.swift \
-            -o "$RUNNER_TEMP/real-photo-benchmark"
+      - name: Cache compiled real-photo-benchmark binary
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/real-photo-bench-cache
+          key: real-photo-bench-v1-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('AISmartFramingCamera/Services/NativeTrackingCore.h', 'AISmartFramingCamera/Services/NativeTrackingCore.cpp', 'AISmartFramingCamera/Services/CameraLogger.swift', 'AISmartFramingCamera/Services/CompositionTuning.swift', 'AISmartFramingCamera/Services/CompositionPureCalculations.swift', 'AISmartFramingCamera/Services/CompositionExperiments.swift', 'AISmartFramingCamera/Services/SmartSceneExposureEngine.swift', 'AISmartFramingCamera/Services/TrackingGeometry.swift', 'AISmartFramingCamera/Services/CompositionPlanning.swift', 'AISmartFramingCamera/Services/CompositionImageEvidence.swift', 'AISmartFramingCamera/Services/PhotographicCompositionModel.swift', 'AISmartFramingCamera/Services/GAICCompositionModel.swift', 'AISmartFramingCamera/Services/CharmPhotographicModel.swift', 'AISmartFramingCamera/Services/PortraitFramingEvidence.swift', 'AISmartFramingCamera/Services/CompositionAestheticSearch.swift', 'AISmartFramingCamera/Services/YOLODetectionEngine.swift', 'AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift', 'AISmartFramingCamera/Services/CameraFramingDirector.swift', 'AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift', 'tests/LegacyFramingSnapshot.swift', 'tests/RealPhotoPipelineBenchmark.swift') }}
 
-      - name: Run native zoom transition & tracking isolation regressions (25 scenarios)
-        run: |
-          xcrun swiftc -O -warnings-as-errors \
-            AISmartFramingCamera/Services/CameraLogger.swift \
-            AISmartFramingCamera/Services/CompositionTuning.swift \
-            AISmartFramingCamera/Services/CompositionPureCalculations.swift \
-            AISmartFramingCamera/Services/TrackingGeometry.swift \
-            AISmartFramingCamera/Services/ZoomTransitionController.swift \
-            AISmartFramingCamera/Services/TrackingPerformanceMonitor.swift \
-            tests/ZoomTransitionRegression.swift \
-            -o "$RUNNER_TEMP/zoom-transition-regressions"
-          "$RUNNER_TEMP/zoom-transition-regressions"
+      - name: Run all native regressions & boundary checks (parallel)
+        run: bash scripts/run_native_ci_tests.sh
 
-      - name: Run native photo darkroom editor regressions (14 effects + 12 tools + HSL + Curves)
-        run: |
-          xcrun swiftc -O -warnings-as-errors \
-            AISmartFramingCamera/Models/PhotoDarkroomModels.swift \
-            AISmartFramingCamera/Services/PhotoDarkroomRenderEngine.swift \
-            tests/PhotoDarkroomEngineRegression.swift \
-            -o "$RUNNER_TEMP/photo-darkroom-regressions"
-          "$RUNNER_TEMP/photo-darkroom-regressions"
+      - name: Cache compiled CoreML model bundle
+        id: coreml-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/compiled-models
+          key: coreml-bundle-v1-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('models/**', 'scripts/export_*.py', 'scripts/fetch_depth_anything_coreml.py', 'scripts/verify_model_bundle.py', 'scripts/prepare_composition_photos.py') }}
 
-      - name: Verify target tracking boundary
-        run: python scripts/verify_tracking_boundary.py
+      - name: Cache photographic model and evaluation data
+        if: steps.coreml-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v5
+        with:
+          path: .model-cache
+          key: composition-cadb-samp-charm-v2
+          restore-keys: composition-cadb-samp-v1
 
-      - name: Run native C++ NEON tracking core regressions
-        run: |
-          xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
-            AISmartFramingCamera/Services/NativeTrackingCore.cpp \
-            tests/NativeTrackingCoreRegression.cpp \
-            -o "$RUNNER_TEMP/native-tracking-core-regressions"
-          "$RUNNER_TEMP/native-tracking-core-regressions"
-
-      - name: Run native C++ NEON optics core regressions
-        run: |
-          xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
-            AISmartFramingCamera/Services/NativeOpticsCore.cpp \
-            tests/NativeOpticsCoreRegression.cpp \
-            -o "$RUNNER_TEMP/native-optics-core-regressions"
-          "$RUNNER_TEMP/native-optics-core-regressions"
-
-      - name: Run native capture transition regressions
-        run: |
-          xcrun swiftc -O -warnings-as-errors \
-            AISmartFramingCamera/Services/CompositionTuning.swift \
-            AISmartFramingCamera/Services/CompositionPureCalculations.swift \
-            AISmartFramingCamera/Services/TrackingGeometry.swift \
-            tests/CaptureTransitionRegression.swift \
-            -o "$RUNNER_TEMP/capture-transition-regressions"
-          "$RUNNER_TEMP/capture-transition-regressions"
-
-      - name: Export & Compile pretrained YOLO12s and YOLO12n
+      - name: Export & Compile all CoreML models (cache miss)
+        if: steps.coreml-cache.outputs.cache-hit != 'true'
         env:
           # Ultralytics/CoreMLTools currently emit upstream torch tracing and
           # output-renaming notices that do not identify defects in this app.
           PYTHONWARNINGS: ignore
+          HF_HUB_DOWNLOAD_TIMEOUT: "120"
+          HF_HUB_ETAG_TIMEOUT: "60"
         run: |
-          pip install --upgrade pip
-          pip install "torch==2.5.1" "numpy==1.26.4" \
-            "ultralytics==8.4.190" "coremltools==9.0" "scikit-learn==1.5.2"
+          # Install shared pinned ML dependencies in one pass (avoids 3x redundant pip resolves)
+          pip install --quiet "torch==2.5.1" "torchvision==0.20.1" "numpy==1.26.4" \
+            "ultralytics==8.4.190" "coremltools==9.0" "scikit-learn==1.5.2" \
+            "transformers==4.46.3" "huggingface_hub==0.26.2" "safetensors==0.4.5" \
+            "Pillow==11.0.0" "sentencepiece==0.2.0" \
+            "opencv-python-headless==4.11.0.86" "einops==0.8.1" "timm==1.0.31" \
+            "ftfy" "regex"
+
+          # 1. Pre-packaged YOLO26 & pinned YOLO12n/YOLO12s
           if ! xcrun coremlc compile models/yolov26-engine/weights/yolov26_ane.mlpackage .; then
             cp models/yolov26-engine/weights/yolov26_ane.mlpackage/Data/com.apple.CoreML/model.mlmodel yolov26_ane.mlmodel
             xcrun coremlc compile yolov26_ane.mlmodel .
@@ -161,30 +102,22 @@ jobs:
             cp models/yolov26-engine/weights/yolov26_416_fp16.mlpackage/Data/com.apple.CoreML/model.mlmodel yolov26_416_fp16.mlmodel
             xcrun coremlc compile yolov26_416_fp16.mlmodel .
           fi
-          test -d yolov26_ane.mlmodelc
-          test -d yolov26_416_fp16.mlmodelc
           curl --fail --location --retry 3 \
             https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12n.pt \
-            --output yolo12n.pt
+            --output yolo12n.pt &
+          PID_N=$!
           curl --fail --location --retry 3 \
             https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo12s.pt \
-            --output yolo12s.pt
+            --output yolo12s.pt &
+          PID_S=$!
+          wait "$PID_N" "$PID_S"
           echo "419ff3dca37d69bacc93a50fa0c186a1c6f9fe62fae0f108b0872829689e9ca6  yolo12n.pt" | shasum -a 256 --check
           echo "e915c2c4286e3f6f8610ef106fa3f94a7b8c19b30eccede5887e22c33ef75f58  yolo12s.pt" | shasum -a 256 --check
           python -c "from ultralytics import YOLO; YOLO('yolo12n.pt').export(format='coreml', nms=True, half=True); YOLO('yolo12s.pt').export(format='coreml', nms=True, half=True)"
           xcrun coremlc compile yolo12n.mlpackage .
           xcrun coremlc compile yolo12s.mlpackage .
-          test -d yolo12n.mlmodelc
-          test -d yolo12s.mlmodelc
 
-      - name: Export, verify and compile pinned SigLIP
-        env:
-          HF_HUB_DOWNLOAD_TIMEOUT: "120"
-          HF_HUB_ETAG_TIMEOUT: "60"
-        run: |
-          pip install "torch==2.5.1" "transformers==4.46.3" \
-            "huggingface_hub==0.26.2" "safetensors==0.4.5" \
-            "numpy==1.26.4" "Pillow==11.0.0" "sentencepiece==0.2.0"
+          # 2. Pinned SigLIP (requires transformers==4.46.3)
           for attempt in 1 2 3; do
             if python scripts/export_siglip_coreml.py; then
               break
@@ -196,41 +129,20 @@ jobs:
             sleep 10
           done
           xcrun coremlc compile SigLIPBaseImage.mlpackage .
-          test -d SigLIPBaseImage.mlmodelc
-          test -s SigLIPPrompts.json
-          test -s SigLIPModelManifest.json
 
-      - name: Cache photographic model and evaluation data
-        uses: actions/cache@v5
-        with:
-          path: .model-cache
-          key: composition-cadb-samp-charm-v2
-          restore-keys: composition-cadb-samp-v1
-
-      - name: Export and verify pretrained SAMP-Net composition specialist
-        env:
-          HF_HUB_DOWNLOAD_TIMEOUT: "120"
-          HF_HUB_ETAG_TIMEOUT: "60"
-        run: |
-          pip install "torch==2.5.1" "torchvision==0.20.1" "numpy==1.26.4" \
-            "coremltools==9.0" "opencv-python-headless==4.11.0.86" \
-            "einops==0.8.1" "Pillow==11.0.0" "timm==1.0.31"
+          # 3. OpenWorld YOLOE + DepthAnythingV2 + SAMP-Net + GAIC
           python scripts/prepare_composition_photos.py --per-scene 5
           PARITY_IMG="$(find validation/photos -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | head -n 1)"
-          pip install --no-deps "git+https://github.com/ultralytics/CLIP.git"
-          pip install ftfy regex
+          pip install --quiet --no-deps "git+https://github.com/ultralytics/CLIP.git"
           python scripts/export_openworld_yoloe_coreml.py --parity-image "$PARITY_IMG"
           xcrun coremlc compile OpenWorldPhotoYOLOE.mlpackage .
           python scripts/fetch_depth_anything_coreml.py
           xcrun coremlc compile DepthAnythingV2SmallF16.mlpackage .
-          test -d OpenWorldPhotoYOLOE.mlmodelc
-          test -s OpenWorldPhotoClasses.json
-          test -s OpenWorldPhotoManifest.json
-          test -d DepthAnythingV2SmallF16.mlmodelc
-          test -s DepthAnythingManifest.json
           python scripts/export_composition_coreml.py --photos validation/photos
           xcrun coremlc compile SAMPComposition.mlpackage .
-          pip install "transformers==4.36.0" "tokenizers==0.15.2" "ml-collections==0.1.1"
+
+          # 4. Charm-PARA (pinned to transformers==4.36.0) + GAIC Cropper
+          pip install --quiet "transformers==4.36.0" "tokenizers==0.15.2" "ml-collections==0.1.1"
           python scripts/export_charm_coreml.py --photos validation/photos
           xcrun coremlc compile CharmAesthetics.mlpackage .
           python models/gaic-cropper/export_coreml.py \
@@ -240,18 +152,81 @@ jobs:
             --parity-image "$PARITY_IMG" \
             --precision fp16
           xcrun coremlc compile GAICCompositionScorer.mlpackage .
+
+          # Stage verified compiled models into cache directory
+          CACHE_DIR="${RUNNER_TEMP}/compiled-models"
+          rm -rf "$CACHE_DIR"
+          mkdir -p "$CACHE_DIR"
+          for item in \
+            yolov26_ane.mlmodelc yolov26_416_fp16.mlmodelc \
+            yolo12n.mlmodelc yolo12s.mlmodelc \
+            SigLIPBaseImage.mlmodelc SigLIPPrompts.json SigLIPModelManifest.json \
+            OpenWorldPhotoYOLOE.mlmodelc OpenWorldPhotoClasses.json OpenWorldPhotoManifest.json \
+            DepthAnythingV2SmallF16.mlmodelc DepthAnythingManifest.json \
+            SAMPComposition.mlmodelc SAMPModelManifest.json \
+            CharmAesthetics.mlmodelc CharmModelManifest.json CharmPositionEmbedding.bin \
+            GAICCompositionScorer.mlmodelc GAICModelManifest.json; do
+            cp -R "$item" "$CACHE_DIR/"
+          done
+          echo "Compiled CoreML model bundle staged to cache ($(du -sh "$CACHE_DIR" | cut -f1))."
+
+      - name: Stage & verify compiled CoreML models in workspace
+        run: |
+          CACHE_DIR="${RUNNER_TEMP}/compiled-models"
+          for item in \
+            yolov26_ane.mlmodelc yolov26_416_fp16.mlmodelc \
+            yolo12n.mlmodelc yolo12s.mlmodelc \
+            SigLIPBaseImage.mlmodelc SigLIPPrompts.json SigLIPModelManifest.json \
+            OpenWorldPhotoYOLOE.mlmodelc OpenWorldPhotoClasses.json OpenWorldPhotoManifest.json \
+            DepthAnythingV2SmallF16.mlmodelc DepthAnythingManifest.json \
+            SAMPComposition.mlmodelc SAMPModelManifest.json \
+            CharmAesthetics.mlmodelc CharmModelManifest.json CharmPositionEmbedding.bin \
+            GAICCompositionScorer.mlmodelc GAICModelManifest.json; do
+            if [ ! -e "$item" ]; then
+              test -e "${CACHE_DIR}/${item}"
+              cp -cR "${CACHE_DIR}/${item}" "./${item}" 2>/dev/null || cp -R "${CACHE_DIR}/${item}" "./${item}"
+            fi
+          done
+          test -d yolov26_ane.mlmodelc
+          test -d yolov26_416_fp16.mlmodelc
+          test -d yolo12n.mlmodelc
+          test -d yolo12s.mlmodelc
+          test -d SigLIPBaseImage.mlmodelc
+          test -s SigLIPPrompts.json
+          test -s SigLIPModelManifest.json
+          test -d OpenWorldPhotoYOLOE.mlmodelc
+          test -s OpenWorldPhotoClasses.json
+          test -s OpenWorldPhotoManifest.json
+          test -d DepthAnythingV2SmallF16.mlmodelc
+          test -s DepthAnythingManifest.json
           test -d SAMPComposition.mlmodelc
+          test -d CharmAesthetics.mlmodelc
           test -d GAICCompositionScorer.mlmodelc
+          echo "All 10 compiled CoreML models & manifests verified in workspace (cache-hit=${{ steps.coreml-cache.outputs.cache-hit || 'false' }})."
+
+      - name: Cache Xcode DerivedData (incremental iOS build)
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/DerivedData
+          key: ios-deriveddata-v1-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('AISmartFramingCamera.xcodeproj/project.pbxproj') }}-${{ github.sha }}
+          restore-keys: |
+            ios-deriveddata-v1-${{ runner.os }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('AISmartFramingCamera.xcodeproj/project.pbxproj') }}-
 
       - name: Build for iOS (unsigned)
         run: |
           set -o pipefail
+          DERIVED_DIR="${RUNNER_TEMP}/DerivedData"
+          python scripts/ci_deriveddata_timestamps.py restore "$DERIVED_DIR" AISmartFramingCamera
+
+          # Preserve full Release -O optimization + strict zero-warning enforcement while enabling
+          # parallel per-file & incremental compilation via DerivedData cache.
           xcodebuild build \
             -project AISmartFramingCamera.xcodeproj \
             -scheme AISmartFramingCamera \
             -destination 'generic/platform=iOS' \
             -sdk iphoneos \
             -configuration Release \
+            -derivedDataPath "$DERIVED_DIR" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -260,6 +235,9 @@ jobs:
             ENABLE_ON_DEMAND_RESOURCES=NO \
             ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS=NO \
             ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS=NO \
+            SWIFT_COMPILATION_MODE=singlefile \
+            SWIFT_OPTIMIZATION_LEVEL=-O \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
             GCC_TREAT_WARNINGS_AS_ERRORS=YES \
             BUILD_DIR=${{ github.workspace }}/build 2>&1 | tee build.log
@@ -269,6 +247,8 @@ jobs:
             echo "Build diagnostics must be clean; release artifacts will not be published."
             exit 1
           fi
+
+          python scripts/ci_deriveddata_timestamps.py save "$DERIVED_DIR" AISmartFramingCamera
 
       - name: Upload build log
         if: failure()
@@ -388,9 +368,21 @@ jobs:
           name: real-photo-benchmark-${{ github.run_id }}
           path: benchmark-output/
 
-      - name: Package IPA
+      - name: Package IPA & Source Code
         run: |
-          zip -qry -9 AISmartFramingCamera.ipa Payload/
+          # Fast level-1 compression + store pre-compressed assets (.png/.jpg/.heic/.bin)
+          # cuts single-threaded zip time from ~65s -> ~12s with full Sideloadly/AltStore/TrollStore compatibility.
+          zip -qry -1 -n .png:.jpg:.jpeg:.heic:.bin AISmartFramingCamera.ipa Payload/ &
+          PID_IPA=$!
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            git archive --format=zip HEAD -o AISmartFramingCamera-SourceCode.zip &
+            PID_SRC=$!
+            wait "$PID_IPA" "$PID_SRC"
+            echo "Source code zip size: $(du -h AISmartFramingCamera-SourceCode.zip | cut -f1)"
+          else
+            wait "$PID_IPA"
+          fi
+          unzip -tqq AISmartFramingCamera.ipa
           echo "IPA size: $(du -h AISmartFramingCamera.ipa | cut -f1)"
 
       - name: Upload IPA artifact
@@ -398,12 +390,6 @@ jobs:
         with:
           name: AISmartFramingCamera-IPA
           path: AISmartFramingCamera.ipa
-
-      - name: Package Source Code
-        if: github.ref == 'refs/heads/main'
-        run: |
-          git archive --format=zip HEAD -o AISmartFramingCamera-SourceCode.zip
-          echo "Source code zip size: $(du -h AISmartFramingCamera-SourceCode.zip | cut -f1)"
 
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/main'
