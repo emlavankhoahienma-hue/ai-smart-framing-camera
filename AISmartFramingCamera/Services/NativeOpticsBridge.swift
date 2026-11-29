@@ -184,6 +184,20 @@ public func noc_us_enhance_superres_bgra_rows(
     _ rowEnd: Int32
 )
 
+@_silgen_name("noc_qr_refine_contour_luma")
+public func noc_qr_refine_contour_luma(
+    _ luma: UnsafePointer<UInt8>,
+    _ width: Int32,
+    _ height: Int32,
+    _ rowBytes: Int32,
+    _ inQuadXY8: UnsafePointer<Float>,
+    _ quietZoneExpandFraction: Float,
+    _ outQuadXY8: UnsafeMutablePointer<Float>,
+    _ outCtrlXY8: UnsafeMutablePointer<Float>,
+    _ outConfidence: UnsafeMutablePointer<Float>,
+    _ outUsedCurve: UnsafeMutablePointer<Bool>
+) -> Bool
+
 // MARK: - Ergonomic Swift Wrappers
 
 @inline(__always)

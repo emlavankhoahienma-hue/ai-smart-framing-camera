@@ -959,6 +959,85 @@ struct PhotoDarkroomEngineRegression {
             check(false, "StillPhotoLiftMaskBuilder creates matched rounded QR cutout + smooth contour pair")
         }
 
+        // 16. Vision Corner Projection & Curved/Tilted QR Pre-Baked Lift Bundle (Cutout + Bloom Contour + Shadow)
+        let projCorner = QRCodePayloadParser.visionPointToFullFrameTopLeft(
+            CGPoint(x: 0.25, y: 0.75), // Vision bottom-left (0.25, 0.75) == top-left (0.25, 0.25)
+            subCropTopLeft: CGRect(x: 0.20, y: 0.20, width: 0.60, height: 0.60)
+        )
+        check(abs(projCorner.x - 0.35) < 1e-4 && abs(projCorner.y - 0.35) < 1e-4,
+              "QRCodePayloadParser.visionPointToFullFrameTopLeft back-projects perspective corner accurately")
+
+        let tiltedQuad = QRNormalizedQuad(
+            topLeft: CGPoint(x: 0.36, y: 0.20),
+            topRight: CGPoint(x: 0.72, y: 0.30),
+            bottomRight: CGPoint(x: 0.64, y: 0.78),
+            bottomLeft: CGPoint(x: 0.28, y: 0.68),
+            topControl: CGPoint(x: 0.54, y: 0.22),
+            rightControl: CGPoint(x: 0.70, y: 0.54),
+            bottomControl: CGPoint(x: 0.46, y: 0.76),
+            leftControl: CGPoint(x: 0.30, y: 0.44),
+            isCurved: true
+        )
+        let bundleCtx = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+        if let bundle = StillPhotoLiftMaskBuilder.buildCurvedQuadLiftBundle(
+            from: chart,
+            quad: tiltedQuad,
+            ciContext: bundleCtx
+        ) {
+            let bw = bundle.cutoutCG.width
+            let bh = bundle.cutoutCG.height
+            let cutData = RGBAImageData(cgImage: bundle.cutoutCG)
+            let shdData = RGBAImageData(cgImage: bundle.shadowCG)
+            // Extract alpha directly from cutoutCG & shadowCG
+            func alphaByte(_ cg: CGImage, x: Int, y: Int) -> Double {
+                var buf = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+                let ctx = CGContext(
+                    data: &buf, width: cg.width, height: cg.height,
+                    bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                    space: csRGB,
+                    bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+                )!
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+                return Double(buf[(y * cg.width + x) * 4 + 3]) / 255.0
+            }
+            let cutCenterA = alphaByte(bundle.cutoutCG, x: bw / 2, y: bh / 2)
+            let cutOuterCornerA = alphaByte(bundle.cutoutCG, x: 2, y: 2)
+            let shdCenterA = alphaByte(bundle.shadowCG, x: bw / 2, y: bh / 2)
+            let sameDims = (bw == bundle.contourCG.width && bh == bundle.contourCG.height &&
+                            bw == bundle.shadowCG.width && bh == bundle.shadowCG.height &&
+                            cutData.width == shdData.width)
+            check(sameDims && cutCenterA > 0.95 && cutOuterCornerA < 0.02 && shdCenterA > 0.45,
+                  "StillPhotoLiftMaskBuilder bakes tilted curved QR cutout + bloom contour + pre-baked shadow cleanly",
+                  detail: String(format: "%dx%d cutCenter=%.2f cutCorner=%.2f shdCenter=%.2f",
+                                 bw, bh, cutCenterA, cutOuterCornerA, shdCenterA))
+        } else {
+            check(false, "StillPhotoLiftMaskBuilder bakes tilted curved QR cutout + bloom contour + pre-baked shadow cleanly")
+        }
+
+        // 20-pass Multi-QR Curved Sticker Bake Stress Benchmark (Mach phys_footprint & ms/QR)
+        for _ in 0..<4 {
+            autoreleasepool {
+                _ = StillPhotoLiftMaskBuilder.buildCurvedQuadLiftBundle(from: chart, quad: tiltedQuad, ciContext: bundleCtx)
+            }
+        }
+        bundleCtx.clearCaches()
+        let qrLiftStartMB = currentPhysFootprintMB()
+        let qrLiftClock = CFAbsoluteTimeGetCurrent()
+        var bakedOK = 0
+        for _ in 0..<20 {
+            autoreleasepool {
+                if StillPhotoLiftMaskBuilder.buildCurvedQuadLiftBundle(from: chart, quad: tiltedQuad, ciContext: bundleCtx) != nil {
+                    bakedOK += 1
+                }
+            }
+        }
+        bundleCtx.clearCaches()
+        let qrLiftMs = (CFAbsoluteTimeGetCurrent() - qrLiftClock) * 1000.0
+        let qrLiftDeltaMB = currentPhysFootprintMB() - qrLiftStartMB
+        check(bakedOK == 20 && qrLiftMs < 1500.0 && qrLiftDeltaMB < 12.0,
+              "Stress: 20x curved QR pre-baked lift bundles stay fast & leak-free",
+              detail: String(format: "%.1fms (%.1fms/QR) ramDelta=%+.2fMB", qrLiftMs, qrLiftMs / 20.0, qrLiftDeltaMB))
+
         print("=== Summary: \(passedTests) passed, \(failedTests) failed ===")
         if failedTests > 0 {
             exit(1)

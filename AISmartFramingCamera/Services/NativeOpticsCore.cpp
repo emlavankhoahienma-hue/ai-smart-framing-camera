@@ -1158,3 +1158,530 @@ void noc_us_enhance_superres_bgra_rows(
         }
     }
 }
+
+// ============================================================================
+// 3. Sub-Pixel Perspective & Curved QR Border Refiner (C++20 NEON, Zero Heap)
+// ============================================================================
+namespace {
+
+struct QRVec2 {
+    float x;
+    float y;
+};
+
+static inline QRVec2 qrAdd(QRVec2 a, QRVec2 b) { return {a.x + b.x, a.y + b.y}; }
+static inline QRVec2 qrSub(QRVec2 a, QRVec2 b) { return {a.x - b.x, a.y - b.y}; }
+static inline QRVec2 qrMul(QRVec2 a, float s) { return {a.x * s, a.y * s}; }
+static inline float qrDot(QRVec2 a, QRVec2 b) { return a.x * b.x + a.y * b.y; }
+static inline float qrCross(QRVec2 a, QRVec2 b) { return a.x * b.y - a.y * b.x; }
+static inline float qrLen(QRVec2 a) { return std::sqrt(a.x * a.x + a.y * a.y); }
+
+static inline float sampleLumaBilinear(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    float fx,
+    float fy
+) {
+    const float cx = clampf(fx, 0.0f, static_cast<float>(width - 1));
+    const float cy = clampf(fy, 0.0f, static_cast<float>(height - 1));
+    const int32_t x0 = static_cast<int32_t>(cx);
+    const int32_t y0 = static_cast<int32_t>(cy);
+    const int32_t x1 = std::min<int32_t>(x0 + 1, width - 1);
+    const int32_t y1 = std::min<int32_t>(y0 + 1, height - 1);
+    const float tx = cx - static_cast<float>(x0);
+    const float ty = cy - static_cast<float>(y0);
+
+    const uint8_t* r0 = luma + static_cast<size_t>(y0) * static_cast<size_t>(rowBytes);
+    const uint8_t* r1 = luma + static_cast<size_t>(y1) * static_cast<size_t>(rowBytes);
+    const float v00 = static_cast<float>(r0[x0]);
+    const float v10 = static_cast<float>(r0[x1]);
+    const float v01 = static_cast<float>(r1[x0]);
+    const float v11 = static_cast<float>(r1[x1]);
+
+    const float top = v00 + (v10 - v00) * tx;
+    const float bot = v01 + (v11 - v01) * tx;
+    return top + (bot - top) * ty;
+}
+
+static inline bool intersectLines2D(
+    QRVec2 p1, QRVec2 d1,
+    QRVec2 p2, QRVec2 d2,
+    QRVec2* outPt
+) {
+    const float denom = qrCross(d1, d2);
+    if (std::fabs(denom) < 1e-5f) {
+        return false;
+    }
+    const QRVec2 diff = qrSub(p2, p1);
+    const float t = qrCross(diff, d2) / denom;
+    if (!std::isfinite(t)) {
+        return false;
+    }
+    *outPt = qrAdd(p1, qrMul(d1, t));
+    return std::isfinite(outPt->x) && std::isfinite(outPt->y);
+}
+
+static inline bool isConvexConsistentWinding(const QRVec2 q[4]) {
+    float firstSign = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const QRVec2 e1 = qrSub(q[(i + 1) & 3], q[i]);
+        const QRVec2 e2 = qrSub(q[(i + 2) & 3], q[(i + 1) & 3]);
+        const float c = qrCross(e1, e2);
+        if (std::fabs(c) < 1e-2f) return false;
+        if (firstSign == 0.0f) {
+            firstSign = c;
+        } else if ((c > 0.0f) != (firstSign > 0.0f)) {
+            return false;
+        }
+    }
+    return firstSign != 0.0f;
+}
+
+static inline void expandQuadQuietZone(
+    const QRVec2 baseQ[4],
+    const float edgeSagitta[4],
+    float expandFraction,
+    int32_t width,
+    int32_t height,
+    float* outQuadXY8,
+    float* outCtrlXY8
+) {
+    QRVec2 centroid{
+        0.25f * (baseQ[0].x + baseQ[1].x + baseQ[2].x + baseQ[3].x),
+        0.25f * (baseQ[0].y + baseQ[1].y + baseQ[2].y + baseQ[3].y)
+    };
+
+    float avgLen = 0.0f;
+    QRVec2 edgeDir[4];
+    QRVec2 edgeNorm[4];
+    for (int e = 0; e < 4; ++e) {
+        const QRVec2 a = baseQ[e];
+        const QRVec2 b = baseQ[(e + 1) & 3];
+        const QRVec2 d = qrSub(b, a);
+        const float len = std::max(1.0f, qrLen(d));
+        avgLen += 0.25f * len;
+        edgeDir[e] = {d.x / len, d.y / len};
+        QRVec2 n{-edgeDir[e].y, edgeDir[e].x};
+        const QRVec2 mid = qrMul(qrAdd(a, b), 0.5f);
+        if (qrDot(n, qrSub(mid, centroid)) < 0.0f) {
+            n = {-n.x, -n.y};
+        }
+        edgeNorm[e] = n;
+    }
+
+    const float padPx = clampf(avgLen * clampf(expandFraction, 0.0f, 0.12f), 0.0f, 0.12f * avgLen);
+    QRVec2 expanded[4];
+    for (int i = 0; i < 4; ++i) {
+        const int prevE = (i + 3) & 3;
+        const int nextE = i;
+        const QRVec2 pPrev = qrAdd(baseQ[prevE], qrMul(edgeNorm[prevE], padPx));
+        const QRVec2 pNext = qrAdd(baseQ[nextE], qrMul(edgeNorm[nextE], padPx));
+        QRVec2 inter{};
+        if (intersectLines2D(pPrev, edgeDir[prevE], pNext, edgeDir[nextE], &inter)) {
+            expanded[i] = inter;
+        } else {
+            QRVec2 avgN = qrAdd(edgeNorm[prevE], edgeNorm[nextE]);
+            const float nLen = std::max(1e-4f, qrLen(avgN));
+            expanded[i] = qrAdd(baseQ[i], qrMul(avgN, padPx / nLen));
+        }
+        expanded[i].x = clampf(expanded[i].x, 1.0f, static_cast<float>(width - 2));
+        expanded[i].y = clampf(expanded[i].y, 1.0f, static_cast<float>(height - 2));
+    }
+
+    for (int i = 0; i < 4; ++i) {
+        outQuadXY8[i * 2 + 0] = expanded[i].x;
+        outQuadXY8[i * 2 + 1] = expanded[i].y;
+        const QRVec2 a = expanded[i];
+        const QRVec2 b = expanded[(i + 1) & 3];
+        const QRVec2 mid = qrMul(qrAdd(a, b), 0.5f);
+        // Quadratic Bezier B(0.5) = 0.25*A + 0.5*C + 0.25*B -> C = M + 2 * sagitta * outwardNormal
+        const QRVec2 ctrl = qrAdd(mid, qrMul(edgeNorm[i], 2.0f * edgeSagitta[i]));
+        outCtrlXY8[i * 2 + 0] = clampf(ctrl.x, 1.0f, static_cast<float>(width - 2));
+        outCtrlXY8[i * 2 + 1] = clampf(ctrl.y, 1.0f, static_cast<float>(height - 2));
+    }
+}
+
+struct FittedEdgeResult {
+    bool valid = false;
+    float intercept = 0.0f; // normal displacement at midpoint u = 0
+    float slope = 0.0f;     // normal displacement slope per unit u in [-0.5, 0.5]
+    float sagitta = 0.0f;   // signed midpoint bulge along outward normal (0 for straight edge)
+    float inlierRatio = 0.0f;
+    bool curved = false;
+};
+
+static FittedEdgeResult fitSingleQREdge(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    QRVec2 ptA,
+    QRVec2 ptB,
+    QRVec2 outwardNorm,
+    float edgeLen,
+    float searchHalf
+) {
+    FittedEdgeResult out{};
+    constexpr int kNumRays = 24;
+    float sampleU[kNumRays];
+    float sampleD[kNumRays];
+    float sampleW[kNumRays];
+    int validCount = 0;
+
+    // 1. Sample 24 normal profiles along [0.08, 0.92] avoiding the noisy 8% corner junction
+    const int halfSteps = std::max(6, std::min(36, static_cast<int>(std::round(searchHalf * 2.0f))));
+    const int profileLen = halfSteps * 2 + 1; // step = 0.5 px
+    float profile[75] = {};
+    float grad[75] = {};
+
+    // Estimate expected sign of transition across edge (interior vs exterior brightness)
+    float innerSum = 0.0f;
+    float outerSum = 0.0f;
+    for (int k = 0; k < 8; ++k) {
+        const float t = 0.14f + 0.72f * (static_cast<float>(k) / 7.0f);
+        const QRVec2 base{ptA.x + (ptB.x - ptA.x) * t, ptA.y + (ptB.y - ptA.y) * t};
+        const QRVec2 pIn = qrAdd(base, qrMul(outwardNorm, -std::max(3.0f, searchHalf * 0.55f)));
+        const QRVec2 pOut = qrAdd(base, qrMul(outwardNorm, std::max(3.0f, searchHalf * 0.55f)));
+        innerSum += sampleLumaBilinear(luma, width, height, rowBytes, pIn.x, pIn.y);
+        outerSum += sampleLumaBilinear(luma, width, height, rowBytes, pOut.x, pOut.y);
+    }
+    const float polaritySign = (outerSum >= innerSum) ? 1.0f : -1.0f; // +1: dark QR on bright quiet-zone
+    const float invSigma2 = 1.0f / std::max(4.0f, (0.68f * searchHalf) * (0.68f * searchHalf));
+
+    for (int r = 0; r < kNumRays; ++r) {
+        const float t = 0.08f + 0.84f * (static_cast<float>(r) / static_cast<float>(kNumRays - 1));
+        const QRVec2 base{ptA.x + (ptB.x - ptA.x) * t, ptA.y + (ptB.y - ptA.y) * t};
+
+        for (int i = 0; i < profileLen; ++i) {
+            const float s = static_cast<float>(i - halfSteps) * 0.5f;
+            const float sx = base.x + outwardNorm.x * s;
+            const float sy = base.y + outwardNorm.y * s;
+            profile[i] = sampleLumaBilinear(luma, width, height, rowBytes, sx, sy);
+        }
+
+        // 5-tap Scharr-weighted directional derivative along outward normal
+        int bestIdx = -1;
+        float bestScore = 0.0f;
+        float bestRawGrad = 0.0f;
+        for (int i = 2; i < profileLen - 2; ++i) {
+            const float d1 = profile[i + 1] - profile[i - 1];
+            const float d2 = profile[i + 2] - profile[i - 2];
+            const float g = (2.0f * d1 + d2) * (1.0f / 6.0f) * polaritySign;
+            grad[i] = g;
+            if (g <= 12.0f) continue;
+            const float s = static_cast<float>(i - halfSteps) * 0.5f;
+            const float distWeight = std::exp(-0.5f * s * s * invSigma2);
+            const float score = g * distWeight;
+            if (score > bestScore) {
+                bestScore = score;
+                bestRawGrad = g;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx >= 3 && bestIdx < profileLen - 3 && bestRawGrad >= 14.0f) {
+            // Parabolic sub-pixel peak refinement
+            const float gPrev = grad[bestIdx - 1];
+            const float gMid = grad[bestIdx];
+            const float gNext = grad[bestIdx + 1];
+            const float denom = gPrev - 2.0f * gMid + gNext;
+            float subStep = 0.0f;
+            if (std::fabs(denom) > 1e-4f) {
+                subStep = clampf(0.5f * (gPrev - gNext) / denom, -0.5f, 0.5f);
+            }
+            const float dPx = (static_cast<float>(bestIdx - halfSteps) + subStep) * 0.5f;
+            sampleU[validCount] = t - 0.5f;
+            sampleD[validCount] = dPx;
+            sampleW[validCount] = clampf(bestRawGrad / 80.0f, 0.35f, 2.0f);
+            validCount += 1;
+        }
+    }
+
+    if (validCount < 8) {
+        return out;
+    }
+
+    // 2. Deterministic 2-point exhaustive RANSAC consensus for straight line d(u) = a + b*u
+    const float inlierThresh = clampf(0.018f * edgeLen, 1.15f, 2.8f);
+    int bestInliers = 0;
+    float bestA = 0.0f;
+    float bestB = 0.0f;
+    for (int i = 0; i < validCount; ++i) {
+        for (int j = i + 1; j < validCount; ++j) {
+            const float du = sampleU[j] - sampleU[i];
+            if (std::fabs(du) < 0.14f) continue;
+            const float b = (sampleD[j] - sampleD[i]) / du;
+            if (std::fabs(b) > edgeLen * 0.25f) continue;
+            const float a = sampleD[i] - b * sampleU[i];
+            int count = 0;
+            for (int k = 0; k < validCount; ++k) {
+                const float err = std::fabs(sampleD[k] - (a + b * sampleU[k]));
+                if (err <= inlierThresh) count += 1;
+            }
+            if (count > bestInliers) {
+                bestInliers = count;
+                bestA = a;
+                bestB = b;
+            }
+        }
+    }
+
+    if (bestInliers < 7) {
+        return out;
+    }
+
+    // 3. Weighted least-squares refinement of straight line over RANSAC inliers
+    double sw = 0.0, su = 0.0, suu = 0.0, sd = 0.0, sud = 0.0;
+    int inlierCount = 0;
+    bool isInlier[kNumRays] = {};
+    for (int k = 0; k < validCount; ++k) {
+        const float err = std::fabs(sampleD[k] - (bestA + bestB * sampleU[k]));
+        if (err <= inlierThresh * 1.45f) {
+            isInlier[k] = true;
+            inlierCount += 1;
+            const double w = static_cast<double>(sampleW[k]);
+            const double u = static_cast<double>(sampleU[k]);
+            const double d = static_cast<double>(sampleD[k]);
+            sw += w;
+            su += w * u;
+            suu += w * u * u;
+            sd += w * d;
+            sud += w * u * d;
+        }
+    }
+
+    const double detL = sw * suu - su * su;
+    if (inlierCount < 7 || std::fabs(detL) < 1e-8) {
+        return out;
+    }
+    const float lineA = static_cast<float>((suu * sd - su * sud) / detL);
+    const float lineB = static_cast<float>((sw * sud - su * sd) / detL);
+
+    double lineSqErr = 0.0;
+    for (int k = 0; k < validCount; ++k) {
+        if (!isInlier[k]) continue;
+        const double e = static_cast<double>(sampleD[k] - (lineA + lineB * sampleU[k]));
+        lineSqErr += e * e;
+    }
+    const double lineRMS = std::sqrt(lineSqErr / static_cast<double>(inlierCount));
+
+    // 4. Optional Quadratic Curve Fit d(u) = c0 + c1*u + c2*(u^2 - 0.25) so endpoints at u=+-0.5 stay exact!
+    // At u = +-0.5: (u^2 - 0.25) == 0 -> curve passes through corners; at u = 0: displacement bulge = -0.25 * c2.
+    double m00 = 0.0, m01 = 0.0, m02 = 0.0, m11 = 0.0, m12 = 0.0, m22 = 0.0;
+    double rhs0 = 0.0, rhs1 = 0.0, rhs2 = 0.0;
+    for (int k = 0; k < validCount; ++k) {
+        // Include points within generous curve envelope so curved surfaces aren't clipped by straight-line RANSAC
+        const float errFromLine = std::fabs(sampleD[k] - (lineA + lineB * sampleU[k]));
+        if (errFromLine > std::max(inlierThresh * 2.8f, edgeLen * 0.085f)) continue;
+        const double w = static_cast<double>(sampleW[k]);
+        const double u = static_cast<double>(sampleU[k]);
+        const double q = u * u - 0.25;
+        const double d = static_cast<double>(sampleD[k]);
+        m00 += w;
+        m01 += w * u;
+        m02 += w * q;
+        m11 += w * u * u;
+        m12 += w * u * q;
+        m22 += w * q * q;
+        rhs0 += w * d;
+        rhs1 += w * u * d;
+        rhs2 += w * q * d;
+    }
+    m00 += 1e-4;
+    m11 += 1e-4;
+    m22 += 1e-4;
+
+    const double det3 =
+        m00 * (m11 * m22 - m12 * m12) -
+        m01 * (m01 * m22 - m12 * m02) +
+        m02 * (m01 * m12 - m11 * m02);
+
+    float finalA = lineA;
+    float finalB = lineB;
+    float finalSagitta = 0.0f;
+    bool usedCurve = false;
+
+    if (std::fabs(det3) > 1e-9 && validCount >= 12) {
+        const double invDet = 1.0 / det3;
+        const double c0 = invDet * (
+            rhs0 * (m11 * m22 - m12 * m12) -
+            m01 * (rhs1 * m22 - m12 * rhs2) +
+            m02 * (rhs1 * m12 - m11 * rhs2)
+        );
+        const double c1 = invDet * (
+            m00 * (rhs1 * m22 - m12 * rhs2) -
+            rhs0 * (m01 * m22 - m12 * m02) +
+            m02 * (m01 * rhs2 - rhs1 * m02)
+        );
+        const double c2 = invDet * (
+            m00 * (m11 * rhs2 - rhs1 * m12) -
+            m01 * (m01 * rhs2 - rhs1 * m02) +
+            rhs0 * (m01 * m12 - m11 * m02)
+        );
+
+        double quadSqErr = 0.0;
+        int quadInliers = 0;
+        for (int k = 0; k < validCount; ++k) {
+            const double u = static_cast<double>(sampleU[k]);
+            const double pred = c0 + c1 * u + c2 * (u * u - 0.25);
+            const double err = std::fabs(static_cast<double>(sampleD[k]) - pred);
+            if (err <= static_cast<double>(inlierThresh * 1.45f)) {
+                quadSqErr += err * err;
+                quadInliers += 1;
+            }
+        }
+        const double quadRMS = (quadInliers > 0) ? std::sqrt(quadSqErr / static_cast<double>(quadInliers)) : 99.0;
+        const float candSagitta = static_cast<float>(-0.25 * c2);
+        const float maxAllowedSagitta = std::min(16.0f, edgeLen * 0.085f);
+
+        // Accept curved fit only if genuine curvature beats straight-line fit clearly & stays physically smooth
+        if (quadInliers >= std::max(10, inlierCount) &&
+            std::fabs(candSagitta) >= 1.45f &&
+            std::fabs(candSagitta) <= maxAllowedSagitta &&
+            quadRMS < lineRMS * 0.78) {
+            finalA = static_cast<float>(c0);
+            finalB = static_cast<float>(c1);
+            finalSagitta = candSagitta;
+            usedCurve = true;
+            inlierCount = quadInliers;
+        }
+    }
+
+    out.valid = true;
+    out.intercept = clampf(finalA, -searchHalf, searchHalf);
+    out.slope = clampf(finalB, -edgeLen * 0.22f, edgeLen * 0.22f);
+    out.sagitta = finalSagitta;
+    out.inlierRatio = static_cast<float>(inlierCount) / static_cast<float>(kNumRays);
+    out.curved = usedCurve;
+    return out;
+}
+
+} // namespace
+
+bool noc_qr_refine_contour_luma(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    const float* inQuadXY8,
+    float quietZoneExpandFraction,
+    float* outQuadXY8,
+    float* outCtrlXY8,
+    float* outConfidence,
+    bool* outUsedCurve
+) {
+    if (outConfidence) *outConfidence = 0.0f;
+    if (outUsedCurve) *outUsedCurve = false;
+    if (!inQuadXY8 || !outQuadXY8 || !outCtrlXY8 || width < 16 || height < 16) {
+        return false;
+    }
+
+    QRVec2 initQ[4];
+    for (int i = 0; i < 4; ++i) {
+        initQ[i] = {
+            clampf(inQuadXY8[i * 2 + 0], 1.0f, static_cast<float>(width - 2)),
+            clampf(inQuadXY8[i * 2 + 1], 1.0f, static_cast<float>(height - 2))
+        };
+    }
+
+    const float zeroSag[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    if (!luma || rowBytes < width || !isConvexConsistentWinding(initQ)) {
+        expandQuadQuietZone(initQ, zeroSag, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
+        return false;
+    }
+
+    QRVec2 centroid{
+        0.25f * (initQ[0].x + initQ[1].x + initQ[2].x + initQ[3].x),
+        0.25f * (initQ[0].y + initQ[1].y + initQ[2].y + initQ[3].y)
+    };
+
+    float edgeLen[4];
+    QRVec2 edgeDir[4];
+    QRVec2 edgeNorm[4];
+    float minEdgeLen = 1e9f;
+    for (int e = 0; e < 4; ++e) {
+        const QRVec2 a = initQ[e];
+        const QRVec2 b = initQ[(e + 1) & 3];
+        const QRVec2 d = qrSub(b, a);
+        const float len = qrLen(d);
+        if (len < 22.0f) {
+            expandQuadQuietZone(initQ, zeroSag, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
+            return false;
+        }
+        edgeLen[e] = len;
+        minEdgeLen = std::min(minEdgeLen, len);
+        edgeDir[e] = {d.x / len, d.y / len};
+        QRVec2 n{-edgeDir[e].y, edgeDir[e].x};
+        const QRVec2 mid = qrMul(qrAdd(a, b), 0.5f);
+        if (qrDot(n, qrSub(mid, centroid)) < 0.0f) {
+            n = {-n.x, -n.y};
+        }
+        edgeNorm[e] = n;
+    }
+
+    const float searchHalf = clampf(0.11f * minEdgeLen, 4.0f, 16.0f);
+    FittedEdgeResult fits[4];
+    QRVec2 refinedP0[4];
+    QRVec2 refinedDir[4];
+    float sagitta[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float confidenceSum = 0.0f;
+    int validEdges = 0;
+    bool anyCurved = false;
+
+    for (int e = 0; e < 4; ++e) {
+        fits[e] = fitSingleQREdge(
+            luma, width, height, rowBytes,
+            initQ[e], initQ[(e + 1) & 3], edgeNorm[e], edgeLen[e], searchHalf
+        );
+        if (fits[e].valid && fits[e].inlierRatio >= 0.42f) {
+            const QRVec2 pA = qrAdd(initQ[e], qrMul(edgeNorm[e], fits[e].intercept - 0.5f * fits[e].slope));
+            const QRVec2 pB = qrAdd(initQ[(e + 1) & 3], qrMul(edgeNorm[e], fits[e].intercept + 0.5f * fits[e].slope));
+            const QRVec2 d = qrSub(pB, pA);
+            const float dLen = std::max(1.0f, qrLen(d));
+            refinedP0[e] = pA;
+            refinedDir[e] = {d.x / dLen, d.y / dLen};
+            sagitta[e] = fits[e].sagitta;
+            confidenceSum += fits[e].inlierRatio;
+            validEdges += 1;
+            if (fits[e].curved) anyCurved = true;
+        } else {
+            refinedP0[e] = initQ[e];
+            refinedDir[e] = edgeDir[e];
+            sagitta[e] = 0.0f;
+        }
+    }
+
+    const float avgConf = confidenceSum * 0.25f;
+    if (outConfidence) *outConfidence = avgConf;
+
+    if (validEdges < 3 || avgConf < 0.42f) {
+        expandQuadQuietZone(initQ, zeroSag, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
+        return false;
+    }
+
+    // Reconstruct refined corners from adjacent fitted lines
+    QRVec2 refinedQ[4];
+    const float maxCornerShift = std::max(6.0f, minEdgeLen * 0.16f);
+    for (int i = 0; i < 4; ++i) {
+        const int prevE = (i + 3) & 3;
+        const int nextE = i;
+        QRVec2 inter{};
+        if (!intersectLines2D(refinedP0[prevE], refinedDir[prevE], refinedP0[nextE], refinedDir[nextE], &inter) ||
+            qrLen(qrSub(inter, initQ[i])) > maxCornerShift) {
+            expandQuadQuietZone(initQ, zeroSag, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
+            return false;
+        }
+        refinedQ[i] = inter;
+    }
+
+    if (!isConvexConsistentWinding(refinedQ)) {
+        expandQuadQuietZone(initQ, zeroSag, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
+        return false;
+    }
+
+    if (outUsedCurve) *outUsedCurve = anyCurved;
+    expandQuadQuietZone(refinedQ, sagitta, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
+    return true;
+}

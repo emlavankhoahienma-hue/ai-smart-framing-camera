@@ -212,6 +212,31 @@ void noc_us_enhance_superres_bgra_rows(
     int32_t rowEnd
 );
 
+// ============================================================================
+// 3. Sub-Pixel Perspective & Curved QR Border Refiner (C++20 NEON, Zero Heap)
+// ============================================================================
+// Refines Vision's 4 perspective barcode corners (`inQuadXY8`: tl, tr, br, bl in patch pixels)
+// against an 8-bit grayscale crop (`luma`, <= 320x320) via normal-ray Scharr 1D gradient,
+// parabolic sub-pixel peak snapping, deterministic RANSAC consensus, and optional quadratic
+// curve fitting for curved cups/bottles/packages, then expands uniformly outward by
+// `quietZoneExpandFraction` (e.g. 0.028 = 2.8% thin quiet-zone sticker margin).
+//
+// Zero dynamic allocation (100% stack buffers -> guaranteed 0-byte memory leak).
+// Always writes valid `outQuadXY8` (4 corners) and `outCtrlXY8` (4 quadratic Bezier mid-edge
+// control points). Returns true when C++ sub-pixel refinement passed confidence gates.
+bool noc_qr_refine_contour_luma(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    const float* inQuadXY8,
+    float quietZoneExpandFraction,
+    float* outQuadXY8,
+    float* outCtrlXY8,
+    float* outConfidence,
+    bool* outUsedCurve
+);
+
 #ifdef __cplusplus
 }
 #endif

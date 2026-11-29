@@ -1,8 +1,10 @@
 #include "../AISmartFramingCamera/Services/NativeOpticsCore.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 static void testRectilinearMeshStraightnessAndConformal() {
@@ -249,12 +251,147 @@ static void testExposureMatchAndShadowSafeClarity() {
                 k, gain, darkDst[edgeDarkOff + 1], darkDst[midShadowOff + 1]);
 }
 
+static void testQRSubpixelPerspectiveAndCurvedRefiner() {
+    const int32_t W = 256;
+    const int32_t H = 256;
+
+    // 1. Flat tilted perspective QR (dark square rotated ~16 deg on white quiet zone)
+    std::vector<uint8_t> flatImg(static_cast<size_t>(W * H), 242);
+    const float cx = 128.0f, cy = 128.0f, halfS = 54.0f;
+    const float ang = 0.28f; // ~16 degrees
+    const float ca = std::cos(ang), sa = std::sin(ang);
+    for (int32_t y = 0; y < H; ++y) {
+        for (int32_t x = 0; x < W; ++x) {
+            const float dx = static_cast<float>(x) - cx;
+            const float dy = static_cast<float>(y) - cy;
+            const float lx = dx * ca + dy * sa;
+            const float ly = -dx * sa + dy * ca;
+            if (std::fabs(lx) <= halfS && std::fabs(ly) <= halfS) {
+                flatImg[static_cast<size_t>(y * W + x)] = 22;
+            }
+        }
+    }
+    auto rotPt = [&](float lx, float ly) -> std::pair<float, float> {
+        return {cx + lx * ca - ly * sa, cy + lx * sa + ly * ca};
+    };
+    const auto gtTL = rotPt(-halfS, -halfS);
+    const auto gtTR = rotPt(+halfS, -halfS);
+    const auto gtBR = rotPt(+halfS, +halfS);
+    const auto gtBL = rotPt(-halfS, +halfS);
+
+    // Perturb Vision's initial corners by ~3.5px outward/inward error
+    const float initFlat[8] = {
+        gtTL.first - 3.5f, gtTL.second + 2.8f,
+        gtTR.first + 3.2f, gtTR.second - 2.6f,
+        gtBR.first + 3.0f, gtBR.second + 3.4f,
+        gtBL.first - 2.9f, gtBL.second - 3.1f
+    };
+    float outQ[8] = {}, outC[8] = {};
+    float conf = 0.0f;
+    bool curved = false;
+    const bool okFlat = noc_qr_refine_contour_luma(
+        flatImg.data(), W, H, W, initFlat, 0.028f, outQ, outC, &conf, &curved
+    );
+    assert(okFlat);
+    assert(conf >= 0.70f);
+    assert(!curved);
+
+    // Expected corners are ground truth expanded outward by 2.8% * (2 * halfS) ~= 3.02px along each axis
+    const float expHalf = halfS + (2.0f * halfS) * 0.028f;
+    const auto expTL = rotPt(-expHalf, -expHalf);
+    const auto expTR = rotPt(+expHalf, -expHalf);
+    const auto expBR = rotPt(+expHalf, +expHalf);
+    const auto expBL = rotPt(-expHalf, +expHalf);
+    const float errTL = std::hypot(outQ[0] - expTL.first, outQ[1] - expTL.second);
+    const float errTR = std::hypot(outQ[2] - expTR.first, outQ[3] - expTR.second);
+    const float errBR = std::hypot(outQ[4] - expBR.first, outQ[5] - expBR.second);
+    const float errBL = std::hypot(outQ[6] - expBL.first, outQ[7] - expBL.second);
+    const float maxFlatErr = std::max(std::max(errTL, errTR), std::max(errBR, errBL));
+    assert(maxFlatErr < 1.8f);
+
+    // 2. Curved bottle/cup QR: top & bottom edges bow smoothly outward by 6px
+    std::vector<uint8_t> curvedImg(static_cast<size_t>(W * H), 240);
+    for (int32_t y = 0; y < H; ++y) {
+        for (int32_t x = 0; x < W; ++x) {
+            const float ux = (static_cast<float>(x) - 128.0f) / 60.0f; // [-1, 1] inside QR
+            if (std::fabs(ux) <= 1.0f) {
+                const float bow = 6.5f * (1.0f - ux * ux); // bows 6.5px outward at center!
+                const float topY = 68.0f - bow;
+                const float botY = 188.0f + bow;
+                if (static_cast<float>(y) >= topY && static_cast<float>(y) <= botY) {
+                    curvedImg[static_cast<size_t>(y * W + x)] = 20;
+                }
+            }
+        }
+    }
+    const float initCurved[8] = {68.0f, 68.0f, 188.0f, 68.0f, 188.0f, 188.0f, 68.0f, 188.0f};
+    float curQ[8] = {}, curC[8] = {};
+    float curConf = 0.0f;
+    bool curFlag = false;
+    const bool okCurved = noc_qr_refine_contour_luma(
+        curvedImg.data(), W, H, W, initCurved, 0.028f, curQ, curC, &curConf, &curFlag
+    );
+    assert(okCurved);
+    assert(curFlag); // Must detect smooth curvature on cup/bottle!
+    // Top control point must bow UPWARD (smaller Y than top edge midpoint), bottom control point DOWNWARD (larger Y)
+    const float topMidY = 0.5f * (curQ[1] + curQ[3]);
+    const float botMidY = 0.5f * (curQ[5] + curQ[7]);
+    assert(curC[1] < topMidY - 5.0f);
+    assert(curC[5] > botMidY + 5.0f);
+
+    // 3. Dark-mode inverted QR (white QR on dark background)
+    std::vector<uint8_t> invImg(static_cast<size_t>(W * H), 24);
+    for (int32_t y = 0; y < H; ++y) {
+        for (int32_t x = 0; x < W; ++x) {
+            const float dx = static_cast<float>(x) - cx;
+            const float dy = static_cast<float>(y) - cy;
+            const float lx = dx * ca + dy * sa;
+            const float ly = -dx * sa + dy * ca;
+            if (std::fabs(lx) <= halfS && std::fabs(ly) <= halfS) {
+                invImg[static_cast<size_t>(y * W + x)] = 236;
+            }
+        }
+    }
+    float invQ[8] = {}, invC[8] = {};
+    float invConf = 0.0f;
+    bool invCurved = false;
+    const bool okInv = noc_qr_refine_contour_luma(
+        invImg.data(), W, H, W, initFlat, 0.028f, invQ, invC, &invConf, &invCurved
+    );
+    assert(okInv && invConf >= 0.70f);
+
+    // 4. Flat noise safe fallback (must reject distortion & return valid quiet-zone fallback quad)
+    std::vector<uint8_t> blankImg(static_cast<size_t>(W * H), 128);
+    float fbQ[8] = {}, fbC[8] = {};
+    float fbConf = 1.0f;
+    bool fbCurved = true;
+    const bool okBlank = noc_qr_refine_contour_luma(
+        blankImg.data(), W, H, W, initCurved, 0.028f, fbQ, fbC, &fbConf, &fbCurved
+    );
+    assert(!okBlank && !fbCurved);
+    for (int i = 0; i < 8; ++i) {
+        assert(std::isfinite(fbQ[i]) && std::isfinite(fbC[i]));
+    }
+
+    // 5. 500-iteration zero-heap stack-only stress check
+    for (int iter = 0; iter < 500; ++iter) {
+        const bool r = noc_qr_refine_contour_luma(
+            flatImg.data(), W, H, W, initFlat, 0.028f, outQ, outC, &conf, &curved
+        );
+        assert(r);
+    }
+
+    std::printf("PASS: testQRSubpixelPerspectiveAndCurvedRefiner (flatMaxErr=%.2fpx conf=%.2f curvedTopBow=%.1fpx invConf=%.2f)\n",
+                maxFlatErr, conf, topMidY - curC[1], invConf);
+}
+
 int main() {
     testRectilinearMeshStraightnessAndConformal();
     testLanczos3StillPhotoRendering();
     testMotionFieldHuberIRLSRepair();
     testTenengradSharpnessAndMADSigma();
     testExposureMatchAndShadowSafeClarity();
+    testQRSubpixelPerspectiveAndCurvedRefiner();
     std::printf("ALL NATIVE OPTICS CORE C++20 REGRESSIONS PASSED!\n");
     return 0;
 }

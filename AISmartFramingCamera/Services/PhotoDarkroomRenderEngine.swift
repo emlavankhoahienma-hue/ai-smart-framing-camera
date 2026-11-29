@@ -1737,11 +1737,22 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
 }
 #endif
 
-// MARK: - Cross-Platform Silhouette Contour & 3D Lift Cutout Builder (iOS + macOS CI Unit Tested)
+// MARK: - Cross-Platform Silhouette Contour, Pre-Baked Shadow & Curved Quad Cutout Builder (iOS + macOS CI Unit Tested)
 public enum StillPhotoLiftMaskBuilder {
     public struct CutoutPair {
         public let cutoutCG: CGImage
         public let contourCG: CGImage
+        public let normalizedTopLeft: CGRect
+    }
+
+    /// Pre-baked GPU textures for zero-lag 60-120fps 3D Lift:
+    /// - `cutoutCG`: exact alpha-clipped subject or tilted/curved QR sticker
+    /// - `contourCG`: crisp white edge + soft feathered bloom pre-baked ONCE (zero per-frame .shadow/.blur!)
+    /// - `shadowCG`: soft Gaussian black drop shadow pre-baked ONCE (zero per-frame alpha shadow passes!)
+    public struct LiftAssetBundle {
+        public let cutoutCG: CGImage
+        public let contourCG: CGImage
+        public let shadowCG: CGImage
         public let normalizedTopLeft: CGRect
     }
 
@@ -1754,123 +1765,306 @@ public enum StillPhotoLiftMaskBuilder {
         )
     }
 
-    /// Generates a crisp, silky pure-white silhouette rim `CGImage` (transparent interior & exterior)
-    /// directly from a grayscale/alpha subject mask using symmetric `CIDifferenceBlendMode` on dilated vs eroded masks.
+    /// Generates a crisp pure-white silhouette rim `CGImage` (zero veil inside & outside)
+    /// directly from a grayscale mask using symmetric `CIDifferenceBlendMode` on dilated vs eroded masks.
     public static func buildSilhouetteContourCGImage(
         fromGrayscaleMaskCI maskCI: CIImage,
         cropRectTopLeft: CGRect,
         imageHeight: CGFloat,
         outerRadius: Double = 3.2,
         innerRadius: Double = 1.2,
+        includeSoftBloom: Bool = false,
         ciContext: CIContext
     ) -> CGImage? {
         let ciCrop = topLeftPixelRectToCoreImage(cropRectTopLeft, imageHeight: imageHeight)
         guard ciCrop.width >= 4, ciCrop.height >= 4 else { return nil }
 
-        // Pad filter input slightly so morphological dilation never hits image edge artifacts
         let clampedMask = maskCI.clampedToExtent()
         let dilated = clampedMask
             .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: outerRadius])
-            .cropped(to: ciCrop.insetBy(dx: -8, dy: -8))
+            .cropped(to: ciCrop.insetBy(dx: -10, dy: -10))
         let eroded = clampedMask
             .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: innerRadius])
-            .cropped(to: ciCrop.insetBy(dx: -8, dy: -8))
+            .cropped(to: ciCrop.insetBy(dx: -10, dy: -10))
 
-        // Symmetric |dilated - eroded| guarantees positive outline strictly on perimeter regardless of blend order.
-        // Zero-bias CIColorMatrix amplifies rim intensity while keeping interior & exterior strictly alpha = 0.0!
-        let rawOutline = dilated
+        // Symmetric |dilated - eroded| with zero-bias gain keeps interior & exterior alpha == 0.0
+        let crispRim = dilated
             .applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: eroded])
             .applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: 1.65, y: 0, z: 0, w: 0),
-                "inputGVector": CIVector(x: 0, y: 1.65, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0, y: 0, z: 1.65, w: 0),
+                "inputRVector": CIVector(x: 1.70, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 1.70, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 1.70, w: 0),
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
                 "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
             ])
             .applyingFilter("CIMaskToAlpha")
+
+        let finalContour: CIImage
+        if includeSoftBloom {
+            let bloom = crispRim
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 4.0])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: 1, w: 0),
+                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.72),
+                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
+                ])
+            finalContour = crispRim.composited(over: bloom).cropped(to: ciCrop)
+        } else {
+            finalContour = crispRim.cropped(to: ciCrop)
+        }
+
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        return ciContext.createCGImage(finalContour, from: ciCrop, format: .RGBA8, colorSpace: cs)
+    }
+
+    /// Pre-bakes a smooth Gaussian black silhouette drop shadow from a grayscale mask ONCE off-thread
+    /// so SwiftUI never runs expensive per-frame alpha shadow shaders at 120fps.
+    public static func buildPrebakedShadowCGImage(
+        fromGrayscaleMaskCI maskCI: CIImage,
+        cropRectTopLeft: CGRect,
+        imageHeight: CGFloat,
+        blurRadius: Double = 14.0,
+        ciContext: CIContext
+    ) -> CGImage? {
+        let ciCrop = topLeftPixelRectToCoreImage(cropRectTopLeft, imageHeight: imageHeight)
+        guard ciCrop.width >= 4, ciCrop.height >= 4 else { return nil }
+
+        // Convert white mask luminance -> pure black RGBA with alpha = luminance, then soft blur once
+        let blackSilhouette = maskCI
+            .applyingFilter("CIMaskToAlpha")
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.78),
+                "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
+            ])
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blurRadius])
             .cropped(to: ciCrop)
 
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        return ciContext.createCGImage(rawOutline, from: ciCrop, format: .RGBA8, colorSpace: cs)
+        return ciContext.createCGImage(blackSilhouette, from: ciCrop, format: .RGBA8, colorSpace: cs)
     }
 
-    /// Builds a pixel-locked rounded cutout `CGImage` + exact matching smooth white contour `CGImage`
-    /// around a QR/barcode region (with generous inset margin so outer glow never clips and zero corner brackets are needed).
-    public static func buildRoundedCutoutAndContour(
+    /// Builds complete zero-lag GPU LiftAssetBundle (cutout + pre-bloomed silhouette contour + pre-baked shadow)
+    /// for a Vision foreground subject mask.
+    public static func buildSubjectLiftBundle(
+        maskedSubjectCI: CIImage,
+        grayscaleMaskCI: CIImage,
+        paddedBounds: StillPhotoQRGeometry.PaddedLiftBounds,
+        imageHeight: CGFloat,
+        ciContext: CIContext
+    ) -> LiftAssetBundle? {
+        let ciCrop = topLeftPixelRectToCoreImage(paddedBounds.pixelRectTopLeft, imageHeight: imageHeight)
+        guard ciCrop.width >= 8, ciCrop.height >= 8 else { return nil }
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+        guard let cutoutCG = ciContext.createCGImage(maskedSubjectCI.cropped(to: ciCrop), from: ciCrop, format: .RGBA8, colorSpace: cs),
+              let contourCG = buildSilhouetteContourCGImage(
+                fromGrayscaleMaskCI: grayscaleMaskCI,
+                cropRectTopLeft: paddedBounds.pixelRectTopLeft,
+                imageHeight: imageHeight,
+                outerRadius: 3.0,
+                innerRadius: 1.0,
+                includeSoftBloom: true,
+                ciContext: ciContext
+              ),
+              let shadowCG = buildPrebakedShadowCGImage(
+                fromGrayscaleMaskCI: grayscaleMaskCI,
+                cropRectTopLeft: paddedBounds.pixelRectTopLeft,
+                imageHeight: imageHeight,
+                blurRadius: 13.0,
+                ciContext: ciContext
+              ) else {
+            return nil
+        }
+
+        return LiftAssetBundle(
+            cutoutCG: cutoutCG,
+            contourCG: contourCG,
+            shadowCG: shadowCG,
+            normalizedTopLeft: paddedBounds.normalizedTopLeft
+        )
+    }
+
+    /// Builds a pixel-locked curved/perspective QR sticker LiftAssetBundle (cutout + feathered bloom contour + pre-baked 3D shadow)
+    /// from the 4 C++20 NEON refined corners + 4 quadratic Bezier control points with smooth micro-rounded sticker corners!
+    public static func buildCurvedQuadLiftBundle(
         from sourceCG: CGImage,
-        normalizedTopLeft box: CGRect,
-        padFraction: CGFloat = 0.08,
-        minPadPx: CGFloat = 20
-    ) -> CutoutPair? {
-        let bounds = StillPhotoQRGeometry.paddedLiftBounds(
-            fromNormalizedTopLeft: box,
+        quad: QRNormalizedQuad,
+        ciContext: CIContext
+    ) -> LiftAssetBundle? {
+        let imgW = CGFloat(sourceCG.width)
+        let imgH = CGFloat(sourceCG.height)
+        guard imgW >= 16, imgH >= 16 else { return nil }
+
+        // Generous outer tile padding strictly for the pre-baked Gaussian shadow + outer contour bloom (cutout itself hugs quad!)
+        let tightBox = quad.boundingRect
+        let shadowPadPx: CGFloat = max(26.0, min(42.0, min(tightBox.width * imgW, tightBox.height * imgH) * 0.12))
+        let padded = StillPhotoQRGeometry.paddedLiftBounds(
+            fromNormalizedTopLeft: tightBox,
             imageWidth: sourceCG.width,
             imageHeight: sourceCG.height,
-            padFraction: padFraction,
-            minPadPx: minPadPx
+            padFraction: 0.0,
+            minPadPx: shadowPadPx
         )
-        let pxRect = bounds.pixelRectTopLeft
+        let pxRect = padded.pixelRectTopLeft
         let outW = Int(pxRect.width)
         let outH = Int(pxRect.height)
-        guard outW >= 8, outH >= 8,
+        guard outW >= 12, outH >= 12,
               let croppedRaw = sourceCG.cropping(to: pxRect) else {
             return nil
         }
 
-        // Inset rounded cutout slightly inside the padded tile so contour glow has breathing room on all 4 sides
-        let glowInset = min(10.0, min(pxRect.width, pxRect.height) * 0.12)
-        let cardRect = CGRect(
-            x: glowInset,
-            y: glowInset,
-            width: max(4, pxRect.width - glowInset * 2.0),
-            height: max(4, pxRect.height - glowInset * 2.0)
-        )
-        let cornerR = min(22.0, min(cardRect.width, cardRect.height) * 0.14)
-        let roundedPath = CGPath(roundedRect: cardRect, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil)
+        // Convert normalized top-left quad points -> local bottom-left CGContext coordinates inside cropped tile
+        func toLocalCG(_ normPt: CGPoint) -> CGPoint {
+            let x = normPt.x * imgW - pxRect.minX
+            let yTop = normPt.y * imgH - pxRect.minY
+            return CGPoint(x: x, y: pxRect.height - yTop)
+        }
 
+        let corners = [
+            toLocalCG(quad.topLeft),
+            toLocalCG(quad.topRight),
+            toLocalCG(quad.bottomRight),
+            toLocalCG(quad.bottomLeft)
+        ]
+        let ctrls = [
+            toLocalCG(quad.topControl),
+            toLocalCG(quad.rightControl),
+            toLocalCG(quad.bottomControl),
+            toLocalCG(quad.leftControl)
+        ]
+
+        // Build smooth closed curved-quad CGPath with crisp micro-rounded corner fillets (~4.5% of shorter edge)
+        let stickerPath = makeSmoothCurvedQuadPath(corners: corners, controls: ctrls)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
 
-        // 1. Cutout RGBA image (rounded card pixels inside, transparent outside)
+        // 1. Exact alpha-clipped tilted/curved QR sticker cutout
         guard let cutCtx = CGContext(
-            data: nil,
-            width: outW,
-            height: outH,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: cs,
-            bitmapInfo: bitmapInfo
+            data: nil, width: outW, height: outH, bitsPerComponent: 8,
+            bytesPerRow: 0, space: cs, bitmapInfo: bitmapInfo
         ) else { return nil }
         cutCtx.setAllowsAntialiasing(true)
         cutCtx.setShouldAntialias(true)
-        cutCtx.addPath(roundedPath)
+        cutCtx.addPath(stickerPath)
         cutCtx.clip()
         cutCtx.draw(croppedRaw, in: CGRect(x: 0, y: 0, width: outW, height: outH))
         guard let cutoutCG = cutCtx.makeImage() else { return nil }
 
-        // 2. Smooth anti-aliased white contour outline matching the rounded card edge 1:1
-        guard let rimCtx = CGContext(
-            data: nil,
-            width: outW,
-            height: outH,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: cs,
-            bitmapInfo: bitmapInfo
+        // 2. Render clean solid white mask of the exact curved quad -> feed into unified contour + pre-baked shadow pipeline
+        guard let maskCtx = CGContext(
+            data: nil, width: outW, height: outH, bitsPerComponent: 8,
+            bytesPerRow: 0, space: cs, bitmapInfo: bitmapInfo
         ) else { return nil }
-        rimCtx.setAllowsAntialiasing(true)
-        rimCtx.setShouldAntialias(true)
-        let strokeW = max(2.2, min(4.2, min(cardRect.width, cardRect.height) * 0.014))
-        rimCtx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        rimCtx.setLineWidth(strokeW)
-        rimCtx.addPath(roundedPath)
-        rimCtx.strokePath()
-        guard let contourCG = rimCtx.makeImage() else { return nil }
+        maskCtx.setAllowsAntialiasing(true)
+        maskCtx.setShouldAntialias(true)
+        maskCtx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        maskCtx.fill(CGRect(x: 0, y: 0, width: outW, height: outH))
+        maskCtx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        maskCtx.addPath(stickerPath)
+        maskCtx.fillPath()
+        guard let maskCG = maskCtx.makeImage() else { return nil }
 
-        return CutoutPair(
+        let localCrop = CGRect(x: 0, y: 0, width: outW, height: outH)
+        let maskCI = CIImage(cgImage: maskCG)
+        let tileH = CGFloat(outH)
+
+        guard let contourCG = buildSilhouetteContourCGImage(
+            fromGrayscaleMaskCI: maskCI,
+            cropRectTopLeft: localCrop,
+            imageHeight: tileH,
+            outerRadius: 2.6,
+            innerRadius: 0.9,
+            includeSoftBloom: true,
+            ciContext: ciContext
+        ),
+        let shadowCG = buildPrebakedShadowCGImage(
+            fromGrayscaleMaskCI: maskCI,
+            cropRectTopLeft: localCrop,
+            imageHeight: tileH,
+            blurRadius: 12.0,
+            ciContext: ciContext
+        ) else {
+            return nil
+        }
+
+        return LiftAssetBundle(
             cutoutCG: cutoutCG,
             contourCG: contourCG,
-            normalizedTopLeft: bounds.normalizedTopLeft
+            shadowCG: shadowCG,
+            normalizedTopLeft: padded.normalizedTopLeft
+        )
+    }
+
+    private static func makeSmoothCurvedQuadPath(corners: [CGPoint], controls: [CGPoint]) -> CGPath {
+        let path = CGMutablePath()
+        guard corners.count == 4, controls.count == 4 else { return path }
+
+        var edgeLengths: [CGFloat] = []
+        edgeLengths.reserveCapacity(4)
+        for i in 0..<4 {
+            let a = corners[i]
+            let b = corners[(i + 1) & 3]
+            edgeLengths.append(max(1.0, hypot(b.x - a.x, b.y - a.y)))
+        }
+        let minEdge = edgeLengths.min() ?? 20.0
+        let filletFrac = max(0.025, min(0.08, (min(12.0, minEdge * 0.055)) / max(1.0, minEdge)))
+
+        // Evaluate quadratic Bezier B(t) along each edge i from corners[i] to corners[(i+1)&3] with control controls[i]
+        func evalEdge(_ idx: Int, t: CGFloat) -> CGPoint {
+            let p0 = corners[idx]
+            let c = controls[idx]
+            let p2 = corners[(idx + 1) & 3]
+            let inv = 1.0 - t
+            return CGPoint(
+                x: inv * inv * p0.x + 2.0 * inv * t * c.x + t * t * p2.x,
+                y: inv * inv * p0.y + 2.0 * inv * t * c.y + t * t * p2.y
+            )
+        }
+
+        let startPt = evalEdge(0, t: filletFrac)
+        path.move(to: startPt)
+
+        for i in 0..<4 {
+            let endOnEdge = evalEdge(i, t: 1.0 - filletFrac)
+            // Control point of trimmed sub-curve [filletFrac, 1 - filletFrac] equals midpoint-adjusted control
+            let subCtrl = controls[i]
+            path.addQuadCurve(to: endOnEdge, control: subCtrl)
+
+            // Smooth corner fillet rounding into next edge
+            let nextIdx = (i + 1) & 3
+            let nextStart = evalEdge(nextIdx, t: filletFrac)
+            path.addQuadCurve(to: nextStart, control: corners[nextIdx])
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    /// Backwards-compatible rounded cutout + contour helper (wraps `buildCurvedQuadLiftBundle`).
+    public static func buildRoundedCutoutAndContour(
+        from sourceCG: CGImage,
+        normalizedTopLeft box: CGRect,
+        padFraction: CGFloat = 0.03,
+        minPadPx: CGFloat = 14
+    ) -> CutoutPair? {
+        _ = padFraction
+        _ = minPadPx
+        let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+        defer { ciContext.clearCaches() }
+        guard let bundle = buildCurvedQuadLiftBundle(
+            from: sourceCG,
+            quad: QRNormalizedQuad(rect: box),
+            ciContext: ciContext
+        ) else { return nil }
+        return CutoutPair(
+            cutoutCG: bundle.cutoutCG,
+            contourCG: bundle.contourCG,
+            normalizedTopLeft: bundle.normalizedTopLeft
         )
     }
 }

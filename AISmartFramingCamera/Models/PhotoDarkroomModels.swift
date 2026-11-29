@@ -1618,12 +1618,80 @@ public enum QRCodePayloadKind: Equatable, Sendable {
     case plainText(String)
 }
 
+public struct QRNormalizedQuad: Equatable, Sendable {
+    public let topLeft: CGPoint
+    public let topRight: CGPoint
+    public let bottomRight: CGPoint
+    public let bottomLeft: CGPoint
+    public let topControl: CGPoint
+    public let rightControl: CGPoint
+    public let bottomControl: CGPoint
+    public let leftControl: CGPoint
+    public let isCurved: Bool
+
+    public init(
+        topLeft: CGPoint,
+        topRight: CGPoint,
+        bottomRight: CGPoint,
+        bottomLeft: CGPoint,
+        topControl: CGPoint? = nil,
+        rightControl: CGPoint? = nil,
+        bottomControl: CGPoint? = nil,
+        leftControl: CGPoint? = nil,
+        isCurved: Bool = false
+    ) {
+        self.topLeft = topLeft
+        self.topRight = topRight
+        self.bottomRight = bottomRight
+        self.bottomLeft = bottomLeft
+        self.topControl = topControl ?? CGPoint(x: (topLeft.x + topRight.x) * 0.5, y: (topLeft.y + topRight.y) * 0.5)
+        self.rightControl = rightControl ?? CGPoint(x: (topRight.x + bottomRight.x) * 0.5, y: (topRight.y + bottomRight.y) * 0.5)
+        self.bottomControl = bottomControl ?? CGPoint(x: (bottomRight.x + bottomLeft.x) * 0.5, y: (bottomRight.y + bottomLeft.y) * 0.5)
+        self.leftControl = leftControl ?? CGPoint(x: (bottomLeft.x + topLeft.x) * 0.5, y: (bottomLeft.y + topLeft.y) * 0.5)
+        self.isCurved = isCurved
+    }
+
+    public init(rect: CGRect) {
+        self.init(
+            topLeft: CGPoint(x: rect.minX, y: rect.minY),
+            topRight: CGPoint(x: rect.maxX, y: rect.minY),
+            bottomRight: CGPoint(x: rect.maxX, y: rect.maxY),
+            bottomLeft: CGPoint(x: rect.minX, y: rect.maxY),
+            isCurved: false
+        )
+    }
+
+    public var boundingRect: CGRect {
+        let pts = [topLeft, topRight, bottomRight, bottomLeft, topControl, rightControl, bottomControl, leftControl]
+        var minX: CGFloat = 1.0
+        var minY: CGFloat = 1.0
+        var maxX: CGFloat = 0.0
+        var maxY: CGFloat = 0.0
+        for p in pts {
+            if p.x < minX { minX = p.x }
+            if p.y < minY { minY = p.y }
+            if p.x > maxX { maxX = p.x }
+            if p.y > maxY { maxY = p.y }
+        }
+        let cx = max(0.0, min(1.0, minX))
+        let cy = max(0.0, min(1.0, minY))
+        return CGRect(
+            x: cx,
+            y: cy,
+            width: max(0.0, min(1.0 - cx, maxX - cx)),
+            height: max(0.0, min(1.0 - cy, maxY - cy))
+        )
+    }
+}
+
 public struct DetectedQRCode: Equatable, Sendable, Identifiable {
     public var id: String { rawValue }
     public let rawValue: String
     public let kind: QRCodePayloadKind
-    /// Normalized top-left coordinates [0, 1] matching camera viewfinder buffer space.
+    /// Normalized top-left coordinates [0, 1] matching camera viewfinder / photo buffer space.
     public let normalizedBoundingBox: CGRect
+    /// Exact 4-corner perspective (or C++ curved) contour in normalized top-left [0, 1] photo space when available.
+    public let normalizedQuad: QRNormalizedQuad?
     public let symbologyLabel: String
     public let timestamp: TimeInterval
 
@@ -1631,12 +1699,14 @@ public struct DetectedQRCode: Equatable, Sendable, Identifiable {
         rawValue: String,
         kind: QRCodePayloadKind,
         normalizedBoundingBox: CGRect,
+        normalizedQuad: QRNormalizedQuad? = nil,
         symbologyLabel: String = "QR",
         timestamp: TimeInterval = 0
     ) {
         self.rawValue = rawValue
         self.kind = kind
         self.normalizedBoundingBox = normalizedBoundingBox
+        self.normalizedQuad = normalizedQuad
         self.symbologyLabel = symbologyLabel
         self.timestamp = timestamp
     }
@@ -2136,6 +2206,19 @@ public enum QRCodePayloadParser {
         let clampedW = max(0.0, min(1.0 - clampedX, w))
         let clampedH = max(0.0, min(1.0 - clampedY, h))
         return CGRect(x: clampedX, y: clampedY, width: clampedW, height: clampedH)
+    }
+
+    /// Projects a Vision normalized bottom-left corner point (e.g. `VNBarcodeObservation.topLeft`)
+    /// back to full-frame top-left normalized `[0, 1]` coordinates.
+    public static func visionPointToFullFrameTopLeft(
+        _ visionPoint: CGPoint,
+        subCropTopLeft: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    ) -> CGPoint {
+        let localX = visionPoint.x
+        let localY = 1.0 - visionPoint.y
+        let fx = subCropTopLeft.minX + localX * subCropTopLeft.width
+        let fy = subCropTopLeft.minY + localY * subCropTopLeft.height
+        return CGPoint(x: max(0.0, min(1.0, fx)), y: max(0.0, min(1.0, fy)))
     }
 
     private static func conciseHostPath(for url: URL) -> String {
