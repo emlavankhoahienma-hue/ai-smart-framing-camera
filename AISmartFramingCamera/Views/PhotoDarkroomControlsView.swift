@@ -1717,7 +1717,7 @@ public struct PhotoDarkroomStudioDeckView: View {
 
                 if !band.isIdentity {
                     resetChipButton {
-                        applyImmediateChange { $0.tools.hsl[selectedHSLChannel] = .neutral }
+                        applyImmediateChange { $0.tools.hsl[selectedHSLChannel] = .zero }
                     }
                 }
             }
