@@ -597,7 +597,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         let group = CAAnimationGroup()
         group.animations = [slide, fade]
         group.duration = 0.48
-        group.timingFunction = CAMediaTimingFunction(name: .easeInOut)
+        group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         selectionShimmerGradient.add(group, forKey: "selectionShimmerSweep")
     }
 
@@ -609,7 +609,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         pulse.duration = 0.55
         pulse.autoreverses = true
         pulse.repeatCount = .infinity
-        pulse.timingFunction = CAMediaTimingFunction(name: .easeInOut)
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         activeHandleGlowLayer.add(pulse, forKey: "handleHaloBreathe")
     }
 
