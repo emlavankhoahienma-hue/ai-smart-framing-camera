@@ -843,14 +843,14 @@ public struct PhotographicStylesViewfinderOverlay: View {
             .tracking(0.8)
             .foregroundColor(
                 isComparingOriginal
-                    ? Color.black
+                    ? AlignTheme.studioActivePillInk
                     : AlignTheme.studioInkPrimary.opacity(0.90)
             )
             .padding(.horizontal, 9)
             .padding(.vertical, 3.5)
             .background(
                 Capsule()
-                    .fill(isComparingOriginal ? AlignTheme.studioAccent : Color.black.opacity(0.46))
+                    .fill(isComparingOriginal ? AlignTheme.studioActivePillFill : Color.black.opacity(0.46))
                     .overlay(Capsule().stroke(Color.white.opacity(isComparingOriginal ? 0.0 : 0.12), lineWidth: 0.5))
             )
             .animation(.easeOut(duration: 0.16), value: shownPreset.group)
@@ -915,7 +915,7 @@ public struct PhotographicStylesViewfinderOverlay: View {
                         .foregroundColor(Color.white.opacity(0.48))
                     Text(tag.uppercased())
                         .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkSecondary)
                 }
             }
             .padding(.horizontal, 12)
@@ -1047,7 +1047,7 @@ public struct PhotographicStylesBottomControlDeck: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(
                                 (isShowingTextureTab || hasTextureOrGrain)
-                                    ? Color.black
+                                    ? AlignTheme.studioActivePillInk
                                     : AlignTheme.studioInkPrimary.opacity(0.86)
                             )
                             .rotationEffect(.degrees(angle))
@@ -1056,7 +1056,7 @@ public struct PhotographicStylesBottomControlDeck: View {
                                 Circle()
                                     .fill(
                                         (isShowingTextureTab || hasTextureOrGrain)
-                                            ? AlignTheme.studioAccent
+                                            ? AlignTheme.studioActivePillFill
                                             : Color.white.opacity(0.11)
                                     )
                                     .overlay(
@@ -1354,7 +1354,7 @@ private struct PhotographicTextureTickSlider: View {
                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(percent)))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
                     .animation(.snappy(duration: 0.14), value: percent)
             }
             .frame(width: width)
@@ -1432,7 +1432,7 @@ private struct PhotographicStyleRecipesSheet: View {
                         Text("\(s.preset.displayName) · Tone \(s.toneDisplayText) · Color \(s.colorDisplayText) · Pal \(s.palettePercent)")
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
 
                         HStack(spacing: 8) {
                             TextField("Tên công thức (vd: Nắng chiều)...", text: $newRecipeName)
@@ -1453,7 +1453,7 @@ private struct PhotographicStyleRecipesSheet: View {
                             }) {
                                 Text("Lưu")
                                     .font(.system(size: 13, weight: .bold, design: .rounded))
-                                    .foregroundColor(.black)
+                                    .foregroundColor(AlignTheme.studioAccentInk)
                                     .padding(.horizontal, 16)
                                     .frame(height: 38)
                                     .background(
@@ -1571,10 +1571,10 @@ private struct PhotographicStyleRecipesSheet: View {
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isActive ? AlignTheme.studioAccent.opacity(0.14) : Color.white.opacity(0.06))
+                .fill(isActive ? AlignTheme.studioElevated : Color.white.opacity(0.05))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(isActive ? AlignTheme.studioAccent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 0.8)
+                        .stroke(isActive ? Color.white.opacity(0.28) : Color.white.opacity(0.08), lineWidth: 0.8)
                 )
         )
     }

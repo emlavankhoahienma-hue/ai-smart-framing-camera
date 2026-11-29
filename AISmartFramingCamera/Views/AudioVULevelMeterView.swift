@@ -56,7 +56,7 @@ public struct AudioVULevelMeterView: View {
             return AlignTheme.studioRecordRed
         }
         if level > 0.72 {
-            return AlignTheme.studioAccent
+            return AlignTheme.studioWarmNotice
         }
         return AlignTheme.studioInkPrimary.opacity(0.86)
     }

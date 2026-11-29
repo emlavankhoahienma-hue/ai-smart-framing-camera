@@ -1,19 +1,39 @@
 import Foundation
 import CoreGraphics
 
-// MARK: - Darkroom Navigation Tabs
+// MARK: - Darkroom Navigation Tabs (4-Tab Clean Architecture)
 public enum PhotoDarkroomMainTab: String, CaseIterable, Identifiable, Sendable {
-    case looks = "Màu phim"
+    case looks = "Màu"
+    case adjust = "Chỉnh"
     case effects = "Hiệu ứng"
-    case tools = "Công cụ"
+    case crop = "Cắt"
 
     public var id: String { rawValue }
 
     public var iconName: String {
         switch self {
-        case .looks: return "camera.aperture"
+        case .looks: return "film"
+        case .adjust: return "slider.horizontal.3"
         case .effects: return "circle.grid.2x1"
-        case .tools: return "slider.horizontal.3"
+        case .crop: return "crop"
+        }
+    }
+}
+
+public enum PhotoCropSubTool: String, CaseIterable, Identifiable, Sendable {
+    case aspectRatio
+    case straighten
+    case rotate90
+    case flipHorizontal
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .aspectRatio: return "TỶ LỆ"
+        case .straighten: return "CÂN GÓC"
+        case .rotate90: return "XOAY 90°"
+        case .flipHorizontal: return "LẬT NGANG"
         }
     }
 }
@@ -120,6 +140,16 @@ public enum PhotoToolKind: String, CaseIterable, Identifiable, Sendable {
     case detail
 
     public var id: String { rawValue }
+
+    /// The 11 color/tone/detail adjustment tools shown inside the `Chỉnh` tab
+    /// (`.crop` lives in its own dedicated `Cắt` tab).
+    public static var adjustCases: [PhotoToolKind] {
+        [
+            .exposure, .contrast, .highlights, .shadows,
+            .warmth, .tint, .saturation, .vibrance,
+            .hsl, .curves, .detail
+        ]
+    }
 
     public var title: String {
         switch self {

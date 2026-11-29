@@ -11,7 +11,7 @@ struct CompositionPreviewSheet: View {
     let onSelect: (UUID) -> Void
     let onCancel: () -> Void
     @State private var selectedID: UUID?
-    private let accent = Color(red: 0.92, green: 0.73, blue: 0.34)
+    private let accent = AlignTheme.studioAccent
 
     private var selection: LocalCompositionChoice? {
         choices.first(where: { $0.id == selectedID }) ?? choices.first
@@ -77,7 +77,7 @@ struct CompositionPreviewSheet: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(accent)
-                        .foregroundStyle(.black)
+                        .foregroundStyle(AlignTheme.studioAccentInk)
                         .disabled(selection == nil)
                         Text("Ảnh gợi ý không lưu vào thư viện.")
                             .font(.footnote)
@@ -124,10 +124,10 @@ struct CompositionPreviewSheet: View {
             }
             .padding(7)
             .frame(maxWidth: .infinity)
-            .background(selected ? accent.opacity(0.12) : Color.white.opacity(0.04),
+            .background(selected ? Color.white.opacity(0.11) : Color.white.opacity(0.04),
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke(selected ? accent : Color.white.opacity(0.12), lineWidth: selected ? 2 : 1))
+                .stroke(selected ? Color.white : Color.white.opacity(0.12), lineWidth: selected ? 1.8 : 1))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)

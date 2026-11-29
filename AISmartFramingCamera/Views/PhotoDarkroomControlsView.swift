@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Live Mini Luminance Histogram (Compact Top Header Indicator)
+// MARK: - Live Mini Luminance Histogram (Compact Indicator)
 public struct PhotoDarkroomMiniHistogramView: View {
     public let histogram: PhotoDarkroomHistogram
 
@@ -26,7 +26,7 @@ public struct PhotoDarkroomMiniHistogramView: View {
                     path.addLine(to: CGPoint(x: w, y: h))
                     path.closeSubpath()
                 }
-                .fill(Color.white.opacity(0.32))
+                .fill(Color.white.opacity(0.28))
 
                 Path { path in
                     guard bins.count >= 2 else { return }
@@ -37,10 +37,10 @@ public struct PhotoDarkroomMiniHistogramView: View {
                         if idx == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
                     }
                 }
-                .stroke(Color.white.opacity(0.82), lineWidth: 0.9)
+                .stroke(Color.white.opacity(0.84), lineWidth: 0.9)
             }
         }
-        .frame(width: 54, height: 18)
+        .frame(width: 52, height: 18)
     }
 }
 
@@ -63,18 +63,18 @@ public struct PhotoDarkroomLookBadgePill: View {
                     .lineLimit(1)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 8.5, weight: .bold))
-                    .opacity(0.75)
+                    .opacity(0.72)
             }
             .foregroundColor(AlignTheme.studioInkPrimary)
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(StudioGlassCapsule(tintOpacity: 0.62, borderOpacity: 0.16))
+            .background(StudioGlassCapsule(tintOpacity: 0.64, borderOpacity: 0.14))
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - Precision Tick-Ruler Slider (Smooth 120Hz Scrubbing + Zero Haptic + Double-Tap Reset)
+// MARK: - Precision Monochrome Tick-Ruler Slider (Crisp White Active Span + Single Cobalt Needle)
 public struct StudioPrecisionTickSlider: View {
     @Binding public var value: Double
     public let range: ClosedRange<Double>
@@ -113,53 +113,58 @@ public struct StudioPrecisionTickSlider: View {
             let defNorm = CGFloat((defaultValue - range.lowerBound) / span)
             let thumbX = min(width, max(0, norm * width))
             let defX = min(width, max(0, defNorm * width))
-            let tickCount = 31
+            let tickCount = 37
+            let segMinX = min(defX, thumbX)
+            let segMaxX = max(defX, thumbX)
 
             ZStack(alignment: .leading) {
-                // Subtle fine tick marks (Leica / Darkroom precision scale)
+                // Calibrated monochrome optical tick marks (active span illuminates crisp white)
                 HStack(spacing: 0) {
                     ForEach(0..<tickCount, id: \.self) { idx in
-                        let isMajor = idx % 5 == 0
+                        let frac = CGFloat(idx) / CGFloat(tickCount - 1)
+                        let xPos = frac * width
+                        let inActiveSpan = xPos >= segMinX - 1 && xPos <= segMaxX + 1 && abs(thumbX - defX) > 1.5
+                        let isMajor = idx % 6 == 0
                         Rectangle()
-                            .fill(Color.white.opacity(isMajor ? 0.30 : 0.13))
-                            .frame(width: 1, height: isMajor ? 10 : 6)
+                            .fill(
+                                inActiveSpan
+                                    ? AlignTheme.studioSliderActive
+                                    : Color.white.opacity(isMajor ? 0.30 : 0.14)
+                            )
+                            .frame(width: isMajor ? 1.2 : 1.0, height: isMajor ? 12 : 7)
                         if idx < tickCount - 1 {
                             Spacer(minLength: 0)
                         }
                     }
                 }
-                .frame(height: 16)
+                .frame(height: 18)
 
-                // Track base
+                // Quiet monochrome baseline track
                 Capsule()
-                    .fill(Color.white.opacity(0.14))
-                    .frame(height: 2.5)
+                    .fill(AlignTheme.studioSliderTrack)
+                    .frame(height: 1.5)
 
-                // Active span between defaultValue and current value
-                let segMinX = min(defX, thumbX)
-                let segWidth = max(2, abs(thumbX - defX))
-                Capsule()
-                    .fill(accentColor)
-                    .frame(width: segWidth, height: 3.0)
-                    .offset(x: segMinX)
+                // Active monochrome white bar between default anchor & current value
+                if abs(thumbX - defX) > 1.0 {
+                    Capsule()
+                        .fill(AlignTheme.studioSliderActive)
+                        .frame(width: max(2, segMaxX - segMinX), height: 2.2)
+                        .offset(x: segMinX)
+                }
 
                 // Default / zero anchor dot
                 if defaultValue > range.lowerBound && defaultValue < range.upperBound {
                     Circle()
-                        .fill(Color.white.opacity(0.75))
-                        .frame(width: 4.5, height: 4.5)
+                        .fill(Color.white.opacity(0.65))
+                        .frame(width: 4.0, height: 4.0)
                         .position(x: defX, y: geo.size.height * 0.5)
                 }
 
-                // Precision circular thumb
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: isDragging ? 20 : 17, height: isDragging ? 20 : 17)
-                    .shadow(color: Color.black.opacity(0.55), radius: 3, y: 1)
-                    .overlay(
-                        Circle()
-                            .stroke(accentColor.opacity(isDragging ? 0.9 : 0.0), lineWidth: 2)
-                    )
+                // Precision vertical optical needle (Single focal Optical Cobalt #3588D8 accent)
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(accentColor)
+                    .frame(width: isDragging ? 3.2 : 2.6, height: isDragging ? 22 : 18)
+                    .shadow(color: Color.black.opacity(0.55), radius: 2.5, y: 1)
                     .position(x: thumbX, y: geo.size.height * 0.5)
             }
             .contentShape(Rectangle())
@@ -172,7 +177,6 @@ public struct StudioPrecisionTickSlider: View {
                         }
                         let rawNorm = min(1.0, max(0.0, Double(gesture.location.x / width)))
                         var nextVal = range.lowerBound + rawNorm * span
-                        // Gentle magnetic snap to default value when dragging past center
                         let snapBand = span * 0.018
                         if abs(nextVal - defaultValue) < snapBand {
                             nextVal = defaultValue
@@ -204,7 +208,7 @@ public struct StudioPrecisionTickSlider: View {
                 onDragEnded()
             }
         }
-        .frame(height: 30)
+        .frame(height: 32)
     }
 }
 
@@ -251,185 +255,129 @@ public struct PhotoCurvesEditorView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 10) {
-            // Channel Switcher Pills + Reset Channel
-            HStack(spacing: 6) {
-                ForEach(PhotoCurveChannel.allCases) { channel in
-                    let selected = selectedChannel == channel
-                    let modified = !curves[channel].isIdentity
-                    Button(action: { selectedChannel = channel }) {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(dotColor(for: channel))
-                                .frame(width: 6.5, height: 6.5)
-                            Text(channel.rawValue)
-                                .font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
-                            if modified {
-                                Circle()
-                                    .fill(AlignTheme.studioAccent)
-                                    .frame(width: 4, height: 4)
-                            }
-                        }
-                        .foregroundColor(selected ? .black : .white.opacity(0.80))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule().fill(selected ? Color.white : AlignTheme.studioElevated)
-                        )
+        GeometryReader { geo in
+            let size = geo.size
+            let activeCurve = curves[selectedChannel]
+            let lut = activeCurve.buildLUT(samples: 64)
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black.opacity(0.46))
+
+                // Subtle 4x4 grid + diagonal identity line
+                Path { path in
+                    for i in 1...3 {
+                        let fx = size.width * CGFloat(i) / 4.0
+                        let fy = size.height * CGFloat(i) / 4.0
+                        path.move(to: CGPoint(x: fx, y: 0))
+                        path.addLine(to: CGPoint(x: fx, y: size.height))
+                        path.move(to: CGPoint(x: 0, y: fy))
+                        path.addLine(to: CGPoint(x: size.width, y: fy))
                     }
-                    .buttonStyle(.plain)
                 }
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.7)
 
-                Spacer()
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: size.height))
+                    path.addLine(to: CGPoint(x: size.width, y: 0))
+                }
+                .stroke(Color.white.opacity(0.15), style: StrokeStyle(lineWidth: 0.8, dash: [4, 4]))
 
-                if !curves[selectedChannel].isIdentity {
-                    Button("Đặt lại kênh") {
-                        curves[selectedChannel] = .linear
+                // Live histogram backdrop for active channel
+                Path { path in
+                    let bins = activeHistogramBins
+                    guard bins.count >= 2 else { return }
+                    let stepX = size.width / CGFloat(bins.count - 1)
+                    path.move(to: CGPoint(x: 0, y: size.height))
+                    for (idx, val) in bins.enumerated() {
+                        path.addLine(to: CGPoint(
+                            x: CGFloat(idx) * stepX,
+                            y: size.height * (1.0 - CGFloat(min(1.0, max(0.0, val))) * 0.72)
+                        ))
+                    }
+                    path.addLine(to: CGPoint(x: size.width, y: size.height))
+                    path.closeSubpath()
+                }
+                .fill(channelColor.opacity(0.15))
+
+                // Monotone Cubic Spline Curve
+                Path { path in
+                    guard lut.count >= 2 else { return }
+                    let stepX = size.width / CGFloat(lut.count - 1)
+                    for (idx, yVal) in lut.enumerated() {
+                        let pt = CGPoint(x: CGFloat(idx) * stepX, y: size.height * (1.0 - CGFloat(yVal)))
+                        if idx == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+                    }
+                }
+                .stroke(channelColor, style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
+
+                // 5 Draggable Control Points
+                ForEach(0..<activeCurve.points.count, id: \.self) { idx in
+                    let pt = activeCurve.points[idx]
+                    let isDraggingThis = activePointIndex == idx
+                    Circle()
+                        .fill(isDraggingThis ? channelColor : AlignTheme.studioCanvas)
+                        .frame(width: isDraggingThis ? 15 : 11, height: isDraggingThis ? 15 : 11)
+                        .overlay(
+                            Circle()
+                                .stroke(channelColor, lineWidth: 1.9)
+                        )
+                        .position(
+                            x: CGFloat(pt.x) * size.width,
+                            y: (1.0 - CGFloat(pt.y)) * size.height
+                        )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        let nx = min(1.0, max(0.0, Double(gesture.location.x / max(1, size.width))))
+                        let ny = min(1.0, max(0.0, 1.0 - Double(gesture.location.y / max(1, size.height))))
+                        var curve = curves[selectedChannel]
+                        let chosenIndex: Int
+                        if let existing = activePointIndex {
+                            chosenIndex = existing
+                        } else {
+                            var bestIdx = 0
+                            var bestDist = Double.infinity
+                            for (i, p) in curve.points.enumerated() {
+                                let d = hypot(p.x - nx, p.y - ny)
+                                if d < bestDist {
+                                    bestDist = d
+                                    bestIdx = i
+                                }
+                            }
+                            activePointIndex = bestIdx
+                            chosenIndex = bestIdx
+                        }
+                        guard chosenIndex >= 0, chosenIndex < curve.points.count else { return }
+                        let newX: Double
+                        if chosenIndex == 0 {
+                            newX = 0.0
+                        } else if chosenIndex == curve.points.count - 1 {
+                            newX = 1.0
+                        } else {
+                            let minX = curve.points[chosenIndex - 1].x + 0.08
+                            let maxX = curve.points[chosenIndex + 1].x - 0.08
+                            newX = min(maxX, max(minX, nx))
+                        }
+                        curve.points[chosenIndex] = PhotoCurvePoint(x: newX, y: ny)
+                        curves[selectedChannel] = curve
                         onCurveChanged()
+                    }
+                    .onEnded { _ in
+                        activePointIndex = nil
                         onCurveCommitted()
                     }
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioAccent)
-                    .buttonStyle(.plain)
-                }
-            }
-
-            // Interactive Graph Box
-            GeometryReader { geo in
-                let size = geo.size
-                let activeCurve = curves[selectedChannel]
-                let lut = activeCurve.buildLUT(samples: 64)
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.black.opacity(0.45))
-
-                    // Subtle 4x4 grid + diagonal identity reference
-                    Path { path in
-                        for i in 1...3 {
-                            let fx = size.width * CGFloat(i) / 4.0
-                            let fy = size.height * CGFloat(i) / 4.0
-                            path.move(to: CGPoint(x: fx, y: 0))
-                            path.addLine(to: CGPoint(x: fx, y: size.height))
-                            path.move(to: CGPoint(x: 0, y: fy))
-                            path.addLine(to: CGPoint(x: size.width, y: fy))
-                        }
-                    }
-                    .stroke(Color.white.opacity(0.08), lineWidth: 0.7)
-
-                    Path { path in
-                        path.move(to: CGPoint(x: 0, y: size.height))
-                        path.addLine(to: CGPoint(x: size.width, y: 0))
-                    }
-                    .stroke(Color.white.opacity(0.16), style: StrokeStyle(lineWidth: 0.8, dash: [4, 4]))
-
-                    // Live histogram backdrop for active channel
-                    Path { path in
-                        let bins = activeHistogramBins
-                        guard bins.count >= 2 else { return }
-                        let stepX = size.width / CGFloat(bins.count - 1)
-                        path.move(to: CGPoint(x: 0, y: size.height))
-                        for (idx, val) in bins.enumerated() {
-                            path.addLine(to: CGPoint(
-                                x: CGFloat(idx) * stepX,
-                                y: size.height * (1.0 - CGFloat(min(1.0, max(0.0, val))) * 0.72)
-                            ))
-                        }
-                        path.addLine(to: CGPoint(x: size.width, y: size.height))
-                        path.closeSubpath()
-                    }
-                    .fill(channelColor.opacity(0.16))
-
-                    // Monotone Cubic Spline Curve
-                    Path { path in
-                        guard lut.count >= 2 else { return }
-                        let stepX = size.width / CGFloat(lut.count - 1)
-                        for (idx, yVal) in lut.enumerated() {
-                            let pt = CGPoint(x: CGFloat(idx) * stepX, y: size.height * (1.0 - CGFloat(yVal)))
-                            if idx == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-                        }
-                    }
-                    .stroke(channelColor, style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
-
-                    // 5 Draggable Control Points
-                    ForEach(0..<activeCurve.points.count, id: \.self) { idx in
-                        let pt = activeCurve.points[idx]
-                        let isDraggingThis = activePointIndex == idx
-                        Circle()
-                            .fill(isDraggingThis ? channelColor : AlignTheme.studioCanvas)
-                            .frame(width: isDraggingThis ? 16 : 12, height: isDraggingThis ? 16 : 12)
-                            .overlay(
-                                Circle()
-                                    .stroke(channelColor, lineWidth: 2.0)
-                            )
-                            .position(
-                                x: CGFloat(pt.x) * size.width,
-                                y: (1.0 - CGFloat(pt.y)) * size.height
-                            )
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                )
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { gesture in
-                            let nx = min(1.0, max(0.0, Double(gesture.location.x / max(1, size.width))))
-                            let ny = min(1.0, max(0.0, 1.0 - Double(gesture.location.y / max(1, size.height))))
-                            var curve = curves[selectedChannel]
-                            let chosenIndex: Int
-                            if let existing = activePointIndex {
-                                chosenIndex = existing
-                            } else {
-                                // Select nearest of the 5 control handles
-                                var bestIdx = 0
-                                var bestDist = Double.infinity
-                                for (i, p) in curve.points.enumerated() {
-                                    let d = hypot(p.x - nx, p.y - ny)
-                                    if d < bestDist {
-                                        bestDist = d
-                                        bestIdx = i
-                                    }
-                                }
-                                activePointIndex = bestIdx
-                                chosenIndex = bestIdx
-                            }
-                            guard chosenIndex >= 0, chosenIndex < curve.points.count else { return }
-                            // Keep endpoint X locked to 0 / 1; interior points constrained cleanly between neighbors
-                            let newX: Double
-                            if chosenIndex == 0 {
-                                newX = 0.0
-                            } else if chosenIndex == curve.points.count - 1 {
-                                newX = 1.0
-                            } else {
-                                let minX = curve.points[chosenIndex - 1].x + 0.08
-                                let maxX = curve.points[chosenIndex + 1].x - 0.08
-                                newX = min(maxX, max(minX, nx))
-                            }
-                            curve.points[chosenIndex] = PhotoCurvePoint(x: newX, y: ny)
-                            curves[selectedChannel] = curve
-                            onCurveChanged()
-                        }
-                        .onEnded { _ in
-                            activePointIndex = nil
-                            onCurveCommitted()
-                        }
-                )
-            }
-            .frame(height: 122)
+            )
         }
-    }
-
-    private func dotColor(for channel: PhotoCurveChannel) -> Color {
-        switch channel {
-        case .rgb: return .white
-        case .red: return Color(red: 0.96, green: 0.34, blue: 0.32)
-        case .green: return Color(red: 0.30, green: 0.86, blue: 0.48)
-        case .blue: return Color(red: 0.34, green: 0.64, blue: 1.00)
-        }
+        .frame(height: 112)
     }
 }
 
@@ -491,15 +439,13 @@ public struct PhotoInteractiveCropOverlayView: View {
         )
 
         ZStack {
-            // Dimmed outer scrim outside the crop box
             Path { path in
                 path.addRect(CGRect(origin: .zero, size: viewportSize))
                 path.addRect(boxRect)
             }
-            .fill(Color.black.opacity(0.58), style: FillStyle(eoFill: true))
+            .fill(Color.black.opacity(0.60), style: FillStyle(eoFill: true))
             .allowsHitTesting(false)
 
-            // Draggable interior area to pan crop window
             Rectangle()
                 .fill(Color.clear)
                 .frame(width: max(20, boxRect.width), height: max(20, boxRect.height))
@@ -525,7 +471,6 @@ public struct PhotoInteractiveCropOverlayView: View {
                         }
                 )
 
-            // Rule of Thirds grid lines + border
             Path { path in
                 path.addRect(boxRect)
                 for i in 1...2 {
@@ -540,7 +485,6 @@ public struct PhotoInteractiveCropOverlayView: View {
             .stroke(Color.white.opacity(0.55), lineWidth: 0.8)
             .allowsHitTesting(false)
 
-            // 4 Interactive L-Shaped Corner Handles
             cornerHandle(corner: .topLeft, boxRect: boxRect, imgFrame: imgFrame)
             cornerHandle(corner: .topRight, boxRect: boxRect, imgFrame: imgFrame)
             cornerHandle(corner: .bottomLeft, boxRect: boxRect, imgFrame: imgFrame)
@@ -642,27 +586,19 @@ public struct PhotoInteractiveCropOverlayView: View {
 
             switch corner {
             case .topLeft:
-                let maxAvailW = maxX
-                let maxAvailH = maxY
-                let scale = min(1.0, min(maxAvailW / max(1e-4, w), maxAvailH / max(1e-4, h)))
+                let scale = min(1.0, min(maxX / max(1e-4, w), maxY / max(1e-4, h)))
                 w *= scale; h *= scale
                 minX = maxX - w; minY = maxY - h
             case .topRight:
-                let maxAvailW = 1.0 - minX
-                let maxAvailH = maxY
-                let scale = min(1.0, min(maxAvailW / max(1e-4, w), maxAvailH / max(1e-4, h)))
+                let scale = min(1.0, min((1.0 - minX) / max(1e-4, w), maxY / max(1e-4, h)))
                 w *= scale; h *= scale
                 maxX = minX + w; minY = maxY - h
             case .bottomLeft:
-                let maxAvailW = maxX
-                let maxAvailH = 1.0 - minY
-                let scale = min(1.0, min(maxAvailW / max(1e-4, w), maxAvailH / max(1e-4, h)))
+                let scale = min(1.0, min(maxX / max(1e-4, w), (1.0 - minY) / max(1e-4, h)))
                 w *= scale; h *= scale
                 minX = maxX - w; maxY = minY + h
             case .bottomRight:
-                let maxAvailW = 1.0 - minX
-                let maxAvailH = 1.0 - minY
-                let scale = min(1.0, min(maxAvailW / max(1e-4, w), maxAvailH / max(1e-4, h)))
+                let scale = min(1.0, min((1.0 - minX) / max(1e-4, w), (1.0 - minY) / max(1e-4, h)))
                 w *= scale; h *= scale
                 maxX = minX + w; maxY = minY + h
             }
@@ -682,6 +618,7 @@ public struct PhotoDarkroomLiveThumbCard: View {
     public let isSelected: Bool
     public let isFavorited: Bool
     public let showSelectedSlidersOverlay: Bool
+    public let thumbSize: CGFloat
     public let onTap: () -> Void
     public let onToggleFavorite: () -> Void
     public let onDeleteCustom: (() -> Void)?
@@ -698,6 +635,7 @@ public struct PhotoDarkroomLiveThumbCard: View {
         isSelected: Bool,
         isFavorited: Bool,
         showSelectedSlidersOverlay: Bool = true,
+        thumbSize: CGFloat = 56,
         onTap: @escaping () -> Void,
         onToggleFavorite: @escaping () -> Void,
         onDeleteCustom: (() -> Void)? = nil
@@ -711,6 +649,7 @@ public struct PhotoDarkroomLiveThumbCard: View {
         self.isSelected = isSelected
         self.isFavorited = isFavorited
         self.showSelectedSlidersOverlay = showSelectedSlidersOverlay
+        self.thumbSize = thumbSize
         self.onTap = onTap
         self.onToggleFavorite = onToggleFavorite
         self.onDeleteCustom = onDeleteCustom
@@ -718,73 +657,66 @@ public struct PhotoDarkroomLiveThumbCard: View {
 
     public var body: some View {
         Button(action: onTap) {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 ZStack {
                     if let thumb = renderedThumb {
                         Image(uiImage: thumb)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .frame(width: 62, height: 62)
+                            .frame(width: thumbSize, height: thumbSize)
                             .clipped()
                     } else {
                         AlignTheme.studioElevated
-                            .frame(width: 62, height: 62)
+                            .frame(width: thumbSize, height: thumbSize)
                     }
 
                     if isSelected && showSelectedSlidersOverlay {
-                        Color.black.opacity(0.42)
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.white)
+                        Color.black.opacity(0.46)
+                        StudioOpticalIconView(.tabAdjust, size: 17, color: .white)
                     }
 
-                    // Favorite indicator heart top-right
                     if isFavorited {
                         VStack {
                             HStack {
                                 Spacer()
-                                Image(systemName: "heart.fill")
-                                    .font(.system(size: 8.5, weight: .bold))
-                                    .foregroundColor(AlignTheme.studioAccent)
-                                    .padding(4)
-                                    .background(Circle().fill(Color.black.opacity(0.55)))
+                                StudioOpticalIconView(.favoriteHeart, size: 10, color: .white)
+                                    .padding(3.5)
+                                    .background(Circle().fill(Color.black.opacity(0.62)))
                                     .padding(3)
                             }
                             Spacer()
                         }
                     }
 
-                    // Optional subtle film badge bottom-left when unselected
                     if !isSelected, let badge, !badge.isEmpty {
                         VStack {
                             Spacer()
                             HStack {
                                 Text(badge)
-                                    .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.92))
-                                    .padding(.horizontal, 4)
+                                    .font(.system(size: 7.0, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.90))
+                                    .padding(.horizontal, 3.5)
                                     .padding(.vertical, 1.5)
-                                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.58)))
+                                    .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.62)))
                                     .padding(3)
                                 Spacer()
                             }
                         }
                     }
                 }
-                .frame(width: 62, height: 62)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(width: thumbSize, height: thumbSize)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .stroke(isSelected ? Color.white : AlignTheme.studioHairline, lineWidth: isSelected ? 1.8 : 0.7)
                 )
 
                 Text(title.uppercased())
-                    .font(.system(size: 9.2, weight: isSelected ? .bold : .medium, design: .monospaced))
-                    .tracking(0.3)
-                    .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .frame(width: 66, height: 24, alignment: .top)
+                    .font(.system(size: 8.8, weight: isSelected ? .bold : .medium, design: .monospaced))
+                    .tracking(0.25)
+                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                    .lineLimit(1)
+                    .frame(width: thumbSize + 6)
             }
         }
         .buttonStyle(.plain)
@@ -812,13 +744,27 @@ public struct PhotoDarkroomLiveThumbCard: View {
     }
 }
 
-// MARK: - Complete Darkroom Studio Bottom Deck (Looks · Effects · Tools)
+// MARK: - Complete Zero-Stacking 4-Tab Darkroom Studio Bottom Deck (In-Place Replacement)
 public struct PhotoDarkroomStudioDeckView: View {
+    private enum DetailSubParam: String, CaseIterable, Identifiable {
+        case sharpness = "Độ nét"
+        case clarity = "Clarity"
+        var id: String { rawValue }
+    }
+
+    private enum HSLSubAxis: String, CaseIterable, Identifiable {
+        case hue = "Sắc màu"
+        case saturation = "Bão hòa"
+        case luminance = "Độ sáng"
+        var id: String { rawValue }
+    }
+
     @Binding public var editState: PhotoDarkroomEditState
     @Binding public var activeMainTab: PhotoDarkroomMainTab
     @Binding public var activeLooksSubTab: PhotoLooksSubTab
     @Binding public var selectedEffect: PhotoEffectKind?
     @Binding public var selectedTool: PhotoToolKind?
+    @Binding public var selectedCropSubTool: PhotoCropSubTool?
     @Binding public var isTuningFilmIntensity: Bool
     @Binding public var selectedHSLChannel: PhotoHSLColorChannel
     @Binding public var selectedCurveChannel: PhotoCurveChannel
@@ -839,8 +785,12 @@ public struct PhotoDarkroomStudioDeckView: View {
     public let onToggleFavoriteRecipe: (String) -> Void
     public let onDeleteCustomRecipe: (String) -> Void
     public let onToggleAIEnhance: () -> Void
+    public let onConfirmCrop: () -> Void
 
     @State private var dragStartState: PhotoDarkroomEditState? = nil
+    @State private var activeDetailSubParam: DetailSubParam = .sharpness
+    @State private var activeHSLSubAxis: HSLSubAxis = .saturation
+    @State private var activeSecondaryEffectParam: Bool = false
 
     public init(
         editState: Binding<PhotoDarkroomEditState>,
@@ -848,6 +798,7 @@ public struct PhotoDarkroomStudioDeckView: View {
         activeLooksSubTab: Binding<PhotoLooksSubTab>,
         selectedEffect: Binding<PhotoEffectKind?>,
         selectedTool: Binding<PhotoToolKind?>,
+        selectedCropSubTool: Binding<PhotoCropSubTool?>,
         isTuningFilmIntensity: Binding<Bool>,
         selectedHSLChannel: Binding<PhotoHSLColorChannel>,
         selectedCurveChannel: Binding<PhotoCurveChannel>,
@@ -865,13 +816,15 @@ public struct PhotoDarkroomStudioDeckView: View {
         onToggleFavoriteFilm: @escaping (String) -> Void,
         onToggleFavoriteRecipe: @escaping (String) -> Void,
         onDeleteCustomRecipe: @escaping (String) -> Void,
-        onToggleAIEnhance: @escaping () -> Void
+        onToggleAIEnhance: @escaping () -> Void,
+        onConfirmCrop: @escaping () -> Void
     ) {
         self._editState = editState
         self._activeMainTab = activeMainTab
         self._activeLooksSubTab = activeLooksSubTab
         self._selectedEffect = selectedEffect
         self._selectedTool = selectedTool
+        self._selectedCropSubTool = selectedCropSubTool
         self._isTuningFilmIntensity = isTuningFilmIntensity
         self._selectedHSLChannel = selectedHSLChannel
         self._selectedCurveChannel = selectedCurveChannel
@@ -890,6 +843,7 @@ public struct PhotoDarkroomStudioDeckView: View {
         self.onToggleFavoriteRecipe = onToggleFavoriteRecipe
         self.onDeleteCustomRecipe = onDeleteCustomRecipe
         self.onToggleAIEnhance = onToggleAIEnhance
+        self.onConfirmCrop = onConfirmCrop
     }
 
     private func beginInteractiveDragIfNeeded() {
@@ -912,110 +866,295 @@ public struct PhotoDarkroomStudioDeckView: View {
         onCommitChange(before)
     }
 
-    public var body: some View {
-        VStack(spacing: 0) {
-            // Contextual Precision Adjuster Panel (Opens cleanly above tray when a film/effect/tool is focused)
-            if activeMainTab == .looks && isTuningFilmIntensity && editState.presetRawValue != FilmPreset.standard.rawValue {
-                filmIntensityInlinePanel
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if activeMainTab == .effects, let eff = selectedEffect {
-                effectAdjusterPanel(for: eff)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if activeMainTab == .tools, let tool = selectedTool {
-                toolAdjusterPanel(for: tool)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
-            // Main Tray Content (Looks / Effects / Tools)
-            VStack(spacing: 0) {
-                switch activeMainTab {
-                case .looks:
-                    looksTrayContent
-                case .effects:
-                    effectsIconStrip
-                case .tools:
-                    toolsIconStrip
-                }
-            }
-            .padding(.top, 10)
-            .padding(.bottom, 8)
-            .background(
-                AlignTheme.studioSurface
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.7)
-                    }
-            )
-
-            // Bottom 3-Tab Darkroom Bar (Màu phim · Hiệu ứng · Công cụ)
-            HStack(spacing: 0) {
-                ForEach(PhotoDarkroomMainTab.allCases) { tab in
-                    let isSelected = activeMainTab == tab
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            activeMainTab = tab
-                            if tab != .looks { isTuningFilmIntensity = false }
-                            if tab != .effects { selectedEffect = nil }
-                            if tab != .tools { selectedTool = nil }
-                        }
-                    }) {
-                        VStack(spacing: 4) {
-                            Image(systemName: tab.iconName)
-                                .font(.system(size: 17, weight: isSelected ? .semibold : .regular))
-                            Text(tab.rawValue.uppercased())
-                                .font(.system(size: 9.5, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                .tracking(0.6)
-                            Circle()
-                                .fill(isSelected ? Color.white : Color.clear)
-                                .frame(width: 3.5, height: 3.5)
-                        }
-                        .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 9)
-                        .padding(.bottom, 6)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .background(
-                AlignTheme.studioCanvas
-                    .overlay(alignment: .top) {
-                        Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.6)
-                    }
-            )
-        }
+    private var isShowingCurvesCanvas: Bool {
+        activeMainTab == .adjust && selectedTool == .curves
     }
 
-    // MARK: - 1. LOOKS Tray (FILMS · RECIPES · MINE · FAVORITES + ALL Grid)
-    private var looksTrayContent: some View {
-        VStack(spacing: 11) {
-            // 4 Sub-Tab Pills
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(PhotoLooksSubTab.allCases) { sub in
-                        let selected = activeLooksSubTab == sub
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                activeLooksSubTab = sub
-                                isTuningFilmIntensity = false
-                            }
-                        }) {
-                            Text(sub.rawValue)
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .tracking(0.6)
-                                .foregroundColor(selected ? .black : AlignTheme.studioInkPrimary.opacity(0.75))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(
-                                    Capsule().fill(selected ? Color.white : AlignTheme.studioElevated)
-                                )
-                        }
-                        .buttonStyle(.plain)
+    public var body: some View {
+        VStack(spacing: 8) {
+            // SINGLE In-Place Replacement Control Deck Card (NEVER stacks vertically!)
+            ZStack {
+                switch activeMainTab {
+                case .looks:
+                    if isTuningFilmIntensity && editState.presetRawValue != FilmPreset.standard.rawValue {
+                        inPlaceFilmIntensityView
+                    } else {
+                        looksTrayContent
+                    }
+                case .adjust:
+                    if let tool = selectedTool {
+                        inPlaceToolAdjusterView(for: tool)
+                    } else {
+                        adjustIconStrip
+                    }
+                case .effects:
+                    if let effect = selectedEffect {
+                        inPlaceEffectAdjusterView(for: effect)
+                    } else {
+                        effectsIconStrip
+                    }
+                case .crop:
+                    if let sub = selectedCropSubTool {
+                        inPlaceCropSubToolView(for: sub)
+                    } else {
+                        cropLevelOneStrip
                     }
                 }
-                .padding(.horizontal, 14)
             }
+            .frame(maxWidth: .infinity)
+            .frame(height: isShowingCurvesCanvas ? 168 : 112)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(AlignTheme.studioSurface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
+                    )
+            )
+            .animation(.easeInOut(duration: 0.18), value: activeMainTab)
+            .animation(.easeInOut(duration: 0.18), value: selectedTool)
+            .animation(.easeInOut(duration: 0.18), value: selectedEffect)
+            .animation(.easeInOut(duration: 0.18), value: selectedCropSubTool)
+            .animation(.easeInOut(duration: 0.18), value: isTuningFilmIntensity)
 
-            // Active Sub-Tab Horizontal Strip
+            // Bottom 4-Tab Pill Bar (OR Dedicated Crop Confirm Bar when activeMainTab == .crop)
+            if activeMainTab == .crop {
+                cropConfirmBottomBar
+            } else {
+                fourTabNavigationPillBar
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .background(AlignTheme.studioCanvas)
+    }
+
+    // MARK: - Bottom 4-Tab Pill Bar (Pure White Active Pill + Black Ink)
+    private var fourTabNavigationPillBar: some View {
+        HStack(spacing: 4) {
+            ForEach(PhotoDarkroomMainTab.allCases) { tab in
+                let isSelected = activeMainTab == tab
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        activeMainTab = tab
+                        isTuningFilmIntensity = false
+                        selectedEffect = nil
+                        selectedTool = nil
+                        selectedCropSubTool = nil
+                        activeSecondaryEffectParam = false
+                    }
+                }) {
+                    HStack(spacing: 5) {
+                        StudioOpticalIconView(
+                            tab.opticalIcon,
+                            size: 14.5,
+                            color: isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary
+                        )
+                        Text(tab.rawValue.uppercased())
+                            .font(.system(size: 10.0, weight: isSelected ? .bold : .semibold, design: .monospaced))
+                            .tracking(0.35)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                    .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .background(
+                        Capsule()
+                            .fill(isSelected ? AlignTheme.studioActivePillFill : Color.clear)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .frame(height: 46)
+        .background(
+            Capsule()
+                .fill(AlignTheme.studioSurface)
+                .overlay(
+                    Capsule()
+                        .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
+                )
+        )
+    }
+
+    // MARK: - Dedicated Crop Confirm Bar ([↺ | CẮT ẢNH | ✓])
+    private var cropConfirmBottomBar: some View {
+        let canResetCrop = !editState.tools.crop.isIdentity
+        return HStack {
+            Button(action: {
+                applyImmediateChange { $0.tools.crop = .identity }
+                selectedCropSubTool = nil
+            }) {
+                StudioOpticalIconView(
+                    .reset,
+                    size: 17,
+                    color: canResetCrop ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
+                )
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(AlignTheme.studioElevated.opacity(canResetCrop ? 1.0 : 0.45)))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canResetCrop)
+            .accessibilityLabel("Đặt lại khung cắt")
+
+            Spacer()
+
+            Text("CẮT ẢNH")
+                .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                .tracking(1.1)
+                .foregroundColor(AlignTheme.studioInkSecondary)
+
+            Spacer()
+
+            Button(action: onConfirmCrop) {
+                StudioOpticalIconView(
+                    .confirmCheck,
+                    size: 17,
+                    color: AlignTheme.studioActivePillInk,
+                    strokeScale: 1.15
+                )
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(AlignTheme.studioActivePillFill))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Xác nhận cắt ảnh")
+        }
+        .padding(.horizontal, 5)
+        .frame(height: 46)
+        .background(
+            Capsule()
+                .fill(AlignTheme.studioSurface)
+                .overlay(
+                    Capsule()
+                        .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
+                )
+        )
+    }
+
+    // MARK: - Reusable Matte Circle Tile (46pt Circle + 20pt Unified Optical Icon + 6pt Cobalt Modified Dot)
+    private func studioCircleTile(
+        icon: StudioOpticalIcon,
+        label: String,
+        isSelected: Bool = false,
+        isModified: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    ZStack {
+                        Circle()
+                            .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                            .frame(width: 46, height: 46)
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        isSelected
+                                            ? AlignTheme.studioActivePillFill
+                                            : (isModified ? Color.white.opacity(0.22) : AlignTheme.studioHairline),
+                                        lineWidth: isSelected ? 1.0 : 0.7
+                                    )
+                            )
+
+                        StudioOpticalIconView(
+                            icon,
+                            size: 20,
+                            color: isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary
+                        )
+                    }
+
+                    if isModified {
+                        Circle()
+                            .fill(AlignTheme.studioAccent)
+                            .frame(width: 6.5, height: 6.5)
+                            .overlay(
+                                Circle().stroke(AlignTheme.studioSurface, lineWidth: 1.5)
+                            )
+                            .offset(x: -1, y: 1)
+                    }
+                }
+
+                Text(label)
+                    .font(.system(size: 8.6, weight: (isSelected || isModified) ? .bold : .medium, design: .monospaced))
+                    .tracking(0.25)
+                    .foregroundColor((isSelected || isModified) ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            .frame(width: 60)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Reusable Compact In-Place Back & Reset Buttons
+    private func backChipButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            StudioOpticalIconView(.backChevron, size: 16, color: AlignTheme.studioInkPrimary)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(AlignTheme.studioElevated))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Quay lại")
+    }
+
+    private func resetChipButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            StudioOpticalIconView(.reset, size: 14, color: AlignTheme.studioInkSecondary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(AlignTheme.studioElevated))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Đặt lại thông số")
+    }
+
+    // MARK: - TAB 1: MÀU (Looks & Recipes — Level 1 & Level 2 In-Place)
+    private var looksTrayContent: some View {
+        VStack(spacing: 6) {
+            // Compact Sub-Tab Selector + All Catalog Grid Icon
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(PhotoLooksSubTab.allCases) { sub in
+                            let selected = activeLooksSubTab == sub
+                            Button(action: {
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    activeLooksSubTab = sub
+                                    isTuningFilmIntensity = false
+                                }
+                            }) {
+                                VStack(spacing: 2.5) {
+                                    Text(sub.rawValue)
+                                        .font(.system(size: 9.8, weight: selected ? .bold : .medium, design: .monospaced))
+                                        .tracking(0.5)
+                                        .foregroundColor(selected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                    Capsule()
+                                        .fill(selected ? AlignTheme.studioInkPrimary : Color.clear)
+                                        .frame(width: 16, height: 1.8)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.leading, 14)
+                }
+
+                Button(action: onOpenCatalogSheet) {
+                    StudioOpticalIconView(.catalogGrid, size: 15, color: AlignTheme.studioInkPrimary)
+                        .frame(width: 28, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(AlignTheme.studioElevated)
+                        )
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 12)
+                .accessibilityLabel("Xem tất cả màu phim và công thức")
+            }
+            .padding(.top, 8)
+
             switch activeLooksSubTab {
             case .films:
                 filmsHorizontalStrip
@@ -1029,32 +1168,6 @@ public struct PhotoDarkroomStudioDeckView: View {
         }
     }
 
-    private var allGridButton: some View {
-        Button(action: onOpenCatalogSheet) {
-            VStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(AlignTheme.studioElevated)
-                    .frame(width: 62, height: 62)
-                    .overlay(
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 19, weight: .medium))
-                            .foregroundColor(.white.opacity(0.85))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                    )
-
-                Text("TẤT CẢ")
-                    .font(.system(size: 9.2, weight: .medium, design: .monospaced))
-                    .tracking(0.3)
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-                    .frame(width: 66, height: 24, alignment: .top)
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
     private var orderedFilmPresets: [FilmPreset] {
         var list: [FilmPreset] = [.standard]
         for p in FilmPreset.selectablePresets where p != .standard && !list.contains(p) {
@@ -1066,8 +1179,6 @@ public struct PhotoDarkroomStudioDeckView: View {
     private var filmsHorizontalStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 8) {
-                allGridButton
-
                 ForEach(orderedFilmPresets) { preset in
                     let isSelected = editState.activeRecipeID == nil && editState.presetRawValue == preset.rawValue
                     let previewState = PhotoDarkroomEditState(presetRawValue: preset.rawValue, filmIntensity: 1.0)
@@ -1081,10 +1192,11 @@ public struct PhotoDarkroomStudioDeckView: View {
                         isSelected: isSelected,
                         isFavorited: favoriteFilmRawValues.contains(preset.rawValue),
                         showSelectedSlidersOverlay: preset != .standard,
+                        thumbSize: 54,
                         onTap: {
                             if isSelected && preset != .standard {
                                 withAnimation(.easeInOut(duration: 0.18)) {
-                                    isTuningFilmIntensity.toggle()
+                                    isTuningFilmIntensity = true
                                 }
                             } else {
                                 applyImmediateChange { st in
@@ -1102,14 +1214,12 @@ public struct PhotoDarkroomStudioDeckView: View {
             }
             .padding(.horizontal, 14)
         }
-        .frame(height: 92)
+        .frame(height: 74)
     }
 
     private var recipesHorizontalStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 8) {
-                allGridButton
-
                 ForEach(PhotoDarkroomRecipe.builtInRecipes) { recipe in
                     let isSelected = editState.activeRecipeID == recipe.id
                     let previewState = PhotoDarkroomEditState(
@@ -1128,10 +1238,11 @@ public struct PhotoDarkroomStudioDeckView: View {
                         isSelected: isSelected,
                         isFavorited: favoriteRecipeIDs.contains(recipe.id),
                         showSelectedSlidersOverlay: true,
+                        thumbSize: 54,
                         onTap: {
                             if isSelected {
                                 withAnimation(.easeInOut(duration: 0.18)) {
-                                    isTuningFilmIntensity.toggle()
+                                    isTuningFilmIntensity = true
                                 }
                             } else {
                                 applyImmediateChange { st in
@@ -1146,45 +1257,40 @@ public struct PhotoDarkroomStudioDeckView: View {
             }
             .padding(.horizontal, 14)
         }
-        .frame(height: 92)
+        .frame(height: 74)
     }
 
     private var mineRecipesStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                allGridButton
-
-                // + NEW RECIPE Card
                 Button(action: onOpenNewRecipeSheet) {
-                    VStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    VStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(AlignTheme.studioElevated)
-                            .frame(width: 62, height: 62)
+                            .frame(width: 54, height: 54)
                             .overlay(
-                                Image(systemName: "plus")
-                                    .font(.system(size: 20, weight: .semibold))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                StudioOpticalIconView(.plusNew, size: 19, color: AlignTheme.studioInkPrimary)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(AlignTheme.studioAccentBorder, lineWidth: 0.9)
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .stroke(Color.white.opacity(0.22), lineWidth: 0.8)
                             )
 
                         Text("TẠO MỚI")
-                            .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
-                            .tracking(0.3)
-                            .foregroundColor(AlignTheme.studioAccent)
-                            .frame(width: 66, height: 24, alignment: .top)
+                            .font(.system(size: 8.8, weight: .semibold, design: .monospaced))
+                            .tracking(0.25)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .frame(width: 60)
                     }
                 }
                 .buttonStyle(.plain)
 
                 if customRecipes.isEmpty {
-                    Text("Công thức là sự kết hợp giữa màu phim\nvà mọi hiệu ứng, công cụ bạn đã chỉnh.")
-                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
+                    Text("Lưu màu phim, hiệu ứng và thông số\nthành công thức riêng để dùng lại.")
+                        .font(.system(size: 11.0, weight: .regular, design: .rounded))
                         .foregroundColor(AlignTheme.studioInkSecondary)
-                        .lineSpacing(3)
-                        .padding(.leading, 8)
+                        .lineSpacing(2.5)
+                        .padding(.leading, 6)
                 } else {
                     ForEach(customRecipes) { recipe in
                         let isSelected = editState.activeRecipeID == recipe.id
@@ -1204,9 +1310,16 @@ public struct PhotoDarkroomStudioDeckView: View {
                             isSelected: isSelected,
                             isFavorited: favoriteRecipeIDs.contains(recipe.id),
                             showSelectedSlidersOverlay: true,
+                            thumbSize: 54,
                             onTap: {
-                                applyImmediateChange { st in
-                                    st = recipe.apply(preservingCropFrom: st)
+                                if isSelected {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        isTuningFilmIntensity = true
+                                    }
+                                } else {
+                                    applyImmediateChange { st in
+                                        st = recipe.apply(preservingCropFrom: st)
+                                    }
                                 }
                             },
                             onToggleFavorite: { onToggleFavoriteRecipe(recipe.id) },
@@ -1217,7 +1330,7 @@ public struct PhotoDarkroomStudioDeckView: View {
             }
             .padding(.horizontal, 14)
         }
-        .frame(height: 92)
+        .frame(height: 74)
     }
 
     private var favoritesStrip: some View {
@@ -1227,14 +1340,12 @@ public struct PhotoDarkroomStudioDeckView: View {
 
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                allGridButton
-
                 if favFilms.isEmpty && favRecipes.isEmpty {
-                    Text("Nhấn giữ vào màu phim hoặc công thức\nđể thêm nhanh vào Yêu thích.")
-                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
+                    Text("Nhấn giữ vào màu phim hoặc công thức\nđể lưu nhanh vào Yêu thích.")
+                        .font(.system(size: 11.0, weight: .regular, design: .rounded))
                         .foregroundColor(AlignTheme.studioInkSecondary)
-                        .lineSpacing(3)
-                        .padding(.leading, 8)
+                        .lineSpacing(2.5)
+                        .padding(.leading, 4)
                 } else {
                     ForEach(favRecipes) { recipe in
                         let isSelected = editState.activeRecipeID == recipe.id
@@ -1253,6 +1364,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                             coordinator: coordinator,
                             isSelected: isSelected,
                             isFavorited: true,
+                            thumbSize: 54,
                             onTap: {
                                 applyImmediateChange { st in
                                     st = recipe.apply(preservingCropFrom: st)
@@ -1274,6 +1386,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                             coordinator: coordinator,
                             isSelected: isSelected,
                             isFavorited: true,
+                            thumbSize: 54,
                             onTap: {
                                 applyImmediateChange { st in
                                     st.presetRawValue = preset.rawValue
@@ -1289,128 +1402,43 @@ public struct PhotoDarkroomStudioDeckView: View {
             }
             .padding(.horizontal, 14)
         }
-        .frame(height: 92)
+        .frame(height: 74)
     }
 
-    // MARK: - 2. EFFECTS Icon Strip (All 14 Optical & Analog Effects)
-    private var effectsIconStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
-                ForEach(PhotoEffectKind.allCases) { kind in
-                    let isSelected = selectedEffect == kind
-                    let isActive = editState.effects.isActive(kind)
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            selectedEffect = (selectedEffect == kind) ? nil : kind
-                        }
-                    }) {
-                        VStack(spacing: 7) {
-                            ZStack {
-                                Circle()
-                                    .fill(isSelected ? Color.white : AlignTheme.studioElevated)
-                                    .frame(width: 50, height: 50)
-                                    .overlay(
-                                        Circle()
-                                            .stroke(
-                                                isSelected ? Color.white : (isActive ? AlignTheme.studioAccent : AlignTheme.studioHairline),
-                                                lineWidth: (isSelected || isActive) ? 1.4 : 0.7
-                                            )
-                                    )
+    private var inPlaceFilmIntensityView: some View {
+        let title = editState.activeRecipeName ?? (FilmPreset(rawValue: editState.presetRawValue)?.cameraDisplayTag ?? "Màu phim")
+        let canReset = abs(editState.filmIntensity - 1.0) > 0.01
+        return VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { isTuningFilmIntensity = false }
+                }
 
-                                Image(systemName: kind.iconName)
-                                    .font(.system(size: 18, weight: .medium))
-                                    .foregroundColor(isSelected ? .black : (isActive ? AlignTheme.studioAccent : .white.opacity(0.90)))
-                            }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title.uppercased())
+                        .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .lineLimit(1)
+                    Text("Cường độ màu phim")
+                        .font(.system(size: 10.0, weight: .medium, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+                }
 
-                            VStack(spacing: 2.5) {
-                                Text(kind.title)
-                                    .font(.system(size: 9.0, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                    .tracking(0.4)
-                                    .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
-                                    .lineLimit(1)
+                Spacer()
 
-                                Circle()
-                                    .fill(isActive ? AlignTheme.studioAccent : Color.clear)
-                                    .frame(width: 4, height: 4)
-                            }
-                        }
-                        .frame(width: 58)
+                Text("\(Int(round(editState.filmIntensity * 100)))%")
+                    .font(.system(size: 12.0, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .monospacedDigit()
+
+                if canReset {
+                    resetChipButton {
+                        applyImmediateChange { $0.filmIntensity = 1.0 }
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: 82)
-    }
 
-    // MARK: - 3. TOOLS Icon Strip (All 12 Pro Tools)
-    private var toolsIconStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
-                ForEach(PhotoToolKind.allCases) { kind in
-                    let isSelected = selectedTool == kind
-                    let isActive = editState.tools.isActive(kind)
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            selectedTool = (selectedTool == kind) ? nil : kind
-                        }
-                    }) {
-                        VStack(spacing: 7) {
-                            ZStack {
-                                Circle()
-                                    .fill(isSelected ? Color.white : AlignTheme.studioElevated)
-                                    .frame(width: 50, height: 50)
-                                    .overlay(
-                                        Circle()
-                                            .stroke(
-                                                isSelected ? Color.white : (isActive ? AlignTheme.studioAccent : AlignTheme.studioHairline),
-                                                lineWidth: (isSelected || isActive) ? 1.4 : 0.7
-                                            )
-                                    )
-
-                                Image(systemName: kind.iconName)
-                                    .font(.system(size: 18, weight: .medium))
-                                    .foregroundColor(isSelected ? .black : (isActive ? AlignTheme.studioAccent : .white.opacity(0.90)))
-                            }
-
-                            VStack(spacing: 2.5) {
-                                Text(kind.title)
-                                    .font(.system(size: 9.0, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                    .tracking(0.3)
-                                    .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-
-                                Circle()
-                                    .fill(isActive ? AlignTheme.studioAccent : Color.clear)
-                                    .frame(width: 4, height: 4)
-                            }
-                        }
-                        .frame(width: 62)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: 82)
-    }
-
-    // MARK: - Inline Panel: Film Intensity
-    private var filmIntensityInlinePanel: some View {
-        adjusterContainer(
-            title: editState.activeRecipeName ?? (FilmPreset(rawValue: editState.presetRawValue)?.cameraDisplayTag ?? "Màu phim"),
-            subtitle: "Cường độ",
-            readout: "\(Int(round(editState.filmIntensity * 100)))%",
-            canReset: abs(editState.filmIntensity - 1.0) > 0.02,
-            onReset: {
-                applyImmediateChange { $0.filmIntensity = 1.0 }
-            },
-            onClose: {
-                withAnimation(.easeInOut(duration: 0.16)) { isTuningFilmIntensity = false }
-            }
-        ) {
             StudioPrecisionTickSlider(
                 value: $editState.filmIntensity,
                 in: 0.0...1.0,
@@ -1423,346 +1451,967 @@ public struct PhotoDarkroomStudioDeckView: View {
                 onDragEnded: { commitInteractiveDrag() }
             )
         }
+        .padding(.horizontal, 14)
     }
 
-    // MARK: - Inline Panels: All 14 Effects
-    @ViewBuilder
-    private func effectAdjusterPanel(for kind: PhotoEffectKind) -> some View {
-        let isActive = editState.effects.isActive(kind)
-        adjusterContainer(
-            title: kind.title,
-            subtitle: kind.localizedSubtitle,
-            readout: effectReadout(for: kind),
-            canReset: isActive,
-            onReset: {
-                applyImmediateChange { $0.effects.reset(kind) }
-            },
-            onClose: {
-                withAnimation(.easeInOut(duration: 0.16)) { selectedEffect = nil }
+    // MARK: - TAB 2: CHỈNH (AI Balance + 11 Pro Adjustment Tools — In-Place Replacement)
+    private var adjustIconStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                // AI Color Balance Toggle Tile (Unified Equilibrium Scale Icon)
+                studioCircleTile(
+                    icon: .aiBalance,
+                    label: "AI CÂN MÀU",
+                    isSelected: editState.isAIEnhanced,
+                    isModified: editState.isAIEnhanced
+                ) {
+                    onToggleAIEnhance()
+                }
+
+                ForEach(PhotoToolKind.adjustCases) { kind in
+                    studioCircleTile(
+                        icon: kind.opticalIcon,
+                        label: kind.localizedSubtitle.uppercased(),
+                        isSelected: false,
+                        isModified: editState.tools.isActive(kind)
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            selectedTool = kind
+                        }
+                    }
+                }
             }
-        ) {
-            switch kind {
-            case .grain:
-                VStack(spacing: 8) {
-                    labeledSliderRow(label: "Cường độ", readout: pct(editState.effects.grain)) {
-                        StudioPrecisionTickSlider(value: $editState.effects.grain, in: 0...1, defaultValue: 0, step: 0.01,
-                                                  onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                  onDragEnded: { commitInteractiveDrag() })
-                    }
-                    if editState.effects.grain >= 0.01 {
-                        labeledSliderRow(label: "Cỡ hạt", readout: String(format: "%.1fx", editState.effects.grainSize)) {
-                            StudioPrecisionTickSlider(value: $editState.effects.grainSize, in: 0.6...2.2, defaultValue: 1.25, step: 0.05,
-                                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                      onDragEnded: { commitInteractiveDrag() })
-                        }
-                    }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    @ViewBuilder
+    private func inPlaceToolAdjusterView(for kind: PhotoToolKind) -> some View {
+        switch kind {
+        case .hsl:
+            inPlaceHSLAdjuster
+        case .curves:
+            inPlaceCurvesAdjuster
+        case .detail:
+            inPlaceDetailAdjuster
+        default:
+            inPlaceSingleToolSliderAdjuster(for: kind)
+        }
+    }
+
+    private func inPlaceSingleToolSliderAdjuster(for kind: PhotoToolKind) -> some View {
+        let isModified = editState.tools.isActive(kind)
+        return VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedTool = nil }
                 }
 
-            case .vignette:
-                VStack(spacing: 8) {
-                    labeledSliderRow(label: "Cường độ", readout: pct(editState.effects.vignette)) {
-                        StudioPrecisionTickSlider(value: $editState.effects.vignette, in: 0...1, defaultValue: 0, step: 0.01,
-                                                  onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                  onDragEnded: { commitInteractiveDrag() })
-                    }
-                    if editState.effects.vignette >= 0.01 {
-                        labeledSliderRow(label: "Bán kính", readout: String(format: "%.2f", editState.effects.vignetteRadius)) {
-                            StudioPrecisionTickSlider(value: $editState.effects.vignetteRadius, in: 0.8...2.2, defaultValue: 1.45, step: 0.05,
-                                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                      onDragEnded: { commitInteractiveDrag() })
-                        }
-                    }
-                }
-
-            case .halation:
-                StudioPrecisionTickSlider(value: $editState.effects.halation, in: 0...1, defaultValue: 0, step: 0.01,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                          onDragEnded: { commitInteractiveDrag() })
-
-            case .bloom:
-                VStack(spacing: 8) {
-                    labeledSliderRow(label: "Tỏa sáng", readout: pct(editState.effects.bloom)) {
-                        StudioPrecisionTickSlider(value: $editState.effects.bloom, in: 0...1, defaultValue: 0, step: 0.01,
-                                                  onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                  onDragEnded: { commitInteractiveDrag() })
-                    }
-                    if editState.effects.bloom >= 0.01 {
-                        labeledSliderRow(label: "Độ lan", readout: "\(Int(round(editState.effects.bloomRadius)))") {
-                            StudioPrecisionTickSlider(value: $editState.effects.bloomRadius, in: 4...24, defaultValue: 12, step: 1,
-                                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                      onDragEnded: { commitInteractiveDrag() })
-                        }
-                    }
-                }
-
-            case .flare:
-                VStack(spacing: 8) {
-                    StudioPrecisionTickSlider(value: $editState.effects.flare, in: 0...1, defaultValue: 0, step: 0.01,
-                                              onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                              onDragEnded: { commitInteractiveDrag() })
-                    chipRow(items: PhotoFlareStyle.allCases, selected: editState.effects.flareStyle, title: \.displayName) { style in
-                        applyImmediateChange {
-                            $0.effects.flareStyle = style
-                            if $0.effects.flare < 0.05 { $0.effects.flare = 0.55 }
-                        }
-                    }
-                }
-
-            case .leak:
-                VStack(spacing: 8) {
-                    StudioPrecisionTickSlider(value: $editState.effects.leak, in: 0...1, defaultValue: 0, step: 0.01,
-                                              onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                              onDragEnded: { commitInteractiveDrag() })
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(0..<8, id: \.self) { idx in
-                                let sel = editState.effects.leakPattern == idx
-                                Button("Mẫu \(idx + 1)") {
-                                    applyImmediateChange {
-                                        $0.effects.leakPattern = idx
-                                        if $0.effects.leak < 0.05 { $0.effects.leak = 0.55 }
+                // Quick-switch horizontal strip across all 11 adjust tools without bouncing back
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(PhotoToolKind.adjustCases) { item in
+                            let sel = item == kind
+                            let mod = editState.tools.isActive(item)
+                            Button(action: {
+                                withAnimation(.easeInOut(duration: 0.14)) {
+                                    selectedTool = item
+                                }
+                            }) {
+                                HStack(spacing: 4) {
+                                    Text(item.localizedSubtitle)
+                                        .font(.system(size: 11.5, weight: sel ? .bold : .medium, design: .rounded))
+                                        .foregroundColor(sel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                    if mod {
+                                        Circle()
+                                            .fill(AlignTheme.studioAccent)
+                                            .frame(width: 4.5, height: 4.5)
                                     }
                                 }
-                                .font(.system(size: 11, weight: sel ? .bold : .medium, design: .rounded))
-                                .foregroundColor(sel ? .black : .white.opacity(0.78))
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 5.5)
-                                .background(Capsule().fill(sel ? Color.white : AlignTheme.studioElevated))
-                                .buttonStyle(.plain)
+                                .padding(.vertical, 4)
                             }
-                        }
-                    }
-                }
-
-            case .burn:
-                VStack(spacing: 8) {
-                    StudioPrecisionTickSlider(value: $editState.effects.burn, in: 0...1, defaultValue: 0, step: 0.01,
-                                              onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                              onDragEnded: { commitInteractiveDrag() })
-                    chipRow(items: PhotoBurnEdge.allCases, selected: editState.effects.burnEdge, title: \.displayName) { edge in
-                        applyImmediateChange {
-                            $0.effects.burnEdge = edge
-                            if $0.effects.burn < 0.05 { $0.effects.burn = 0.60 }
-                        }
-                    }
-                }
-
-            case .expired:
-                StudioPrecisionTickSlider(value: $editState.effects.expired, in: 0...1, defaultValue: 0, step: 0.01,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                          onDragEnded: { commitInteractiveDrag() })
-
-            case .fade:
-                StudioPrecisionTickSlider(value: $editState.effects.fade, in: 0...1, defaultValue: 0, step: 0.01,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                          onDragEnded: { commitInteractiveDrag() })
-
-            case .dust:
-                VStack(spacing: 8) {
-                    StudioPrecisionTickSlider(value: $editState.effects.dust, in: 0...1, defaultValue: 0, step: 0.01,
-                                              onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                              onDragEnded: { commitInteractiveDrag() })
-                    HStack(spacing: 6) {
-                        ForEach(0..<5, id: \.self) { idx in
-                            let sel = editState.effects.dustSeed == idx
-                            Button("Bụi \(idx + 1)") {
-                                applyImmediateChange {
-                                    $0.effects.dustSeed = idx
-                                    if $0.effects.dust < 0.05 { $0.effects.dust = 0.50 }
-                                }
-                            }
-                            .font(.system(size: 11, weight: sel ? .bold : .medium, design: .rounded))
-                            .foregroundColor(sel ? .black : .white.opacity(0.78))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(sel ? Color.white : AlignTheme.studioElevated))
                             .buttonStyle(.plain)
                         }
                     }
                 }
 
-            case .prism:
-                VStack(spacing: 8) {
-                    StudioPrecisionTickSlider(value: $editState.effects.prism, in: 0...1, defaultValue: 0, step: 0.01,
-                                              onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                              onDragEnded: { commitInteractiveDrag() })
-                    chipRow(items: PhotoPrismAxis.allCases, selected: editState.effects.prismAxis, title: \.displayName) { axis in
-                        applyImmediateChange {
-                            $0.effects.prismAxis = axis
-                            if $0.effects.prism < 0.05 { $0.effects.prism = 0.55 }
+                Text(toolReadout(for: kind))
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .monospacedDigit()
+                    .frame(minWidth: 42, alignment: .trailing)
+
+                if isModified {
+                    resetChipButton {
+                        applyImmediateChange { $0.tools.reset(kind) }
+                    }
+                }
+            }
+
+            toolSliderControl(for: kind)
+        }
+        .padding(.horizontal, 14)
+    }
+
+    @ViewBuilder
+    private func toolSliderControl(for kind: PhotoToolKind) -> some View {
+        switch kind {
+        case .exposure:
+            StudioPrecisionTickSlider(value: $editState.tools.exposureEV, in: -2.0...2.0, defaultValue: 0, step: 0.05,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .warmth:
+            StudioPrecisionTickSlider(value: $editState.tools.warmth, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .tint:
+            StudioPrecisionTickSlider(value: $editState.tools.tint, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .contrast:
+            StudioPrecisionTickSlider(value: $editState.tools.contrast, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .highlights:
+            StudioPrecisionTickSlider(value: $editState.tools.highlights, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .shadows:
+            StudioPrecisionTickSlider(value: $editState.tools.shadows, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .saturation:
+            StudioPrecisionTickSlider(value: $editState.tools.saturation, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .vibrance:
+            StudioPrecisionTickSlider(value: $editState.tools.vibrance, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .crop, .hsl, .curves, .detail:
+            EmptyView()
+        }
+    }
+
+    private var inPlaceDetailAdjuster: some View {
+        let isModified = editState.tools.isActive(.detail)
+        let activeReadout = activeDetailSubParam == .sharpness ? pct(editState.tools.sharpness) : pct(editState.tools.clarity)
+        return VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedTool = nil }
+                }
+
+                // Inline Sharpness | Clarity pill selector (Zero double-stacked sliders!)
+                HStack(spacing: 4) {
+                    ForEach(DetailSubParam.allCases) { sub in
+                        let sel = activeDetailSubParam == sub
+                        Button(sub.rawValue) {
+                            activeDetailSubParam = sub
                         }
+                        .font(.system(size: 11.0, weight: sel ? .bold : .medium, design: .rounded))
+                        .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                        .buttonStyle(.plain)
                     }
                 }
 
-            case .star:
-                VStack(spacing: 8) {
-                    StudioPrecisionTickSlider(value: $editState.effects.star, in: 0...1, defaultValue: 0, step: 0.01,
-                                              onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                              onDragEnded: { commitInteractiveDrag() })
-                    chipRow(items: PhotoStarPoints.allCases, selected: editState.effects.starPoints, title: \.displayName) { pts in
-                        applyImmediateChange {
-                            $0.effects.starPoints = pts
-                            if $0.effects.star < 0.05 { $0.effects.star = 0.55 }
-                        }
+                Spacer()
+
+                Text(activeReadout)
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .monospacedDigit()
+
+                if isModified {
+                    resetChipButton {
+                        applyImmediateChange { $0.tools.reset(.detail) }
                     }
                 }
+            }
 
-            case .date:
-                HStack(spacing: 8) {
-                    ForEach(PhotoDateStampMode.allCases) { mode in
-                        let sel = editState.effects.dateStamp == mode
-                        Button(action: {
-                            applyImmediateChange { $0.effects.dateStamp = mode }
-                        }) {
-                            VStack(spacing: 3) {
-                                Text(mode == .off ? "TẮT" : (mode == .retroLED ? "'26 11 28" : "11 28 '26"))
-                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                    .foregroundColor(mode == .off ? (sel ? .black : .white.opacity(0.65)) : Color(red: 1.0, green: 0.42, blue: 0.14))
-                                Text(mode.displayName)
-                                    .font(.system(size: 10, weight: sel ? .bold : .medium, design: .rounded))
-                                    .foregroundColor(sel ? .black : .white.opacity(0.75))
+            if activeDetailSubParam == .sharpness {
+                StudioPrecisionTickSlider(
+                    value: $editState.tools.sharpness,
+                    in: 0...1,
+                    defaultValue: 0,
+                    step: 0.02,
+                    onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                    onDragEnded: { commitInteractiveDrag() }
+                )
+            } else {
+                StudioPrecisionTickSlider(
+                    value: $editState.tools.clarity,
+                    in: 0...1,
+                    defaultValue: 0,
+                    step: 0.02,
+                    onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                    onDragEnded: { commitInteractiveDrag() }
+                )
+            }
+        }
+        .padding(.horizontal, 14)
+    }
+
+    private var inPlaceHSLAdjuster: some View {
+        let band = editState.tools.hsl[selectedHSLChannel]
+        let rgb = selectedHSLChannel.swatchRGB
+        let swatchColor = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+        let activeVal: Double = {
+            switch activeHSLSubAxis {
+            case .hue: return band.hue
+            case .saturation: return band.saturation
+            case .luminance: return band.luminance
+            }
+        }()
+        let activeBinding = Binding<Double>(
+            get: {
+                switch activeHSLSubAxis {
+                case .hue: return editState.tools.hsl[selectedHSLChannel].hue
+                case .saturation: return editState.tools.hsl[selectedHSLChannel].saturation
+                case .luminance: return editState.tools.hsl[selectedHSLChannel].luminance
+                }
+            },
+            set: { newVal in
+                var b = editState.tools.hsl[selectedHSLChannel]
+                switch activeHSLSubAxis {
+                case .hue: b.hue = newVal
+                case .saturation: b.saturation = newVal
+                case .luminance: b.luminance = newVal
+                }
+                editState.tools.hsl[selectedHSLChannel] = b
+            }
+        )
+
+        return VStack(spacing: 6) {
+            // Row 1: Back + 8 Physical Color Spectrum Swatches + Reset Band
+            HStack(spacing: 6) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedTool = nil }
+                }
+
+                HStack(spacing: 0) {
+                    ForEach(PhotoHSLColorChannel.allCases) { ch in
+                        let sel = selectedHSLChannel == ch
+                        let edited = !editState.tools.hsl[ch].isIdentity
+                        let c = ch.swatchRGB
+                        Button(action: { selectedHSLChannel = ch }) {
+                            VStack(spacing: 2) {
+                                Circle()
+                                    .fill(Color(red: c.0, green: c.1, blue: c.2))
+                                    .frame(width: sel ? 20 : 16, height: sel ? 20 : 16)
+                                    .overlay(
+                                        Circle().stroke(Color.white, lineWidth: sel ? 2.0 : 0)
+                                    )
+                                Circle()
+                                    .fill(edited ? AlignTheme.studioInkPrimary : Color.clear)
+                                    .frame(width: 3.5, height: 3.5)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(sel ? Color.white : AlignTheme.studioElevated))
                         }
                         .buttonStyle(.plain)
                     }
                 }
 
-            case .frame:
-                VStack(spacing: 8) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 7) {
-                            ForEach(PhotoFrameStyle.allCases) { style in
-                                let sel = editState.effects.frameStyle == style
-                                Button(style.displayName) {
-                                    applyImmediateChange { $0.effects.frameStyle = style }
-                                }
-                                .font(.system(size: 11, weight: sel ? .bold : .medium, design: .rounded))
-                                .foregroundColor(sel ? .black : .white.opacity(0.80))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(sel ? Color.white : AlignTheme.studioElevated))
-                                .buttonStyle(.plain)
+                if !band.isIdentity {
+                    resetChipButton {
+                        applyImmediateChange { $0.tools.hsl[selectedHSLChannel] = .neutral }
+                    }
+                }
+            }
+
+            // Row 2: Inline H / S / L Selector + Value Readout
+            HStack(spacing: 6) {
+                ForEach(HSLSubAxis.allCases) { axis in
+                    let sel = activeHSLSubAxis == axis
+                    Button(axis.rawValue) {
+                        activeHSLSubAxis = axis
+                    }
+                    .font(.system(size: 10.5, weight: sel ? .bold : .medium, design: .rounded))
+                    .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+
+                Text("\(selectedHSLChannel.displayName) \(signedInt(activeVal * 100))")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .monospacedDigit()
+            }
+
+            // Row 3: Single Precision Slider (Zero 3x vertical stacking!)
+            StudioPrecisionTickSlider(
+                value: activeBinding,
+                in: -1...1,
+                defaultValue: 0,
+                step: 0.02,
+                accentColor: swatchColor,
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                onDragEnded: { commitInteractiveDrag() }
+            )
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    private var inPlaceCurvesAdjuster: some View {
+        let canResetChannel = !editState.tools.curves[selectedCurveChannel].isIdentity
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedTool = nil }
+                }
+
+                ForEach(PhotoCurveChannel.allCases) { channel in
+                    let selected = selectedCurveChannel == channel
+                    let modified = !editState.tools.curves[channel].isIdentity
+                    Button(action: { selectedCurveChannel = channel }) {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(curveDotColor(for: channel))
+                                .frame(width: 6, height: 6)
+                            Text(channel.rawValue)
+                                .font(.system(size: 10.5, weight: selected ? .bold : .medium, design: .monospaced))
+                            if modified {
+                                Circle()
+                                    .fill(selected ? AlignTheme.studioActivePillInk : AlignTheme.studioAccent)
+                                    .frame(width: 4, height: 4)
+                            }
+                        }
+                        .foregroundColor(selected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(Capsule().fill(selected ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+
+                if canResetChannel {
+                    resetChipButton {
+                        applyImmediateChange { $0.tools.curves[selectedCurveChannel] = .linear }
+                    }
+                }
+            }
+
+            PhotoCurvesEditorView(
+                curves: $editState.tools.curves,
+                selectedChannel: $selectedCurveChannel,
+                histogram: histogram,
+                onCurveChanged: {
+                    beginInteractiveDragIfNeeded()
+                    onLiveChange()
+                },
+                onCurveCommitted: { commitInteractiveDrag() }
+            )
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func curveDotColor(for channel: PhotoCurveChannel) -> Color {
+        switch channel {
+        case .rgb: return .white
+        case .red: return Color(red: 0.96, green: 0.34, blue: 0.32)
+        case .green: return Color(red: 0.30, green: 0.86, blue: 0.48)
+        case .blue: return Color(red: 0.34, green: 0.64, blue: 1.00)
+        }
+    }
+
+    // MARK: - TAB 3: HIỆU ỨNG (All 14 Optical & Analog Effects — In-Place Replacement)
+    private var effectsIconStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                ForEach(PhotoEffectKind.allCases) { kind in
+                    studioCircleTile(
+                        icon: kind.opticalIcon,
+                        label: kind.localizedSubtitle.uppercased(),
+                        isSelected: false,
+                        isModified: editState.effects.isActive(kind)
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            activeSecondaryEffectParam = false
+                            selectedEffect = kind
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    @ViewBuilder
+    private func inPlaceEffectAdjusterView(for kind: PhotoEffectKind) -> some View {
+        switch kind {
+        case .date:
+            inPlaceDateStampAdjuster
+        case .frame:
+            inPlaceFrameAdjuster
+        default:
+            inPlaceSliderEffectAdjuster(for: kind)
+        }
+    }
+
+    private func inPlaceSliderEffectAdjuster(for kind: PhotoEffectKind) -> some View {
+        let isActive = editState.effects.isActive(kind)
+        return VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selectedEffect = nil
+                        activeSecondaryEffectParam = false
+                    }
+                }
+
+                // Inline Title + Secondary Parameter Toggle OR Variant Menu (Zero vertical stacking!)
+                effectHeaderAccessory(for: kind)
+
+                Spacer(minLength: 4)
+
+                Text(activeEffectDisplayReadout(for: kind))
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .monospacedDigit()
+
+                if isActive {
+                    resetChipButton {
+                        applyImmediateChange { $0.effects.reset(kind) }
+                        activeSecondaryEffectParam = false
+                    }
+                }
+            }
+
+            effectPrimarySlider(for: kind)
+        }
+        .padding(.horizontal, 14)
+    }
+
+    @ViewBuilder
+    private func effectHeaderAccessory(for kind: PhotoEffectKind) -> some View {
+        switch kind {
+        case .grain:
+            twoParamToggleHeader(primaryLabel: "Hạt phim", secondaryLabel: "Cỡ hạt", canUseSecondary: editState.effects.grain >= 0.01)
+        case .vignette:
+            twoParamToggleHeader(primaryLabel: "Tối góc", secondaryLabel: "Bán kính", canUseSecondary: editState.effects.vignette >= 0.01)
+        case .bloom:
+            twoParamToggleHeader(primaryLabel: "Tỏa sáng", secondaryLabel: "Độ lan", canUseSecondary: editState.effects.bloom >= 0.01)
+        case .flare:
+            HStack(spacing: 6) {
+                Text(kind.localizedSubtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Menu {
+                    ForEach(PhotoFlareStyle.allCases) { style in
+                        Button(style.displayName) {
+                            applyImmediateChange {
+                                $0.effects.flareStyle = style
+                                if $0.effects.flare < 0.05 { $0.effects.flare = 0.55 }
                             }
                         }
                     }
-
-                    if editState.effects.frameStyle.usesMasterWatermark {
-                        chipRow(items: PhotoFrameLogoOption.allCases, selected: editState.effects.frameLogo, title: \.displayName) { logo in
-                            applyImmediateChange { $0.effects.frameLogo = logo }
+                } label: {
+                    compactVariantPill(editState.effects.flareStyle.displayName)
+                }
+            }
+        case .leak:
+            HStack(spacing: 6) {
+                Text(kind.localizedSubtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Menu {
+                    ForEach(0..<8, id: \.self) { idx in
+                        Button("Mẫu lọt sáng \(idx + 1)") {
+                            applyImmediateChange {
+                                $0.effects.leakPattern = idx
+                                if $0.effects.leak < 0.05 { $0.effects.leak = 0.55 }
+                            }
                         }
+                    }
+                } label: {
+                    compactVariantPill("Mẫu \(editState.effects.leakPattern + 1)/8")
+                }
+                Button(action: {
+                    applyImmediateChange {
+                        $0.effects.leakPattern = ($0.effects.leakPattern + 1) % 8
+                        if $0.effects.leak < 0.05 { $0.effects.leak = 0.55 }
+                    }
+                }) {
+                    StudioOpticalIconView(.shuffle, size: 13.5, color: AlignTheme.studioInkPrimary)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(AlignTheme.studioElevated))
+                }
+                .buttonStyle(.plain)
+            }
+        case .burn:
+            HStack(spacing: 6) {
+                Text(kind.localizedSubtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Menu {
+                    ForEach(PhotoBurnEdge.allCases) { edge in
+                        Button(edge.displayName) {
+                            applyImmediateChange {
+                                $0.effects.burnEdge = edge
+                                if $0.effects.burn < 0.05 { $0.effects.burn = 0.60 }
+                            }
+                        }
+                    }
+                } label: {
+                    compactVariantPill(editState.effects.burnEdge.displayName)
+                }
+            }
+        case .dust:
+            HStack(spacing: 6) {
+                Text(kind.localizedSubtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Menu {
+                    ForEach(0..<5, id: \.self) { idx in
+                        Button("Bụi phim \(idx + 1)") {
+                            applyImmediateChange {
+                                $0.effects.dustSeed = idx
+                                if $0.effects.dust < 0.05 { $0.effects.dust = 0.50 }
+                            }
+                        }
+                    }
+                } label: {
+                    compactVariantPill("Bụi \(editState.effects.dustSeed + 1)/5")
+                }
+                Button(action: {
+                    applyImmediateChange {
+                        $0.effects.dustSeed = ($0.effects.dustSeed + 1) % 5
+                        if $0.effects.dust < 0.05 { $0.effects.dust = 0.50 }
+                    }
+                }) {
+                    StudioOpticalIconView(.shuffle, size: 13.5, color: AlignTheme.studioInkPrimary)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(AlignTheme.studioElevated))
+                }
+                .buttonStyle(.plain)
+            }
+        case .prism:
+            HStack(spacing: 6) {
+                Text(kind.localizedSubtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Menu {
+                    ForEach(PhotoPrismAxis.allCases) { axis in
+                        Button(axis.displayName) {
+                            applyImmediateChange {
+                                $0.effects.prismAxis = axis
+                                if $0.effects.prism < 0.05 { $0.effects.prism = 0.55 }
+                            }
+                        }
+                    }
+                } label: {
+                    compactVariantPill(editState.effects.prismAxis.displayName)
+                }
+            }
+        case .star:
+            HStack(spacing: 6) {
+                Text(kind.localizedSubtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Menu {
+                    ForEach(PhotoStarPoints.allCases) { pts in
+                        Button(pts.displayName) {
+                            applyImmediateChange {
+                                $0.effects.starPoints = pts
+                                if $0.effects.star < 0.05 { $0.effects.star = 0.55 }
+                            }
+                        }
+                    }
+                } label: {
+                    compactVariantPill(editState.effects.starPoints.displayName)
+                }
+            }
+        case .halation, .expired, .fade, .date, .frame:
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(PhotoEffectKind.allCases) { item in
+                        let sel = item == kind
+                        let mod = editState.effects.isActive(item)
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.14)) {
+                                activeSecondaryEffectParam = false
+                                selectedEffect = item
+                            }
+                        }) {
+                            HStack(spacing: 4) {
+                                Text(item.localizedSubtitle)
+                                    .font(.system(size: 11.5, weight: sel ? .bold : .medium, design: .rounded))
+                                    .foregroundColor(sel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                if mod {
+                                    Circle()
+                                        .fill(AlignTheme.studioAccent)
+                                        .frame(width: 4.5, height: 4.5)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
         }
     }
 
-    // MARK: - Inline Panels: All 12 Tools
-    @ViewBuilder
-    private func toolAdjusterPanel(for kind: PhotoToolKind) -> some View {
-        let isActive = editState.tools.isActive(kind)
-        adjusterContainer(
-            title: kind.title,
-            subtitle: kind.localizedSubtitle,
-            readout: toolReadout(for: kind),
-            canReset: isActive,
-            onReset: {
-                applyImmediateChange { $0.tools.reset(kind) }
-            },
-            onClose: {
-                withAnimation(.easeInOut(duration: 0.16)) { selectedTool = nil }
+    private func twoParamToggleHeader(primaryLabel: String, secondaryLabel: String, canUseSecondary: Bool) -> some View {
+        HStack(spacing: 5) {
+            Button(primaryLabel) {
+                activeSecondaryEffectParam = false
             }
-        ) {
-            switch kind {
-            case .crop:
-                cropAdjusterContent
-            case .exposure:
-                StudioPrecisionTickSlider(value: $editState.tools.exposureEV, in: -2.0...2.0, defaultValue: 0, step: 0.05,
+            .font(.system(size: 11.0, weight: !activeSecondaryEffectParam ? .bold : .medium, design: .rounded))
+            .foregroundColor(!activeSecondaryEffectParam ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(!activeSecondaryEffectParam ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+            .buttonStyle(.plain)
+
+            Button(secondaryLabel) {
+                activeSecondaryEffectParam = true
+            }
+            .font(.system(size: 11.0, weight: activeSecondaryEffectParam ? .bold : .medium, design: .rounded))
+            .foregroundColor(activeSecondaryEffectParam ? AlignTheme.studioActivePillInk : (canUseSecondary ? AlignTheme.studioInkSecondary : AlignTheme.studioInkTertiary))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(activeSecondaryEffectParam ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+            .buttonStyle(.plain)
+            .disabled(!canUseSecondary)
+        }
+    }
+
+    private func compactVariantPill(_ label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 10.8, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 8.5, weight: .bold))
+                .opacity(0.65)
+        }
+        .foregroundColor(AlignTheme.studioInkPrimary)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(
+            Capsule()
+                .fill(AlignTheme.studioElevated)
+                .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.7))
+        )
+    }
+
+    @ViewBuilder
+    private func effectPrimarySlider(for kind: PhotoEffectKind) -> some View {
+        switch kind {
+        case .grain:
+            if activeSecondaryEffectParam {
+                StudioPrecisionTickSlider(value: $editState.effects.grainSize, in: 0.6...2.2, defaultValue: 1.25, step: 0.05,
                                           onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
-            case .warmth:
-                StudioPrecisionTickSlider(value: $editState.tools.warmth, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+            } else {
+                StudioPrecisionTickSlider(value: $editState.effects.grain, in: 0...1, defaultValue: 0, step: 0.01,
                                           onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
-            case .tint:
-                StudioPrecisionTickSlider(value: $editState.tools.tint, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+            }
+        case .vignette:
+            if activeSecondaryEffectParam {
+                StudioPrecisionTickSlider(value: $editState.effects.vignetteRadius, in: 0.8...2.2, defaultValue: 1.45, step: 0.05,
                                           onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
-            case .contrast:
-                StudioPrecisionTickSlider(value: $editState.tools.contrast, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+            } else {
+                StudioPrecisionTickSlider(value: $editState.effects.vignette, in: 0...1, defaultValue: 0, step: 0.01,
                                           onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
-            case .highlights:
-                StudioPrecisionTickSlider(value: $editState.tools.highlights, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+            }
+        case .halation:
+            StudioPrecisionTickSlider(value: $editState.effects.halation, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .bloom:
+            if activeSecondaryEffectParam {
+                StudioPrecisionTickSlider(value: $editState.effects.bloomRadius, in: 4...24, defaultValue: 12, step: 1,
                                           onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
-            case .shadows:
-                StudioPrecisionTickSlider(value: $editState.tools.shadows, in: -1.0...1.0, defaultValue: 0, step: 0.02,
+            } else {
+                StudioPrecisionTickSlider(value: $editState.effects.bloom, in: 0...1, defaultValue: 0, step: 0.01,
                                           onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
-            case .saturation:
-                StudioPrecisionTickSlider(value: $editState.tools.saturation, in: -1.0...1.0, defaultValue: 0, step: 0.02,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                          onDragEnded: { commitInteractiveDrag() })
-            case .vibrance:
-                StudioPrecisionTickSlider(value: $editState.tools.vibrance, in: -1.0...1.0, defaultValue: 0, step: 0.02,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                          onDragEnded: { commitInteractiveDrag() })
-            case .hsl:
-                hslAdjusterContent
-            case .curves:
-                PhotoCurvesEditorView(
-                    curves: $editState.tools.curves,
-                    selectedChannel: $selectedCurveChannel,
-                    histogram: histogram,
-                    onCurveChanged: {
-                        beginInteractiveDragIfNeeded()
-                        onLiveChange()
-                    },
-                    onCurveCommitted: { commitInteractiveDrag() }
-                )
-            case .detail:
-                VStack(spacing: 8) {
-                    labeledSliderRow(label: "Độ nét", readout: pct(editState.tools.sharpness)) {
-                        StudioPrecisionTickSlider(value: $editState.tools.sharpness, in: 0...1, defaultValue: 0, step: 0.02,
-                                                  onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                  onDragEnded: { commitInteractiveDrag() })
+            }
+        case .flare:
+            StudioPrecisionTickSlider(value: $editState.effects.flare, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .leak:
+            StudioPrecisionTickSlider(value: $editState.effects.leak, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .burn:
+            StudioPrecisionTickSlider(value: $editState.effects.burn, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .expired:
+            StudioPrecisionTickSlider(value: $editState.effects.expired, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .fade:
+            StudioPrecisionTickSlider(value: $editState.effects.fade, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .dust:
+            StudioPrecisionTickSlider(value: $editState.effects.dust, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .prism:
+            StudioPrecisionTickSlider(value: $editState.effects.prism, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .star:
+            StudioPrecisionTickSlider(value: $editState.effects.star, in: 0...1, defaultValue: 0, step: 0.01,
+                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onDragEnded: { commitInteractiveDrag() })
+        case .date, .frame:
+            EmptyView()
+        }
+    }
+
+    private var inPlaceDateStampAdjuster: some View {
+        let isActive = editState.effects.isActive(.date)
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedEffect = nil }
+                }
+                Text("NGÀY GIỜ")
+                    .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                    .tracking(0.5)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Spacer()
+                if isActive {
+                    resetChipButton {
+                        applyImmediateChange { $0.effects.reset(.date) }
                     }
-                    labeledSliderRow(label: "Clarity", readout: pct(editState.tools.clarity)) {
-                        StudioPrecisionTickSlider(value: $editState.tools.clarity, in: 0...1, defaultValue: 0, step: 0.02,
-                                                  onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                                                  onDragEnded: { commitInteractiveDrag() })
-                    }
-                    Button(action: onToggleAIEnhance) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "wand.and.stars")
-                                .font(.system(size: 11.5, weight: .semibold))
-                            Text(editState.isAIEnhanced ? "AI Cân Màu theo bối cảnh: Bật" : "Bật AI Cân Màu theo bối cảnh")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                }
+            }
+
+            HStack(spacing: 7) {
+                ForEach(PhotoDateStampMode.allCases) { mode in
+                    let sel = editState.effects.dateStamp == mode
+                    Button(action: {
+                        applyImmediateChange { $0.effects.dateStamp = mode }
+                    }) {
+                        VStack(spacing: 2.5) {
+                            Text(mode == .off ? "TẮT" : (mode == .retroLED ? "'26 11 28" : "11 28 '26"))
+                                .font(.system(size: 9.0, weight: .bold, design: .monospaced))
+                                .foregroundColor(
+                                    mode == .off
+                                        ? (sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                        : Color(red: 0.94, green: 0.44, blue: 0.18)
+                                )
+                            Text(mode.displayName)
+                                .font(.system(size: 10.0, weight: sel ? .bold : .medium, design: .rounded))
+                                .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                         }
-                        .foregroundColor(editState.isAIEnhanced ? .black : .white.opacity(0.88))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(editState.isAIEnhanced ? AlignTheme.studioAccent : AlignTheme.studioElevated)
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
                         )
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
+        .padding(.horizontal, 14)
     }
 
-    private var cropAdjusterContent: some View {
-        VStack(spacing: 10) {
-            // Straighten angle slider (-45° ... +45°)
-            labeledSliderRow(
-                label: "Xoay góc",
-                readout: String(format: "%+.1f°", editState.tools.crop.straightenDegrees)
+    private var inPlaceFrameAdjuster: some View {
+        let isActive = editState.effects.isActive(.frame)
+        return VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                backChipButton {
+                    withAnimation(.easeInOut(duration: 0.16)) { selectedEffect = nil }
+                }
+                Text("KHUNG ẢNH")
+                    .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                    .tracking(0.5)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+
+                if editState.effects.frameStyle.usesMasterWatermark {
+                    Menu {
+                        ForEach(PhotoFrameLogoOption.allCases) { logo in
+                            Button(logo.displayName) {
+                                applyImmediateChange { $0.effects.frameLogo = logo }
+                            }
+                        }
+                    } label: {
+                        compactVariantPill("Logo: \(editState.effects.frameLogo.displayName)")
+                    }
+                }
+
+                Spacer()
+
+                if isActive {
+                    resetChipButton {
+                        applyImmediateChange { $0.effects.reset(.frame) }
+                    }
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(PhotoFrameStyle.allCases) { style in
+                        let sel = editState.effects.frameStyle == style
+                        Button(style.displayName) {
+                            applyImmediateChange { $0.effects.frameStyle = style }
+                        }
+                        .font(.system(size: 11.2, weight: sel ? .bold : .medium, design: .rounded))
+                        .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary.opacity(0.85))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                        )
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+    }
+
+    // MARK: - TAB 4: CẮT (Dedicated Crop Tab — Zero Stacking!)
+    private var cropLevelOneStrip: some View {
+        let ratioModified = editState.tools.crop.aspectRatio != .original || editState.tools.crop.normalizedRect != CGRect(x: 0, y: 0, width: 1, height: 1)
+        let angleModified = abs(editState.tools.crop.straightenDegrees) > 0.1
+        let rotModified = editState.tools.crop.quarterTurns != 0
+        let flipModified = editState.tools.crop.flipHorizontal
+
+        return HStack(spacing: 0) {
+            studioCircleTile(
+                icon: .aspectRatio,
+                label: editState.tools.crop.aspectRatio == .original ? "TỶ LỆ" : editState.tools.crop.aspectRatio.rawValue,
+                isModified: ratioModified
             ) {
+                withAnimation(.easeInOut(duration: 0.16)) { selectedCropSubTool = .aspectRatio }
+            }
+            .frame(maxWidth: .infinity)
+
+            studioCircleTile(
+                icon: .straighten,
+                label: angleModified ? String(format: "%+.1f°", editState.tools.crop.straightenDegrees) : "CÂN GÓC",
+                isModified: angleModified
+            ) {
+                withAnimation(.easeInOut(duration: 0.16)) { selectedCropSubTool = .straighten }
+            }
+            .frame(maxWidth: .infinity)
+
+            studioCircleTile(
+                icon: .rotate90,
+                label: rotModified ? "\(editState.tools.crop.quarterTurns * 90)°" : "XOAY 90°",
+                isModified: rotModified
+            ) {
+                applyImmediateChange { st in
+                    st.tools.crop.quarterTurns = (st.tools.crop.quarterTurns + 1) % 4
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            studioCircleTile(
+                icon: .flipHorizontal,
+                label: "LẬT NGANG",
+                isSelected: flipModified,
+                isModified: flipModified
+            ) {
+                applyImmediateChange { st in
+                    st.tools.crop.flipHorizontal.toggle()
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 10)
+    }
+
+    @ViewBuilder
+    private func inPlaceCropSubToolView(for sub: PhotoCropSubTool) -> some View {
+        switch sub {
+        case .aspectRatio:
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    backChipButton {
+                        withAnimation(.easeInOut(duration: 0.16)) { selectedCropSubTool = nil }
+                    }
+                    Text("TỶ LỆ KHUNG")
+                        .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                    Spacer()
+                    Text(editState.tools.crop.aspectRatio.rawValue)
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(PhotoCropAspectRatio.allCases) { ratio in
+                            let sel = editState.tools.crop.aspectRatio == ratio
+                            Button(ratio.rawValue) {
+                                applyImmediateChange { st in
+                                    st.tools.crop.aspectRatio = ratio
+                                    if let num = ratio.numericRatio {
+                                        st.tools.crop.normalizedRect = PhotoCropState.centeredNormalizedRect(
+                                            for: num,
+                                            imageWidth: Double(max(1, currentImageSize.width)),
+                                            imageHeight: Double(max(1, currentImageSize.height))
+                                        )
+                                    } else if ratio == .original {
+                                        st.tools.crop.normalizedRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+                                    }
+                                }
+                            }
+                            .font(.system(size: 11.2, weight: sel ? .bold : .medium, design: .monospaced))
+                            .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary.opacity(0.84))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+
+        case .straighten:
+            let canReset = abs(editState.tools.crop.straightenDegrees) > 0.1
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    backChipButton {
+                        withAnimation(.easeInOut(duration: 0.16)) { selectedCropSubTool = nil }
+                    }
+                    Text("CÂN THẲNG GÓC")
+                        .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                        .tracking(0.5)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                    Spacer()
+                    Text(String(format: "%+.1f°", editState.tools.crop.straightenDegrees))
+                        .font(.system(size: 12.0, weight: .semibold, design: .monospaced))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .monospacedDigit()
+                    if canReset {
+                        resetChipButton {
+                            applyImmediateChange { $0.tools.crop.straightenDegrees = 0.0 }
+                        }
+                    }
+                }
+
                 StudioPrecisionTickSlider(
                     value: $editState.tools.crop.straightenDegrees,
                     in: -45.0...45.0,
@@ -1772,261 +2421,29 @@ public struct PhotoDarkroomStudioDeckView: View {
                     onDragEnded: { commitInteractiveDrag() }
                 )
             }
+            .padding(.horizontal, 14)
 
-            // Aspect Ratio Pills
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(PhotoCropAspectRatio.allCases) { ratio in
-                        let sel = editState.tools.crop.aspectRatio == ratio
-                        Button(ratio.rawValue) {
-                            applyImmediateChange { st in
-                                st.tools.crop.aspectRatio = ratio
-                                if let num = ratio.numericRatio {
-                                    st.tools.crop.normalizedRect = PhotoCropState.centeredNormalizedRect(
-                                        for: num,
-                                        imageWidth: Double(max(1, currentImageSize.width)),
-                                        imageHeight: Double(max(1, currentImageSize.height))
-                                    )
-                                } else if ratio == .original {
-                                    st.tools.crop.normalizedRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-                                }
-                            }
-                        }
-                        .font(.system(size: 11, weight: sel ? .bold : .medium, design: .monospaced))
-                        .foregroundColor(sel ? .black : .white.opacity(0.80))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(sel ? Color.white : AlignTheme.studioElevated))
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            // Quick Rotate 90° & Flip Horizontal
-            HStack(spacing: 8) {
-                Button(action: {
-                    applyImmediateChange { st in
-                        st.tools.crop.quarterTurns = (st.tools.crop.quarterTurns + 1) % 4
-                    }
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "rotate.right")
-                        Text("Xoay 90°")
-                    }
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.9))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7.5)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(AlignTheme.studioElevated))
-                }
-                .buttonStyle(.plain)
-
-                Button(action: {
-                    applyImmediateChange { st in
-                        st.tools.crop.flipHorizontal.toggle()
-                    }
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                        Text(editState.tools.crop.flipHorizontal ? "Đã lật ngang" : "Lật ngang")
-                    }
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundColor(editState.tools.crop.flipHorizontal ? .black : .white.opacity(0.9))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(editState.tools.crop.flipHorizontal ? Color.white : AlignTheme.studioElevated)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
+        case .rotate90, .flipHorizontal:
+            cropLevelOneStrip
         }
     }
 
-    private var hslAdjusterContent: some View {
-        let bandBinding = Binding<PhotoHSLBandValue>(
-            get: { editState.tools.hsl[selectedHSLChannel] },
-            set: { editState.tools.hsl[selectedHSLChannel] = $0 }
-        )
-        let rgb = selectedHSLChannel.swatchRGB
-        let swatchColor = Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-
-        return VStack(spacing: 9) {
-            // 8 Vivid Color Band Chips
-            HStack(spacing: 0) {
-                ForEach(PhotoHSLColorChannel.allCases) { ch in
-                    let sel = selectedHSLChannel == ch
-                    let edited = !editState.tools.hsl[ch].isIdentity
-                    let c = ch.swatchRGB
-                    Button(action: { selectedHSLChannel = ch }) {
-                        VStack(spacing: 3) {
-                            ZStack {
-                                Circle()
-                                    .fill(Color(red: c.0, green: c.1, blue: c.2))
-                                    .frame(width: sel ? 24 : 20, height: sel ? 24 : 20)
-                                    .overlay(
-                                        Circle().stroke(Color.white, lineWidth: sel ? 2.2 : 0)
-                                    )
-                            }
-                            .frame(height: 26)
-
-                            Circle()
-                                .fill(edited ? AlignTheme.studioAccent : Color.clear)
-                                .frame(width: 4, height: 4)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            // Hue / Saturation / Luminance Sliders for Selected Color Band
-            labeledSliderRow(label: "Sắc màu", readout: signedInt(bandBinding.wrappedValue.hue * 100)) {
-                StudioPrecisionTickSlider(
-                    value: Binding(get: { bandBinding.wrappedValue.hue }, set: { var b = bandBinding.wrappedValue; b.hue = $0; bandBinding.wrappedValue = b }),
-                    in: -1...1, defaultValue: 0, step: 0.02, accentColor: swatchColor,
-                    onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                    onDragEnded: { commitInteractiveDrag() }
-                )
-            }
-            labeledSliderRow(label: "Bão hòa", readout: signedInt(bandBinding.wrappedValue.saturation * 100)) {
-                StudioPrecisionTickSlider(
-                    value: Binding(get: { bandBinding.wrappedValue.saturation }, set: { var b = bandBinding.wrappedValue; b.saturation = $0; bandBinding.wrappedValue = b }),
-                    in: -1...1, defaultValue: 0, step: 0.02, accentColor: swatchColor,
-                    onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                    onDragEnded: { commitInteractiveDrag() }
-                )
-            }
-            labeledSliderRow(label: "Độ sáng", readout: signedInt(bandBinding.wrappedValue.luminance * 100)) {
-                StudioPrecisionTickSlider(
-                    value: Binding(get: { bandBinding.wrappedValue.luminance }, set: { var b = bandBinding.wrappedValue; b.luminance = $0; bandBinding.wrappedValue = b }),
-                    in: -1...1, defaultValue: 0, step: 0.02, accentColor: swatchColor,
-                    onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
-                    onDragEnded: { commitInteractiveDrag() }
-                )
-            }
-        }
-    }
-
-    // MARK: - Shared Clean Adjuster Chrome Helpers
-    @ViewBuilder
-    private func adjusterContainer<Content: View>(
-        title: String,
-        subtitle: String,
-        readout: String,
-        canReset: Bool,
-        onReset: @escaping () -> Void,
-        onClose: @escaping () -> Void,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .tracking(0.5)
-                        .foregroundColor(.white)
-                    Text(subtitle)
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                }
-
-                Spacer()
-
-                if !readout.isEmpty {
-                    Text(readout)
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(AlignTheme.studioAccentSoft))
-                }
-
-                if canReset {
-                    Button("Đặt lại", action: onReset)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white.opacity(0.75))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(AlignTheme.studioElevated))
-                        .buttonStyle(.plain)
-                }
-
-                Button(action: onClose) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(.white.opacity(0.75))
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(AlignTheme.studioElevated))
-                }
-                .buttonStyle(.plain)
-            }
-
-            content()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(
-            AlignTheme.studioSurface
-                .overlay(alignment: .top) {
-                    Rectangle().fill(AlignTheme.studioHairline).frame(height: 0.7)
-                }
-        )
-    }
-
-    @ViewBuilder
-    private func labeledSliderRow<SliderContent: View>(
-        label: String,
-        readout: String,
-        @ViewBuilder slider: () -> SliderContent
-    ) -> some View {
-        HStack(spacing: 10) {
-            Text(label)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundColor(AlignTheme.studioInkSecondary)
-                .frame(width: 56, alignment: .leading)
-            slider()
-            Text(readout)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.85))
-                .frame(width: 44, alignment: .trailing)
-        }
-    }
-
-    @ViewBuilder
-    private func chipRow<Item: Identifiable & Equatable>(
-        items: [Item],
-        selected: Item,
-        title: KeyPath<Item, String>,
-        onSelect: @escaping (Item) -> Void
-    ) -> some View {
-        HStack(spacing: 6) {
-            ForEach(items) { item in
-                let sel = item == selected
-                Button(item[keyPath: title]) { onSelect(item) }
-                    .font(.system(size: 11, weight: sel ? .bold : .medium, design: .rounded))
-                    .foregroundColor(sel ? .black : .white.opacity(0.80))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6.5)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(sel ? Color.white : AlignTheme.studioElevated))
-                    .buttonStyle(.plain)
-            }
-        }
-    }
-
+    // MARK: - Formatting & Readout Helpers
     private func pct(_ val: Double) -> String { "\(Int(round(val * 100)))%" }
     private func signedInt(_ val: Double) -> String {
         let i = Int(round(val))
         return i > 0 ? "+\(i)" : "\(i)"
     }
 
-    private func effectReadout(for kind: PhotoEffectKind) -> String {
+    private func activeEffectDisplayReadout(for kind: PhotoEffectKind) -> String {
         switch kind {
-        case .grain: return pct(editState.effects.grain)
-        case .vignette: return pct(editState.effects.vignette)
+        case .grain:
+            return activeSecondaryEffectParam ? String(format: "%.1fx", editState.effects.grainSize) : pct(editState.effects.grain)
+        case .vignette:
+            return activeSecondaryEffectParam ? String(format: "%.2f", editState.effects.vignetteRadius) : pct(editState.effects.vignette)
         case .halation: return pct(editState.effects.halation)
-        case .bloom: return pct(editState.effects.bloom)
+        case .bloom:
+            return activeSecondaryEffectParam ? "\(Int(round(editState.effects.bloomRadius)))" : pct(editState.effects.bloom)
         case .flare: return pct(editState.effects.flare)
         case .leak: return pct(editState.effects.leak)
         case .burn: return pct(editState.effects.burn)
@@ -2128,10 +2545,10 @@ public struct PhotoDarkroomCatalogSheetView: View {
                                 let sel = selectedCategory == cat
                                 Button(cat.displayName) { selectedCategory = cat }
                                     .font(.system(size: 11.5, weight: sel ? .bold : .medium, design: .rounded))
-                                    .foregroundColor(sel ? .black : .white.opacity(0.75))
+                                    .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(Capsule().fill(sel ? Color.white : AlignTheme.studioElevated))
+                                    .background(Capsule().fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
                                     .buttonStyle(.plain)
                             }
                         }
@@ -2157,6 +2574,7 @@ public struct PhotoDarkroomCatalogSheetView: View {
                                     coordinator: coordinator,
                                     isSelected: currentEditState.activeRecipeID == recipe.id,
                                     isFavorited: favoriteRecipeIDs.contains(recipe.id),
+                                    thumbSize: 64,
                                     onTap: {
                                         onSelectRecipe(recipe)
                                         dismiss()
@@ -2175,6 +2593,7 @@ public struct PhotoDarkroomCatalogSheetView: View {
                                     coordinator: coordinator,
                                     isSelected: currentEditState.activeRecipeID == nil && currentEditState.presetRawValue == preset.rawValue,
                                     isFavorited: favoriteFilmRawValues.contains(preset.rawValue),
+                                    thumbSize: 64,
                                     onTap: {
                                         onSelectFilm(preset)
                                         dismiss()
@@ -2194,7 +2613,7 @@ public struct PhotoDarkroomCatalogSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Đóng") { dismiss() }
-                        .foregroundColor(.white)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
                 }
             }
         }
@@ -2223,7 +2642,7 @@ public struct PhotoSaveRecipeSheetView: View {
 
                 TextField("Tên công thức (vd: Nắng Chiều Sài Gòn)", text: $recipeName)
                     .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundColor(.white)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
                     .padding(13)
                     .background(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -2242,10 +2661,10 @@ public struct PhotoSaveRecipeSheetView: View {
                 }) {
                     Text("Lưu công thức")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(.black)
+                        .foregroundColor(AlignTheme.studioAccentInk)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(Capsule().fill(Color.white))
+                        .background(Capsule().fill(AlignTheme.studioAccent))
                 }
                 .buttonStyle(.plain)
 
@@ -2258,7 +2677,7 @@ public struct PhotoSaveRecipeSheetView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Hủy") { dismiss() }
-                        .foregroundColor(.white.opacity(0.75))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
                 }
             }
         }

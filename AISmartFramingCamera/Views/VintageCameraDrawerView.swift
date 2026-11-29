@@ -1114,7 +1114,7 @@ public struct VintageCameraDrawerView: View {
 
                 Text(activeAxis.displayValue(intensity: viewModel.filmSimulationIntensity, tuning: viewModel.filmTuning))
                     .font(.system(size: 10.2, weight: .bold, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
 
                 Spacer()
 

@@ -60,11 +60,10 @@ public struct SettingsSheetView: View {
     private let hapticSelection = UISelectionFeedbackGenerator()
     private let hapticImpact = UIImpactFeedbackGenerator(style: .medium)
 
-    // Unified Monochrome + Warm Titanium Tokens
+    // Unified Monochrome + Optical Cobalt Tokens
     private let canvasBackground = AlignTheme.studioCanvas
     private let cardBackground = AlignTheme.studioSurface
     private let cardBorder = AlignTheme.studioHairline
-    private let accentTone = AlignTheme.studioAccent
 
     public init(viewModel: CameraViewModel, initialTab: SettingsSheetTab = .capture) {
         self.viewModel = viewModel
@@ -242,11 +241,11 @@ public struct SettingsSheetView: View {
                     HStack(spacing: 6) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                            .foregroundColor(isSelected ? accentTone : AlignTheme.studioInkSecondary)
+                            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
 
                         Text(tab.shortTitle)
-                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
-                            .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                            .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
+                            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
@@ -254,11 +253,7 @@ public struct SettingsSheetView: View {
                     .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.white.opacity(0.11))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(Color.white.opacity(0.10), lineWidth: 0.6)
-                                )
+                                .fill(AlignTheme.studioActivePillFill)
                                 .matchedGeometryEffect(id: "active_studio_tab", in: tabNamespace)
                         }
                     }
@@ -298,12 +293,12 @@ public struct SettingsRowIcon: View {
     public var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isActive ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
+                .fill(isActive ? Color.white.opacity(0.13) : Color.white.opacity(0.06))
                 .frame(width: 28, height: 28)
 
             Image(systemName: icon)
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundColor(isActive ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.78))
+                .foregroundColor(isActive ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
         }
         .frame(width: 28, height: 28)
     }
@@ -503,11 +498,11 @@ public struct SettingsActionRow: View {
                 if let badge = badgeText, !badge.isEmpty {
                     Text(badge)
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(
-                            Capsule().fill(AlignTheme.studioAccentSoft)
+                            Capsule().fill(AlignTheme.studioElevated)
                         )
                 }
 
@@ -570,7 +565,7 @@ struct CompositionRuleCard: View {
             HStack(spacing: 6) {
                 Image(systemName: rule.iconName)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkTertiary)
+                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary)
                     .frame(width: 18)
 
                 Text(compactTitle)
@@ -584,7 +579,7 @@ struct CompositionRuleCard: View {
                 if isSelected {
                     Circle()
                         .fill(AlignTheme.studioAccent)
-                        .frame(width: 5, height: 5)
+                        .frame(width: 5.5, height: 5.5)
                 }
             }
             .padding(.horizontal, 9)
@@ -592,11 +587,11 @@ struct CompositionRuleCard: View {
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? AnyShapeStyle(AlignTheme.studioAccentSoft) : AnyShapeStyle(AlignTheme.studioElevated))
+                    .fill(isSelected ? AnyShapeStyle(Color.white.opacity(0.12)) : AnyShapeStyle(AlignTheme.studioElevated))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
+                    .stroke(isSelected ? Color.white.opacity(0.28) : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
             )
         }
         .buttonStyle(.plain)
@@ -612,17 +607,17 @@ struct SensitivityPill: View {
     var body: some View {
         Button(action: onSelect) {
             Text(preset.shortName)
-                .font(.system(size: 12.5, weight: isPicked ? .semibold : .medium, design: .rounded))
-                .foregroundColor(isPicked ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                .font(.system(size: 12.5, weight: isPicked ? .bold : .medium, design: .rounded))
+                .foregroundColor(isPicked ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
                 .background(
                     Capsule()
-                        .fill(isPicked ? AnyShapeStyle(AlignTheme.studioAccentSoft) : AnyShapeStyle(Color.white.opacity(0.055)))
+                        .fill(isPicked ? AnyShapeStyle(AlignTheme.studioActivePillFill) : AnyShapeStyle(Color.white.opacity(0.055)))
                 )
                 .overlay(
                     Capsule()
-                        .stroke(isPicked ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
+                        .stroke(isPicked ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
                 )
         }
         .buttonStyle(.plain)
@@ -666,7 +661,7 @@ struct PhotoCaptureSettingsSection: View {
                         Spacer()
                         Text("\(viewModel.ultraSharpBurstCount) frames")
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     }
 
                     Text("Áp dụng khi bật Ultra Sharp trong Bảng điều khiển (6 chấm)")
@@ -758,7 +753,7 @@ struct PhotoCaptureSettingsSection: View {
                 HStack(spacing: 8) {
                     Image(systemName: "info.circle")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkSecondary)
                     Text("Bật hoặc tắt nhanh Khung Master tại nút Master trong Bảng điều khiển (6 chấm).")
                         .font(.system(size: 11.5))
                         .foregroundColor(AlignTheme.studioInkSecondary)
@@ -799,11 +794,11 @@ struct PhotoCaptureSettingsSection: View {
                                     viewModel.masterWatermarkDeviceName = name
                                 }) {
                                     Text(name)
-                                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                        .font(.system(size: 10.5, weight: viewModel.masterWatermarkDeviceName == name ? .bold : .medium, design: .rounded))
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 5)
-                                        .background(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
-                                        .foregroundColor(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                                        .background(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+                                        .foregroundColor(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                                         .cornerRadius(6)
                                 }
                                 .buttonStyle(.plain)
@@ -837,9 +832,9 @@ struct PhotoCaptureSettingsSection: View {
                                 .padding(.vertical, 6)
                                 .background(
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(isCustomStyle ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
+                                        .fill(isCustomStyle ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
                                 )
-                                .foregroundColor(isCustomStyle ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                                .foregroundColor(isCustomStyle ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                             }
                             .onChangeCompatible(of: selectedPhotoItem) { item in
                                 guard let item else { return }
@@ -875,11 +870,11 @@ struct PhotoCaptureSettingsSection: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
-                            .foregroundColor(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary)
+                            .background(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+                            .foregroundColor(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
+                                    .stroke(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
                             )
                             .cornerRadius(9)
                         }
@@ -898,11 +893,11 @@ struct PhotoCaptureSettingsSection: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .background(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
-                            .foregroundColor(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary)
+                            .background(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+                            .foregroundColor(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
+                                    .stroke(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
                             )
                             .cornerRadius(9)
                         }
@@ -972,18 +967,18 @@ struct PhotoCaptureSettingsSection: View {
     private func pillSelectButton(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: isSelected ? .semibold : .medium, design: .rounded))
-                .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
+                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isSelected ? AlignTheme.studioAccentSoft : Color.white.opacity(0.055))
+                        .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.055))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.6)
+                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.6)
                 )
         }
         .buttonStyle(.plain)
@@ -1005,13 +1000,13 @@ struct PhotoCaptureSettingsSection: View {
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
+                    .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
+                    .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
             )
-            .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
         }
         .buttonStyle(.plain)
     }
@@ -1090,7 +1085,7 @@ struct AIFramingSettingsSection: View {
                             HStack(spacing: 5) {
                                 Text(viewModel.activeCompositionRule.displayNameVietnamese)
                                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
                                     .lineLimit(1)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.system(size: 10.5, weight: .semibold))
@@ -1234,14 +1229,14 @@ struct AIFramingSettingsSection: View {
                         HStack {
                             Image(systemName: "timer")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioInkSecondary)
                             Text("Tốc độ hiệu ứng Zoom (1x → 2x)")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(AlignTheme.studioInkPrimary)
                             Spacer()
                             Text(String(format: "%.2fs", viewModel.debugSmoothZoomDuration))
                                 .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioInkPrimary)
                         }
                         Slider(
                             value: $viewModel.debugSmoothZoomDuration,
@@ -1317,7 +1312,7 @@ struct AIFramingSettingsSection: View {
                     // Thanh trạng thái trực quan gọn 1 dòng
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(isCloudReady ? Color.green : (viewModel.useGeminiForAnalysis ? Color.orange : AlignTheme.studioAccent))
+                            .fill(isCloudReady ? AlignTheme.studioPositive : (viewModel.useGeminiForAnalysis ? AlignTheme.studioWarmNotice : AlignTheme.studioAccent))
                             .frame(width: 7, height: 7)
 
                         VStack(alignment: .leading, spacing: 1.5) {
@@ -1331,10 +1326,10 @@ struct AIFramingSettingsSection: View {
                                     if geminiService.lastLatencyMs > 0 {
                                         Text("\(geminiService.lastLatencyMs)ms")
                                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                            .foregroundColor(.green)
+                                            .foregroundColor(AlignTheme.studioPositive)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 1.5)
-                                            .background(Capsule().fill(Color.green.opacity(0.14)))
+                                            .background(Capsule().fill(AlignTheme.studioPositive.opacity(0.14)))
                                     }
                                 }
                                 Text("Tự động chuyển về Neural Engine trên máy nếu mất mạng.")
@@ -1343,7 +1338,7 @@ struct AIFramingSettingsSection: View {
                             } else if viewModel.useGeminiForAnalysis {
                                 Text("Chưa có khóa API cho \(provider.shortBadge) — Đang dùng AI trên máy")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(.orange)
+                                    .foregroundColor(AlignTheme.studioWarmNotice)
                                 Text("Dán khóa API bên dưới để kích hoạt phân tích đám mây.")
                                     .font(.system(size: 11))
                                     .foregroundColor(AlignTheme.studioInkSecondary)
@@ -1374,10 +1369,10 @@ struct AIFramingSettingsSection: View {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 11.5))
-                                .foregroundColor(.orange)
+                                .foregroundColor(AlignTheme.studioWarmNotice)
                             Text(cloudError)
                                 .font(.system(size: 11.5))
-                                .foregroundColor(.orange)
+                                .foregroundColor(AlignTheme.studioWarmNotice)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 4)
                             Button("Ẩn") {
@@ -1388,7 +1383,7 @@ struct AIFramingSettingsSection: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(AlignTheme.studioWarmNotice.opacity(0.12)))
                     }
                 }
                 .padding(.vertical, 10)
@@ -1428,7 +1423,7 @@ struct AIFramingSettingsSection: View {
                             HStack(spacing: 5) {
                                 Text(provider.shortBadge)
                                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundColor(AlignTheme.studioInkTertiary)
@@ -1708,7 +1703,7 @@ struct AIFramingSettingsSection: View {
                                 }
                                 Text(geminiService.customModelName.isEmpty ? selectedModel.shortName : geminiService.customModelName)
                                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
                                     .lineLimit(1)
                                     .frame(maxWidth: 135, alignment: .trailing)
                                 Image(systemName: "chevron.up.chevron.down")
@@ -1775,7 +1770,7 @@ struct AIFramingSettingsSection: View {
                             } else {
                                 Image(systemName: "bolt.horizontal.circle.fill")
                                     .font(.system(size: 14))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
                             }
 
                             Text(isTestingKey ? "Đang kiểm tra phản hồi từ \(provider.shortBadge)..." : "Kiểm tra kết nối & độ trễ")
@@ -1810,12 +1805,12 @@ struct AIFramingSettingsSection: View {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                                 .font(.system(size: 13))
-                                .foregroundColor(isSuccess ? .green : .orange)
+                                .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
                                 .padding(.top, 1)
 
                             Text(res.replacingOccurrences(of: "✅ ", with: "").replacingOccurrences(of: "❌ ", with: ""))
                                 .font(.system(size: 11.5))
-                                .foregroundColor(isSuccess ? .green : .orange)
+                                .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             Spacer(minLength: 0)
@@ -1824,7 +1819,7 @@ struct AIFramingSettingsSection: View {
                         .padding(.vertical, 9)
                         .background(
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill((isSuccess ? Color.green : Color.orange).opacity(0.10))
+                                .fill((isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice).opacity(0.12))
                         )
                     }
                 }
@@ -2033,7 +2028,7 @@ struct AdvancedSettingsSection: View {
                     dividerLine
                     Text(CameraLogger.lastCrashHeadlineSummary())
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundColor(.orange)
+                        .foregroundColor(AlignTheme.studioWarmNotice)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, 6)
@@ -2043,7 +2038,7 @@ struct AdvancedSettingsSection: View {
                     dividerLine
                     Text(viewModel.stressTestReportText)
                         .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 8)
                 }
@@ -2159,7 +2154,7 @@ struct AdvancedSettingsSection: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Ủng hộ tác giả")
                                 .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-                                .foregroundColor(AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioInkPrimary)
                             Text("Mời tác giả một ly cà phê qua MB Bank / VietQR")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(AlignTheme.studioInkSecondary)
@@ -2231,7 +2226,7 @@ public struct SupportDeveloperView: View {
 
                         Image(systemName: "cup.and.saucer.fill")
                             .font(.system(size: 24, weight: .medium))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     }
 
                     Text("Ủng hộ tác giả")
@@ -2265,7 +2260,7 @@ public struct SupportDeveloperView: View {
                                 .foregroundColor(AlignTheme.studioInkPrimary)
                             Text("0344197212")
                                 .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioInkPrimary)
                         }
 
                         Spacer()
@@ -2301,7 +2296,7 @@ public struct SupportDeveloperView: View {
                             HStack(spacing: 8) {
                                 Image(systemName: showVietQR ? "qrcode.viewfinder" : "qrcode")
                                     .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
                                 Text(showVietQR ? "Thu gọn mã QR" : "Hiện mã VietQR chuyển khoản nhanh")
                                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                                     .foregroundColor(AlignTheme.studioInkPrimary)
@@ -2503,7 +2498,7 @@ public struct PreviousSessionLogSheetView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: CameraLogger.didPreviousSessionExitUncleanly ? "exclamationmark.triangle.fill" : "checkmark.shield.fill")
-                    .foregroundColor(CameraLogger.didPreviousSessionExitUncleanly ? .orange : .green)
+                    .foregroundColor(CameraLogger.didPreviousSessionExitUncleanly ? AlignTheme.studioWarmNotice : AlignTheme.studioPositive)
                 Text(
                     CameraLogger.didPreviousSessionExitUncleanly
                         ? "Phiên trước thoát bất thường (Crash / Jetsam OOM)"
@@ -2516,18 +2511,18 @@ public struct PreviousSessionLogSheetView: View {
             if CameraLogger.didPreviousSessionExitUncleanly {
                 Text(CameraLogger.lastCrashHeadlineSummary())
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundColor(.orange)
+                    .foregroundColor(AlignTheme.studioWarmNotice)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !viewModel.stressTestReportText.isEmpty {
                 Text(viewModel.stressTestReportText)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
             }
             if let feedback = copyFeedback {
                 Text(feedback)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.green)
+                    .foregroundColor(AlignTheme.studioPositive)
             }
         }
         .padding(12)
@@ -2549,7 +2544,7 @@ public struct PreviousSessionLogSheetView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .background(AlignTheme.studioAccent)
-                    .foregroundColor(.black)
+                    .foregroundColor(AlignTheme.studioAccentInk)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 

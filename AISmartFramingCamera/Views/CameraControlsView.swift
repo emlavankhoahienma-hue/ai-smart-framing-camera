@@ -192,10 +192,10 @@ struct CameraModeSegmentedSwitcher: View {
                     }
                 }) {
                     Text(item.rawValue)
-                        .font(.system(size: 11.2, weight: isSelected ? .semibold : .medium, design: .rounded))
+                        .font(.system(size: 11.2, weight: isSelected ? .bold : .medium, design: .rounded))
                         .foregroundColor(
                             isSelected
-                                ? (isProTab ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary)
+                                ? AlignTheme.studioActivePillInk
                                 : (isDisabledPro ? AlignTheme.studioInkSecondary.opacity(0.45) : AlignTheme.studioInkSecondary)
                         )
                         .frame(width: 60, height: 32)
@@ -203,11 +203,7 @@ struct CameraModeSegmentedSwitcher: View {
                             ZStack {
                                 if isSelected {
                                     Capsule()
-                                        .fill(isProTab ? AlignTheme.studioAccentSoft : Color.white.opacity(0.14))
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(isProTab ? AlignTheme.studioAccentBorder : Color.white.opacity(0.12), lineWidth: 0.65)
-                                        )
+                                        .fill(AlignTheme.studioActivePillFill)
                                         .matchedGeometryEffect(id: "active_mode_pill", in: modeAnimationNamespace)
                                 }
                             }
@@ -597,33 +593,43 @@ struct AIViewfinderButton: View {
                 }
             }
         }) {
-            ZStack {
-                Circle()
-                    .fill(activeHighlight ? AlignTheme.studioAccentSoft : AlignTheme.studioSurface)
-                    .frame(width: 38, height: 38)
-                    .overlay(
-                        Circle()
-                            .stroke(activeHighlight ? AlignTheme.studioAccentBorder : AlignTheme.studioHairline, lineWidth: activeHighlight ? 0.9 : 0.65)
-                    )
+            ZStack(alignment: .topTrailing) {
+                ZStack {
+                    Circle()
+                        .fill(AlignTheme.studioSurface)
+                        .frame(width: 38, height: 38)
+                        .overlay(
+                            Circle()
+                                .stroke(activeHighlight ? Color.white.opacity(0.42) : AlignTheme.studioHairline, lineWidth: activeHighlight ? 0.95 : 0.65)
+                        )
 
-                if let uiImage = UIImage(named: "nutAI") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nutAI", ofType: "png") ?? "") {
-                    Image(uiImage: uiImage)
-                        .renderingMode(.template)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 22, height: 22)
-                        .foregroundColor(activeHighlight ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.84))
-                } else if let altImage = UIImage(named: "nuticonbocuc") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nuticonbocuc", ofType: "png") ?? "") {
-                    Image(uiImage: altImage)
-                        .renderingMode(.template)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 22, height: 22)
-                        .foregroundColor(activeHighlight ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.84))
-                } else {
-                    Image(systemName: "viewfinder")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(activeHighlight ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.84))
+                    if let uiImage = UIImage(named: "nutAI") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nutAI", ofType: "png") ?? "") {
+                        Image(uiImage: uiImage)
+                            .renderingMode(.template)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 22, height: 22)
+                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
+                    } else if let altImage = UIImage(named: "nuticonbocuc") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nuticonbocuc", ofType: "png") ?? "") {
+                        Image(uiImage: altImage)
+                            .renderingMode(.template)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 22, height: 22)
+                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
+                    } else {
+                        Image(systemName: "viewfinder")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
+                    }
+                }
+
+                if activeHighlight {
+                    Circle()
+                        .fill(AlignTheme.studioAccent)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(AlignTheme.studioCanvas, lineWidth: 1.2))
+                        .offset(x: -1, y: 1)
                 }
             }
             .frame(width: 44, height: 44)
@@ -673,26 +679,36 @@ public struct SelectedCameraBadgeButton: View {
                 }
             }
         }) {
-            ZStack {
-                Circle()
-                    .fill(activeHighlight ? AlignTheme.studioAccentSoft : AlignTheme.studioSurface)
-                    .frame(width: 38, height: 38)
-                    .overlay(
-                        Circle()
-                            .stroke(activeHighlight ? AlignTheme.studioAccentBorder : AlignTheme.studioHairline, lineWidth: activeHighlight ? 0.9 : 0.65)
-                    )
+            ZStack(alignment: .topTrailing) {
+                ZStack {
+                    Circle()
+                        .fill(AlignTheme.studioSurface)
+                        .frame(width: 38, height: 38)
+                        .overlay(
+                            Circle()
+                                .stroke(activeHighlight ? Color.white.opacity(0.42) : AlignTheme.studioHairline, lineWidth: activeHighlight ? 0.95 : 0.65)
+                        )
 
-                if viewModel.isFilmSimulationActive,
-                   let camIcon = VintageCameraIconCache.shared.icon(named: viewModel.selectedFilmPreset.cameraIconAssetName) {
-                    Image(uiImage: camIcon)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 26, height: 24)
-                } else {
-                    Image(systemName: "camera.filters")
-                        .font(.system(size: 15.5, weight: .medium))
-                        .foregroundColor(activeHighlight ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.80))
+                    if viewModel.isFilmSimulationActive,
+                       let camIcon = VintageCameraIconCache.shared.icon(named: viewModel.selectedFilmPreset.cameraIconAssetName) {
+                        Image(uiImage: camIcon)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 26, height: 24)
+                    } else {
+                        Image(systemName: "camera.filters")
+                            .font(.system(size: 15.5, weight: .medium))
+                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.80))
+                    }
+                }
+
+                if activeHighlight {
+                    Circle()
+                        .fill(AlignTheme.studioAccent)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(AlignTheme.studioCanvas, lineWidth: 1.2))
+                        .offset(x: -1, y: 1)
                 }
             }
             .frame(width: 44, height: 44)

@@ -31,13 +31,13 @@ public struct AIStatusHUDView: View {
                 if viewModel.activeAIIndicatorType == .cloud {
                     Text("CLOUD")
                         .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.92))
                         .padding(.horizontal, 5.5)
                         .padding(.vertical, 2)
                         .background(
                             Capsule()
-                                .fill(Color.white.opacity(0.08))
-                                .overlay(Capsule().stroke(AlignTheme.studioAccentBorder, lineWidth: 0.5))
+                                .fill(Color.white.opacity(0.12))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
                         )
                 } else if viewModel.activeAIIndicatorType == .local {
                     Text("LOCAL")
@@ -193,7 +193,7 @@ public struct ZoomDebugOverlayView: View {
                             .foregroundColor(.cyan)
                         Text("Reason: \(snap.reasonCode)")
                             .font(.system(size: 9.0, weight: .bold, design: .monospaced))
-                            .foregroundColor(.yellow)
+                            .foregroundColor(AlignTheme.studioAccent)
                             .lineLimit(2)
                     }
                     .padding(.horizontal, 8)
@@ -211,7 +211,7 @@ public struct ZoomDebugOverlayView: View {
                 } else {
                     Text("ZOOM DEBUG ON · Bấm AI để phân tích")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.yellow)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(Capsule().fill(Color.black.opacity(0.68)))
@@ -225,11 +225,11 @@ public struct ZoomDebugOverlayView: View {
 
     private func stateBadgeColor(_ state: String) -> Color {
         switch state {
-        case "ZOOM_IN", "GROUP_ZOOM": return .cyan
-        case "PAN_BEFORE_ZOOM": return .orange
-        case "ZOOM_OUT": return .purple
+        case "ZOOM_IN", "GROUP_ZOOM": return AlignTheme.studioAccent
+        case "PAN_BEFORE_ZOOM": return AlignTheme.studioWarmNotice
+        case "ZOOM_OUT": return AlignTheme.studioInkPrimary
         case "NO_SUBJECT": return .gray
-        default: return .green
+        default: return AlignTheme.studioPositive
         }
     }
 }
@@ -268,7 +268,7 @@ public struct TrackingPerfDebugHUDView: View {
                 .foregroundColor(.white.opacity(0.88))
             Text(String(format: "RAM %.0fMB (av %dMB) · %@ · %.2fx", s.memoryPhysMB, s.memoryAvailMB, s.thermalState, s.displayZoom))
                 .font(.system(size: 8.6, weight: .semibold, design: .monospaced))
-                .foregroundColor(.yellow)
+                .foregroundColor(AlignTheme.studioInkPrimary)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -288,10 +288,10 @@ public struct TrackingPerfDebugHUDView: View {
 
     private func thermalColor(_ thermal: String) -> Color {
         switch thermal {
-        case "nom": return .green
-        case "fair": return .yellow
-        case "SERIOUS": return .orange
-        default: return .red
+        case "nom": return AlignTheme.studioPositive
+        case "fair": return AlignTheme.studioWarmNotice
+        case "SERIOUS": return AlignTheme.studioWarmNotice
+        default: return AlignTheme.studioRecordRed
         }
     }
 }

@@ -126,6 +126,7 @@
 		C20000000000000000000091 /* StillPhotoTextModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000091 /* StillPhotoTextModels.swift */; };
 		C20000000000000000000092 /* StillPhotoTextRecognitionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */; };
 		C20000000000000000000093 /* StillPhotoTextOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000093 /* StillPhotoTextOverlayView.swift */; };
+		C20000000000000000000094 /* PhotoDarkroomIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000094 /* PhotoDarkroomIcons.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -252,6 +253,7 @@
 		C10000000000000000000091 /* StillPhotoTextModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextModels.swift; sourceTree = "<group>"; };
 		C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextRecognitionEngine.swift; sourceTree = "<group>"; };
 		C10000000000000000000093 /* StillPhotoTextOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextOverlayView.swift; sourceTree = "<group>"; };
+		C10000000000000000000094 /* PhotoDarkroomIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDarkroomIcons.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -440,6 +442,7 @@
 				B1000000000000000000000E /* CameraControlsView.swift */,
 				B1000000000000000000000F /* CapturedPhotoPreviewView.swift */,
 				C10000000000000000000093 /* StillPhotoTextOverlayView.swift */,
+				C10000000000000000000094 /* PhotoDarkroomIcons.swift */,
 				B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */,
 				B100000000000000000000010 /* SettingsSheetView.swift */,
 				C10000000000000000000072 /* MasterWatermarkConfigSheet.swift */,
@@ -653,6 +656,7 @@
 				C20000000000000000000091 /* StillPhotoTextModels.swift in Sources */,
 				C20000000000000000000092 /* StillPhotoTextRecognitionEngine.swift in Sources */,
 				C20000000000000000000093 /* StillPhotoTextOverlayView.swift in Sources */,
+				C20000000000000000000094 /* PhotoDarkroomIcons.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1188,6 +1188,18 @@ struct PhotoDarkroomEngineRegression {
               "VietnameseSmartEntityExtractor extracts STK+Bank, Phone, CCCD, Email, URL, and VND accurately",
               detail: "entities=\(entities.count)")
 
+        // 19. 4-Tab Zero-Stacking Darkroom Navigation & Tool Contract Regression
+        check(PhotoDarkroomMainTab.allCases == [.looks, .adjust, .effects, .crop],
+              "PhotoDarkroomMainTab exposes exact 4-tab hierarchy (Màu · Chỉnh · Hiệu ứng · Cắt)",
+              detail: PhotoDarkroomMainTab.allCases.map(\.rawValue).joined(separator: ","))
+        check(PhotoToolKind.adjustCases.count == 11 && !PhotoToolKind.adjustCases.contains(.crop),
+              "PhotoToolKind.adjustCases contains all 11 tone/color/detail tools without duplicating Crop",
+              detail: "count=\(PhotoToolKind.adjustCases.count)")
+        check(PhotoCropSubTool.allCases == [.aspectRatio, .straighten, .rotate90, .flipHorizontal],
+              "PhotoCropSubTool exposes all 4 geometry sub-tools cleanly")
+        check(PhotoEffectKind.allCases.count == 14,
+              "All 14 PhotoEffectKind analog & optical effects remain intact")
+
         print("=== Summary: \(passedTests) passed, \(failedTests) failed ===")
         if failedTests > 0 {
             exit(1)

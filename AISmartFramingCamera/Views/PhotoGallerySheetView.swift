@@ -263,7 +263,7 @@ public struct PhotoGallerySheetView: View {
                     HStack(spacing: 6) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                            .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                            .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
 
                         Text(tab.rawValue)
                             .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
@@ -312,16 +312,16 @@ public struct PhotoGallerySheetView: View {
                     }
                 }) {
                     Text(filter.rawValue)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .rounded))
-                        .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                        .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
+                        .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5.5)
                         .background(
                             Capsule()
-                                .fill(isSelected ? AlignTheme.studioAccentSoft : AlignTheme.studioSurface)
+                                .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
                                 .overlay(
                                     Capsule()
-                                        .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
+                                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
                                 )
                         )
                 }
@@ -335,7 +335,7 @@ public struct PhotoGallerySheetView: View {
         HStack(spacing: 8) {
             Image(systemName: "photo.badge.checkmark")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(AlignTheme.studioAccent)
+                .foregroundColor(AlignTheme.studioInkPrimary)
             Text("Chỉ hiển thị các mục bạn đã cho phép")
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                 .foregroundColor(AlignTheme.studioInkSecondary)
@@ -461,7 +461,7 @@ public struct PhotoGallerySheetView: View {
                     )
                 Image(systemName: icon)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
             }
 
             Text(title)
@@ -772,15 +772,15 @@ private struct StoredRecordThumbnailCell: View {
                 if record.isDNG {
                     Text("RAW")
                         .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.black.opacity(0.66))
+                                .fill(Color.black.opacity(0.72))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                        .stroke(AlignTheme.studioAccentBorder, lineWidth: 0.5)
+                                        .stroke(Color.white.opacity(0.28), lineWidth: 0.5)
                                 )
                         )
                         .padding(5)

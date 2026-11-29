@@ -449,17 +449,13 @@ private struct FocalPresetButton: View {
             ZStack {
                 if isSelected {
                     Capsule()
-                        .fill(Color.white.opacity(0.16))
-                        .overlay(
-                            Capsule()
-                                .stroke(AlignTheme.studioAccentBorder, lineWidth: 0.7)
-                        )
+                        .fill(AlignTheme.studioActivePillFill)
                         .matchedGeometryEffect(id: "active_windowed_focal_ring", in: focalPillNamespace)
                 }
 
                 Text(preset.label)
                     .font(.system(size: 10.5, weight: isSelected ? .bold : .medium, design: .rounded))
-                    .foregroundColor(isSelected ? AlignTheme.studioAccent : Color.white.opacity(0.80))
+                    .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : Color.white.opacity(0.80))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 5)
             }

@@ -142,7 +142,7 @@ public struct FeedbackView: View {
                     )
                 Image(systemName: "envelope.open")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -189,11 +189,11 @@ public struct FeedbackView: View {
                         VStack(spacing: 7) {
                             Image(systemName: category.icon)
                                 .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
-                                .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
 
                             Text(category.shortTitle)
-                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium, design: .rounded))
-                                .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
+                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                         }
@@ -201,10 +201,10 @@ public struct FeedbackView: View {
                         .padding(.vertical, 12)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(isSelected ? AlignTheme.studioAccentSoft : AlignTheme.studioSurface)
+                                .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
+                                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
                                 )
                         )
                     }
@@ -230,7 +230,7 @@ public struct FeedbackView: View {
                     .foregroundColor(
                         feedbackText.count >= maxCharLimit
                             ? AlignTheme.studioRecordRed
-                            : (feedbackText.count > 850 ? AlignTheme.studioAccent : AlignTheme.studioInkTertiary)
+                            : (feedbackText.count > 850 ? AlignTheme.studioWarmNotice : AlignTheme.studioInkTertiary)
                     )
             }
             .padding(.horizontal, 2)
@@ -288,7 +288,7 @@ public struct FeedbackView: View {
 
                 Text("\(selectedImagesData.count)/3")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(selectedImagesData.isEmpty ? AlignTheme.studioInkTertiary : AlignTheme.studioAccent)
+                    .foregroundColor(selectedImagesData.isEmpty ? AlignTheme.studioInkTertiary : AlignTheme.studioInkPrimary)
             }
             .padding(.horizontal, 2)
 
@@ -326,7 +326,7 @@ public struct FeedbackView: View {
             VStack(spacing: 6) {
                 Image(systemName: "plus")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
                 Text("Thêm ảnh")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundColor(AlignTheme.studioInkSecondary)

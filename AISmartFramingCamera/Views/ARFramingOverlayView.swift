@@ -179,7 +179,7 @@ public struct ARFramingOverlayView: View {
                     }
                 }
 
-                // 8b. Khóa AE/AF Banner (Chuẩn Camera iPhone)
+                // 8b. Khóa AE/AF Banner (Matte Optical Cobalt Focal Status)
                 if viewModel.isAEAFLocked {
                     VStack {
                         HStack(spacing: 6) {
@@ -188,9 +188,9 @@ public struct ARFramingOverlayView: View {
                             Text("Đã khóa sáng và nét")
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                         }
-                        .foregroundColor(.black)
+                        .foregroundColor(AlignTheme.studioAccentInk)
                         .padding(.horizontal, 14).padding(.vertical, 5)
-                        .background(Capsule().fill(Color.yellow))
+                        .background(Capsule().fill(AlignTheme.studioAccent))
                         .padding(.top, topChromeInset)
                         .transition(.move(edge: .top).combined(with: .opacity))
 
@@ -678,8 +678,8 @@ struct GuidanceRayLine: View {
 
             let flowGradient = LinearGradient(
                 colors: isAligned
-                    ? [Color.green.opacity(0.15), Color.green.opacity(0.95)]
-                    : [Color.yellow.opacity(0.15), AlignTheme.electricCyan.opacity(0.95)],
+                    ? [AlignTheme.studioPositive.opacity(0.18), AlignTheme.studioPositive.opacity(0.95)]
+                    : [Color.white.opacity(0.22), AlignTheme.studioAccent.opacity(0.95)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -694,18 +694,18 @@ struct GuidanceRayLine: View {
                     flowGradient,
                     style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [6, 5], dashPhase: dashOffset)
                 )
-                .shadow(color: (isAligned ? Color.green : Color.yellow).opacity(0.4), radius: 3)
+                .shadow(color: (isAligned ? AlignTheme.studioPositive : AlignTheme.studioAccent).opacity(0.35), radius: 3)
 
                 // Đầu mũi tên Chevron (Dash Arrowhead) hướng vào tâm target
                 ChevronArrowHead()
                     .stroke(
-                        isAligned ? Color.green : AlignTheme.electricCyan,
+                        isAligned ? AlignTheme.studioPositive : AlignTheme.studioAccent,
                         style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
                     )
                     .frame(width: 9, height: 11)
                     .rotationEffect(angle)
                     .position(endPt)
-                    .shadow(color: (isAligned ? Color.green : AlignTheme.electricCyan).opacity(0.6), radius: 4)
+                    .shadow(color: (isAligned ? AlignTheme.studioPositive : AlignTheme.studioAccent).opacity(0.45), radius: 4)
             }
             .opacity(fadeOpacity)
             .allowsHitTesting(false)
@@ -721,7 +721,7 @@ struct GeminiAnalyzingBadge: View {
         VStack {
             HStack(spacing: 8) {
                 ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .yellow))
+                    .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioAccent))
                     .scaleEffect(0.8)
                 Text("Đang phân tích…")
                     .font(.system(size: 12, weight: .medium))
@@ -791,7 +791,7 @@ struct LiveEntityBoxView: View {
     let onTap: () -> Void
 
     var body: some View {
-        let color = Color(red: 0.94, green: 0.88, blue: 0.69)
+        let color = Color.white.opacity(0.90)
 
         CornerBracketsShape(bracketLength: min(16, min(layerRect.width, layerRect.height) * 0.35))
             .stroke(color, style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round))
@@ -832,32 +832,33 @@ struct FocusSquareWithSunSlider: View {
     @State private var lastDragTranslationY: CGFloat = 0.0
 
     var body: some View {
+        let reticleColor = isLocked ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary
         HStack(spacing: 8) {
             // Focus Box
             ZStack {
                 Rectangle()
-                    .stroke(Color.yellow, lineWidth: isLocked ? 2.0 : 1.5)
+                    .stroke(reticleColor, lineWidth: isLocked ? 2.0 : 1.5)
                     .frame(width: 65, height: 65)
 
                 // 4 Corner tick marks
                 VStack {
                     HStack {
-                        Rectangle().fill(Color.yellow).frame(width: 6, height: 1.5)
+                        Rectangle().fill(reticleColor).frame(width: 6, height: 1.5)
                         Spacer()
-                        Rectangle().fill(Color.yellow).frame(width: 6, height: 1.5)
+                        Rectangle().fill(reticleColor).frame(width: 6, height: 1.5)
                     }
                     Spacer()
                     HStack {
-                        Rectangle().fill(Color.yellow).frame(width: 6, height: 1.5)
+                        Rectangle().fill(reticleColor).frame(width: 6, height: 1.5)
                         Spacer()
-                        Rectangle().fill(Color.yellow).frame(width: 6, height: 1.5)
+                        Rectangle().fill(reticleColor).frame(width: 6, height: 1.5)
                     }
                 }
                 .frame(width: 65, height: 65)
             }
             .scaleEffect(scale)
 
-            // Vertical Sun Exposure Slider (Apple Camera Standard)
+            // Vertical Sun Exposure Slider
             if showSun || isLocked {
                 VStack(spacing: 4) {
                     ZStack(alignment: .center) {
@@ -868,7 +869,7 @@ struct FocusSquareWithSunSlider: View {
                         let sunOffset = CGFloat(-exposureBias / 2.0) * 26.0
                         Image(systemName: "sun.max.fill")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.yellow)
+                            .foregroundColor(reticleColor)
                             .offset(y: sunOffset)
                     }
                     .frame(width: 32, height: 75)
@@ -1156,16 +1157,13 @@ public struct ZoomRevealOverlay: View {
                     .frame(width: max(20, rect.width), height: max(20, rect.height))
                     .position(x: rect.midX, y: rect.midY)
 
-                // 3. Khung viền chính:
-                // - Giai đoạn 1: Viền mảnh trắng mờ
-                // - Giai đoạn 2 -> 4: Viền Cầu Vồng Iridescent Rainbow phát sáng neon
+                // 3. Khung viền chính: Optical Cobalt sắc nét (không neon cầu vồng AI)
                 if isRevealing {
                     RoundedRectangle(cornerRadius: 16)
-                        .stroke(AlignTheme.iridescentRainbow, lineWidth: 2.0)
+                        .stroke(AlignTheme.studioAccent.opacity(0.85), lineWidth: 1.8)
                         .frame(width: max(20, rect.width), height: max(20, rect.height))
                         .position(x: rect.midX, y: rect.midY)
-                        .shadow(color: Color(red: 0.70, green: 0.35, blue: 0.95).opacity(0.65 * strokeOpacity), radius: 8, x: 0, y: 0)
-                        .shadow(color: Color(red: 0.15, green: 0.85, blue: 0.95).opacity(0.45 * strokeOpacity), radius: 14, x: 0, y: 0)
+                        .shadow(color: AlignTheme.studioAccent.opacity(0.45 * strokeOpacity), radius: 8, x: 0, y: 0)
                         .opacity(strokeOpacity)
                 } else {
                     RoundedRectangle(cornerRadius: 16)
@@ -1178,7 +1176,7 @@ public struct ZoomRevealOverlay: View {
                 // 4. 4 Ngoặc Vuông Góc Khung (Corner Brackets)
                 if isRevealing {
                     ZoomCornerBracketsShape(cornerLength: 18.0, cornerRadius: 16.0)
-                        .stroke(AlignTheme.iridescentRainbow, lineWidth: 2.8)
+                        .stroke(AlignTheme.studioInkPrimary, lineWidth: 2.4)
                         .frame(width: max(20, rect.width), height: max(20, rect.height))
                         .position(x: rect.midX, y: rect.midY)
                         .opacity(strokeOpacity)

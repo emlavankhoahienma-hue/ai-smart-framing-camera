@@ -121,7 +121,7 @@ public struct LiveColorHistogramHUDView: View {
         let telemetry = viewModel.histogramTelemetry
         let borderAlertColor: Color = telemetry.isHighlightClipping
             ? AlignTheme.studioRecordRed.opacity(telemetry.isSevereHighlightClipping ? 0.85 : 0.55)
-            : (telemetry.isHighNoise ? AlignTheme.studioAccent.opacity(0.65) : Color.clear)
+            : (telemetry.isHighNoise ? AlignTheme.studioWarmNotice.opacity(0.65) : Color.clear)
 
         Button(action: {
             haptic.prepare()
@@ -155,7 +155,7 @@ public struct LiveColorHistogramHUDView: View {
                             .foregroundColor(Color.black)
                             .padding(.horizontal, 2.5)
                             .padding(.vertical, 0.5)
-                            .background(Capsule().fill(AlignTheme.studioAccent.opacity(0.92)))
+                            .background(Capsule().fill(AlignTheme.studioWarmNotice.opacity(0.92)))
                     } else if telemetry.isShadowClipping {
                         Circle()
                             .fill(Self.studioBlueChannel)
@@ -232,7 +232,7 @@ public struct ProHistogramExpandedHUDView: View {
 
                 Text(String(format: "%+.1f EV", t.evOffset))
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundColor(abs(t.evOffset) > 0.9 ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary)
+                    .foregroundColor(abs(t.evOffset) > 0.9 ? AlignTheme.studioWarmNotice : AlignTheme.studioInkPrimary)
 
                 Button(action: {
                     withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
@@ -280,7 +280,7 @@ public struct ProHistogramExpandedHUDView: View {
                 metricCell(
                     label: "NS",
                     value: "\(noisePct)%",
-                    accent: t.isHighNoise ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary
+                    accent: t.isHighNoise ? AlignTheme.studioWarmNotice : AlignTheme.studioInkSecondary
                 )
             }
 
@@ -302,10 +302,10 @@ public struct ProHistogramExpandedHUDView: View {
                     }
                     if t.isHighNoise {
                         HStack(spacing: 2.5) {
-                            Circle().fill(AlignTheme.studioAccent).frame(width: 4.5, height: 4.5)
+                            Circle().fill(AlignTheme.studioWarmNotice).frame(width: 4.5, height: 4.5)
                             Text(t.sensorISO >= 1000 ? "Nhiễu · ISO \(Int(round(t.sensorISO)))" : "Nhiễu cao")
                                 .font(.system(size: 8, weight: .semibold, design: .rounded))
-                                .foregroundColor(AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioWarmNotice)
                         }
                     }
                 }
@@ -457,7 +457,7 @@ public struct HistogramAlertPillView: View {
                     HStack(spacing: 5) {
                         Circle()
                             .fill(t.isHighlightClipping ? AlignTheme.studioRecordRed
-                                  : (t.isShadowClipping ? LiveColorHistogramHUDView.studioBlueChannel : AlignTheme.studioAccent))
+                                  : (t.isShadowClipping ? LiveColorHistogramHUDView.studioBlueChannel : AlignTheme.studioWarmNotice))
                             .frame(width: 5, height: 5)
                         Text(Self.label(for: t))
                             .font(.system(size: 9.5, weight: .semibold, design: .rounded))

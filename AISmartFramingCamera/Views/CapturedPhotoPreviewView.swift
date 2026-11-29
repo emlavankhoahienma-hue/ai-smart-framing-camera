@@ -21,9 +21,11 @@ public struct CapturedPhotoPreviewView: View {
     // Darkroom Studio Navigation States (Studio Closed by Default so Photo Shines!)
     @State private var isEditDrawerOpen: Bool = false
     @State private var activeMainTab: PhotoDarkroomMainTab = .looks
+    @State private var lastNonCropTab: PhotoDarkroomMainTab = .looks
     @State private var activeLooksSubTab: PhotoLooksSubTab = .films
     @State private var selectedEffect: PhotoEffectKind? = nil
     @State private var selectedTool: PhotoToolKind? = nil
+    @State private var selectedCropSubTool: PhotoCropSubTool? = nil
     @State private var isTuningFilmIntensity: Bool = false
     @State private var selectedHSLChannel: PhotoHSLColorChannel = .red
     @State private var selectedCurveChannel: PhotoCurveChannel = .rgb
@@ -147,7 +149,7 @@ public struct CapturedPhotoPreviewView: View {
     }
 
     private var isActivelyCropping: Bool {
-        isEditDrawerOpen && activeMainTab == .tools && selectedTool == .crop && item.saveFormat != .dng
+        isEditDrawerOpen && activeMainTab == .crop && item.saveFormat != .dng
     }
 
     private var activeLookBadgeTitle: String {
@@ -187,12 +189,18 @@ public struct CapturedPhotoPreviewView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if isEditDrawerOpen && item.saveFormat != .dng {
+                        if activeMainTab != .crop {
+                            darkroomFloatingUtilityRow
+                                .transition(.opacity)
+                        }
+
                         PhotoDarkroomStudioDeckView(
                             editState: $editState,
                             activeMainTab: $activeMainTab,
                             activeLooksSubTab: $activeLooksSubTab,
                             selectedEffect: $selectedEffect,
                             selectedTool: $selectedTool,
+                            selectedCropSubTool: $selectedCropSubTool,
                             isTuningFilmIntensity: $isTuningFilmIntensity,
                             selectedHSLChannel: $selectedHSLChannel,
                             selectedCurveChannel: $selectedCurveChannel,
@@ -230,6 +238,12 @@ public struct CapturedPhotoPreviewView: View {
                             },
                             onToggleAIEnhance: {
                                 toggleAIFullColorEnhancement()
+                            },
+                            onConfirmCrop: {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    selectedCropSubTool = nil
+                                    activeMainTab = (lastNonCropTab == .crop) ? .adjust : lastNonCropTab
+                                }
                             }
                         )
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -398,6 +412,11 @@ public struct CapturedPhotoPreviewView: View {
                     cachedFullResUIImage = cachedDisplayUIImage
                 }
             }
+            .onChangeCompatible(of: activeMainTab) { newTab in
+                if newTab != .crop {
+                    lastNonCropTab = newTab
+                }
+            }
             .onChangeCompatible(of: isActivelyCropping) { cropping in
                 if cropping {
                     resetZoomAndPan()
@@ -414,11 +433,9 @@ public struct CapturedPhotoPreviewView: View {
     private var cleanTopHeaderBar: some View {
         HStack {
             Button(action: { dismiss() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.90))
+                StudioOpticalIconView(.close, size: 17, color: AlignTheme.studioInkPrimary)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.white.opacity(0.09)))
+                    .background(Circle().fill(Color.white.opacity(0.08)))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Đóng")
@@ -428,21 +445,19 @@ public struct CapturedPhotoPreviewView: View {
             VStack(spacing: 2) {
                 Text("\(formatBadgeTitle) · \(megapixelsString)")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundColor(.white)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
 
                 Text(opticalSummaryLine)
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.55))
+                    .foregroundColor(AlignTheme.studioInkSecondary)
             }
 
             Spacer()
 
             Button(action: { isShowingInfoSheet = true }) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.white.opacity(0.90))
+                StudioOpticalIconView(.info, size: 18, color: AlignTheme.studioInkPrimary)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.white.opacity(0.09)))
+                    .background(Circle().fill(Color.white.opacity(0.08)))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Thông số ảnh")
@@ -451,79 +466,69 @@ public struct CapturedPhotoPreviewView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - 1B. Darkroom Edit Mode Header Bar (Close · Live Histogram · Undo/Redo · More · Xong)
+    // MARK: - 1B. Darkroom Edit Mode Header Bar ([✕] [Xong (#3588D8)] ... [ⓘ] [↑] [•••])
     private var darkroomEditHeaderBar: some View {
         HStack(spacing: 10) {
             Button(action: { dismiss() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.90))
+                StudioOpticalIconView(.close, size: 17, color: AlignTheme.studioInkPrimary)
                     .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .background(Circle().fill(AlignTheme.studioSurface))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Đóng xem ảnh")
 
-            // Live Mini Luminance Histogram (Tap for full RGB & EXIF Inspector)
-            Button(action: { isShowingInfoSheet = true }) {
-                PhotoDarkroomMiniHistogramView(histogram: histogramSnapshot)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(AlignTheme.studioElevated)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.6)
-                            )
-                    )
+            // Single Focal Brand Accent CTA Pill (Optical Cobalt #3588D8)
+            Button(action: {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    isEditDrawerOpen = false
+                    selectedEffect = nil
+                    selectedTool = nil
+                    selectedCropSubTool = nil
+                    isTuningFilmIntensity = false
+                    isSplitCompareMode = false
+                }
+            }) {
+                Text("Xong")
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundColor(AlignTheme.studioAccentInk)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7.5)
+                    .background(Capsule().fill(AlignTheme.studioAccent))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Biểu đồ sáng và thông số ảnh")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 6)
 
-            // Undo & Redo Controls
-            HStack(spacing: 6) {
-                Button(action: { performUndo() }) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(historyStack.canUndo ? .white : .white.opacity(0.26))
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color.white.opacity(historyStack.canUndo ? 0.09 : 0.03)))
-                }
-                .buttonStyle(.plain)
-                .disabled(!historyStack.canUndo)
-                .accessibilityLabel("Hoàn tác")
-
-                Button(action: { performRedo() }) {
-                    Image(systemName: "arrow.uturn.forward")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(historyStack.canRedo ? .white : .white.opacity(0.26))
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color.white.opacity(historyStack.canRedo ? 0.09 : 0.03)))
-                }
-                .buttonStyle(.plain)
-                .disabled(!historyStack.canRedo)
-                .accessibilityLabel("Làm lại")
+            // Quiet Monochrome Info / RGB Histogram Button
+            Button(action: { isShowingInfoSheet = true }) {
+                StudioOpticalIconView(.info, size: 18, color: AlignTheme.studioInkPrimary)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(AlignTheme.studioSurface))
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Thông số & Biểu đồ RGB")
 
-            Spacer(minLength: 4)
+            // Quiet Monochrome Share Button
+            Button(action: { prepareAndPresentShareSheet() }) {
+                ZStack {
+                    Circle().fill(AlignTheme.studioSurface).frame(width: 34, height: 34)
+                    if isPreparingShare {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioInkPrimary))
+                            .scaleEffect(0.70)
+                    } else {
+                        StudioOpticalIconView(.share, size: 17, color: AlignTheme.studioInkPrimary)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isPreparingShare || isDevelopingPreview)
+            .accessibilityLabel("Chia sẻ ảnh")
 
             // More Actions Menu (...)
             Menu {
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        resetZoomAndPan()
-                        if isActivelyCropping { selectedTool = nil }
-                        isSplitCompareMode.toggle()
-                    }
-                }) {
-                    Label(isSplitCompareMode ? "Tắt so sánh chia đôi" : "So sánh gốc chia đôi", systemImage: "square.split.2x1")
-                }
-
-                Button(action: { isShowingInfoSheet = true }) {
-                    Label("Thông số & Biểu đồ RGB", systemImage: "info.circle")
+                Button(action: { saveCurrentVersionToPhotos() }) {
+                    Label(hasSavedNewEnhancement ? "Đã lưu vào Ảnh" : "Lưu bản chỉnh vào Ảnh", systemImage: "square.and.arrow.down")
                 }
 
                 Button(action: { isShowingSaveRecipeSheet = true }) {
@@ -531,7 +536,7 @@ public struct CapturedPhotoPreviewView: View {
                 }
 
                 Button(action: { toggleAIFullColorEnhancement() }) {
-                    Label(editState.isAIEnhanced ? "Tắt AI Cân Màu" : "Bật AI Cân Màu", systemImage: "wand.and.stars")
+                    Label(editState.isAIEnhanced ? "Tắt AI Cân Màu" : "Bật AI Cân Màu", systemImage: "scale.3d")
                 }
 
                 if hasModifiedSinceOpen {
@@ -541,34 +546,79 @@ public struct CapturedPhotoPreviewView: View {
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.white.opacity(0.88))
+                StudioOpticalIconView(.more, size: 18, color: AlignTheme.studioInkPrimary)
                     .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .background(Circle().fill(AlignTheme.studioSurface))
             }
-
-            // Done / Finish Editing Pill (Warm Titanium Accent)
-            Button(action: {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                    isEditDrawerOpen = false
-                    selectedEffect = nil
-                    selectedTool = nil
-                    isTuningFilmIntensity = false
-                    isSplitCompareMode = false
-                }
-            }) {
-                Text("Xong")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundColor(.black)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7.5)
-                    .background(Capsule().fill(AlignTheme.studioAccent))
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - 1C. Slim Floating Utility Row Between Photo & Single Control Deck ([↶|↷] ... [◫])
+    private var darkroomFloatingUtilityRow: some View {
+        HStack {
+            HStack(spacing: 2) {
+                Button(action: { performUndo() }) {
+                    StudioOpticalIconView(
+                        .undo,
+                        size: 16,
+                        color: historyStack.canUndo ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
+                    )
+                    .frame(width: 36, height: 30)
+                }
+                .buttonStyle(.plain)
+                .disabled(!historyStack.canUndo)
+                .accessibilityLabel("Hoàn tác")
+
+                Rectangle()
+                    .fill(AlignTheme.studioHairlineSubtle)
+                    .frame(width: 0.7, height: 14)
+
+                Button(action: { performRedo() }) {
+                    StudioOpticalIconView(
+                        .redo,
+                        size: 16,
+                        color: historyStack.canRedo ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
+                    )
+                    .frame(width: 36, height: 30)
+                }
+                .buttonStyle(.plain)
+                .disabled(!historyStack.canRedo)
+                .accessibilityLabel("Làm lại")
+            }
+            .padding(.horizontal, 4)
+            .background(
+                Capsule()
+                    .fill(AlignTheme.studioSurface)
+                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6))
+            )
+
+            Spacer()
+
+            Button(action: {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    resetZoomAndPan()
+                    isSplitCompareMode.toggle()
+                }
+            }) {
+                StudioOpticalIconView(
+                    .splitCompare,
+                    size: 16,
+                    color: isSplitCompareMode ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary
+                )
+                .frame(width: 38, height: 30)
+                .background(
+                    Capsule()
+                        .fill(isSplitCompareMode ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
+                        .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6))
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isSplitCompareMode ? "Tắt so sánh ảnh gốc" : "So sánh chia đôi ảnh gốc")
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 4)
     }
 
     // MARK: - 2. Unobstructed Hero Photo Viewport
@@ -694,9 +744,7 @@ public struct CapturedPhotoPreviewView: View {
                                             .progressViewStyle(CircularProgressViewStyle(tint: .white))
                                             .scaleEffect(0.75)
                                     } else {
-                                        Image(systemName: "text.viewfinder")
-                                            .font(.system(size: 17, weight: .semibold))
-                                            .foregroundColor(.white.opacity(0.94))
+                                        StudioOpticalIconView(.liveText, size: 19, color: AlignTheme.studioInkPrimary)
                                     }
                                 }
                             }
@@ -1141,12 +1189,19 @@ public struct CapturedPhotoPreviewView: View {
                     }
                 }) {
                     VStack(spacing: 3) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 17, weight: .medium))
+                        ZStack(alignment: .topTrailing) {
+                            StudioOpticalIconView(.tabAdjust, size: 19, color: AlignTheme.studioInkPrimary)
+                            if hasModifiedSinceOpen {
+                                Circle()
+                                    .fill(AlignTheme.studioAccent)
+                                    .frame(width: 5.5, height: 5.5)
+                                    .offset(x: 4, y: -2)
+                            }
+                        }
                         Text("Chỉnh ảnh")
                             .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     }
-                    .foregroundColor(hasModifiedSinceOpen ? AlignTheme.studioAccent : .white.opacity(0.88))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
                     .frame(width: 70, height: 44)
                 }
                 .buttonStyle(.plain)
@@ -1160,8 +1215,12 @@ public struct CapturedPhotoPreviewView: View {
                             .progressViewStyle(CircularProgressViewStyle(tint: .black))
                             .scaleEffect(0.8)
                     } else {
-                        Image(systemName: hasSavedNewEnhancement ? "checkmark" : "square.and.arrow.down")
-                            .font(.system(size: 13.5, weight: .bold))
+                        StudioOpticalIconView(
+                            hasSavedNewEnhancement ? .confirmCheck : .save,
+                            size: 15.5,
+                            color: hasSavedNewEnhancement ? .white : AlignTheme.studioActivePillInk,
+                            strokeScale: 1.1
+                        )
                     }
                     Text(hasSavedNewEnhancement ? "Đã lưu" : (item.saveFormat == .dng ? "Lưu RAW" : "Lưu ảnh"))
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -1215,12 +1274,11 @@ public struct CapturedPhotoPreviewView: View {
 
     private var shareIconLabel: some View {
         VStack(spacing: 3) {
-            Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 17, weight: .medium))
+            StudioOpticalIconView(.share, size: 19, color: AlignTheme.studioInkPrimary)
             Text("Chia sẻ")
                 .font(.system(size: 10.5, weight: .medium, design: .rounded))
         }
-        .foregroundColor(.white.opacity(0.88))
+        .foregroundColor(AlignTheme.studioInkPrimary)
         .frame(width: 70, height: 44)
     }
 
@@ -1247,7 +1305,7 @@ public struct CapturedPhotoPreviewView: View {
                             Text("Vùng tối sâu: \(String(format: "%.1f%%", histogramSnapshot.shadowClipPercent))")
                             Spacer()
                             Text("Cháy sáng: \(String(format: "%.1f%%", histogramSnapshot.highlightClipPercent))")
-                                .foregroundColor(histogramSnapshot.highlightClipPercent > 3.5 ? AlignTheme.amberGold : .white.opacity(0.55))
+                                .foregroundColor(histogramSnapshot.highlightClipPercent > 3.5 ? AlignTheme.studioWarmNotice : .white.opacity(0.55))
                         }
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                         .foregroundColor(.white.opacity(0.55))
@@ -1615,7 +1673,7 @@ public struct CapturedPhotoPreviewView: View {
                 .fill(Color.white.opacity(0.16))
                 .overlay(
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                        .stroke(AlignTheme.studioAccent, lineWidth: 1.5)
+                        .stroke(Color.white.opacity(0.92), lineWidth: 1.5)
                 )
                 .frame(width: indW, height: indH)
                 .offset(x: indOffsetX, y: indOffsetY)
@@ -3406,7 +3464,7 @@ private struct LiftedSubjectActionPopoverBar: View {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
                 Text(title)
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     .foregroundColor(AlignTheme.studioInkPrimary)

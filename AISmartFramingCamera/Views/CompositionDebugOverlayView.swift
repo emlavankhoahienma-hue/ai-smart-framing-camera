@@ -44,11 +44,11 @@ public struct CompositionDebugOverlayView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(Color.orange)
+                        .fill(AlignTheme.studioAccent)
                         .frame(width: 6, height: 6)
                     Text("COMPOSITION DEBUG HUD")
                         .font(.system(size: 10, weight: .black, design: .monospaced))
-                        .foregroundColor(.orange)
+                        .foregroundColor(AlignTheme.studioAccent)
                 }
 
                 let zoomStr = String(format: "%.2fx", viewModel.currentZoom)
@@ -60,7 +60,7 @@ public struct CompositionDebugOverlayView: View {
                 let targetStr = targetState.targetPoint.map { String(format: "(%.3f, %.3f)", $0.x, $0.y) } ?? "nil"
                 Text("Target: \(targetStr)")
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundColor(.yellow)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
 
                 Text("Entities: \(viewModel.liveDetectedEntities.count) | Faces: \(viewModel.detectedFaceRects.count)")
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -68,7 +68,7 @@ public struct CompositionDebugOverlayView: View {
 
                 Text("Track Quality: \(qualityText)")
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundColor(targetState.trackingQuality == .locked ? .green : .orange)
+                    .foregroundColor(targetState.trackingQuality == .locked ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
             }
             .padding(6)
             .background(

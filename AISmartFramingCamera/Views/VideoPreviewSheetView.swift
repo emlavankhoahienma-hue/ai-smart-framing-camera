@@ -377,7 +377,7 @@ public struct VideoPreviewSheetView: View {
 
                                     Text("\(Int(round(exportProgress * 100)))% · Giữ nguyên độ phân giải & âm thanh gốc")
                                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                        .foregroundColor(AlignTheme.studioAccent)
+                                        .foregroundColor(AlignTheme.studioInkSecondary)
                                 }
                             }
                         }
@@ -450,7 +450,7 @@ public struct VideoPreviewSheetView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioPositive)
                             Text(note)
                                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                                 .foregroundColor(AlignTheme.studioInkPrimary)
@@ -485,7 +485,7 @@ public struct VideoPreviewSheetView: View {
                     HStack(spacing: 7) {
                         Image(systemName: "viewfinder")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                         Text("Cắt khung Windowed Zoom (\(Int(focal))mm)")
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             .foregroundColor(AlignTheme.studioInkPrimary)
@@ -521,11 +521,11 @@ public struct VideoPreviewSheetView: View {
                     if activeFrameStyle == .masterFrame {
                         Text(viewModel.masterWatermarkTheme == .white ? "Trắng Leica" : "Đen Studio")
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     } else if activeFrameStyle != .off {
                         Text(activeFrameStyle.rawValue)
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -541,16 +541,16 @@ public struct VideoPreviewSheetView: View {
                                     Image(systemName: style.icon)
                                         .font(.system(size: 11, weight: .medium))
                                     Text(style.rawValue)
-                                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+                                        .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
                                 }
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7.5)
-                                .background(isSelected ? AlignTheme.studioAccentSoft : AlignTheme.studioSurface)
-                                .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                                .background(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
+                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                                 .clipShape(Capsule())
                                 .overlay(
                                     Capsule()
-                                        .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
+                                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -578,7 +578,7 @@ public struct VideoPreviewSheetView: View {
                         Text(hasAppliedColorGrade ? "Đã áp màu" : "Áp màu")
                             .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     }
-                    .foregroundColor(hasAppliedColorGrade ? AlignTheme.studioAccent : .white.opacity(0.88))
+                    .foregroundColor(hasAppliedColorGrade ? AlignTheme.studioInkPrimary : .white.opacity(0.88))
                     .frame(width: 72, height: 44)
                 }
                 .buttonStyle(.plain)

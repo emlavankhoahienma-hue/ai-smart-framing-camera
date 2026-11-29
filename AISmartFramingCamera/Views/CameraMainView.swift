@@ -222,7 +222,7 @@ public struct CameraMainView: View {
                                         HStack(spacing: 5) {
                                             Image(systemName: "level.fill")
                                                 .font(.system(size: 10, weight: .semibold))
-                                                .foregroundColor(AlignTheme.studioAccent)
+                                                .foregroundColor(AlignTheme.studioInkPrimary)
                                             Text("360°")
                                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                                 .foregroundColor(AlignTheme.studioInkPrimary)
@@ -244,7 +244,7 @@ public struct CameraMainView: View {
                                     HStack(spacing: 6) {
                                         Image(systemName: "camera.aperture")
                                             .font(.system(size: 11, weight: .medium))
-                                            .foregroundColor(AlignTheme.studioAccent)
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
                                         Text(hudText)
                                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                             .foregroundColor(AlignTheme.studioInkPrimary)
@@ -569,7 +569,7 @@ public struct CameraMainView: View {
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(.orange)
+                                    .foregroundColor(AlignTheme.studioWarmNotice)
                                     .padding(.top, 1)
 
                                 VStack(alignment: .leading, spacing: 3) {
@@ -603,7 +603,7 @@ public struct CameraMainView: View {
                                 } label: {
                                     Label("Xem & Chia sẻ Log", systemImage: "doc.text.magnifyingglass")
                                         .font(.system(size: 11.5, weight: .bold))
-                                        .foregroundColor(.black)
+                                        .foregroundColor(AlignTheme.studioAccentInk)
                                         .padding(.horizontal, 11)
                                         .padding(.vertical, 6)
                                         .background(AlignTheme.studioAccent)
@@ -629,7 +629,7 @@ public struct CameraMainView: View {
                         .background(Color.black.opacity(0.92))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Color.orange.opacity(0.75), lineWidth: 1.2)
+                                .stroke(AlignTheme.studioWarmNotice.opacity(0.70), lineWidth: 1.0)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .padding(.horizontal, 14)
@@ -848,7 +848,7 @@ struct TopCameraBar: View {
                 if viewModel.isVisualProPhotoSelected {
                     Text("PRO")
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
 
                     Rectangle()
                         .fill(Color.white.opacity(0.18))
@@ -871,7 +871,7 @@ struct TopCameraBar: View {
 
                     Text("US")
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
                 }
             }
             .padding(.horizontal, 10)
@@ -1088,18 +1088,14 @@ struct ViewfinderZoomSelectorPill: View {
                     ZStack {
                         if isSelected {
                             Circle()
-                                .fill(Color.white.opacity(0.16))
-                                .overlay(
-                                    Circle()
-                                        .stroke(AlignTheme.studioAccent.opacity(0.45), lineWidth: 0.7)
-                                )
+                                .fill(AlignTheme.studioActivePillFill)
                                 .frame(width: 32, height: 32)
                                 .matchedGeometryEffect(id: "active_viewfinder_zoom_ring", in: zoomPillNamespace)
                         }
 
                         Text(label(for: zoom, isSelected: isSelected))
                             .font(.system(size: isSelected ? 11.5 : 11, weight: isSelected ? .bold : .medium, design: .rounded))
-                            .foregroundColor(isSelected ? AlignTheme.studioAccent : Color.white.opacity(0.76))
+                            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : Color.white.opacity(0.76))
                             .minimumScaleFactor(0.75)
                             .lineLimit(1)
                     }
@@ -1220,7 +1216,7 @@ struct CompositionRuleSheet: View {
                         Text("Bắt đầu căn bố cục")
                     }
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.black)
+                    .foregroundColor(AlignTheme.studioAccentInk)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
                     .background(
@@ -1246,7 +1242,7 @@ struct CompositionRuleRow: View {
             HStack(spacing: 12) {
                 Image(systemName: rule.iconName)
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.75))
+                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.68))
                     .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -1270,10 +1266,10 @@ struct CompositionRuleRow: View {
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isSelected ? AlignTheme.studioAccentSoft : AlignTheme.studioSurface)
+                    .fill(isSelected ? AlignTheme.studioElevated : AlignTheme.studioSurface)
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(isSelected ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.7)
+                            .stroke(isSelected ? Color.white.opacity(0.28) : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.7)
                     )
             )
         }
@@ -1454,20 +1450,21 @@ struct CameraPermissionOnboardingView: View {
                                     )
 
                                 HStack(spacing: 8) {
+                                    let ctaInk = snapshot.isAllSatisfied ? AlignTheme.studioActivePillInk : AlignTheme.studioAccentInk
                                     if viewModel.isSteppingPermissionsSequentially {
                                         ProgressView()
                                             .scaleEffect(0.82)
-                                            .tint(.black)
+                                            .tint(ctaInk)
                                     }
                                     Text(viewModel.isSteppingPermissionsSequentially ? "Đang xác nhận quyền…" : snapshot.primaryCTATitle)
                                         .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                                        .foregroundColor(Color(red: 0.05, green: 0.05, blue: 0.06))
+                                        .foregroundColor(ctaInk)
                                         .contentTransition(.opacity)
 
                                     if !viewModel.isSteppingPermissionsSequentially {
                                         Image(systemName: snapshot.camera.needsSettingsRedirect ? "arrow.up.right" : "arrow.right")
                                             .font(.system(size: 13, weight: .bold))
-                                            .foregroundColor(Color(red: 0.05, green: 0.05, blue: 0.06))
+                                            .foregroundColor(ctaInk)
                                     }
                                 }
                             }
@@ -1628,7 +1625,7 @@ struct CameraPermissionOnboardingView: View {
             .foregroundColor(
                 satisfied
                     ? AlignTheme.studioAccent
-                    : (denied ? Color.orange.opacity(0.75) : AlignTheme.studioInkTertiary)
+                    : (denied ? AlignTheme.studioWarmNotice.opacity(0.85) : AlignTheme.studioInkTertiary)
             )
             .animation(.easeInOut(duration: 0.25), value: satisfied)
     }
@@ -1806,7 +1803,7 @@ private struct PermissionChecklistRowView: View {
                                     state.isSatisfied
                                         ? AlignTheme.studioAccentBorder
                                         : (state.needsSettingsRedirect
-                                            ? Color.orange.opacity(0.45)
+                                            ? AlignTheme.studioWarmNotice.opacity(0.50)
                                             : (isNextActive ? AlignTheme.studioHairline : AlignTheme.studioHairlineSubtle)),
                                     lineWidth: 0.75
                                 )
@@ -1817,7 +1814,7 @@ private struct PermissionChecklistRowView: View {
                         .foregroundColor(
                             state.isSatisfied
                                 ? AlignTheme.studioAccent
-                                : (state.needsSettingsRedirect ? Color.orange : AlignTheme.studioInkPrimary.opacity(0.86))
+                                : (state.needsSettingsRedirect ? AlignTheme.studioWarmNotice : AlignTheme.studioInkPrimary.opacity(0.86))
                         )
                         .scaleEffect(state.isSatisfied ? 1.06 : 1.0)
                         .animation(.spring(response: 0.36, dampingFraction: 0.65), value: state)
@@ -1905,18 +1902,18 @@ private struct PermissionChecklistRowView: View {
         switch state {
         case .granted: return AlignTheme.studioAccent
         case .limited: return AlignTheme.studioAccent
-        case .denied: return Color.orange
+        case .denied: return AlignTheme.studioWarmNotice
         case .requesting: return AlignTheme.studioInkPrimary
-        case .notDetermined: return kind.isRequired ? AlignTheme.studioAccent : AlignTheme.studioInkTertiary
+        case .notDetermined: return kind.isRequired ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
         }
     }
 
     private var badgeBackgroundColor: Color {
         switch state {
         case .granted, .limited: return AlignTheme.studioAccent.opacity(0.16)
-        case .denied: return Color.orange.opacity(0.16)
+        case .denied: return AlignTheme.studioWarmNotice.opacity(0.16)
         case .requesting: return Color.white.opacity(0.12)
-        case .notDetermined: return kind.isRequired ? AlignTheme.studioAccent.opacity(0.11) : Color.white.opacity(0.06)
+        case .notDetermined: return kind.isRequired ? Color.white.opacity(0.10) : Color.white.opacity(0.06)
         }
     }
 
@@ -1969,19 +1966,19 @@ private struct PermissionChecklistRowView: View {
                         .frame(width: 25, height: 25)
                     Image(systemName: "checkmark")
                         .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(Color(red: 0.05, green: 0.05, blue: 0.06))
+                        .foregroundColor(AlignTheme.studioAccentInk)
                 }
                 .transition(.scale(scale: 0.35).combined(with: .opacity))
 
             case .denied:
                 ZStack {
                     Circle()
-                        .fill(Color.orange.opacity(0.16))
+                        .fill(AlignTheme.studioWarmNotice.opacity(0.16))
                         .frame(width: 25, height: 25)
-                        .overlay(Circle().stroke(Color.orange.opacity(0.65), lineWidth: 1.1))
+                        .overlay(Circle().stroke(AlignTheme.studioWarmNotice.opacity(0.65), lineWidth: 1.1))
                     Image(systemName: "exclamationmark")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.orange)
+                        .foregroundColor(AlignTheme.studioWarmNotice)
                 }
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
@@ -2286,8 +2283,6 @@ struct DrawerFunctionButton: View {
     var onBlocked: ((String) -> Void)? = nil
     let action: () -> Void
 
-    private let accentGold = AlignTheme.studioAccent
-
     var body: some View {
         let isEnabled = availability.isAvailable
         let effectiveActive = isEnabled && isActive
@@ -2303,47 +2298,56 @@ struct DrawerFunctionButton: View {
                 onBlocked?(reason)
             }
         }) {
-            VStack(spacing: 5) {
-                if let custom = customIcon {
-                    custom
-                        .frame(height: 24)
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 18, weight: effectiveActive ? .semibold : .medium))
-                        .foregroundColor(effectiveActive ? accentGold : Color.white.opacity(0.84))
-                        .frame(height: 22)
-                }
+            ZStack(alignment: .topTrailing) {
+                VStack(spacing: 5) {
+                    if let custom = customIcon {
+                        custom
+                            .frame(height: 24)
+                    } else {
+                        Image(systemName: icon)
+                            .font(.system(size: 18, weight: effectiveActive ? .semibold : .medium))
+                            .foregroundColor(effectiveActive ? AlignTheme.studioInkPrimary : Color.white.opacity(0.76))
+                            .frame(height: 22)
+                    }
 
-                VStack(spacing: 1.5) {
-                    Text(title)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundColor(effectiveActive ? .white : .white.opacity(0.78))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-
-                    if let sub = displayedSubtitle {
-                        Text(sub)
-                            .font(.system(size: 9.2, weight: isEnabled ? .bold : .medium, design: .rounded))
-                            .foregroundColor(
-                                !isEnabled
-                                    ? .white.opacity(0.50)
-                                    : (effectiveActive ? accentGold : .white.opacity(0.42))
-                            )
+                    VStack(spacing: 1.5) {
+                        Text(title)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundColor(effectiveActive ? .white : .white.opacity(0.78))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.74)
-                            .contentTransition(.numericText())
+                            .minimumScaleFactor(0.82)
+
+                        if let sub = displayedSubtitle {
+                            Text(sub)
+                                .font(.system(size: 9.2, weight: isEnabled ? .semibold : .medium, design: .rounded))
+                                .foregroundColor(
+                                    !isEnabled
+                                        ? .white.opacity(0.46)
+                                        : (effectiveActive ? AlignTheme.studioInkPrimary.opacity(0.88) : .white.opacity(0.44))
+                                )
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.74)
+                                .contentTransition(.numericText())
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity)
+                .frame(height: 68)
+                .padding(.horizontal, 4)
+
+                if effectiveActive {
+                    Circle()
+                        .fill(AlignTheme.studioAccent)
+                        .frame(width: 5.5, height: 5.5)
+                        .padding(8)
+                }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 68)
-            .padding(.horizontal, 4)
             .background(
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(effectiveActive ? accentGold.opacity(0.14) : Color.white.opacity(0.055))
+                    .fill(effectiveActive ? Color.white.opacity(0.13) : Color.white.opacity(0.05))
                     .overlay(
                         RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .stroke(effectiveActive ? accentGold.opacity(0.42) : Color.white.opacity(0.075), lineWidth: effectiveActive ? 1.0 : 0.6)
+                            .stroke(effectiveActive ? Color.white.opacity(0.26) : Color.white.opacity(0.075), lineWidth: effectiveActive ? 0.9 : 0.6)
                     )
             )
             .opacity(isEnabled ? 1.0 : 0.40)
@@ -2362,8 +2366,6 @@ private struct DrawerHeroCard: View {
     var availability: FeatureAvailability = .available
     var onBlocked: ((String) -> Void)? = nil
     let action: () -> Void
-
-    private let accentGold = AlignTheme.studioAccent
 
     var body: some View {
         let isEnabled = availability.isAvailable
@@ -2384,18 +2386,18 @@ private struct DrawerHeroCard: View {
                 HStack(spacing: 0) {
                     Image(systemName: icon)
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(effectiveActive ? Color.black : (isEnabled ? accentGold : AlignTheme.studioInkSecondary))
+                        .foregroundColor(effectiveActive ? AlignTheme.studioActivePillInk : (isEnabled ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary))
                         .frame(width: 26, height: 26)
                         .background(
                             Circle()
-                                .fill(effectiveActive ? accentGold : Color.white.opacity(0.09))
+                                .fill(effectiveActive ? AlignTheme.studioActivePillFill : Color.white.opacity(0.09))
                         )
 
                     Spacer()
 
                     if isEnabled {
                         Circle()
-                            .fill(effectiveActive ? accentGold : Color.white.opacity(0.16))
+                            .fill(effectiveActive ? AlignTheme.studioAccent : Color.white.opacity(0.16))
                             .frame(width: 6, height: 6)
                     } else {
                         Image(systemName: "lock.fill")
@@ -2412,8 +2414,8 @@ private struct DrawerHeroCard: View {
                         .minimumScaleFactor(0.82)
 
                     Text(shownValue)
-                        .font(.system(size: 10, weight: isEnabled ? .bold : .medium, design: .rounded))
-                        .foregroundColor(effectiveActive ? accentGold : .white.opacity(0.48))
+                        .font(.system(size: 10, weight: isEnabled ? .semibold : .medium, design: .rounded))
+                        .foregroundColor(effectiveActive ? AlignTheme.studioInkPrimary.opacity(0.86) : .white.opacity(0.48))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
@@ -2423,22 +2425,10 @@ private struct DrawerHeroCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(
-                        effectiveActive
-                            ? LinearGradient(
-                                colors: [accentGold.opacity(0.20), accentGold.opacity(0.09)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                            : LinearGradient(
-                                colors: [Color.white.opacity(0.08), Color.white.opacity(0.045)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                    )
+                    .fill(effectiveActive ? Color.white.opacity(0.12) : Color.white.opacity(0.055))
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(effectiveActive ? accentGold.opacity(0.48) : Color.white.opacity(0.09), lineWidth: effectiveActive ? 1.0 : 0.7)
+                            .stroke(effectiveActive ? Color.white.opacity(0.28) : Color.white.opacity(0.09), lineWidth: effectiveActive ? 0.9 : 0.7)
                     )
             )
             .opacity(isEnabled ? 1.0 : 0.42)
@@ -2488,15 +2478,15 @@ struct CameraFunctionDrawerView: View {
 
                             Text(viewModel.captureMode.isVideo ? "VIDEO" : "ẢNH")
                                 .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                .foregroundColor(accentGold)
+                                .foregroundColor(AlignTheme.studioInkPrimary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(
                                     Capsule()
-                                        .fill(accentGold.opacity(0.14))
+                                        .fill(AlignTheme.studioElevated)
                                         .overlay(
                                             Capsule()
-                                                .stroke(accentGold.opacity(0.32), lineWidth: 0.6)
+                                                .stroke(AlignTheme.studioHairline, lineWidth: 0.6)
                                         )
                                 )
                         }
@@ -2820,7 +2810,7 @@ struct QRCodeFloatingBannerPill: View {
                 HStack(spacing: 7) {
                     Image(systemName: qrCode.iconName)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(AlignTheme.studioAccent)
+                        .foregroundColor(AlignTheme.studioInkPrimary)
 
                     Text(qrCode.pillTitle)
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded))
@@ -3033,17 +3023,17 @@ struct QRCodeMultiListSheetView: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(isActive ? AlignTheme.studioAccent.opacity(0.18) : AlignTheme.studioElevated)
+                    .fill(AlignTheme.studioElevated)
                     .frame(width: 36, height: 36)
                     .overlay(
                         Circle().stroke(
-                            isActive ? AlignTheme.studioAccentBorder : AlignTheme.studioHairline,
+                            isActive ? Color.white.opacity(0.32) : AlignTheme.studioHairline,
                             lineWidth: 0.65
                         )
                     )
                 Image(systemName: code.iconName)
                     .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
             }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -3136,7 +3126,7 @@ private struct QRCodeDetailContentView: View {
                             .overlay(Circle().stroke(AlignTheme.studioHairline, lineWidth: 0.7))
                         Image(systemName: qrCode.iconName)
                             .font(.system(size: 17, weight: .medium))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     }
 
                     VStack(alignment: .leading, spacing: 2) {

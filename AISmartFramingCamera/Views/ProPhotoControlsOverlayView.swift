@@ -27,7 +27,7 @@ public struct ProPhotoTelemetryHUDView: View {
         let absOffset = abs(pro.measuredExposureTargetOffset)
         if absOffset <= 0.35 { return AlignTheme.studioPositive }
         if absOffset >= 1.45 { return AlignTheme.studioRecordRed }
-        return AlignTheme.studioAccent
+        return AlignTheme.studioInkPrimary
     }
 
     private var liveShutterDisplay: String {
@@ -55,12 +55,12 @@ public struct ProPhotoTelemetryHUDView: View {
                 // Huy hiệu chương trình phơi sáng (AUTO / S / ISO / M / AE-L)
                 Text(pro.exposureProgram.rawValue)
                     .font(.system(size: 9.0, weight: .bold, design: .monospaced))
-                    .foregroundColor(pro.exposureProgram == .auto ? AlignTheme.studioInkPrimary : .black)
+                    .foregroundColor(pro.exposureProgram == .auto ? AlignTheme.studioInkPrimary : AlignTheme.studioActivePillInk)
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 2.0)
                     .background(
                         Capsule()
-                            .fill(pro.exposureProgram == .auto ? Color.white.opacity(0.14) : AlignTheme.studioAccent)
+                            .fill(pro.exposureProgram == .auto ? Color.white.opacity(0.14) : AlignTheme.studioActivePillFill)
                     )
 
                 // Tiêu cự quy đổi & Khẩu độ thực
@@ -77,18 +77,18 @@ public struct ProPhotoTelemetryHUDView: View {
                 // Tốc độ màn trập & ISO thực
                 Text(liveShutterDisplay)
                     .font(.system(size: 10.0, weight: pro.isAutoShutter ? .medium : .bold, design: .monospaced))
-                    .foregroundColor(pro.isAutoShutter ? AlignTheme.studioInkPrimary : AlignTheme.studioAccent)
+                    .foregroundColor(pro.isAutoShutter ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
 
                 Text("ISO \(liveISODisplay)")
                     .font(.system(size: 10.0, weight: pro.isAutoISO ? .medium : .bold, design: .monospaced))
-                    .foregroundColor(pro.isAutoISO ? AlignTheme.studioInkPrimary : AlignTheme.studioAccent)
+                    .foregroundColor(pro.isAutoISO ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
 
                 telemetryDivider
 
                 // Nhiệt độ màu Kelvin thực
                 Text(liveKelvinDisplay)
                     .font(.system(size: 10.0, weight: pro.isAutoWB ? .medium : .bold, design: .monospaced))
-                    .foregroundColor(pro.isAutoWB ? AlignTheme.studioInkSecondary : AlignTheme.studioAccent)
+                    .foregroundColor(pro.isAutoWB ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.76)
@@ -106,15 +106,15 @@ public struct ProPhotoTelemetryHUDView: View {
                 }) {
                     Text(formatBadgeText)
                         .font(.system(size: 9.0, weight: .bold, design: .monospaced))
-                        .foregroundColor(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.90))
+                        .foregroundColor(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary.opacity(0.90))
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 3.0)
                         .background(
                             Capsule()
-                                .fill(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioAccentSoft : Color.black.opacity(0.42))
+                                .fill(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioActivePillFill : Color.black.opacity(0.42))
                                 .overlay(
                                     Capsule()
-                                        .stroke(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioAccentBorder : Color.white.opacity(0.14), lineWidth: 0.6)
+                                        .stroke(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioActivePillFill : Color.white.opacity(0.14), lineWidth: 0.6)
                                 )
                         )
                 }
@@ -129,7 +129,7 @@ public struct ProPhotoTelemetryHUDView: View {
                     }) {
                         Text("AE-L")
                             .font(.system(size: 8.8, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isExposureLocked ? .black : AlignTheme.studioInkSecondary)
+                            .foregroundColor(pro.isExposureLocked ? AlignTheme.studioAccentInk : AlignTheme.studioInkSecondary)
                             .padding(.horizontal, 6.0)
                             .padding(.vertical, 3.0)
                             .background(
@@ -153,7 +153,7 @@ public struct ProPhotoTelemetryHUDView: View {
                     }) {
                         Text("AF-L")
                             .font(.system(size: 8.8, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isFocusLocked ? .black : AlignTheme.studioInkSecondary)
+                            .foregroundColor(pro.isFocusLocked ? AlignTheme.studioAccentInk : AlignTheme.studioInkSecondary)
                             .padding(.horizontal, 6.0)
                             .padding(.vertical, 3.0)
                             .background(
@@ -195,7 +195,7 @@ public struct ProPhotoTelemetryHUDView: View {
                 if viewModel.histogramTelemetry.isHighlightClipping {
                     proAlertPill("CHÁY", color: AlignTheme.studioRecordRed)
                 } else if viewModel.histogramTelemetry.isHighNoise {
-                    proAlertPill("NHIỄU", color: AlignTheme.studioAccent)
+                    proAlertPill("NHIỄU", color: AlignTheme.studioWarmNotice)
                 } else if pro.isHardwareLowLightBoostActive {
                     proAlertPill("ĐÊM", color: AlignTheme.studioAccent)
                 }
@@ -278,7 +278,7 @@ private struct ProLightMeterMiniBar: View {
             let px = 2.0 + norm * (size.width - 4.0)
             let dotColor: Color = abs(clamped) <= 0.35
                 ? AlignTheme.studioPositive
-                : (abs(clamped) >= 1.45 ? AlignTheme.studioRecordRed : AlignTheme.studioAccent)
+                : (abs(clamped) >= 1.45 ? AlignTheme.studioRecordRed : AlignTheme.studioInkPrimary)
             let pointer = CGRect(x: px - 2.0, y: cy - 3.5, width: 4.0, height: 7.0)
             context.fill(Path(roundedRect: pointer, cornerRadius: 1.5), with: .color(dotColor))
         }
@@ -340,18 +340,18 @@ private struct ProPhotoParameterBar: View {
                         HStack(spacing: 2) {
                             Text(tab.rawValue)
                                 .font(.system(size: 8.2, weight: .bold, design: .monospaced))
-                                .foregroundColor(isSelected ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
 
                             if isManual {
                                 Circle()
                                     .fill(AlignTheme.studioAccent)
-                                    .frame(width: 3.5, height: 3.5)
+                                    .frame(width: 4.0, height: 4.0)
                             }
                         }
 
                         Text(valueText(for: tab))
                             .font(.system(size: 9.8, weight: isManual || isSelected ? .bold : .medium, design: .monospaced))
-                            .foregroundColor(isManual || isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.78))
+                            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : (isManual ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.76)))
                             .lineLimit(1)
                             .minimumScaleFactor(0.68)
                     }
@@ -359,11 +359,7 @@ private struct ProPhotoParameterBar: View {
                     .frame(height: 40)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isSelected ? AlignTheme.studioAccentSoft : Color.clear)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(isSelected ? AlignTheme.studioAccentBorder : Color.clear, lineWidth: 0.75)
-                            )
+                            .fill(isSelected ? AlignTheme.studioActivePillFill : Color.clear)
                     )
                     .contentShape(Rectangle())
                 }
@@ -572,7 +568,7 @@ private struct ProPhotoAdjustmentDrawer: View {
             HStack(spacing: 8) {
                 Image(systemName: viewModel.selectedProPhotoTab.iconName)
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkSecondary)
 
                 Text(viewModel.selectedProPhotoTab.vietnameseTitle)
                     .font(.system(size: 11.5, weight: .semibold, design: .rounded))
@@ -580,7 +576,7 @@ private struct ProPhotoAdjustmentDrawer: View {
 
                 Text(activeHeaderValue)
                     .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
 
                 Spacer()
 
@@ -591,12 +587,12 @@ private struct ProPhotoAdjustmentDrawer: View {
                     }) {
                         Text(autoToggle.label)
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(autoToggle.isAuto ? .black : AlignTheme.studioInkPrimary)
+                            .foregroundColor(autoToggle.isAuto ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3.5)
                             .background(
                                 Capsule()
-                                    .fill(autoToggle.isAuto ? AlignTheme.studioAccent : Color.white.opacity(0.11))
+                                    .fill(autoToggle.isAuto ? AlignTheme.studioActivePillFill : Color.white.opacity(0.11))
                             )
                     }
                     .buttonStyle(.plain)
@@ -891,7 +887,7 @@ private struct ProPhotoAdjustmentDrawer: View {
                     let isLockActive = !pro.isHardwareCustomWBSupported && pro.isWhiteBalanceLocked
                     Text(pro.isHardwareCustomWBSupported ? "Xám" : (isLockActive ? "AWB-L" : "Khóa AWB"))
                         .font(.system(size: 9.0, weight: .bold, design: .rounded))
-                        .foregroundColor(isLockActive ? .black : AlignTheme.studioInkPrimary)
+                        .foregroundColor(isLockActive ? AlignTheme.studioAccentInk : AlignTheme.studioInkPrimary)
                         .padding(.horizontal, 7.5)
                         .padding(.vertical, 3.8)
                         .background(
@@ -964,12 +960,12 @@ private struct ProPhotoAdjustmentDrawer: View {
                             }) {
                                 Text(mode.rawValue)
                                     .font(.system(size: 9.5, weight: active ? .bold : .medium, design: .rounded))
-                                    .foregroundColor(active ? .black : AlignTheme.studioInkSecondary)
+                                    .foregroundColor(active ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
                                     .background(
                                         Capsule()
-                                            .fill(active ? AlignTheme.studioAccent : Color.clear)
+                                            .fill(active ? AlignTheme.studioActivePillFill : Color.clear)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -1001,7 +997,7 @@ private struct ProPhotoAdjustmentDrawer: View {
                     } else if filmSubMode == .preset && viewModel.isFilmSimulationActive {
                         Text("\(Int(round(viewModel.filmSimulationIntensity * 100)))%")
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     }
                 }
 
@@ -1053,7 +1049,7 @@ private struct ProPhotoAdjustmentDrawer: View {
                         Spacer()
                         Text(currentAxis.displayValue(intensity: viewModel.filmSimulationIntensity, tuning: viewModel.filmTuning))
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .foregroundColor(AlignTheme.studioInkPrimary)
                     }
 
                     ProPrecisionRulerDial(
@@ -1082,21 +1078,21 @@ private struct ProPhotoAdjustmentDrawer: View {
                                     HStack(spacing: 3.5) {
                                         if isEdited {
                                             Circle()
-                                                .fill(isSelected ? .black : AlignTheme.studioAccent)
+                                                .fill(AlignTheme.studioAccent)
                                                 .frame(width: 4, height: 4)
                                         }
                                         Text(axis.rawValue)
                                             .font(.system(size: 9.5, weight: isSelected ? .bold : .medium, design: .rounded))
                                     }
-                                    .foregroundColor(isSelected ? .black : AlignTheme.studioInkPrimary.opacity(0.84))
+                                    .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary.opacity(0.84))
                                     .padding(.horizontal, 8.5)
                                     .padding(.vertical, 4.5)
                                     .background(
                                         Capsule()
-                                            .fill(isSelected ? AlignTheme.studioAccent : Color.white.opacity(0.08))
+                                            .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.08))
                                             .overlay(
                                                 Capsule()
-                                                    .stroke(isSelected ? AlignTheme.studioAccent : Color.white.opacity(0.11), lineWidth: 0.6)
+                                                    .stroke(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.11), lineWidth: 0.6)
                                             )
                                     )
                                 }
@@ -1161,10 +1157,10 @@ private struct ProPhotoAdjustmentDrawer: View {
                     .padding(.vertical, 4.5)
                     .background(
                         Capsule()
-                            .fill(viewModel.isFocusPeakingEnabled ? Color.white.opacity(0.14) : Color.white.opacity(0.06))
+                            .fill(viewModel.isFocusPeakingEnabled ? Color.white.opacity(0.16) : Color.white.opacity(0.06))
                             .overlay(
                                 Capsule()
-                                    .stroke(viewModel.isFocusPeakingEnabled ? AlignTheme.studioAccentBorder : Color.white.opacity(0.10), lineWidth: 0.6)
+                                    .stroke(viewModel.isFocusPeakingEnabled ? Color.white.opacity(0.32) : Color.white.opacity(0.10), lineWidth: 0.6)
                             )
                     )
                     .opacity(peakingAvail.isAvailable ? 1.0 : 0.35)
@@ -1295,15 +1291,15 @@ private struct ProPhotoAdjustmentDrawer: View {
         }) {
             Text(label)
                 .font(.system(size: 10.0, weight: isActive ? .bold : .medium, design: .monospaced))
-                .foregroundColor(isActive ? .black : AlignTheme.studioInkPrimary.opacity(0.84))
+                .foregroundColor(isActive ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary.opacity(0.84))
                 .padding(.horizontal, 8.5)
                 .padding(.vertical, 4.5)
                 .background(
                     Capsule()
-                        .fill(isActive ? AlignTheme.studioAccent : Color.white.opacity(0.08))
+                        .fill(isActive ? AlignTheme.studioActivePillFill : Color.white.opacity(0.08))
                         .overlay(
                             Capsule()
-                                .stroke(isActive ? AlignTheme.studioAccent : Color.white.opacity(0.11), lineWidth: 0.6)
+                                .stroke(isActive ? AlignTheme.studioActivePillFill : Color.white.opacity(0.11), lineWidth: 0.6)
                         )
                 )
         }
@@ -1329,7 +1325,7 @@ private struct ProPhotoAdjustmentDrawer: View {
                 HStack(spacing: 4) {
                     Image(systemName: icon)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(isActive && isSupported ? AlignTheme.studioAccent : AlignTheme.studioInkSecondary)
+                        .foregroundColor(isActive && isSupported ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
                     Spacer(minLength: 0)
                     Text(value)
                         .font(.system(size: 9.0, weight: .bold, design: .monospaced))
@@ -1346,10 +1342,10 @@ private struct ProPhotoAdjustmentDrawer: View {
             .padding(.vertical, 6.5)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isActive && isSupported ? AlignTheme.studioAccentSoft : Color.white.opacity(0.06))
+                    .fill(isActive && isSupported ? Color.white.opacity(0.13) : Color.white.opacity(0.06))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(isActive && isSupported ? AlignTheme.studioAccentBorder : Color.white.opacity(0.10), lineWidth: 0.65)
+                            .stroke(isActive && isSupported ? Color.white.opacity(0.28) : Color.white.opacity(0.10), lineWidth: 0.65)
                     )
             )
             .opacity(isSupported ? 1.0 : 0.42)

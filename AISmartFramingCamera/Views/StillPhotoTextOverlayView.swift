@@ -138,8 +138,8 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         detectedLinesLayer.lineJoin = .round
         layer.addSublayer(detectedLinesLayer)
 
-        let accentBlue = UIColor(red: 0.16, green: 0.56, blue: 1.0, alpha: 1.0)
-        let brightCyan = UIColor(red: 0.45, green: 0.82, blue: 1.0, alpha: 1.0)
+        let accentBlue = UIColor(red: 53.0 / 255.0, green: 136.0 / 255.0, blue: 216.0 / 255.0, alpha: 1.0)
+        let brightCyan = UIColor(red: 112.0 / 255.0, green: 178.0 / 255.0, blue: 238.0 / 255.0, alpha: 1.0)
 
         selectionFillLayer.fillColor = accentBlue.withAlphaComponent(0.35).cgColor
         selectionFillLayer.strokeColor = accentBlue.withAlphaComponent(0.78).cgColor

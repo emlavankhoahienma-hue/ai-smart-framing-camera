@@ -113,15 +113,15 @@ public struct MasterWatermarkConfigSheet: View {
                         viewModel.masterWatermarkDeviceName = name
                     }) {
                         Text(name)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: viewModel.masterWatermarkDeviceName == name ? .bold : .medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(viewModel.masterWatermarkDeviceName == name ? accentColor.opacity(0.18) : Color(red: 36/255, green: 36/255, blue: 41/255))
-                            .foregroundColor(viewModel.masterWatermarkDeviceName == name ? accentColor : Color(red: 228/255, green: 228/255, blue: 231/255))
+                            .background(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                            .foregroundColor(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                             .cornerRadius(8)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8)
-                                    .stroke(viewModel.masterWatermarkDeviceName == name ? accentColor.opacity(0.6) : borderColor, lineWidth: 1)
+                                    .stroke(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
                             )
                     }
                 }
@@ -159,12 +159,12 @@ public struct MasterWatermarkConfigSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
-                        .background(viewModel.masterWatermarkTheme == theme ? accentColor.opacity(0.18) : Color(red: 36/255, green: 36/255, blue: 41/255))
-                        .foregroundColor(viewModel.masterWatermarkTheme == theme ? accentColor : Color(red: 228/255, green: 228/255, blue: 231/255))
+                        .background(viewModel.masterWatermarkTheme == theme ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                        .foregroundColor(viewModel.masterWatermarkTheme == theme ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                         .cornerRadius(10)
                         .overlay(
                             RoundedRectangle(cornerRadius: 10)
-                                .stroke(viewModel.masterWatermarkTheme == theme ? accentColor.opacity(0.6) : borderColor, lineWidth: 1)
+                                .stroke(viewModel.masterWatermarkTheme == theme ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
                         )
                     }
                 }
@@ -206,12 +206,12 @@ public struct MasterWatermarkConfigSheet: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .background(isCustomStyle ? accentColor.opacity(0.18) : Color(red: 36/255, green: 36/255, blue: 41/255))
-                .foregroundColor(isCustomStyle ? accentColor : Color(red: 228/255, green: 228/255, blue: 231/255))
+                .background(isCustomStyle ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                .foregroundColor(isCustomStyle ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                 .cornerRadius(10)
                 .overlay(
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(isCustomStyle ? accentColor.opacity(0.6) : borderColor, lineWidth: 1)
+                        .stroke(isCustomStyle ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
                 )
             }
             .onChangeCompatible(of: selectedPhotoItem) { newItem in
@@ -264,20 +264,20 @@ public struct MasterWatermarkConfigSheet: View {
             VStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(isSelected ? accentColor : Color(red: 228/255, green: 228/255, blue: 231/255))
+                    .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                     .frame(height: 20)
                 Text(title)
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
-            .background(isSelected ? accentColor.opacity(0.18) : Color(red: 36/255, green: 36/255, blue: 41/255))
-            .foregroundColor(isSelected ? accentColor : Color(red: 228/255, green: 228/255, blue: 231/255))
+            .background(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
             .cornerRadius(10)
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? accentColor.opacity(0.6) : borderColor, lineWidth: 1)
+                    .stroke(isSelected ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
             )
         }
     }
