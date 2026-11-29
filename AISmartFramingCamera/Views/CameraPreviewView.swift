@@ -48,6 +48,7 @@ public struct CameraPreviewView: UIViewRepresentable {
             uiView.previewLayer?.videoGravity = targetGravity
             CATransaction.commit()
         }
+        uiView.setHibernating(viewModel.isCameraHibernating)
         let isStillColorAllowed = !viewModel.captureMode.isVideo && viewModel.selectedPhotoFormat != .dng
         uiView.updateMetalPreviewState(
             isActive: viewModel.isFilmSimulationActive,
@@ -175,6 +176,7 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
 
     private weak var viewModel: CameraViewModel?
     private let stateLock = NSLock()
+    private var isHibernating: Bool = false
     private var isRenderingActive: Bool = false
     private var isFilmFilterActive: Bool = false
     private var isDualCameraMode: Bool = false
@@ -305,6 +307,17 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         stateLock.unlock()
     }
 
+    func setHibernating(_ hibernating: Bool) {
+        stateLock.lock()
+        self.isHibernating = hibernating
+        stateLock.unlock()
+        if hibernating {
+            clearHeldBuffers()
+        } else {
+            resetPresentationDirtyState()
+        }
+    }
+
     func resetPresentationDirtyState() {
         lastPresentedOnce = false
         lastRenderParams = nil
@@ -326,7 +339,8 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
 
     func draw(in view: MTKView) {
         stateLock.lock()
-        let shouldRender = isRenderingActive
+        let hibernating = isHibernating
+        let shouldRender = isRenderingActive && !hibernating
         let filmActive = isFilmFilterActive
         let videoAspectFit = isVideoAspectFit
         let simUW = isSimulatedUltraWide
@@ -568,6 +582,8 @@ public class PreviewContainerView: UIView {
     private var lastSyncedDualActive: Bool? = nil
     private weak var lastSyncedDualLayer: AVCaptureVideoPreviewLayer? = nil
     private weak var lastSyncedSingleSession: AVCaptureSession? = nil
+    private var isHibernating: Bool = false
+    private var lastDesiredMetalRender: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -670,14 +686,30 @@ public class PreviewContainerView: UIView {
     }
 
     public func setHibernating(_ hibernating: Bool) {
+        guard hibernating != isHibernating else { return }
+        isHibernating = hibernating
+        metalRenderer?.setHibernating(hibernating)
         if hibernating {
             if metalView?.isPaused == false {
                 metalView?.isPaused = true
                 CameraLogger.lifecycle("METAL_PAUSE", detail: "Camera hibernating", category: .capture)
             }
-            metalRenderer?.clearHeldBuffers()
+            if let conn = previewLayer?.connection, conn.isEnabled {
+                conn.isEnabled = false
+            }
+            if let multiConn = multiCamOverlayLayer?.connection, multiConn.isEnabled {
+                multiConn.isEnabled = false
+            }
         } else {
-            metalRenderer?.resetPresentationDirtyState()
+            if let conn = previewLayer?.connection, !conn.isEnabled {
+                conn.isEnabled = true
+            }
+            if let multiConn = multiCamOverlayLayer?.connection, !multiConn.isEnabled {
+                multiConn.isEnabled = true
+            }
+            if metalView?.isPaused != !lastDesiredMetalRender {
+                metalView?.isPaused = !lastDesiredMetalRender
+            }
         }
     }
 
@@ -708,6 +740,8 @@ public class PreviewContainerView: UIView {
             || photographicStyleSplit.isActive
             || !lightLeak.isIdentity
         let shouldRender = hasColorPass || isPhotographicStylePadOpen || isSimulatedUltraWide || isHorizonLock || isFocusPeaking
+        lastDesiredMetalRender = shouldRender
+        let effectiveRender = shouldRender && !isHibernating
         metalRenderer?.updateState(
             isActive: isActive,
             isDualCamera: isDualCamera,
@@ -735,10 +769,10 @@ public class PreviewContainerView: UIView {
         if metalView?.isHidden != !shouldRender {
             metalView?.isHidden = !shouldRender
         }
-        if metalView?.isPaused != !shouldRender {
-            metalView?.isPaused = !shouldRender
+        if metalView?.isPaused != !effectiveRender {
+            metalView?.isPaused = !effectiveRender
         }
-        if shouldRender && wasHidden {
+        if effectiveRender && wasHidden {
             metalRenderer?.resetPresentationDirtyState()
         }
     }
@@ -767,11 +801,12 @@ public class PreviewContainerView: UIView {
             || !photographicStyle.isIdentity
             || !lightLeak.isIdentity
         if hasColorPass {
+            lastDesiredMetalRender = true
             if metalView?.isHidden == true {
                 metalView?.isHidden = false
                 metalRenderer?.resetPresentationDirtyState()
             }
-            if metalView?.isPaused == true {
+            if !isHibernating && metalView?.isPaused == true {
                 metalView?.isPaused = false
             }
         }

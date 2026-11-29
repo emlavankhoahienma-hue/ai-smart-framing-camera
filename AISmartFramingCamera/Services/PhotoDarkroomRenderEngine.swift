@@ -1779,11 +1779,13 @@ public enum StillPhotoLiftMaskBuilder {
         let ciCrop = topLeftPixelRectToCoreImage(cropRectTopLeft, imageHeight: imageHeight)
         guard ciCrop.width >= 4, ciCrop.height >= 4 else { return nil }
 
-        let clampedMask = maskCI.clampedToExtent()
-        let dilated = clampedMask
+        // Tightly bound morphology ROI around ciCrop so CoreImage never runs dilation/erosion over the entire photo
+        let workROI = ciCrop.insetBy(dx: -16, dy: -16)
+        let boundedMask = maskCI.clampedToExtent().cropped(to: workROI).clampedToExtent()
+        let dilated = boundedMask
             .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: outerRadius])
             .cropped(to: ciCrop.insetBy(dx: -10, dy: -10))
-        let eroded = clampedMask
+        let eroded = boundedMask
             .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: innerRadius])
             .cropped(to: ciCrop.insetBy(dx: -10, dy: -10))
 
@@ -1831,8 +1833,15 @@ public enum StillPhotoLiftMaskBuilder {
         let ciCrop = topLeftPixelRectToCoreImage(cropRectTopLeft, imageHeight: imageHeight)
         guard ciCrop.width >= 4, ciCrop.height >= 4 else { return nil }
 
-        // Convert white mask luminance -> pure black RGBA with alpha = luminance, then soft blur once
-        let blackSilhouette = maskCI
+        // Convert white mask luminance -> pure black RGBA with alpha = luminance, tightly bounded around ciCrop
+        let blurPad = max(24.0, CGFloat(blurRadius) * 2.2)
+        let workROI = ciCrop.insetBy(dx: -blurPad, dy: -blurPad)
+        let boundedSource = maskCI.extent.isInfinite
+            ? maskCI.cropped(to: workROI)
+            : maskCI.cropped(to: workROI.intersection(maskCI.extent))
+        guard !boundedSource.extent.isEmpty else { return nil }
+
+        let blackBase = boundedSource
             .applyingFilter("CIMaskToAlpha")
             .applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0),
@@ -1841,12 +1850,25 @@ public enum StillPhotoLiftMaskBuilder {
                 "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0.78),
                 "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0)
             ])
-            .clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blurRadius])
-            .cropped(to: ciCrop)
+
+        // Gaussian blur at radius >= 6px has zero energy above 0.5x Nyquist -> blur at 0.5x & bilinearly restore to ciCrop (~4x fewer GPU taps!)
+        let blurredShadow: CIImage
+        if min(ciCrop.width, ciCrop.height) >= 80 && blurRadius >= 6.0 {
+            let halfScale = CGAffineTransform(scaleX: 0.5, y: 0.5)
+            let restoreScale = CGAffineTransform(scaleX: 2.0, y: 2.0)
+            blurredShadow = blackBase
+                .transformed(by: halfScale)
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blurRadius * 0.5])
+                .transformed(by: restoreScale)
+                .cropped(to: ciCrop)
+        } else {
+            blurredShadow = blackBase
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blurRadius])
+                .cropped(to: ciCrop)
+        }
 
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        return ciContext.createCGImage(blackSilhouette, from: ciCrop, format: .RGBA8, colorSpace: cs)
+        return ciContext.createCGImage(blurredShadow, from: ciCrop, format: .RGBA8, colorSpace: cs)
     }
 
     /// Builds complete zero-lag GPU LiftAssetBundle (cutout + pre-bloomed silhouette contour + pre-baked shadow)

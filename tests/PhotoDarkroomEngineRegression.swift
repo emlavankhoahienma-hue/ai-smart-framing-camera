@@ -1038,6 +1038,47 @@ struct PhotoDarkroomEngineRegression {
               "Stress: 20x curved QR pre-baked lift bundles stay fast & leak-free",
               detail: String(format: "%.1fms (%.1fms/QR) ramDelta=%+.2fMB", qrLiftMs, qrLiftMs / 20.0, qrLiftDeltaMB))
 
+        // 17. Subject Lift Bundle (Cropped Morphology + 0.5x Fused Shadow Blur) Speed & Edge-Safe Verification
+        let subjBounds = StillPhotoQRGeometry.paddedLiftBounds(
+            fromNormalizedTopLeft: CGRect(x: 0.25, y: 0.25, width: 0.50, height: 0.50),
+            imageWidth: maskDim,
+            imageHeight: maskDim,
+            padFraction: 0.04,
+            minPadPx: 20
+        )
+        let subjMaskCI = CIImage(cgImage: syntheticMaskCG)
+        let subjClock = CFAbsoluteTimeGetCurrent()
+        var subjBuilt = 0
+        var lastSubjBundle: StillPhotoLiftMaskBuilder.LiftAssetBundle? = nil
+        for _ in 0..<15 {
+            autoreleasepool {
+                if let b = StillPhotoLiftMaskBuilder.buildSubjectLiftBundle(
+                    maskedSubjectCI: subjMaskCI,
+                    grayscaleMaskCI: subjMaskCI,
+                    paddedBounds: subjBounds,
+                    imageHeight: CGFloat(maskDim),
+                    ciContext: bundleCtx
+                ) {
+                    subjBuilt += 1
+                    lastSubjBundle = b
+                }
+            }
+        }
+        bundleCtx.clearCaches()
+        let subjMs = (CFAbsoluteTimeGetCurrent() - subjClock) * 1000.0
+        let subjDimsOK = lastSubjBundle.map { b in
+            b.cutoutCG.width == b.contourCG.width &&
+            b.cutoutCG.height == b.contourCG.height &&
+            b.cutoutCG.width == b.shadowCG.width &&
+            b.cutoutCG.height == b.shadowCG.height
+        } ?? false
+        check(subjBuilt == 15 && subjDimsOK && subjMs < 1200.0,
+              "StillPhotoLiftMaskBuilder.buildSubjectLiftBundle (cropped ROI + 0.5x fused shadow) stays fast with exact matched dims",
+              detail: String(format: "%.1fms (%.1fms/subject) dims=%dx%d",
+                             subjMs, subjMs / 15.0,
+                             lastSubjBundle?.cutoutCG.width ?? 0,
+                             lastSubjBundle?.cutoutCG.height ?? 0))
+
         print("=== Summary: \(passedTests) passed, \(failedTests) failed ===")
         if failedTests > 0 {
             exit(1)

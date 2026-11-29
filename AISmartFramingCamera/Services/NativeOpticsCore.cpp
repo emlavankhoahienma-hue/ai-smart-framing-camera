@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -1684,4 +1685,149 @@ bool noc_qr_refine_contour_luma(
     if (outUsedCurve) *outUsedCurve = anyCurved;
     expandQuadQuietZone(refinedQ, sagitta, quietZoneExpandFraction, width, height, outQuadXY8, outCtrlXY8);
     return true;
+}
+
+bool noc_qr_estimate_barcode_likelihood_luma(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    float* outScore
+) {
+    if (outScore) *outScore = 0.0f;
+    if (!luma || width < 24 || height < 24 || rowBytes < width) {
+        return false;
+    }
+
+    // 1. Subsampled 256-bin luminance histogram on stack (0 heap allocations) -> adaptive contrast range [p10, p90]
+    uint32_t hist[256] = {};
+    uint32_t totalSamples = 0;
+    for (int32_t y = 0; y < height; y += 2) {
+        const uint8_t* row = luma + static_cast<size_t>(y) * static_cast<size_t>(rowBytes);
+        for (int32_t x = 0; x < width; x += 2) {
+            hist[row[x]] += 1u;
+            totalSamples += 1u;
+        }
+    }
+    if (totalSamples < 64u) {
+        return false;
+    }
+
+    const uint32_t p10Target = totalSamples / 10u;
+    const uint32_t p90Target = (totalSamples * 9u) / 10u;
+    uint32_t acc = 0;
+    int32_t p10 = 0;
+    int32_t p90 = 255;
+    bool gotP10 = false;
+    for (int32_t v = 0; v < 256; ++v) {
+        acc += hist[v];
+        if (!gotP10 && acc >= p10Target) {
+            p10 = v;
+            gotP10 = true;
+        }
+        if (acc >= p90Target) {
+            p90 = v;
+            break;
+        }
+    }
+
+    const int32_t dynRange = p90 - p10;
+    if (dynRange < 22) {
+        return false;
+    }
+
+    // Adaptive jump threshold: sensitive to dim/glared low-contrast QRs while ignoring smooth shading gradients
+    const int32_t edgeThresh = std::max(16, std::min(46, static_cast<int32_t>(static_cast<float>(dynRange) * 0.25f)));
+    const int32_t burstWindowPx = 64;
+
+    // 2. Horizontal scanline alternating high-contrast burst detector (step 2 rows)
+    int32_t hChecked = 0;
+    int32_t hBurstRows = 0;
+    for (int32_t y = 1; y < height - 1; y += 2) {
+        hChecked += 1;
+        const uint8_t* row = luma + static_cast<size_t>(y) * static_cast<size_t>(rowBytes);
+        int32_t lastSign = 0;
+        int32_t ringPos[4] = {-1000, -1000, -1000, -1000};
+        int32_t ringCount = 0;
+        bool rowHasBurst = false;
+
+        for (int32_t x = 2; x < width; ++x) {
+            const int32_t cur = static_cast<int32_t>(row[x]);
+            const int32_t d1 = cur - static_cast<int32_t>(row[x - 1]);
+            const int32_t d2 = cur - static_cast<int32_t>(row[x - 2]);
+            const int32_t diff = (std::abs(d1) >= std::abs(d2)) ? d1 : d2;
+            if (std::abs(diff) >= edgeThresh) {
+                const int32_t sign = (diff > 0) ? 1 : -1;
+                if (sign != lastSign) {
+                    lastSign = sign;
+                    ringPos[ringCount & 3] = x;
+                    ringCount += 1;
+                    if (ringCount >= 4) {
+                        const int32_t oldest = ringPos[ringCount & 3];
+                        if ((x - oldest) <= burstWindowPx) {
+                            rowHasBurst = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (rowHasBurst) {
+            hBurstRows += 1;
+        }
+    }
+
+    // 3. Vertical scanline alternating high-contrast burst detector (step 2 cols)
+    int32_t vChecked = 0;
+    int32_t vBurstCols = 0;
+    const size_t stride = static_cast<size_t>(rowBytes);
+    for (int32_t x = 1; x < width - 1; x += 2) {
+        vChecked += 1;
+        int32_t lastSign = 0;
+        int32_t ringPos[4] = {-1000, -1000, -1000, -1000};
+        int32_t ringCount = 0;
+        bool colHasBurst = false;
+
+        for (int32_t y = 2; y < height; ++y) {
+            const int32_t cur = static_cast<int32_t>(luma[static_cast<size_t>(y) * stride + static_cast<size_t>(x)]);
+            const int32_t d1 = cur - static_cast<int32_t>(luma[static_cast<size_t>(y - 1) * stride + static_cast<size_t>(x)]);
+            const int32_t d2 = cur - static_cast<int32_t>(luma[static_cast<size_t>(y - 2) * stride + static_cast<size_t>(x)]);
+            const int32_t diff = (std::abs(d1) >= std::abs(d2)) ? d1 : d2;
+            if (std::abs(diff) >= edgeThresh) {
+                const int32_t sign = (diff > 0) ? 1 : -1;
+                if (sign != lastSign) {
+                    lastSign = sign;
+                    ringPos[ringCount & 3] = y;
+                    ringCount += 1;
+                    if (ringCount >= 4) {
+                        const int32_t oldest = ringPos[ringCount & 3];
+                        if ((y - oldest) <= burstWindowPx) {
+                            colHasBurst = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (colHasBurst) {
+            vBurstCols += 1;
+        }
+    }
+
+    if (hChecked <= 0 || vChecked <= 0) {
+        return false;
+    }
+
+    const float hFrac = static_cast<float>(hBurstRows) / static_cast<float>(hChecked);
+    const float vFrac = static_cast<float>(vBurstCols) / static_cast<float>(vChecked);
+    const float biAxis = std::min(hFrac, vFrac);
+    const float maxAxis = std::max(hFrac, vFrac);
+
+    // 2D QR/Aztec/DataMatrix shows bursts on BOTH axes even when tiny (~10% of patch);
+    // 1D barcodes (EAN/UPC/Code128/Code39/PDF417) show dense bursts along one axis (~20%+).
+    const float score2D = clampf(biAxis / 0.10f, 0.0f, 1.0f);
+    const float score1D = clampf(maxAxis / 0.22f, 0.0f, 1.0f) * 0.85f;
+    const float finalScore = std::max(score2D, score1D);
+    if (outScore) *outScore = finalScore;
+    return finalScore >= 0.30f;
 }

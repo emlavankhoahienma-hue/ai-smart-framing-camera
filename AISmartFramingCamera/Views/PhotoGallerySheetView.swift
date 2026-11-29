@@ -31,7 +31,7 @@ private struct GalleryVideoPreviewTarget: Identifiable {
 }
 
 public struct PhotoGallerySheetView: View {
-    @ObservedObject var viewModel: CameraViewModel
+    public let viewModel: CameraViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
     @Namespace private var tabNamespace
@@ -566,32 +566,39 @@ public struct PhotoGallerySheetView: View {
         isOpeningMedia = true
 
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let fullImage = AppPhotoStorageService.shared.loadFullImage(for: record) else {
-                DispatchQueue.main.async {
-                    self.isOpeningMedia = false
-                    self.showTemporaryError("Không thể đọc tệp ảnh này")
+            let preparedItem: CapturedPhotoItem? = autoreleasepool {
+                guard let fullImage = AppPhotoStorageService.shared.loadFullImage(for: record) else {
+                    return nil
                 }
-                return
+                let photoData = try? Data(contentsOf: AppPhotoStorageService.shared.photoURL(for: record))
+                let preDisplayUI = CapturedPhotoItem.makeDownsampledDisplayImage(fullImage, maxSide: 1440)
+                let preMiniUI = CapturedPhotoItem.makeDownsampledDisplayImage(fullImage, maxSide: 220)
+                return CapturedPhotoItem(
+                    originalImage: fullImage,
+                    processedImage: fullImage,
+                    rawPhotoData: photoData,
+                    saveFormat: record.isDNG ? .dng : .jpeg,
+                    preservesOriginalFile: true,
+                    rawLocalFileURL: record.isDNG ? AppPhotoStorageService.shared.photoURL(for: record) : nil,
+                    sceneType: .general,
+                    appliedPreset: .standard,
+                    compositionRule: .ruleOfThirds,
+                    alignmentScore: record.alignmentScore,
+                    timestamp: record.timestamp,
+                    iso: record.iso,
+                    shutterSpeed: record.shutterSpeed,
+                    predecodedDisplayImage: preDisplayUI,
+                    predecodedOriginalDisplayImage: preDisplayUI,
+                    predecodedMiniMapImage: preMiniUI
+                )
             }
-            let photoData = try? Data(contentsOf: AppPhotoStorageService.shared.photoURL(for: record))
-            let item = CapturedPhotoItem(
-                originalImage: fullImage,
-                processedImage: fullImage,
-                rawPhotoData: photoData,
-                saveFormat: record.isDNG ? .dng : .jpeg,
-                preservesOriginalFile: true,
-                rawLocalFileURL: record.isDNG ? AppPhotoStorageService.shared.photoURL(for: record) : nil,
-                sceneType: .general,
-                appliedPreset: .standard,
-                compositionRule: .ruleOfThirds,
-                alignmentScore: record.alignmentScore,
-                timestamp: record.timestamp,
-                iso: record.iso,
-                shutterSpeed: record.shutterSpeed
-            )
             DispatchQueue.main.async {
                 self.isOpeningMedia = false
-                self.selectedPreviewItem = item
+                if let item = preparedItem {
+                    self.selectedPreviewItem = item
+                } else {
+                    self.showTemporaryError("Không thể đọc tệp ảnh này")
+                }
             }
         }
     }
@@ -615,7 +622,9 @@ public struct PhotoGallerySheetView: View {
         options.deliveryMode = .highQualityFormat
         options.isNetworkAccessAllowed = true
 
-        manager.requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .aspectFit, options: options) { image, _ in
+        let creationDate = asset.creationDate ?? Date()
+        manager.requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .aspectFit, options: options) { image, info in
+            if (info?[PHImageCancelledKey] as? Bool) == true { return }
             guard let uiImage = image else {
                 DispatchQueue.main.async {
                     self.isOpeningMedia = false
@@ -623,36 +632,47 @@ public struct PhotoGallerySheetView: View {
                 }
                 return
             }
-            let cgImage: CGImage
-            if uiImage.imageOrientation == .up, let directCG = uiImage.cgImage {
-                cgImage = directCG
-            } else {
-                let format = UIGraphicsImageRendererFormat.default()
-                format.scale = 1.0
-                let normalized = UIGraphicsImageRenderer(size: uiImage.size, format: format).image { _ in
-                    uiImage.draw(in: CGRect(origin: .zero, size: uiImage.size))
+            // PHImageManager delivers on the Main Thread — move orientation normalization + 1440px/220px pre-decode off-thread!
+            DispatchQueue.global(qos: .userInitiated).async {
+                let preparedItem: CapturedPhotoItem? = autoreleasepool {
+                    let cgImage: CGImage
+                    if uiImage.imageOrientation == .up, let directCG = uiImage.cgImage {
+                        cgImage = directCG
+                    } else {
+                        let format = UIGraphicsImageRendererFormat()
+                        format.scale = 1.0
+                        format.opaque = true
+                        let normalized = UIGraphicsImageRenderer(size: uiImage.size, format: format).image { _ in
+                            uiImage.draw(in: CGRect(origin: .zero, size: uiImage.size))
+                        }
+                        guard let normCG = normalized.cgImage ?? uiImage.cgImage else {
+                            return nil
+                        }
+                        cgImage = normCG
+                    }
+                    let preDisplayUI = CapturedPhotoItem.makeDownsampledDisplayImage(cgImage, maxSide: 1440)
+                    let preMiniUI = CapturedPhotoItem.makeDownsampledDisplayImage(cgImage, maxSide: 220)
+                    return CapturedPhotoItem(
+                        originalImage: cgImage,
+                        processedImage: cgImage,
+                        sceneType: .general,
+                        appliedPreset: .standard,
+                        compositionRule: .ruleOfThirds,
+                        alignmentScore: 1.0,
+                        timestamp: creationDate,
+                        predecodedDisplayImage: preDisplayUI,
+                        predecodedOriginalDisplayImage: preDisplayUI,
+                        predecodedMiniMapImage: preMiniUI
+                    )
                 }
-                guard let normCG = normalized.cgImage ?? uiImage.cgImage else {
-                    DispatchQueue.main.async {
-                        self.isOpeningMedia = false
+                DispatchQueue.main.async {
+                    self.isOpeningMedia = false
+                    if let item = preparedItem {
+                        self.selectedPreviewItem = item
+                    } else {
                         self.showTemporaryError("Không thể giải mã ảnh")
                     }
-                    return
                 }
-                cgImage = normCG
-            }
-            let item = CapturedPhotoItem(
-                originalImage: cgImage,
-                processedImage: cgImage,
-                sceneType: .general,
-                appliedPreset: .standard,
-                compositionRule: .ruleOfThirds,
-                alignmentScore: 1.0,
-                timestamp: asset.creationDate ?? Date()
-            )
-            DispatchQueue.main.async {
-                self.isOpeningMedia = false
-                self.selectedPreviewItem = item
             }
         }
     }
@@ -790,7 +810,8 @@ private struct StoredRecordThumbnailCell: View {
         let targetRecord = record
         DispatchQueue.global(qos: .userInitiated).async {
             if let cgThumb = AppPhotoStorageService.shared.loadThumbnailImage(for: targetRecord) {
-                let uiThumb = UIImage(cgImage: cgThumb)
+                let rawThumb = UIImage(cgImage: cgThumb)
+                let uiThumb = rawThumb.preparingForDisplay() ?? rawThumb
                 GalleryThumbnailMemoryCache.shared.store(uiThumb, forKey: cacheKey)
                 DispatchQueue.main.async {
                     self.thumbnailImage = uiThumb

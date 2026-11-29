@@ -198,6 +198,15 @@ public func noc_qr_refine_contour_luma(
     _ outUsedCurve: UnsafeMutablePointer<Bool>
 ) -> Bool
 
+@_silgen_name("noc_qr_estimate_barcode_likelihood_luma")
+public func noc_qr_estimate_barcode_likelihood_luma(
+    _ luma: UnsafePointer<UInt8>,
+    _ width: Int32,
+    _ height: Int32,
+    _ rowBytes: Int32,
+    _ outScore: UnsafeMutablePointer<Float>
+) -> Bool
+
 // MARK: - Ergonomic Swift Wrappers
 
 @inline(__always)

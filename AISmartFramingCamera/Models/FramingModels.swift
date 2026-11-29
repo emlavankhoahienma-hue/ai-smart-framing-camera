@@ -2539,19 +2539,20 @@ public final class AppPhotoStorageService: @unchecked Sendable {
     }
 
     public func loadThumbnailImage(for record: StoredPhotoRecord) -> CGImage? {
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 360,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
         if let thumbURL = thumbnailURL(for: record),
-           let data = try? Data(contentsOf: thumbURL),
-           let source = CGImageSourceCreateWithData(data as CFData, nil) {
-            return orientedCGImage(from: source)
+           let source = CGImageSourceCreateWithURL(thumbURL as CFURL, nil),
+           let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
+            return cg
         }
         let fullURL = photoURL(for: record)
         guard let source = CGImageSourceCreateWithURL(fullURL as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 320
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
     }
 
     public func loadFullImage(for record: StoredPhotoRecord) -> CGImage? {

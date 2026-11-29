@@ -237,6 +237,18 @@ bool noc_qr_refine_contour_luma(
     bool* outUsedCurve
 );
 
+// Ultra-fast zero-heap C++20 barcode / QR high-frequency transition pre-screen (< 0.25ms on 224x224 luma).
+// Distinguishes crisp alternating dark/light 1D/2D barcode modules (even tiny, dim, or inverted)
+// from smooth real-world foreground objects (cups, faces, pets, sky, furniture) so long-pressing
+// non-QR photos skips expensive multi-pass CoreImage barcode crops and lifts subjects immediately.
+bool noc_qr_estimate_barcode_likelihood_luma(
+    const uint8_t* luma,
+    int32_t width,
+    int32_t height,
+    int32_t rowBytes,
+    float* outScore
+);
+
 #ifdef __cplusplus
 }
 #endif

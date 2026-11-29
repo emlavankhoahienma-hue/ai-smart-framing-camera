@@ -385,6 +385,93 @@ static void testQRSubpixelPerspectiveAndCurvedRefiner() {
                 maxFlatErr, conf, topMidY - curC[1], invConf);
 }
 
+static void testQRBarcodeTexturePrescreen() {
+    const int32_t W = 224;
+    const int32_t H = 224;
+
+    // 1. Smooth curved real-world foreground object (e.g. ceramic cup with soft shading + rim highlight, NO QR) -> MUST be false!
+    std::vector<uint8_t> smoothCup(static_cast<size_t>(W * H), 48);
+    for (int32_t y = 0; y < H; ++y) {
+        for (int32_t x = 0; x < W; ++x) {
+            const float dx = (static_cast<float>(x) - 112.0f) / 62.0f;
+            const float dy = (static_cast<float>(y) - 116.0f) / 74.0f;
+            const float r2 = dx * dx + dy * dy;
+            if (r2 <= 1.0f) {
+                const float shade = 165.0f + 42.0f * (1.0f - std::sqrt(r2)) - 22.0f * dx;
+                const float spec = std::exp(-((dx + 0.35f) * (dx + 0.35f) + (dy + 0.30f) * (dy + 0.30f)) * 18.0f) * 35.0f;
+                smoothCup[static_cast<size_t>(y * W + x)] = static_cast<uint8_t>(std::clamp(shade + spec, 0.0f, 255.0f));
+            }
+        }
+    }
+    float cupScore = 1.0f;
+    const bool cupLikely = noc_qr_estimate_barcode_likelihood_luma(smoothCup.data(), W, H, W, &cupScore);
+    assert(!cupLikely && cupScore < 0.30f);
+
+    // 2. Smooth gradient sky / wall (NO QR) -> MUST be false!
+    std::vector<uint8_t> sky(static_cast<size_t>(W * H), 120);
+    for (int32_t y = 0; y < H; ++y) {
+        for (int32_t x = 0; x < W; ++x) {
+            sky[static_cast<size_t>(y * W + x)] = static_cast<uint8_t>(140 + (y * 60) / H);
+        }
+    }
+    float skyScore = 1.0f;
+    const bool skyLikely = noc_qr_estimate_barcode_likelihood_luma(sky.data(), W, H, W, &skyScore);
+    assert(!skyLikely && skyScore < 0.15f);
+
+    // 3. Tiny 36x36 QR code embedded inside 224x224 patch (2px modules) -> MUST be true!
+    std::vector<uint8_t> tinyQR(static_cast<size_t>(W * H), 232);
+    for (int32_t y = 94; y < 130; ++y) {
+        for (int32_t x = 94; x < 130; ++x) {
+            const int32_t mx = (x - 94) / 2;
+            const int32_t my = (y - 94) / 2;
+            const bool dark = ((mx + my + ((mx * my) >> 1)) & 1) == 0;
+            tinyQR[static_cast<size_t>(y * W + x)] = dark ? 24 : 238;
+        }
+    }
+    float tinyScore = 0.0f;
+    const bool tinyLikely = noc_qr_estimate_barcode_likelihood_luma(tinyQR.data(), W, H, W, &tinyScore);
+    assert(tinyLikely && tinyScore >= 0.35f);
+
+    // 4. Dim low-contrast inverted white-on-black QR (luma 42 vs 108) -> MUST be true!
+    std::vector<uint8_t> dimInvQR(static_cast<size_t>(W * H), 42);
+    for (int32_t y = 64; y < 160; ++y) {
+        for (int32_t x = 64; x < 160; ++x) {
+            const int32_t mx = (x - 64) / 4;
+            const int32_t my = (y - 64) / 4;
+            const bool bright = ((mx ^ my) & 1) == 0;
+            dimInvQR[static_cast<size_t>(y * W + x)] = bright ? 108 : 42;
+        }
+    }
+    float dimInvScore = 0.0f;
+    const bool dimInvLikely = noc_qr_estimate_barcode_likelihood_luma(dimInvQR.data(), W, H, W, &dimInvScore);
+    assert(dimInvLikely && dimInvScore >= 0.50f);
+
+    // 5. 1D EAN/Code128 barcode strip -> MUST be true!
+    std::vector<uint8_t> bar1D(static_cast<size_t>(W * H), 235);
+    for (int32_t y = 80; y < 144; ++y) {
+        for (int32_t x = 40; x < 184; ++x) {
+            const int32_t barIdx = (x - 40) / 3;
+            const bool blackBar = ((barIdx * 7 + (barIdx / 3)) & 1) == 0;
+            bar1D[static_cast<size_t>(y * W + x)] = blackBar ? 18 : 240;
+        }
+    }
+    float bar1DScore = 0.0f;
+    const bool bar1DLikely = noc_qr_estimate_barcode_likelihood_luma(bar1D.data(), W, H, W, &bar1DScore);
+    assert(bar1DLikely && bar1DScore >= 0.35f);
+
+    // 6. 1,000-iteration zero-heap stack stress check
+    for (int iter = 0; iter < 1000; ++iter) {
+        float sc = 0.0f;
+        const bool ok = noc_qr_estimate_barcode_likelihood_luma(
+            (iter & 1) ? tinyQR.data() : smoothCup.data(), W, H, W, &sc
+        );
+        assert(ok == ((iter & 1) != 0));
+    }
+
+    std::printf("PASS: testQRBarcodeTexturePrescreen (cup=%.2f sky=%.2f tinyQR=%.2f dimInvQR=%.2f bar1D=%.2f)\n",
+                cupScore, skyScore, tinyScore, dimInvScore, bar1DScore);
+}
+
 int main() {
     testRectilinearMeshStraightnessAndConformal();
     testLanczos3StillPhotoRendering();
@@ -392,6 +479,7 @@ int main() {
     testTenengradSharpnessAndMADSigma();
     testExposureMatchAndShadowSafeClarity();
     testQRSubpixelPerspectiveAndCurvedRefiner();
+    testQRBarcodeTexturePrescreen();
     std::printf("ALL NATIVE OPTICS CORE C++20 REGRESSIONS PASSED!\n");
     return 0;
 }
