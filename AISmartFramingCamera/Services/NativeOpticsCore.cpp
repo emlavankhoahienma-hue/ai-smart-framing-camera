@@ -1713,25 +1713,27 @@ bool noc_qr_estimate_barcode_likelihood_luma(
         return false;
     }
 
-    const uint32_t p10Target = totalSamples / 10u;
-    const uint32_t p90Target = (totalSamples * 9u) / 10u;
+    // Use 0.5% / 99.5% quantiles so even a tiny 24x24 QR (~1% dark pixels) on a white sheet is never missed by p10/p90!
+    const uint32_t tailCount = std::max(2u, totalSamples / 200u);
+    const uint32_t pLowTarget = tailCount;
+    const uint32_t pHighTarget = (totalSamples > tailCount) ? (totalSamples - tailCount) : totalSamples;
     uint32_t acc = 0;
-    int32_t p10 = 0;
-    int32_t p90 = 255;
-    bool gotP10 = false;
+    int32_t pLow = 0;
+    int32_t pHigh = 255;
+    bool gotLow = false;
     for (int32_t v = 0; v < 256; ++v) {
         acc += hist[v];
-        if (!gotP10 && acc >= p10Target) {
-            p10 = v;
-            gotP10 = true;
+        if (!gotLow && acc >= pLowTarget) {
+            pLow = v;
+            gotLow = true;
         }
-        if (acc >= p90Target) {
-            p90 = v;
+        if (acc >= pHighTarget) {
+            pHigh = v;
             break;
         }
     }
 
-    const int32_t dynRange = p90 - p10;
+    const int32_t dynRange = pHigh - pLow;
     if (dynRange < 22) {
         return false;
     }
