@@ -439,3 +439,4 @@ jobs:
             AISmartFramingCamera-SourceCode.zip \
             --title "AlignAI Studio $TAG" \
             --notes-file release_notes.md
+
