@@ -424,14 +424,7 @@ struct MainCaptureButton: View {
     }
 
     private var shutterRingBorderColor: Color {
-        switch viewModel.aiSessionState {
-        case .idle, .done:
-            return AlignTheme.studioInkPrimary
-        case .analyzing, .targetPlaced, .capturing:
-            return AlignTheme.studioAccent
-        case .alignmentPerfect:
-            return AlignTheme.studioPositive
-        }
+        AlignTheme.studioInkPrimary
     }
 
     private var trackOpacity: Double {
@@ -462,12 +455,12 @@ struct MainCaptureButton: View {
                     .frame(width: 44, height: 44)
 
                 Circle()
-                    .stroke(hasReachedDock ? AlignTheme.studioAccent : Color.white.opacity(0.22), lineWidth: hasReachedDock ? 1.5 : 0.8)
+                    .stroke(Color.white.opacity(hasReachedDock ? 0.85 : 0.20), lineWidth: hasReachedDock ? 1.4 : 0.7)
                     .frame(width: 44, height: 44)
 
                 Image(systemName: "viewfinder")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(hasReachedDock ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.80))
+                    .foregroundColor(hasReachedDock ? .white : AlignTheme.studioInkPrimary.opacity(0.80))
                     .scaleEffect(hasReachedDock ? 1.12 : 1.0)
                     .animation(.spring(response: 0.25, dampingFraction: 0.72), value: hasReachedDock)
             }
@@ -554,10 +547,6 @@ struct CameraFlipButton: View {
                 Circle()
                     .fill(AlignTheme.studioSurface)
                     .frame(width: 46, height: 46)
-                    .overlay(
-                        Circle()
-                            .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                    )
 
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 18, weight: .regular))
@@ -596,12 +585,8 @@ struct AIViewfinderButton: View {
             ZStack(alignment: .topTrailing) {
                 ZStack {
                     Circle()
-                        .fill(AlignTheme.studioSurface)
+                        .fill(activeHighlight ? AlignTheme.studioElevated : AlignTheme.studioSurface)
                         .frame(width: 38, height: 38)
-                        .overlay(
-                            Circle()
-                                .stroke(activeHighlight ? Color.white.opacity(0.42) : AlignTheme.studioHairline, lineWidth: activeHighlight ? 0.95 : 0.65)
-                        )
 
                     if let uiImage = UIImage(named: "nutAI") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nutAI", ofType: "png") ?? "") {
                         Image(uiImage: uiImage)
@@ -626,7 +611,7 @@ struct AIViewfinderButton: View {
 
                 if activeHighlight {
                     Circle()
-                        .fill(AlignTheme.studioAccent)
+                        .fill(Color.white)
                         .frame(width: 6, height: 6)
                         .overlay(Circle().stroke(AlignTheme.studioCanvas, lineWidth: 1.2))
                         .offset(x: -1, y: 1)
@@ -682,12 +667,8 @@ public struct SelectedCameraBadgeButton: View {
             ZStack(alignment: .topTrailing) {
                 ZStack {
                     Circle()
-                        .fill(AlignTheme.studioSurface)
+                        .fill(activeHighlight ? AlignTheme.studioElevated : AlignTheme.studioSurface)
                         .frame(width: 38, height: 38)
-                        .overlay(
-                            Circle()
-                                .stroke(activeHighlight ? Color.white.opacity(0.42) : AlignTheme.studioHairline, lineWidth: activeHighlight ? 0.95 : 0.65)
-                        )
 
                     if viewModel.isFilmSimulationActive,
                        let camIcon = VintageCameraIconCache.shared.icon(named: viewModel.selectedFilmPreset.cameraIconAssetName) {
@@ -705,7 +686,7 @@ public struct SelectedCameraBadgeButton: View {
 
                 if activeHighlight {
                     Circle()
-                        .fill(AlignTheme.studioAccent)
+                        .fill(Color.white)
                         .frame(width: 6, height: 6)
                         .overlay(Circle().stroke(AlignTheme.studioCanvas, lineWidth: 1.2))
                         .offset(x: -1, y: 1)

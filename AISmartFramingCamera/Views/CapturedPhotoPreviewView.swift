@@ -622,7 +622,6 @@ public struct CapturedPhotoPreviewView: View {
             .background(
                 Capsule()
                     .fill(AlignTheme.studioSurface)
-                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6))
             )
 
             Spacer()
@@ -642,7 +641,6 @@ public struct CapturedPhotoPreviewView: View {
                 .background(
                     Capsule()
                         .fill(isSplitCompareMode ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                        .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6))
                 )
             }
             .buttonStyle(.plain)

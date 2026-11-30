@@ -441,8 +441,7 @@ public struct VideoPreviewSheetView: View {
                         .padding(.vertical, 7)
                         .background(
                             Capsule()
-                                .fill(AlignTheme.studioRecordRed.opacity(0.22))
-                                .overlay(Capsule().stroke(AlignTheme.studioRecordRed.opacity(0.45), lineWidth: 0.7))
+                                .fill(Color(white: 0.12).opacity(0.94))
                         )
                         .padding(.bottom, 10)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -498,10 +497,6 @@ public struct VideoPreviewSheetView: View {
                     .padding(.vertical, 10)
                     .background(AlignTheme.studioSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(isProcessingVideo)
@@ -548,10 +543,6 @@ public struct VideoPreviewSheetView: View {
                                 .background(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
                                 .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                                 .clipShape(Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
-                                )
                             }
                             .buttonStyle(.plain)
                             .disabled(isProcessingVideo)

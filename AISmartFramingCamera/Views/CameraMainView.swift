@@ -323,12 +323,6 @@ public struct CameraMainView: View {
                         .frame(width: layout.viewfinderSize.width,
                                height: layout.viewfinderSize.height)
                         .clipShape(RoundedRectangle(cornerRadius: layout.viewfinderCornerRadius, style: .continuous))
-                        .overlay {
-                            if !layout.videoOverlapsTopBar {
-                                RoundedRectangle(cornerRadius: layout.viewfinderCornerRadius, style: .continuous)
-                                    .stroke(Color.white.opacity(0.10), lineWidth: 0.65)
-                            }
-                        }
                         // In-Viewfinder Stereo Audio VU Level Meter (Top Leading)
                         .overlay(alignment: .topLeading) {
                             if viewModel.showAudioLevelMeter && !viewModel.isCameraHibernating && viewModel.captureMode.isVideo {
@@ -626,11 +620,7 @@ public struct CameraMainView: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
-                        .background(Color.black.opacity(0.92))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(AlignTheme.studioWarmNotice.opacity(0.70), lineWidth: 1.0)
-                        )
+                        .background(AlignTheme.studioSurface.opacity(0.96))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .padding(.horizontal, 14)
                         .padding(.top, max(54, geometry.safeAreaInsets.top + 8))
@@ -879,9 +869,6 @@ struct TopCameraBar: View {
             .background(
                 Capsule()
                     .fill(AlignTheme.studioSurface)
-                    .overlay(
-                        Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6)
-                    )
             )
 
             // Left & Right Symmetric Smoked Glass Capsules
@@ -941,9 +928,6 @@ struct TopCameraBar: View {
                 .background(
                     Capsule()
                         .fill(AlignTheme.studioSurface)
-                        .overlay(
-                            Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6)
-                        )
                 )
 
                 Spacer()
@@ -1019,9 +1003,6 @@ struct TopCameraBar: View {
                 .background(
                     Capsule()
                         .fill(AlignTheme.studioSurface)
-                        .overlay(
-                            Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.6)
-                        )
                 )
             }
         }
@@ -1267,23 +1248,17 @@ struct CompositionRuleRow: View {
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(isSelected ? AlignTheme.studioElevated : AlignTheme.studioSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(isSelected ? Color.white.opacity(0.28) : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.7)
-                    )
             )
         }
         .buttonStyle(PlainButtonStyle())
     }
 }
 
-// MARK: - AlignAI Studio Kinetic Permission Onboarding View
+// MARK: - AlignAI Studio Clean Permission Onboarding View
 struct CameraPermissionOnboardingView: View {
     @ObservedObject var viewModel: CameraViewModel
 
     @State private var appeared: Bool = false
-    @State private var ambientBreath: Bool = false
-    @State private var sheenPhase: CGFloat = -1.2
 
     var body: some View {
         let snapshot = viewModel.permissionSnapshot
@@ -1418,62 +1393,33 @@ struct CameraPermissionOnboardingView: View {
                         }
                     }
 
-                    // Bottom Full-Width Architectural Studio CTA + Optional Skip Link
+                    // Bottom Full-Width Native CTA + Optional Skip Link
                     VStack(spacing: isCompact ? 10 : 12) {
                         Button(action: {
                             viewModel.runPrimaryPermissionAction()
                         }) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(snapshot.isAllSatisfied ? AlignTheme.studioInkPrimary : AlignTheme.studioAccent)
-                                    .overlay(
-                                        // Subtle animated metallic light sheen sweep
-                                        GeometryReader { btnGeo in
-                                            LinearGradient(
-                                                colors: [
-                                                    Color.white.opacity(0.0),
-                                                    Color.white.opacity(snapshot.isAllSatisfied ? 0.35 : 0.24),
-                                                    Color.white.opacity(0.0)
-                                                ],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                            .frame(width: btnGeo.size.width * 0.45)
-                                            .offset(x: sheenPhase * btnGeo.size.width)
-                                        }
-                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                        .allowsHitTesting(false)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .stroke(Color.white.opacity(0.20), lineWidth: 0.6)
-                                    )
+                            HStack(spacing: 8) {
+                                if viewModel.isSteppingPermissionsSequentially {
+                                    ProgressView()
+                                        .scaleEffect(0.82)
+                                        .tint(AlignTheme.studioActivePillInk)
+                                }
+                                Text(viewModel.isSteppingPermissionsSequentially ? "Đang xác nhận quyền…" : snapshot.primaryCTATitle)
+                                    .font(.system(size: 15.5, weight: .semibold, design: .rounded))
+                                    .foregroundColor(AlignTheme.studioActivePillInk)
+                                    .contentTransition(.opacity)
 
-                                HStack(spacing: 8) {
-                                    let ctaInk = snapshot.isAllSatisfied ? AlignTheme.studioActivePillInk : AlignTheme.studioAccentInk
-                                    if viewModel.isSteppingPermissionsSequentially {
-                                        ProgressView()
-                                            .scaleEffect(0.82)
-                                            .tint(ctaInk)
-                                    }
-                                    Text(viewModel.isSteppingPermissionsSequentially ? "Đang xác nhận quyền…" : snapshot.primaryCTATitle)
-                                        .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                                        .foregroundColor(ctaInk)
-                                        .contentTransition(.opacity)
-
-                                    if !viewModel.isSteppingPermissionsSequentially {
-                                        Image(systemName: snapshot.camera.needsSettingsRedirect ? "arrow.up.right" : "arrow.right")
-                                            .font(.system(size: 13, weight: .bold))
-                                            .foregroundColor(ctaInk)
-                                    }
+                                if !viewModel.isSteppingPermissionsSequentially {
+                                    Image(systemName: snapshot.camera.needsSettingsRedirect ? "arrow.up.right" : "arrow.right")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(AlignTheme.studioActivePillInk)
                                 }
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: isCompact ? 50 : 54)
-                            .shadow(
-                                color: (snapshot.isAllSatisfied ? Color.white : AlignTheme.studioAccent).opacity(0.22),
-                                radius: 16,
-                                y: 6
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(AlignTheme.studioActivePillFill)
                             )
                         }
                         .buttonStyle(PermissionTactileButtonStyle())
@@ -1513,100 +1459,31 @@ struct CameraPermissionOnboardingView: View {
         }
         .onAppear {
             appeared = true
-            withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
-                ambientBreath = true
-            }
-            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: false)) {
-                sheenPhase = 1.6
-            }
         }
     }
 
-    // MARK: - Atmospheric Obsidian & Optical Rangefinder Backdrop
+    // MARK: - Calm Matte Studio Backdrop
     private func permissionAtmosphereBackdrop(size: CGSize, fraction: Double) -> some View {
-        ZStack {
-            AlignTheme.studioCanvas
-
-            // Warm Titanium ambient lens glow blooming gently as permissions unlock
-            RadialGradient(
-                colors: [
-                    AlignTheme.studioAccent.opacity(0.11 + fraction * 0.10 + (ambientBreath ? 0.03 : 0.0)),
-                    AlignTheme.studioAccent.opacity(0.035 + fraction * 0.03),
-                    Color.clear
-                ],
-                center: UnitPoint(x: 0.18, y: 0.14),
-                startRadius: 12,
-                endRadius: max(size.width, size.height) * (0.58 + fraction * 0.14)
-            )
-            .animation(.easeInOut(duration: 0.65), value: fraction)
-
-            // Secondary subtle bottom warm reflection behind CTA
-            RadialGradient(
-                colors: [
-                    AlignTheme.studioAccent.opacity(0.06 + fraction * 0.05),
-                    Color.clear
-                ],
-                center: UnitPoint(x: 0.5, y: 0.96),
-                startRadius: 10,
-                endRadius: size.width * 0.72
-            )
-
-            // Delicate rangefinder calibration ticks along left & right borders
-            HStack {
-                rangefinderEdgeTicks(alignment: .leading)
-                Spacer()
-                rangefinderEdgeTicks(alignment: .trailing)
-            }
-            .padding(.horizontal, 8)
-            .opacity(0.28)
-            .allowsHitTesting(false)
-        }
+        AlignTheme.studioCanvas
     }
 
-    private func rangefinderEdgeTicks(alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 18) {
-            ForEach(0..<12, id: \.self) { idx in
-                Rectangle()
-                    .fill(Color.white.opacity(idx.isMultiple(of: 3) ? 0.26 : 0.12))
-                    .frame(width: idx.isMultiple(of: 3) ? 8 : 4, height: 0.65)
-            }
-        }
-    }
-
-    // MARK: - Precision Optical Readiness Gauge
+    // MARK: - Minimal Optical Readiness Progress Bar
     private func opticalProgressGauge(snapshot: AppPermissionSnapshot) -> some View {
         VStack(spacing: 6) {
             GeometryReader { barGeo in
                 let fillW = max(snapshot.grantedCount > 0 ? 10 : 0, barGeo.size.width * CGFloat(snapshot.completionFraction))
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 2.2)
+                        .fill(Color.white.opacity(0.10))
+                        .frame(height: 2.5)
 
                     Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: snapshot.isAllSatisfied
-                                    ? [AlignTheme.studioAccent, AlignTheme.studioPositive]
-                                    : [AlignTheme.studioAccent.opacity(0.70), AlignTheme.studioAccent],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .frame(width: fillW, height: 2.2)
+                        .fill(Color.white.opacity(0.88))
+                        .frame(width: fillW, height: 2.5)
                         .animation(.spring(response: 0.48, dampingFraction: 0.80), value: snapshot.completionFraction)
-
-                    if snapshot.grantedCount > 0 {
-                        Circle()
-                            .fill(snapshot.isAllSatisfied ? AlignTheme.studioPositive : AlignTheme.studioAccent)
-                            .frame(width: 5.5, height: 5.5)
-                            .shadow(color: AlignTheme.studioAccent.opacity(0.85), radius: 4)
-                            .offset(x: max(0, fillW - 3))
-                            .animation(.spring(response: 0.48, dampingFraction: 0.80), value: snapshot.completionFraction)
-                    }
                 }
             }
-            .frame(height: 6)
+            .frame(height: 4)
 
             HStack {
                 gaugeStepTag("01 CAM", satisfied: snapshot.camera.isSatisfied, denied: snapshot.camera.needsSettingsRedirect)
@@ -1624,156 +1501,36 @@ struct CameraPermissionOnboardingView: View {
             .tracking(0.8)
             .foregroundColor(
                 satisfied
-                    ? AlignTheme.studioAccent
+                    ? AlignTheme.studioInkPrimary
                     : (denied ? AlignTheme.studioWarmNotice.opacity(0.85) : AlignTheme.studioInkTertiary)
             )
             .animation(.easeInOut(duration: 0.25), value: satisfied)
     }
 }
 
-// MARK: - Bespoke Kinetic 6-Blade Mechanical Aperture Iris Emblem (AlignAI Signature)
+// MARK: - Clean Monochrome Aperture Emblem
 private struct AlignKineticApertureEmblem: View {
     let grantedCount: Int
     let isCameraGranted: Bool
     let isAllReady: Bool
 
-    @State private var bezelRotation: Double = 0
-    @State private var glowPulse: Bool = false
-
-    private var openFraction: CGFloat {
-        CGFloat(max(0, min(3, grantedCount))) / 3.0
-    }
-
     var body: some View {
         ZStack {
-            // 1. Soft breathing Warm Titanium lens halo
             Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            (isAllReady ? AlignTheme.studioPositive : AlignTheme.studioAccent)
-                                .opacity(isCameraGranted ? 0.28 : 0.14),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 6,
-                        endRadius: 42
-                    )
-                )
-                .frame(width: 82, height: 82)
-                .scaleEffect(glowPulse ? 1.08 : 0.94)
+                .fill(AlignTheme.studioSurface)
+                .frame(width: 60, height: 60)
 
-            // 2. Precision 4-Corner Viewfinder Reticle Brackets (Lock inward when 3/3 ready)
-            CornerBracketsShape(bracketLength: 10)
-                .stroke(
-                    isAllReady
-                        ? AlignTheme.studioPositive.opacity(0.90)
-                        : AlignTheme.studioAccent.opacity(isCameraGranted ? 0.72 : 0.34),
-                    style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
-                )
-                .frame(width: 72, height: 72)
-                .scaleEffect(isAllReady ? 0.96 : (glowPulse ? 1.04 : 1.00))
-                .animation(.spring(response: 0.50, dampingFraction: 0.76), value: isAllReady)
-
-            // 3. Slowly Rotating Milled Lens Bezel with 24 Engraved Ticks
-            Circle()
-                .stroke(Color.white.opacity(0.14), lineWidth: 0.9)
-                .frame(width: 58, height: 58)
-
-            Circle()
-                .stroke(
-                    AlignTheme.studioAccent.opacity(0.45),
-                    style: StrokeStyle(lineWidth: 1.8, dash: [1.4, 5.2])
-                )
-                .frame(width: 53, height: 53)
-                .rotationEffect(.degrees(bezelRotation))
-
-            // 4. Inner Optical Barrel + 6 Articulated Iris Blades Opening Dynamically
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                isCameraGranted
-                                    ? AlignTheme.studioAccent.opacity(0.32 + Double(openFraction) * 0.20)
-                                    : Color.white.opacity(0.05),
-                                Color(red: 0.05, green: 0.05, blue: 0.06)
-                            ],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: 22
-                        )
-                    )
-
-                ForEach(0..<6, id: \.self) { index in
-                    let angle = Double(index) * 60.0
-                    ApertureBladeShape()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.16, green: 0.16, blue: 0.18),
-                                    AlignTheme.studioAccent.opacity(0.55 + Double(openFraction) * 0.25)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .overlay(
-                            ApertureBladeShape()
-                                .stroke(AlignTheme.studioAccent.opacity(0.65), lineWidth: 0.6)
-                        )
-                        .frame(width: 24, height: 24)
-                        .offset(x: 9.5 + openFraction * 4.8, y: -3.5 - openFraction * 1.4)
-                        .rotationEffect(.degrees(angle))
-                }
+            Image(systemName: isAllReady ? "checkmark" : "camera.aperture")
+                .font(.system(size: isAllReady ? 22 : 26, weight: isAllReady ? .semibold : .light))
+                .foregroundColor(isCameraGranted || isAllReady ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
                 .rotationEffect(.degrees(Double(grantedCount) * 18.0))
-                .animation(.spring(response: 0.58, dampingFraction: 0.72), value: grantedCount)
-
-                // Optical lens center glint
-                Circle()
-                    .fill(isAllReady ? AlignTheme.studioPositive : AlignTheme.studioAccent)
-                    .frame(width: 4.5 + openFraction * 3.0, height: 4.5 + openFraction * 3.0)
-                    .opacity(isCameraGranted ? 0.95 : 0.25)
-                    .shadow(color: AlignTheme.studioAccent.opacity(0.85), radius: 5)
-                    .animation(.spring(response: 0.45, dampingFraction: 0.76), value: grantedCount)
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(Circle())
-            .overlay(
-                Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.75)
-            )
+                .animation(.spring(response: 0.45, dampingFraction: 0.78), value: grantedCount)
         }
-        .frame(width: 76, height: 76)
-        .onAppear {
-            withAnimation(.linear(duration: 28.0).repeatForever(autoreverses: false)) {
-                bezelRotation = 360.0
-            }
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                glowPulse = true
-            }
-        }
+        .frame(width: 60, height: 60)
     }
 }
 
-private struct ApertureBladeShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.18),
-            control: CGPoint(x: rect.midX, y: rect.minY)
-        )
-        path.addLine(to: CGPoint(x: rect.maxX * 0.86, y: rect.maxY))
-        path.addQuadCurve(
-            to: CGPoint(x: rect.minX, y: rect.midY),
-            control: CGPoint(x: rect.midX * 0.75, y: rect.maxY * 0.86)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
-// MARK: - Interactive Permission Checklist Row with Bursting Checkmark Ripple
+// MARK: - Clean Borderless Permission Checklist Row
 private struct PermissionChecklistRowView: View {
     let kind: AppPermissionKind
     let state: AppPermissionGrantState
@@ -1781,43 +1538,28 @@ private struct PermissionChecklistRowView: View {
     let compact: Bool
     let onTap: () -> Void
 
-    @State private var pulseActive: Bool = false
     @State private var spinAngle: Double = 0
-    @State private var rippleScale: CGFloat = 0.85
-    @State private var rippleOpacity: Double = 0.0
 
     var body: some View {
         Button(action: onTap) {
             HStack(alignment: .center, spacing: 13) {
-                // Left Icon Medallion
+                // Left Icon Tile (Flat Matte Surface, Zero Outer Border)
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(
-                            state.isSatisfied
-                                ? AlignTheme.studioAccent.opacity(0.14)
-                                : (isNextActive ? AlignTheme.studioElevated : AlignTheme.studioSurface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(
-                                    state.isSatisfied
-                                        ? AlignTheme.studioAccentBorder
-                                        : (state.needsSettingsRedirect
-                                            ? AlignTheme.studioWarmNotice.opacity(0.50)
-                                            : (isNextActive ? AlignTheme.studioHairline : AlignTheme.studioHairlineSubtle)),
-                                    lineWidth: 0.75
-                                )
+                            state.isSatisfied || isNextActive
+                                ? AlignTheme.studioElevated
+                                : AlignTheme.studioSurface
                         )
 
                     Image(systemName: kind.iconName)
                         .font(.system(size: 15.5, weight: .medium))
                         .foregroundColor(
-                            state.isSatisfied
-                                ? AlignTheme.studioAccent
-                                : (state.needsSettingsRedirect ? AlignTheme.studioWarmNotice : AlignTheme.studioInkPrimary.opacity(0.86))
+                            state.needsSettingsRedirect
+                                ? AlignTheme.studioWarmNotice
+                                : (state.isSatisfied ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
                         )
-                        .scaleEffect(state.isSatisfied ? 1.06 : 1.0)
-                        .animation(.spring(response: 0.36, dampingFraction: 0.65), value: state)
+                        .animation(.spring(response: 0.32, dampingFraction: 0.75), value: state)
                 }
                 .frame(width: 38, height: 38)
 
@@ -1852,7 +1594,7 @@ private struct PermissionChecklistRowView: View {
 
                 Spacer(minLength: 6)
 
-                // Right Kinetic State Ring
+                // Right State Indicator
                 statusRingIndicator
             }
             .padding(.horizontal, 10)
@@ -1860,19 +1602,12 @@ private struct PermissionChecklistRowView: View {
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isNextActive ? AlignTheme.studioSurface.opacity(0.75) : Color.clear)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(isNextActive ? AlignTheme.studioAccentBorder.opacity(0.35) : Color.clear, lineWidth: 0.65)
-                    )
                     .padding(.vertical, 3)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onAppear {
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                pulseActive = true
-            }
             if state == .requesting {
                 startSpinner()
             }
@@ -1880,13 +1615,6 @@ private struct PermissionChecklistRowView: View {
         .onChangeCompatible(of: state) { newState in
             if newState == .requesting {
                 startSpinner()
-            } else if newState.isSatisfied {
-                rippleScale = 0.85
-                rippleOpacity = 0.75
-                withAnimation(.easeOut(duration: 0.58)) {
-                    rippleScale = 1.85
-                    rippleOpacity = 0.0
-                }
             }
         }
     }
@@ -1900,8 +1628,7 @@ private struct PermissionChecklistRowView: View {
 
     private var badgeForegroundColor: Color {
         switch state {
-        case .granted: return AlignTheme.studioAccent
-        case .limited: return AlignTheme.studioAccent
+        case .granted, .limited: return AlignTheme.studioInkPrimary
         case .denied: return AlignTheme.studioWarmNotice
         case .requesting: return AlignTheme.studioInkPrimary
         case .notDetermined: return kind.isRequired ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
@@ -1910,7 +1637,7 @@ private struct PermissionChecklistRowView: View {
 
     private var badgeBackgroundColor: Color {
         switch state {
-        case .granted, .limited: return AlignTheme.studioAccent.opacity(0.16)
+        case .granted, .limited: return Color.white.opacity(0.14)
         case .denied: return AlignTheme.studioWarmNotice.opacity(0.16)
         case .requesting: return Color.white.opacity(0.12)
         case .notDetermined: return kind.isRequired ? Color.white.opacity(0.10) : Color.white.opacity(0.06)
@@ -1919,30 +1646,14 @@ private struct PermissionChecklistRowView: View {
 
     private var statusRingIndicator: some View {
         ZStack {
-            // Bursting concentric ripple when granted
-            Circle()
-                .stroke(AlignTheme.studioAccent, lineWidth: 1.5)
-                .frame(width: 26, height: 26)
-                .scaleEffect(rippleScale)
-                .opacity(rippleOpacity)
-                .allowsHitTesting(false)
-
             switch state {
             case .notDetermined:
-                ZStack {
-                    if isNextActive {
-                        Circle()
-                            .stroke(AlignTheme.studioAccent.opacity(pulseActive ? 0.14 : 0.45), lineWidth: 1.2)
-                            .frame(width: 26, height: 26)
-                            .scaleEffect(pulseActive ? 1.32 : 0.98)
-                    }
-                    Circle()
-                        .stroke(
-                            isNextActive ? AlignTheme.studioAccent.opacity(0.85) : Color.white.opacity(0.24),
-                            lineWidth: 1.45
-                        )
-                        .frame(width: 24, height: 24)
-                }
+                Circle()
+                    .stroke(
+                        isNextActive ? Color.white.opacity(0.55) : Color.white.opacity(0.22),
+                        lineWidth: 1.4
+                    )
+                    .frame(width: 24, height: 24)
 
             case .requesting:
                 ZStack {
@@ -1952,7 +1663,7 @@ private struct PermissionChecklistRowView: View {
                     Circle()
                         .trim(from: 0.08, to: 0.72)
                         .stroke(
-                            AlignTheme.studioAccent,
+                            Color.white.opacity(0.88),
                             style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
                         )
                         .frame(width: 24, height: 24)
@@ -1962,20 +1673,19 @@ private struct PermissionChecklistRowView: View {
             case .granted, .limited:
                 ZStack {
                     Circle()
-                        .fill(state == .granted ? AlignTheme.studioAccent : AlignTheme.studioAccent.opacity(0.82))
-                        .frame(width: 25, height: 25)
+                        .fill(AlignTheme.studioActivePillFill)
+                        .frame(width: 24, height: 24)
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(AlignTheme.studioAccentInk)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(AlignTheme.studioActivePillInk)
                 }
-                .transition(.scale(scale: 0.35).combined(with: .opacity))
+                .transition(.scale(scale: 0.4).combined(with: .opacity))
 
             case .denied:
                 ZStack {
                     Circle()
-                        .fill(AlignTheme.studioWarmNotice.opacity(0.16))
-                        .frame(width: 25, height: 25)
-                        .overlay(Circle().stroke(AlignTheme.studioWarmNotice.opacity(0.65), lineWidth: 1.1))
+                        .fill(AlignTheme.studioWarmNotice.opacity(0.18))
+                        .frame(width: 24, height: 24)
                     Image(systemName: "exclamationmark")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(AlignTheme.studioWarmNotice)
@@ -1983,8 +1693,8 @@ private struct PermissionChecklistRowView: View {
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
-        .frame(width: 28, height: 28)
-        .animation(.spring(response: 0.38, dampingFraction: 0.68), value: state)
+        .frame(width: 26, height: 26)
+        .animation(.spring(response: 0.34, dampingFraction: 0.74), value: state)
     }
 }
 
@@ -2337,18 +2047,14 @@ struct DrawerFunctionButton: View {
 
                 if effectiveActive {
                     Circle()
-                        .fill(AlignTheme.studioAccent)
+                        .fill(Color.white.opacity(0.90))
                         .frame(width: 5.5, height: 5.5)
                         .padding(8)
                 }
             }
             .background(
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(effectiveActive ? Color.white.opacity(0.13) : Color.white.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .stroke(effectiveActive ? Color.white.opacity(0.26) : Color.white.opacity(0.075), lineWidth: effectiveActive ? 0.9 : 0.6)
-                    )
+                    .fill(effectiveActive ? Color.white.opacity(0.14) : Color.white.opacity(0.055))
             )
             .opacity(isEnabled ? 1.0 : 0.40)
             .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
@@ -2397,7 +2103,7 @@ private struct DrawerHeroCard: View {
 
                     if isEnabled {
                         Circle()
-                            .fill(effectiveActive ? AlignTheme.studioAccent : Color.white.opacity(0.16))
+                            .fill(effectiveActive ? Color.white.opacity(0.90) : Color.white.opacity(0.16))
                             .frame(width: 6, height: 6)
                     } else {
                         Image(systemName: "lock.fill")
@@ -2425,11 +2131,7 @@ private struct DrawerHeroCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(effectiveActive ? Color.white.opacity(0.12) : Color.white.opacity(0.055))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(effectiveActive ? Color.white.opacity(0.28) : Color.white.opacity(0.09), lineWidth: effectiveActive ? 0.9 : 0.7)
-                    )
+                    .fill(effectiveActive ? Color.white.opacity(0.14) : Color.white.opacity(0.055))
             )
             .opacity(isEnabled ? 1.0 : 0.42)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -2484,10 +2186,6 @@ struct CameraFunctionDrawerView: View {
                                 .background(
                                     Capsule()
                                         .fill(AlignTheme.studioElevated)
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(AlignTheme.studioHairline, lineWidth: 0.6)
-                                        )
                                 )
                         }
 
@@ -2514,11 +2212,7 @@ struct CameraFunctionDrawerView: View {
                             .padding(.vertical, 6)
                             .background(
                                 Capsule()
-                                    .fill(Color.white.opacity(0.09))
-                                    .overlay(
-                                        Capsule()
-                                            .stroke(Color.white.opacity(0.12), lineWidth: 0.6)
-                                    )
+                                    .fill(Color.white.opacity(0.10))
                             )
                         }
                         .buttonStyle(PlainButtonStyle())
@@ -2839,15 +2533,12 @@ struct QRCodeFloatingBannerPill: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .bold))
                     }
-                    .foregroundColor(AlignTheme.studioAccent)
+                    .foregroundColor(AlignTheme.studioInkPrimary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
                     .background(
                         Capsule()
-                            .fill(AlignTheme.studioAccent.opacity(0.16))
-                            .overlay(
-                                Capsule().stroke(AlignTheme.studioAccentBorder, lineWidth: 0.6)
-                            )
+                            .fill(Color.white.opacity(0.14))
                     )
                     .padding(.trailing, 6)
                     .frame(height: 36)
@@ -2975,7 +2666,6 @@ struct QRCodeMultiListSheetView: View {
                         .background(
                             Circle()
                                 .fill(AlignTheme.studioElevated)
-                                .overlay(Circle().stroke(AlignTheme.studioHairline, lineWidth: 0.6))
                         )
                 }
                 .buttonStyle(.plain)
@@ -2992,7 +2682,6 @@ struct QRCodeMultiListSheetView: View {
                     .background(
                         Circle()
                             .fill(AlignTheme.studioElevated)
-                            .overlay(Circle().stroke(AlignTheme.studioHairline, lineWidth: 0.6))
                     )
             }
             .buttonStyle(.plain)
@@ -3002,14 +2691,7 @@ struct QRCodeMultiListSheetView: View {
         .padding(.vertical, 11)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(AlignTheme.studioSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(
-                            isActive ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle,
-                            lineWidth: isActive ? 1.0 : 0.7
-                        )
-                )
+                .fill(isActive ? AlignTheme.studioElevated : AlignTheme.studioSurface)
         )
     }
 
@@ -3023,14 +2705,8 @@ struct QRCodeMultiListSheetView: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(AlignTheme.studioElevated)
+                    .fill(isActive ? Color.white.opacity(0.16) : AlignTheme.studioElevated)
                     .frame(width: 36, height: 36)
-                    .overlay(
-                        Circle().stroke(
-                            isActive ? Color.white.opacity(0.32) : AlignTheme.studioHairline,
-                            lineWidth: 0.65
-                        )
-                    )
                 Image(systemName: code.iconName)
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(AlignTheme.studioInkPrimary)
@@ -3123,7 +2799,6 @@ private struct QRCodeDetailContentView: View {
                         Circle()
                             .fill(AlignTheme.studioElevated)
                             .frame(width: 42, height: 42)
-                            .overlay(Circle().stroke(AlignTheme.studioHairline, lineWidth: 0.7))
                         Image(systemName: qrCode.iconName)
                             .font(.system(size: 17, weight: .medium))
                             .foregroundColor(AlignTheme.studioInkPrimary)
@@ -3143,10 +2818,6 @@ private struct QRCodeDetailContentView: View {
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(AlignTheme.studioSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
-                        )
                 )
 
                 structuredContentCard
@@ -3197,9 +2868,6 @@ private struct QRCodeDetailContentView: View {
                     .background(
                         Capsule()
                             .fill(qrCode.openableURL == nil ? AlignTheme.studioInkPrimary : AlignTheme.studioElevated)
-                            .overlay(
-                                Capsule().stroke(qrCode.openableURL == nil ? Color.clear : AlignTheme.studioHairline, lineWidth: 0.7)
-                            )
                     )
                 }
                 .buttonStyle(.plain)
@@ -3224,7 +2892,6 @@ private struct QRCodeDetailContentView: View {
                     .background(
                         Capsule()
                             .fill(AlignTheme.studioElevated)
-                            .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.7))
                     )
                 }
                 .buttonStyle(.plain)
@@ -3251,7 +2918,6 @@ private struct QRCodeDetailContentView: View {
                             .background(
                                 Capsule()
                                     .fill(AlignTheme.studioElevated)
-                                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.7))
                             )
                         }
                         .buttonStyle(.plain)
@@ -3273,7 +2939,6 @@ private struct QRCodeDetailContentView: View {
                             .background(
                                 Capsule()
                                     .fill(AlignTheme.studioElevated)
-                                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.7))
                             )
                         }
                         .buttonStyle(.plain)

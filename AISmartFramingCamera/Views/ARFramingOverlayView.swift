@@ -65,8 +65,8 @@ public struct ARFramingOverlayView: View {
                                 if isActive {
                                     CornerBracketsShape(bracketLength: bracketLen)
                                         .stroke(
-                                            AlignTheme.studioAccent.opacity(0.94),
-                                            style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
+                                            Color.white.opacity(0.92),
+                                            style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round)
                                         )
                                         .frame(width: clampedW, height: clampedH)
                                         .shadow(color: Color.black.opacity(0.45), radius: 2, y: 0.5)
@@ -145,11 +145,11 @@ public struct ARFramingOverlayView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.7)))
                 }
 
-                // 7. Success Flash
+                // 7. Subtle Optical Confirmation Flash (no thick colored outer frame)
                 if viewModel.showAlignmentSuccessFlash {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.green, lineWidth: 5)
-                        .padding(4)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.white.opacity(0.42), lineWidth: 1.5)
+                        .padding(6)
                         .transition(.opacity)
                 }
 
@@ -676,36 +676,32 @@ struct GuidanceRayLine: View {
                 y: from.y + (dy / totalDist) * effectiveEndDist
             )
 
-            let flowGradient = LinearGradient(
-                colors: isAligned
-                    ? [AlignTheme.studioPositive.opacity(0.18), AlignTheme.studioPositive.opacity(0.95)]
-                    : [Color.white.opacity(0.22), AlignTheme.studioAccent.opacity(0.95)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            let guideStrokeColor: Color = isAligned
+                ? Color.white.opacity(0.95)
+                : Color.white.opacity(0.84)
 
             ZStack {
-                // Sợi dây đứt nét chuyển động tuần hoàn
+                // Sợi dây đứt nét chuyển động tuần hoàn (trắng quang học, không viền phát sáng AI)
                 Path { path in
                     path.move(to: startPt)
                     path.addLine(to: endPt)
                 }
                 .stroke(
-                    flowGradient,
-                    style: StrokeStyle(lineWidth: 2.0, lineCap: .round, dash: [6, 5], dashPhase: dashOffset)
+                    guideStrokeColor,
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [6, 5], dashPhase: dashOffset)
                 )
-                .shadow(color: (isAligned ? AlignTheme.studioPositive : AlignTheme.studioAccent).opacity(0.35), radius: 3)
+                .shadow(color: Color.black.opacity(0.42), radius: 2)
 
-                // Đầu mũi tên Chevron (Dash Arrowhead) hướng vào tâm target
+                // Đầu mũi tên Chevron hướng vào tâm target
                 ChevronArrowHead()
                     .stroke(
-                        isAligned ? AlignTheme.studioPositive : AlignTheme.studioAccent,
-                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+                        guideStrokeColor,
+                        style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
                     )
-                    .frame(width: 9, height: 11)
+                    .frame(width: 8.5, height: 10)
                     .rotationEffect(angle)
                     .position(endPt)
-                    .shadow(color: (isAligned ? AlignTheme.studioPositive : AlignTheme.studioAccent).opacity(0.45), radius: 4)
+                    .shadow(color: Color.black.opacity(0.42), radius: 2)
             }
             .opacity(fadeOpacity)
             .allowsHitTesting(false)
@@ -731,8 +727,7 @@ struct GeminiAnalyzingBadge: View {
             .padding(.vertical, 7)
             .background(
                 Capsule()
-                    .fill(Color.black.opacity(0.65))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1))
+                    .fill(Color.black.opacity(0.68))
             )
             Spacer()
         }
@@ -1157,21 +1152,12 @@ public struct ZoomRevealOverlay: View {
                     .frame(width: max(20, rect.width), height: max(20, rect.height))
                     .position(x: rect.midX, y: rect.midY)
 
-                // 3. Khung viền chính: Optical Cobalt sắc nét (không neon cầu vồng AI)
-                if isRevealing {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(AlignTheme.studioAccent.opacity(0.85), lineWidth: 1.8)
-                        .frame(width: max(20, rect.width), height: max(20, rect.height))
-                        .position(x: rect.midX, y: rect.midY)
-                        .shadow(color: AlignTheme.studioAccent.opacity(0.45 * strokeOpacity), radius: 8, x: 0, y: 0)
-                        .opacity(strokeOpacity)
-                } else {
-                    RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color.white.opacity(0.65), lineWidth: 1.5)
-                        .frame(width: max(20, rect.width), height: max(20, rect.height))
-                        .position(x: rect.midX, y: rect.midY)
-                        .opacity(strokeOpacity)
-                }
+                // 3. Khung viền chính: trắng quang học sạch sẽ (không viền màu phát sáng)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.white.opacity(isRevealing ? 0.78 : 0.60), lineWidth: isRevealing ? 1.4 : 1.2)
+                    .frame(width: max(20, rect.width), height: max(20, rect.height))
+                    .position(x: rect.midX, y: rect.midY)
+                    .opacity(strokeOpacity)
 
                 // 4. 4 Ngoặc Vuông Góc Khung (Corner Brackets)
                 if isRevealing {

@@ -143,11 +143,11 @@ public struct WindowedZoomOverlayView: View {
             // 2. Khung ngắm Rangefinder bo tròn hiện đại, di chuyển siêu mượt 120Hz (không còn 4 chấm tròn)
             if shouldShowViewfinderWindow {
                 ZStack(alignment: .center) {
-                    // Viền ngoài bo tròn continuous 20pt thanh lịch, chuyển vàng titan dịu khi đang kéo/zoom
+                    // Viền ngoài bo tròn continuous 20pt trắng quang học (không đổi viền màu)
                     RoundedRectangle(cornerRadius: windowCornerRadius, style: .continuous)
                         .stroke(
-                            isInteracting ? AlignTheme.studioAccent : Color.white.opacity(0.90),
-                            lineWidth: isInteracting ? 2.2 : 1.6
+                            Color.white.opacity(isInteracting ? 0.96 : 0.86),
+                            lineWidth: isInteracting ? 1.9 : 1.4
                         )
                         .shadow(color: Color.black.opacity(0.32), radius: 2, x: 0, y: 1)
                         .background(Color.white.opacity(0.001))
@@ -163,7 +163,7 @@ public struct WindowedZoomOverlayView: View {
                             .stroke(Color.white.opacity(isInteracting ? 0.50 : 0.24), lineWidth: 0.7)
                             .frame(width: 8, height: 8)
                         Circle()
-                            .fill(isInteracting ? AlignTheme.studioAccent : Color.white.opacity(0.55))
+                            .fill(Color.white.opacity(isInteracting ? 0.92 : 0.55))
                             .frame(width: 2.5, height: 2.5)
                     }
                 }

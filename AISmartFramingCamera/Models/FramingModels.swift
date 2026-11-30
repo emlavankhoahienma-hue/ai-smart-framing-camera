@@ -2246,8 +2246,8 @@ public struct AlignTheme {
     public static let studioSurface = Color(red: 0.075, green: 0.075, blue: 0.086)        // #131316 Matte Obsidian Deck
     public static let studioElevated = Color(red: 0.129, green: 0.129, blue: 0.149)       // #212126 Graphite Control Circle
     public static let studioGlassTint = Color(red: 0.055, green: 0.055, blue: 0.064)      // Smoked glass darkener
-    public static let studioHairline = Color.white.opacity(0.11)                          // Crisp anodized 0.6pt edge
-    public static let studioHairlineSubtle = Color.white.opacity(0.065)                   // Quiet divider
+    public static let studioHairline = Color.white.opacity(0.055)                         // Quiet anodized hairline
+    public static let studioHairlineSubtle = Color.white.opacity(0.08)                    // Subtle internal row divider only
     public static let studioInkPrimary = Color(red: 0.96, green: 0.96, blue: 0.97)        // #F5F5F7 Snow White
     public static let studioInkSecondary = Color.white.opacity(0.58)                      // Quiet label
     public static let studioInkTertiary = Color.white.opacity(0.36)                       // Subtle caption
@@ -2258,18 +2258,18 @@ public struct AlignTheme {
     public static let studioAccent = Color(red: 53.0 / 255.0, green: 136.0 / 255.0, blue: 216.0 / 255.0) // #3588D8 Matte Optical Cobalt
     public static let studioAccentInk = Color.white                                       // High-contrast ink on #3588D8 CTA
     public static let studioAccentSoft = Color(red: 53.0 / 255.0, green: 136.0 / 255.0, blue: 216.0 / 255.0).opacity(0.16)
-    public static let studioAccentBorder = Color(red: 53.0 / 255.0, green: 136.0 / 255.0, blue: 216.0 / 255.0).opacity(0.45)
+    public static let studioAccentBorder = Color.clear                                    // No colored outer borders
     public static let studioWarmNotice = Color(red: 0.88, green: 0.62, blue: 0.24)        // Reserved strictly for genuine hardware warnings
     public static let studioRecordRed = Color(red: 0.89, green: 0.21, blue: 0.21)         // Matte Cinema Crimson
     public static let studioPositive = Color(red: 0.24, green: 0.78, blue: 0.44)          // Calm Optical Lock Green
 }
 
-// MARK: - Reusable Smoked Frosted Glass Surfaces (iOS 26 Native Liquid Glass + iOS 16-18 Material Fallback)
+// MARK: - Reusable Smoked Frosted Glass Surfaces (iOS 26 Native Liquid Glass + Clean Borderless Fallback)
 public struct StudioGlassCapsule: View {
     public var tintOpacity: Double
     public var borderOpacity: Double
 
-    public init(tintOpacity: Double = 0.56, borderOpacity: Double = 0.13) {
+    public init(tintOpacity: Double = 0.56, borderOpacity: Double = 0.0) {
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
     }
@@ -2278,15 +2278,12 @@ public struct StudioGlassCapsule: View {
     public var body: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
+            // Native Liquid Glass already renders its own optical edge; avoid manual double-border overlay.
             Capsule()
                 .fill(Color.clear)
                 .glassEffect(
                     .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.72, tintOpacity))),
                     in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(Color.white.opacity(borderOpacity * 0.72), lineWidth: 0.5)
                 )
         } else {
             legacyCapsuleSurface
@@ -2303,10 +2300,6 @@ public struct StudioGlassCapsule: View {
                 Capsule()
                     .fill(AlignTheme.studioGlassTint.opacity(tintOpacity))
             )
-            .overlay(
-                Capsule()
-                    .stroke(Color.white.opacity(borderOpacity), lineWidth: 0.6)
-            )
     }
 }
 
@@ -2315,7 +2308,7 @@ public struct StudioGlassRoundedSurface: View {
     public var tintOpacity: Double
     public var borderOpacity: Double
 
-    public init(cornerRadius: CGFloat = 24, tintOpacity: Double = 0.76, borderOpacity: Double = 0.14) {
+    public init(cornerRadius: CGFloat = 24, tintOpacity: Double = 0.76, borderOpacity: Double = 0.0) {
         self.cornerRadius = cornerRadius
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
@@ -2332,16 +2325,6 @@ public struct StudioGlassRoundedSurface: View {
                     .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.78, tintOpacity))),
                     in: shape
                 )
-                .overlay(
-                    shape.stroke(
-                        LinearGradient(
-                            colors: [Color.white.opacity(borderOpacity * 0.75), Color.white.opacity(borderOpacity * 0.25)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.6
-                    )
-                )
         } else {
             legacyRoundedSurface
         }
@@ -2356,17 +2339,6 @@ public struct StudioGlassRoundedSurface: View {
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(AlignTheme.studioGlassTint.opacity(tintOpacity))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [Color.white.opacity(borderOpacity), Color.white.opacity(borderOpacity * 0.35)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.7
-                    )
             )
     }
 }

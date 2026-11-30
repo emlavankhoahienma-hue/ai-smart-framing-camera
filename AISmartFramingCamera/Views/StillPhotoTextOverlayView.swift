@@ -1139,10 +1139,7 @@ public struct StillPhotoTextFloatingBar: View {
             .padding(4)
             .background(
                 Capsule()
-                    .fill(Color(white: 0.08).opacity(0.92))
-                    .overlay(
-                        Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.75)
-                    )
+                    .fill(Color(white: 0.10).opacity(0.94))
                     .shadow(color: Color.black.opacity(0.55), radius: 14, y: 6)
             )
         }
@@ -1315,8 +1312,7 @@ public struct StillPhotoTextInspectorSheetView: View {
                         .padding(.vertical, 9)
                         .background(
                             Capsule()
-                                .fill(Color(white: 0.12).opacity(0.96))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.7))
+                                .fill(Color(white: 0.14).opacity(0.96))
                                 .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                         )
                         .padding(.horizontal, 20)

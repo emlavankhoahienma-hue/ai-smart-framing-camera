@@ -9,10 +9,9 @@ public struct MasterWatermarkConfigSheet: View {
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     private let presetDevices = ["ALIGN STUDIO", "LEICA M11-P", "XIAOMI 15 ULTRA", "IPHONE 16 PRO"]
 
-    // Unified Monochrome Matte Carbon + Warm Titanium Tokens
+    // Unified Monochrome Matte Carbon Tokens
     private let canvasColor = AlignTheme.studioCanvas
     private let cardColor = AlignTheme.studioSurface
-    private let borderColor = AlignTheme.studioHairline
     private let accentColor = AlignTheme.studioAccent
 
     public init(viewModel: CameraViewModel) {
@@ -40,7 +39,7 @@ public struct MasterWatermarkConfigSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Xong") { dismiss() }
-                        .foregroundColor(accentColor)
+                        .foregroundColor(.white)
                         .font(.system(size: 16, weight: .semibold))
                 }
             }
@@ -86,10 +85,6 @@ public struct MasterWatermarkConfigSheet: View {
         .padding(16)
         .background(cardColor)
         .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(borderColor, lineWidth: 0.7)
-        )
     }
 
     // MARK: - 2. Tên Thiết Bị / Chữ Ký
@@ -119,10 +114,6 @@ public struct MasterWatermarkConfigSheet: View {
                             .background(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
                             .foregroundColor(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                             .cornerRadius(8)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
-                            )
                     }
                 }
             }
@@ -130,10 +121,6 @@ public struct MasterWatermarkConfigSheet: View {
         .padding(16)
         .background(cardColor)
         .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(borderColor, lineWidth: 1)
-        )
     }
 
     // MARK: - 3. Màu Khung Nền
@@ -153,7 +140,7 @@ public struct MasterWatermarkConfigSheet: View {
                             Circle()
                                 .fill(theme == .white ? Color.white : Color(red: 12/255, green: 12/255, blue: 14/255))
                                 .frame(width: 16, height: 16)
-                                .overlay(Circle().stroke(borderColor, lineWidth: 1))
+                                .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 0.7))
                             Text(theme.rawValue)
                                 .font(.system(size: 13, weight: .medium))
                         }
@@ -162,10 +149,6 @@ public struct MasterWatermarkConfigSheet: View {
                         .background(viewModel.masterWatermarkTheme == theme ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
                         .foregroundColor(viewModel.masterWatermarkTheme == theme ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                         .cornerRadius(10)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(viewModel.masterWatermarkTheme == theme ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
-                        )
                     }
                 }
             }
@@ -173,10 +156,6 @@ public struct MasterWatermarkConfigSheet: View {
         .padding(16)
         .background(cardColor)
         .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(borderColor, lineWidth: 1)
-        )
     }
 
     // MARK: - 4. Huy Hiệu Logo
@@ -209,10 +188,6 @@ public struct MasterWatermarkConfigSheet: View {
                 .background(isCustomStyle ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
                 .foregroundColor(isCustomStyle ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
                 .cornerRadius(10)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(isCustomStyle ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
-                )
             }
             .onChangeCompatible(of: selectedPhotoItem) { newItem in
                 handlePhotoSelection(newItem)
@@ -221,10 +196,6 @@ public struct MasterWatermarkConfigSheet: View {
         .padding(16)
         .background(cardColor)
         .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(borderColor, lineWidth: 1)
-        )
     }
 
     private func handlePhotoSelection(_ item: PhotosPickerItem?) {
@@ -250,10 +221,6 @@ public struct MasterWatermarkConfigSheet: View {
         .padding(16)
         .background(cardColor)
         .cornerRadius(16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(borderColor, lineWidth: 1)
-        )
     }
 
     private func logoStyleButton(title: String, style: WatermarkLogoStyle, icon: String) -> some View {
@@ -275,10 +242,6 @@ public struct MasterWatermarkConfigSheet: View {
             .background(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
             .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
             .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? AlignTheme.studioActivePillFill : borderColor, lineWidth: 0.7)
-            )
         }
     }
 
@@ -331,7 +294,7 @@ public struct MasterWatermarkConfigSheet: View {
                         .fill(Color(red: 0.10, green: 0.10, blue: 0.12))
                         .frame(width: 18, height: 18)
                     Circle()
-                        .stroke(accentColor, lineWidth: 1.5)
+                        .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
                         .frame(width: 10, height: 10)
                     Circle()
                         .fill(Color.red)

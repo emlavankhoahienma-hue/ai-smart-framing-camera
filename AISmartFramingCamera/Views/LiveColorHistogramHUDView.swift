@@ -119,9 +119,6 @@ public struct LiveColorHistogramHUDView: View {
 
     public var body: some View {
         let telemetry = viewModel.histogramTelemetry
-        let borderAlertColor: Color = telemetry.isHighlightClipping
-            ? AlignTheme.studioRecordRed.opacity(telemetry.isSevereHighlightClipping ? 0.85 : 0.55)
-            : (telemetry.isHighNoise ? AlignTheme.studioWarmNotice.opacity(0.65) : Color.clear)
 
         Button(action: {
             haptic.prepare()
@@ -175,10 +172,6 @@ public struct LiveColorHistogramHUDView: View {
                 .padding(.top, 1.5)
                 .frame(width: width, height: 22, alignment: .top)
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(borderAlertColor, lineWidth: 0.9)
-            )
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

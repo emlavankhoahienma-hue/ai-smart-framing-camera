@@ -202,10 +202,6 @@ public struct FeedbackView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
-                                )
                         )
                     }
                     .buttonStyle(.plain)
@@ -262,14 +258,7 @@ public struct FeedbackView: View {
             }
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(AlignTheme.studioSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(
-                                isTextEditorFocused ? AlignTheme.studioAccentBorder : AlignTheme.studioHairlineSubtle,
-                                lineWidth: isTextEditorFocused ? 0.9 : 0.7
-                            )
-                    )
+                    .fill(isTextEditorFocused ? AlignTheme.studioElevated : AlignTheme.studioSurface)
             )
             .animation(.easeInOut(duration: 0.16), value: isTextEditorFocused)
         }

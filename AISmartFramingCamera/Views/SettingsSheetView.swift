@@ -60,10 +60,9 @@ public struct SettingsSheetView: View {
     private let hapticSelection = UISelectionFeedbackGenerator()
     private let hapticImpact = UIImpactFeedbackGenerator(style: .medium)
 
-    // Unified Monochrome + Optical Cobalt Tokens
+    // Unified Monochrome Dark Surface Tokens (Borderless Native iOS Grouped Cards)
     private let canvasBackground = AlignTheme.studioCanvas
     private let cardBackground = AlignTheme.studioSurface
-    private let cardBorder = AlignTheme.studioHairline
 
     public init(viewModel: CameraViewModel, initialTab: SettingsSheetTab = .capture) {
         self.viewModel = viewModel
@@ -215,10 +214,6 @@ public struct SettingsSheetView: View {
                     .background(
                         Capsule()
                             .fill(AlignTheme.studioElevated)
-                            .overlay(
-                                Capsule()
-                                    .stroke(AlignTheme.studioHairline, lineWidth: 0.65)
-                            )
                     )
             }
             .buttonStyle(.plain)
@@ -265,10 +260,6 @@ public struct SettingsSheetView: View {
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(cardBackground)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(cardBorder, lineWidth: 0.65)
-                }
         )
         .frame(height: 44)
     }
@@ -348,10 +339,6 @@ public struct SettingsSectionCard<Content: View>: View {
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(AlignTheme.studioSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(AlignTheme.studioHairline, lineWidth: 0.65)
-                )
         )
     }
 }
@@ -587,11 +574,7 @@ struct CompositionRuleCard: View {
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? AnyShapeStyle(Color.white.opacity(0.12)) : AnyShapeStyle(AlignTheme.studioElevated))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isSelected ? Color.white.opacity(0.28) : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.65)
+                    .fill(isSelected ? AnyShapeStyle(Color.white.opacity(0.14)) : AnyShapeStyle(AlignTheme.studioElevated))
             )
         }
         .buttonStyle(.plain)
@@ -613,11 +596,7 @@ struct SensitivityPill: View {
                 .frame(height: 36)
                 .background(
                     Capsule()
-                        .fill(isPicked ? AnyShapeStyle(AlignTheme.studioActivePillFill) : AnyShapeStyle(Color.white.opacity(0.055)))
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(isPicked ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
+                        .fill(isPicked ? AnyShapeStyle(AlignTheme.studioActivePillFill) : AnyShapeStyle(Color.white.opacity(0.06)))
                 )
         }
         .buttonStyle(.plain)
@@ -872,10 +851,6 @@ struct PhotoCaptureSettingsSection: View {
                             .padding(.vertical, 9)
                             .background(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
                             .foregroundColor(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
-                            )
                             .cornerRadius(9)
                         }
                         .buttonStyle(.plain)
@@ -895,10 +870,6 @@ struct PhotoCaptureSettingsSection: View {
                             .padding(.vertical, 9)
                             .background(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
                             .foregroundColor(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
-                            )
                             .cornerRadius(9)
                         }
                         .buttonStyle(.plain)
@@ -974,11 +945,7 @@ struct PhotoCaptureSettingsSection: View {
                 .frame(height: 32)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.055))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: isSelected ? 0.9 : 0.6)
+                        .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
                 )
         }
         .buttonStyle(.plain)
@@ -1001,10 +968,6 @@ struct PhotoCaptureSettingsSection: View {
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
             )
             .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
         }
@@ -1096,7 +1059,6 @@ struct AIFramingSettingsSection: View {
                             .background(
                                 Capsule()
                                     .fill(AlignTheme.studioElevated)
-                                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.65))
                             )
                         }
                     }
@@ -1120,11 +1082,7 @@ struct AIFramingSettingsSection: View {
                                     .frame(height: 30)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(isPicked ? Color.white.opacity(0.12) : Color.white.opacity(0.045))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .stroke(isPicked ? Color.white.opacity(0.22) : AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
+                                            .fill(isPicked ? Color.white.opacity(0.14) : Color.white.opacity(0.05))
                                     )
                             }
                             .buttonStyle(.plain)
@@ -1433,7 +1391,6 @@ struct AIFramingSettingsSection: View {
                             .background(
                                 Capsule()
                                     .fill(AlignTheme.studioElevated)
-                                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.65))
                             )
                         }
                     }
@@ -1454,11 +1411,7 @@ struct AIFramingSettingsSection: View {
                                     .frame(height: 30)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(isPicked ? Color.white.opacity(0.12) : Color.white.opacity(0.045))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .stroke(isPicked ? Color.white.opacity(0.22) : AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
+                                            .fill(isPicked ? Color.white.opacity(0.14) : Color.white.opacity(0.05))
                                     )
                             }
                             .buttonStyle(.plain)
@@ -1715,7 +1668,6 @@ struct AIFramingSettingsSection: View {
                             .background(
                                 Capsule()
                                     .fill(AlignTheme.studioElevated)
-                                    .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.65))
                             )
                         }
                     }
@@ -1732,7 +1684,6 @@ struct AIFramingSettingsSection: View {
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                                         .fill(AlignTheme.studioElevated)
-                                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.65))
                                 )
                                 .onChangeCompatible(of: customModelInput) { newVal in
                                     guard !isSyncingInputsFromProvider else { return }
@@ -1790,11 +1741,7 @@ struct AIFramingSettingsSection: View {
                         .frame(height: 40)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.white.opacity(0.06))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
-                                )
+                                .fill(Color.white.opacity(0.07))
                         )
                     }
                     .buttonStyle(.plain)
@@ -1845,11 +1792,7 @@ struct AIFramingSettingsSection: View {
             .frame(height: 36)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.12) : Color.white.opacity(0.045))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(isSelected ? Color.white.opacity(0.22) : AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
+                    .fill(isSelected ? Color.white.opacity(0.14) : Color.white.opacity(0.05))
             )
         }
         .buttonStyle(.plain)
@@ -2220,9 +2163,6 @@ public struct SupportDeveloperView: View {
                         Circle()
                             .fill(AlignTheme.studioElevated)
                             .frame(width: 60, height: 60)
-                            .overlay(
-                                Circle().stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                            )
 
                         Image(systemName: "cup.and.saucer.fill")
                             .font(.system(size: 24, weight: .medium))
@@ -2245,10 +2185,6 @@ public struct SupportDeveloperView: View {
                 .background(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(AlignTheme.studioSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
-                        )
                 )
 
                 // MB Bank Card

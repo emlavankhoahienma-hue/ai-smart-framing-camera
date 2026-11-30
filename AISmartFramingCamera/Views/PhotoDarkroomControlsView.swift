@@ -975,10 +975,6 @@ public struct PhotoDarkroomStudioDeckView: View {
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(AlignTheme.studioSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                    )
             )
             .animation(.easeInOut(duration: 0.18), value: activeMainTab)
             .animation(.easeInOut(duration: 0.18), value: selectedTool)
@@ -1044,10 +1040,6 @@ public struct PhotoDarkroomStudioDeckView: View {
         .background(
             Capsule()
                 .fill(AlignTheme.studioSurface)
-                .overlay(
-                    Capsule()
-                        .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                )
         )
     }
 
@@ -1098,14 +1090,10 @@ public struct PhotoDarkroomStudioDeckView: View {
         .background(
             Capsule()
                 .fill(AlignTheme.studioSurface)
-                .overlay(
-                    Capsule()
-                        .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                )
         )
     }
 
-    // MARK: - Reusable Matte Circle Tile (46pt Circle + 20pt Unified Optical Icon + 6pt Cobalt Modified Dot)
+    // MARK: - Reusable Matte Circle Tile (46pt Circle + 20pt Unified Optical Icon + White Modified Dot)
     private func studioCircleTile(
         icon: StudioOpticalIcon,
         label: String,
@@ -1120,15 +1108,6 @@ public struct PhotoDarkroomStudioDeckView: View {
                         Circle()
                             .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
                             .frame(width: 46, height: 46)
-                            .overlay(
-                                Circle()
-                                    .stroke(
-                                        isSelected
-                                            ? AlignTheme.studioActivePillFill
-                                            : (isModified ? Color.white.opacity(0.22) : AlignTheme.studioHairline),
-                                        lineWidth: isSelected ? 1.0 : 0.7
-                                    )
-                            )
 
                         StudioOpticalIconView(
                             icon,
@@ -1139,7 +1118,7 @@ public struct PhotoDarkroomStudioDeckView: View {
 
                     if isModified {
                         Circle()
-                            .fill(AlignTheme.studioAccent)
+                            .fill(Color.white.opacity(0.92))
                             .frame(width: 6.5, height: 6.5)
                             .overlay(
                                 Circle().stroke(AlignTheme.studioSurface, lineWidth: 1.5)
@@ -1657,7 +1636,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                     in: 0.0...1.0,
                     defaultValue: 0.85,
                     step: 0.01,
-                    accentColor: AlignTheme.studioAccent,
+                    accentColor: AlignTheme.studioSliderActive,
                     onDragChanged: { _ in
                         beginInteractiveDragIfNeeded()
                         if !editState.isAIEnhanced {
@@ -1767,10 +1746,10 @@ public struct PhotoDarkroomStudioDeckView: View {
     ) -> some View {
         let clampedProg = max(-1.0, min(1.0, progress))
         let absProg = abs(clampedProg)
+        _ = isAccentProgress
         let ringColor: Color = {
-            if isAccentProgress && isModified { return AlignTheme.studioAccent }
-            if clampedProg < -0.005 { return Color(red: 0.66, green: 0.80, blue: 0.96) }
-            return isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.86)
+            if clampedProg < -0.005 { return Color.white.opacity(0.58) }
+            return isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.88)
         }()
 
         return Button(action: action) {
@@ -2969,10 +2948,6 @@ public struct PhotoSaveRecipeSheetView: View {
                     .background(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .fill(AlignTheme.studioElevated)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .stroke(AlignTheme.studioHairline, lineWidth: 0.8)
-                            )
                     )
 
                 Button(action: {
@@ -2983,10 +2958,10 @@ public struct PhotoSaveRecipeSheetView: View {
                 }) {
                     Text("Lưu công thức")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioAccentInk)
+                        .foregroundColor(AlignTheme.studioActivePillInk)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(Capsule().fill(AlignTheme.studioAccent))
+                        .background(Capsule().fill(AlignTheme.studioActivePillFill))
                 }
                 .buttonStyle(.plain)
 
