@@ -241,3 +241,4 @@ def percentile(sorted_data: Sequence[float], q: float) -> float:
     k = (len(sorted_data) - 1) * q / 100.0
     lo, hi = math.floor(k), math.ceil(k)
     return sorted_data[lo] if lo == hi else sorted_data[lo] + (sorted_data[hi] - sorted_data[lo]) * (k - lo)
+
