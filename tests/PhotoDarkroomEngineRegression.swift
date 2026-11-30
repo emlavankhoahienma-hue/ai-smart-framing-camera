@@ -1184,9 +1184,228 @@ struct PhotoDarkroomEngineRegression {
               && gotCCCD?.copyValue == "079098012345"
               && gotEmail?.copyValue == "support@alignstudio.vn"
               && gotURL?.copyValue == "https://alignstudio.vn/orders"
-              && gotVND?.copyValue == "1.250.000đ",
+              && gotVND?.copyValue == "1.250.000đ" && gotVND?.rawNumericValue == "1250000",
               "VietnameseSmartEntityExtractor extracts STK+Bank, Phone, CCCD, Email, URL, and VND accurately",
               detail: "entities=\(entities.count)")
+
+        // 18h. Phone Extraction (VN Mobile/Landline/Hotline/Intl), MST Collision Guard & Native Tel/SMS/Zalo Routing
+        let phoneMatrixText = """
+        MST: 0312345678
+        Di động: +84 (0) 912 345 678 · +84912345678
+        Di động 2: (098) 765-4321
+        Máy bàn: (028) 3822 1234
+        Tổng đài: 1900 545 415
+        Global: +1 (415) 555-0199
+        """
+        let phoneEntities = VietnameseSmartEntityExtractor.extract(from: phoneMatrixText)
+        let extractedPhones = phoneEntities.filter { $0.kind == .phoneNumber }
+        let extractedMSTs = phoneEntities.filter { $0.kind == .taxID }
+        let vnMobile1 = extractedPhones.first(where: { $0.copyValue == "0912345678" })
+        let vnMobile2 = extractedPhones.first(where: { $0.copyValue == "0987654321" })
+        let vnLandline = extractedPhones.first(where: { $0.copyValue == "02838221234" })
+        let vnHotline = extractedPhones.first(where: { $0.copyValue == "1900545415" })
+        let intlPhone = extractedPhones.first(where: { $0.copyValue == "+14155550199" })
+        let mstStolenAsPhone = extractedPhones.contains(where: { $0.copyValue == "0312345678" })
+        check(extractedMSTs.first?.copyValue == "0312345678" && !mstStolenAsPhone
+              && extractedPhones.count == 5
+              && vnMobile1 != nil && vnMobile2 != nil
+              && vnLandline?.phoneCategory == .vietnamLandline && vnLandline?.subtitle == "Máy bàn"
+              && vnHotline?.phoneCategory == .vietnamHotline && vnHotline?.subtitle == "Tổng đài"
+              && intlPhone?.phoneCategory == .international,
+              "Phone extractor handles VN mobile (+84 (0), parens, dedup), 028 landline, 1900 hotline, +1 intl, and never steals HCMC 03x MST",
+              detail: "phones=\(extractedPhones.map(\.copyValue)) msts=\(extractedMSTs.map(\.copyValue))")
+
+        if let mob = vnMobile1, let land = vnLandline, let intl = intlPhone {
+            let mobActions = StillPhotoSmartEntityRouter.allActions(for: mob)
+            let mobPrimary = StillPhotoSmartEntityRouter.primaryAction(for: mob)
+            var mobPrimaryTelOK = false
+            if case .openURL(let url, _, _, _) = mobPrimary.execution {
+                mobPrimaryTelOK = (url.absoluteString == "tel:0912345678")
+            }
+            let hasSMS = mobActions.contains {
+                if case .openURL(let u, _, _, _) = $0.execution { return u.absoluteString == "sms:0912345678" }
+                return false
+            }
+            let hasZalo = mobActions.contains {
+                if case .openURL(let u, _, _, _) = $0.execution { return u.absoluteString == "https://zalo.me/84912345678" }
+                return false
+            }
+            let hasFaceTime = mobActions.contains {
+                if case .openURL(let u, _, _, _) = $0.execution { return u.absoluteString == "facetime-audio:0912345678" }
+                return false
+            }
+            let landlineHasZalo = StillPhotoSmartEntityRouter.allActions(for: land).contains { $0.id == "phone-zalo" }
+            let intlPrimary = StillPhotoSmartEntityRouter.primaryAction(for: intl)
+            var intlTelOK = false
+            if case .openURL(let u, _, _, _) = intlPrimary.execution {
+                intlTelOK = (u.absoluteString == "tel:+14155550199")
+            }
+            check(mobPrimaryTelOK && hasSMS && hasZalo && hasFaceTime && !landlineHasZalo && intlTelOK,
+                  "Phone action router emits tel:/sms:/zalo.me/facetime-audio for VN mobile, suppresses Zalo on landlines, preserves + on intl")
+        } else {
+            check(false, "Phone action router prerequisite entities missing")
+        }
+
+        // 18i. Email Extraction, Plus-Tag Encoding & Ordered Multi-App Fallback Chain (Mail -> Gmail -> Outlook -> Spark)
+        let emailText = "Liên hệ hỗ trợ: support+vip@AlignStudio.VN (phản hồi 24/7)"
+        let emailEntities = VietnameseSmartEntityExtractor.extract(from: emailText)
+        let gotPlusEmail = emailEntities.first(where: { $0.kind == .email })
+        let leakedDomainURL = emailEntities.contains(where: { $0.kind == .url })
+        var mailRoutingOK = false
+        if let em = gotPlusEmail {
+            let primary = StillPhotoSmartEntityRouter.primaryAction(for: em)
+            if case .openURL(let primaryURL, let fallbacks, let copyVal, _) = primary.execution {
+                let fbStrings = fallbacks.map(\.absoluteString)
+                mailRoutingOK = primaryURL.absoluteString == "mailto:support+vip@alignstudio.vn"
+                    && copyVal == "support+vip@alignstudio.vn"
+                    && fbStrings.count == 3
+                    && fbStrings[0] == "googlegmail:///co?to=support%2Bvip%40alignstudio.vn"
+                    && fbStrings[1] == "ms-outlook://compose?to=support%2Bvip%40alignstudio.vn"
+                    && fbStrings[2] == "readdle-spark://compose?recipient=support%2Bvip%40alignstudio.vn"
+            }
+        }
+        check(gotPlusEmail?.copyValue == "support+vip@alignstudio.vn" && !leakedDomainURL && mailRoutingOK,
+              "Email router builds RFC mailto + triple-slash Gmail/Outlook/Spark fallbacks with %2B encoding and zero leaked bare URL")
+
+        // 18j. URL / Social Universal Links, Punctuation Trimming & Filename Rejection
+        let urlText = """
+        Mua tại https://shopee.vn/alignstudio. Hoặc nhắn zalo.me/0912345678, xem fb.com/alignstudio)
+        Đính kèm: avatar.png, baocao.pdf, clip.mp4
+        """
+        let urlEntities = VietnameseSmartEntityExtractor.extract(from: urlText).filter { $0.kind == .url }
+        let shopeeURL = urlEntities.first(where: { $0.copyValue == "https://shopee.vn/alignstudio" })
+        let zaloLink = urlEntities.first(where: { $0.copyValue == "zalo.me/0912345678" })
+        let fbLink = urlEntities.first(where: { $0.copyValue == "fb.com/alignstudio" })
+        let falseFilename = urlEntities.contains(where: { $0.copyValue.contains(".png") || $0.copyValue.contains(".pdf") || $0.copyValue.contains(".mp4") })
+        check(shopeeURL?.subtitle == "Shopee"
+              && zaloLink?.subtitle == "Zalo"
+              && fbLink?.subtitle == "Facebook"
+              && !falseFilename,
+              "URL extractor strips trailing punctuation, tags Vietnamese social/commerce services, and rejects filenames",
+              detail: urlEntities.map { "\($0.subtitle ?? "Link"):\($0.copyValue)" }.joined(separator: " | "))
+
+        // 18k. Vietnamese Address + GPS Coordinates -> Apple Maps & Google Maps Routing (Plus Viettel Word-Boundary Guard)
+        let addressText = """
+        Địa chỉ: 123 Nguyễn Huệ
+        Phường Bến Nghé, Quận 1, TP.HCM - ĐT: 0912 345 678
+        Chi nhánh 2: 285 Cách Mạng Tháng 8, Tòa nhà Viettel, Quận 10, TP.HCM
+        Tọa độ: 10.776889, 106.700806
+        Tỷ lệ khung hình: 16.9, 4.3
+        """
+        let addrEntities = VietnameseSmartEntityExtractor.extract(from: addressText)
+        let extractedAddrs = addrEntities.filter { $0.kind == .address }
+        let extractedCoords = addrEntities.filter { $0.kind == .coordinates }
+        let gotJoinedVNAddr = extractedAddrs.first(where: {
+            $0.copyValue == "123 Nguyễn Huệ, Phường Bến Nghé, Quận 1, TP.HCM"
+        })
+        let gotViettelAddr = extractedAddrs.first(where: {
+            $0.copyValue == "285 Cách Mạng Tháng 8, Tòa nhà Viettel, Quận 10, TP.HCM"
+        })
+        let gotCoord = extractedCoords.first
+        var mapsURLsOK = false
+        if let addr = gotJoinedVNAddr {
+            let acts = StillPhotoSmartEntityRouter.allActions(for: addr)
+            if case .openURL(let appleURL, _, _, _) = acts[0].execution,
+               let gmapsAct = acts.first(where: { $0.id == "address-google-maps" }),
+               case .openURL(let gmapsAppURL, let gmapsFallbacks, _, _) = gmapsAct.execution {
+                mapsURLsOK = appleURL.absoluteString.hasPrefix("https://maps.apple.com/?q=")
+                    && appleURL.absoluteString.contains("Nguy%E1%BB%85n")
+                    && gmapsAppURL.absoluteString.hasPrefix("comgooglemaps://?q=")
+                    && (gmapsFallbacks.first?.absoluteString.hasPrefix("https://www.google.com/maps/search/?api=1&query=") == true)
+            }
+        }
+        var coordURLOK = false
+        if let c = gotCoord {
+            if case .openURL(let u, _, _, _) = StillPhotoSmartEntityRouter.primaryAction(for: c).execution {
+                coordURLOK = u.absoluteString == "https://maps.apple.com/?ll=10.776889,106.700806&q=10.776889,106.700806"
+            }
+        }
+        check(gotJoinedVNAddr != nil && gotViettelAddr != nil && mapsURLsOK
+              && extractedCoords.count == 1 && coordURLOK,
+              "Address & GPS extractor joins wrapped VN addresses, preserves 'Viettel', rejects ratios as GPS, and encodes Apple/Google Maps URLs",
+              detail: "addrs=\(extractedAddrs.map(\.copyValue)) coords=\(extractedCoords.map(\.copyValue))")
+
+        // 18l. Date/Time Event Extraction, Calendar Draft Synthesis & DOB/Expiry/Invalid-Date Rejection
+        let eventText = """
+        Họp khách hàng: 14:30 ngày 25/12/2026
+        Địa chỉ: 123 Nguyễn Huệ, Quận 1, TP.HCM
+        Ngày sinh: 15/08/2022
+        HSD: 31/12/2027
+        Ngày sai: 31/02/2026
+        """
+        let eventDoc = StillPhotoTextDocument(
+            blocks: [], lines: [], allWords: [], fullText: eventText,
+            smartEntities: VietnameseSmartEntityExtractor.extract(from: eventText),
+            processingMilliseconds: 10, usedHighResRescueCount: 0, usedVietOCRRescueCount: 0
+        )
+        let extractedDates = eventDoc.smartEntities.filter { $0.kind == .dateTime }
+        var calDraftOK = false
+        if let dt = extractedDates.first,
+           let draft = StillPhotoSmartEntityRouter.calendarEventDraft(for: dt, in: eventDoc) {
+            var gCal = Calendar(identifier: .gregorian)
+            gCal.timeZone = TimeZone.current
+            let parts = gCal.dateComponents([.year, .month, .day, .hour, .minute], from: Date(timeIntervalSince1970: draft.startTimestamp))
+            calDraftOK = parts.year == 2026 && parts.month == 12 && parts.day == 25
+                && parts.hour == 14 && parts.minute == 30
+                && !draft.isAllDay && draft.durationSeconds == 3600
+                && draft.title == "Cuộc họp"
+                && draft.location == "123 Nguyễn Huệ, Quận 1, TP.HCM"
+        }
+        check(extractedDates.count == 1 && calDraftOK,
+              "Date/Time extractor builds local-TZ Calendar draft with attached photo address while rejecting DOB, HSD, and Feb 31",
+              detail: "dates=\(extractedDates.map(\.displayLabel))")
+
+        // 18m. Wi-Fi, Tracking Code, Bank+VND Raw Copy, Unified Business Card Contact Draft & Receipt Priority Capping
+        let richCardText = """
+        Wi-Fi: Highland_5G
+        Mật khẩu: coffee2026
+        Mã vận đơn SPX: SPXVN041234567890
+        Techcombank STK: 19036888999011
+        Món 1: 45.000đ
+        Món 2: 55.000đ
+        Món 3: 65.000đ
+        Món 4: 85.000đ
+        Tổng cộng: 1.250.000đ
+        SĐT: 0912 345 678
+        Email: hello@highland.vn
+        Website: https://highland.vn
+        Địa chỉ: 45 Lê Lợi, Phường Bến Thành, Quận 1, TP.HCM
+        """
+        let richEntities = VietnameseSmartEntityExtractor.extract(from: richCardText)
+        let richDoc = StillPhotoTextDocument(
+            blocks: [], lines: [], allWords: [], fullText: richCardText,
+            smartEntities: richEntities,
+            processingMilliseconds: 12, usedHighResRescueCount: 0, usedVietOCRRescueCount: 0
+        )
+        let gotWifi = richEntities.first(where: { $0.kind == .wifiPassword })
+        let gotTrack = richEntities.first(where: { $0.kind == .trackingCode })
+        let gotRichBank = richEntities.first(where: { $0.kind == .bankAccount })
+        let gotRichVND = richEntities.filter { $0.kind == .currencyVND }
+        let contactDraft = StillPhotoSmartEntityRouter.contactDraft(
+            focusedOn: richEntities.first(where: { $0.kind == .email }),
+            in: richDoc
+        )
+        let vndHasRawDigitsAction = gotRichVND.first.map { vnd in
+            StillPhotoSmartEntityRouter.allActions(for: vnd, in: richDoc).contains {
+                if case .copy(let v, _) = $0.execution { return v == "1250000" }
+                return false
+            }
+        } ?? false
+        let bankHasTransferAction = gotRichBank.map { b in
+            StillPhotoSmartEntityRouter.allActions(for: b, in: richDoc).contains { $0.id == "bank-copy-transfer" }
+        } ?? false
+        check(gotWifi?.copyValue == "coffee2026" && gotWifi?.secondaryValue == "Highland_5G"
+              && gotTrack?.copyValue == "SPXVN041234567890" && gotTrack?.subtitle == "SPX"
+              && gotRichVND.count <= 3 && gotRichVND.first?.rawNumericValue == "1250000"
+              && vndHasRawDigitsAction && bankHasTransferAction
+              && contactDraft.phoneNumbers == ["0912345678"]
+              && contactDraft.emails == ["hello@highland.vn"]
+              && contactDraft.urls == ["https://highland.vn"]
+              && contactDraft.addresses == ["45 Lê Lợi, Phường Bến Thành, Quận 1, TP.HCM"]
+              && contactDraft.fieldCount == 4
+              && richEntities.first?.kind == .phoneNumber,
+              "Rich document extracts Wi-Fi+SSID, SPX tracking, caps receipt prices keeping total, merges 4-field Contact draft, and prioritizes phone first",
+              detail: "count=\(richEntities.count) first=\(richEntities.first?.kind.rawValue ?? "nil") vndCount=\(gotRichVND.count)")
 
         // 19. 4-Tab Zero-Stacking Darkroom Navigation & Tool Contract Regression
         check(PhotoDarkroomMainTab.allCases == [.looks, .adjust, .effects, .crop],

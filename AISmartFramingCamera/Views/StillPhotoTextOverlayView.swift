@@ -1,6 +1,10 @@
 import SwiftUI
 import UIKit
 import QuartzCore
+import Contacts
+import ContactsUI
+import EventKit
+import EventKitUI
 
 // MARK: - 120 FPS Native CoreAnimation Text Selection Canvas (Zero SwiftUI Per-Word Diffs)
 
@@ -922,7 +926,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
     }
 }
 
-// MARK: - Smoked Glass Floating Action Bar & Vietnamese Smart Entity Chips
+// MARK: - Smoked Glass Floating Action Bar & Native Actionable OCR Smart Entity Chips
 
 public struct StillPhotoTextFloatingBar: View {
     public let document: StillPhotoTextDocument
@@ -931,8 +935,28 @@ public struct StillPhotoTextFloatingBar: View {
     public let onCopyAll: () -> Void
     public let onToggleSelectAll: () -> Void
     public let onOpenInspector: () -> Void
-    public let onTapSmartEntity: (StillPhotoSmartTextEntity) -> Void
+    public let onPerformSmartEntityAction: (StillPhotoSmartEntityAction, StillPhotoSmartTextEntity) -> Void
     public let onDismiss: () -> Void
+
+    public init(
+        document: StillPhotoTextDocument,
+        selectionRange: StillPhotoTextSelectionRange?,
+        onCopySelected: @escaping () -> Void,
+        onCopyAll: @escaping () -> Void,
+        onToggleSelectAll: @escaping () -> Void,
+        onOpenInspector: @escaping () -> Void,
+        onPerformSmartEntityAction: @escaping (StillPhotoSmartEntityAction, StillPhotoSmartTextEntity) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.document = document
+        self.selectionRange = selectionRange
+        self.onCopySelected = onCopySelected
+        self.onCopyAll = onCopyAll
+        self.onToggleSelectAll = onToggleSelectAll
+        self.onOpenInspector = onOpenInspector
+        self.onPerformSmartEntityAction = onPerformSmartEntityAction
+        self.onDismiss = onDismiss
+    }
 
     private var isAllSelected: Bool {
         guard let sel = selectionRange, let full = document.fullSelectionRange() else { return false }
@@ -941,37 +965,56 @@ public struct StillPhotoTextFloatingBar: View {
 
     public var body: some View {
         VStack(spacing: 8) {
-            // 1. Vietnamese Smart Entity Quick Chips (STK, SĐT, CCCD, Email, Link, VND)
+            // 1. Actionable OCR Smart Entity Strip (1-tap -> Native App / Copy; Long-press -> Full Action Menu)
             if !document.smartEntities.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 7) {
                         ForEach(document.smartEntities) { entity in
+                            let primary = StillPhotoSmartEntityRouter.primaryAction(for: entity, in: document)
+                            let menuActions = StillPhotoSmartEntityExecutor.visibleActions(for: entity, in: document)
                             Button {
-                                onTapSmartEntity(entity)
+                                onPerformSmartEntityAction(primary, entity)
                             } label: {
                                 HStack(spacing: 5) {
                                     Image(systemName: entity.kind.symbolName)
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(chipAccentColor(for: entity.kind))
+                                        .foregroundColor(entity.kind.isDirectLaunchAction ? AlignTheme.studioAccent : .white.opacity(0.86))
                                     Text(entity.subtitle ?? entity.kind.badgeTitle)
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.white.opacity(0.70))
+                                        .foregroundColor(.white.opacity(0.68))
                                     Text(entity.displayLabel)
-                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                        .font(.system(size: 11.5, weight: .semibold, design: entity.kind == .address ? .default : .monospaced))
                                         .foregroundColor(.white)
                                         .lineLimit(1)
+                                    Image(systemName: entity.kind.primaryActionCueSymbol)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundColor(entity.kind.isDirectLaunchAction ? AlignTheme.studioAccent.opacity(0.90) : .white.opacity(0.46))
                                 }
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 6.5)
                                 .background(
                                     Capsule()
-                                        .fill(Color.black.opacity(0.76))
+                                        .fill(Color(white: 0.08).opacity(0.88))
                                         .overlay(
-                                            Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.7)
+                                            Capsule().stroke(
+                                                entity.kind.isDirectLaunchAction
+                                                    ? AlignTheme.studioAccent.opacity(0.42)
+                                                    : Color.white.opacity(0.16),
+                                                lineWidth: 0.75
+                                            )
                                         )
                                 )
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                ForEach(menuActions) { action in
+                                    Button {
+                                        onPerformSmartEntityAction(action, entity)
+                                    } label: {
+                                        Label(action.title, systemImage: action.systemImage)
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1064,17 +1107,6 @@ public struct StillPhotoTextFloatingBar: View {
             .frame(width: 0.6, height: 18)
             .padding(.horizontal, 2)
     }
-
-    private func chipAccentColor(for kind: StillPhotoSmartTextEntity.Kind) -> Color {
-        switch kind {
-        case .bankAccount: return Color(red: 0.35, green: 0.85, blue: 0.55)
-        case .phoneNumber: return Color(red: 0.35, green: 0.74, blue: 1.0)
-        case .citizenID: return Color(red: 0.98, green: 0.76, blue: 0.30)
-        case .email: return Color(red: 0.76, green: 0.62, blue: 1.0)
-        case .url: return Color(red: 0.38, green: 0.82, blue: 0.98)
-        case .currencyVND: return Color(red: 1.0, green: 0.68, blue: 0.32)
-        }
-    }
 }
 
 // MARK: - Full Editable Text & Smart Entities Inspector Sheet
@@ -1082,20 +1114,27 @@ public struct StillPhotoTextFloatingBar: View {
 public struct StillPhotoTextInspectorSheetView: View {
     public let document: StillPhotoTextDocument
     public let onCopyText: (String, String) -> Void
-    public let onTapSmartEntity: (StillPhotoSmartTextEntity) -> Void
+    public let onHapticSuccess: () -> Void
+    public let onHapticSelection: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var editableText: String
     @State private var isShowingShareSheet: Bool = false
+    @State private var activeContactDraft: StillPhotoContactDraft? = nil
+    @State private var activeCalendarDraft: StillPhotoCalendarEventDraft? = nil
+    @State private var sheetToastMessage: String? = nil
+    @State private var sheetToastTask: Task<Void, Never>? = nil
 
     public init(
         document: StillPhotoTextDocument,
         onCopyText: @escaping (String, String) -> Void,
-        onTapSmartEntity: @escaping (StillPhotoSmartTextEntity) -> Void
+        onHapticSuccess: @escaping () -> Void = {},
+        onHapticSelection: @escaping () -> Void = {}
     ) {
         self.document = document
         self.onCopyText = onCopyText
-        self.onTapSmartEntity = onTapSmartEntity
+        self.onHapticSuccess = onHapticSuccess
+        self.onHapticSelection = onHapticSelection
         _editableText = State(initialValue: document.fullText)
     }
 
@@ -1109,116 +1148,137 @@ public struct StillPhotoTextInspectorSheetView: View {
         return tags.joined(separator: " · ")
     }
 
+    private var unifiedContactDraft: StillPhotoContactDraft {
+        StillPhotoSmartEntityRouter.contactDraft(focusedOn: nil, in: document)
+    }
+
     public var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // Engine summary & Smart Entities Strip
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Label(engineSummaryBadge, systemImage: "text.viewfinder")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.68))
-                        Spacer()
-                        Text("\(Int(round(document.processingMilliseconds))) ms")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.42))
-                    }
-
-                    if !document.smartEntities.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(document.smartEntities) { entity in
-                                    Button {
-                                        onTapSmartEntity(entity)
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: entity.kind.symbolName)
-                                                .font(.system(size: 12, weight: .semibold))
-                                                .foregroundColor(AlignTheme.studioAccent)
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                Text(entity.subtitle ?? entity.kind.badgeTitle)
-                                                    .font(.system(size: 10, weight: .semibold))
-                                                    .foregroundColor(.white.opacity(0.55))
-                                                Text(entity.displayLabel)
-                                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                                    .foregroundColor(.white)
-                                                    .lineLimit(1)
-                                            }
-                                            Image(systemName: "doc.on.doc")
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundColor(.white.opacity(0.50))
-                                        }
-                                        .padding(.horizontal, 11)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(Color.white.opacity(0.08))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                        .stroke(Color.white.opacity(0.14), lineWidth: 0.7)
-                                                )
-                                        )
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    // Engine summary & Actionable Smart Entities Strip
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Label(engineSummaryBadge, systemImage: "text.viewfinder")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.68))
+                            Spacer()
+                            if unifiedContactDraft.fieldCount >= 2 {
+                                Button {
+                                    onHapticSelection()
+                                    activeContactDraft = unifiedContactDraft
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "person.crop.circle.badge.plus")
+                                            .font(.system(size: 11, weight: .semibold))
+                                        Text("Lưu danh bạ")
+                                            .font(.system(size: 11, weight: .semibold))
                                     }
-                                    .buttonStyle(.plain)
+                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        Capsule()
+                                            .fill(AlignTheme.studioAccent.opacity(0.14))
+                                            .overlay(
+                                                Capsule().stroke(AlignTheme.studioAccent.opacity(0.38), lineWidth: 0.65)
+                                            )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Text("\(Int(round(document.processingMilliseconds))) ms")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.42))
+                        }
+
+                        if !document.smartEntities.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(document.smartEntities) { entity in
+                                        inspectorEntityCard(for: entity)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color.white.opacity(0.04))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color.white.opacity(0.04))
 
-                Divider().overlay(Color.white.opacity(0.10))
+                    Divider().overlay(Color.white.opacity(0.10))
 
-                // Full Native Selectable & Editable Text Box (supports exact sub-character selection!)
-                TextEditor(text: $editableText)
-                    .font(.system(size: 15.5, weight: .regular))
-                    .foregroundColor(.white)
-                    .scrollContentBackground(.hidden)
-                    .background(Color(white: 0.07))
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
+                    // Full Native Selectable & Editable Text Box (supports exact sub-character selection!)
+                    TextEditor(text: $editableText)
+                        .font(.system(size: 15.5, weight: .regular))
+                        .foregroundColor(.white)
+                        .scrollContentBackground(.hidden)
+                        .background(Color(white: 0.07))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
 
-                // Bottom Primary Copy & Share Bar
-                HStack(spacing: 10) {
-                    Button {
-                        onCopyText(editableText, "Đã sao chép toàn bộ văn bản")
-                        dismiss()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.on.doc.fill")
-                            Text("Sao chép tất cả")
-                                .font(.system(size: 14, weight: .semibold))
-                        }
-                        .foregroundColor(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.white)
-                        )
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        isShowingShareSheet = true
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 48, height: 44)
+                    // Bottom Primary Copy & Share Bar
+                    HStack(spacing: 10) {
+                        Button {
+                            onCopyText(editableText, "Đã sao chép toàn bộ văn bản")
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "doc.on.doc.fill")
+                                Text("Sao chép tất cả")
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            .foregroundColor(.black)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
                             .background(
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Color.white.opacity(0.12))
+                                    .fill(Color.white)
                             )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            isShowingShareSheet = true
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.white)
+                                .frame(width: 48, height: 44)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(Color.white.opacity(0.12))
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color(white: 0.06))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color(white: 0.06))
+
+                // In-Sheet Confirmation Toast (visible above modal content, never hidden behind sheet)
+                if let message = sheetToastMessage {
+                    Text(message)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(
+                            Capsule()
+                                .fill(Color(white: 0.12).opacity(0.96))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.7))
+                                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                        )
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 76)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
             }
+            .animation(.spring(response: 0.26, dampingFraction: 0.84), value: sheetToastMessage)
             .background(Color(white: 0.07).ignoresSafeArea())
             .navigationTitle("Văn bản trong ảnh")
             .navigationBarTitleDisplayMode(.inline)
@@ -1231,8 +1291,358 @@ public struct StillPhotoTextInspectorSheetView: View {
             .sheet(isPresented: $isShowingShareSheet) {
                 TextShareActivityView(text: editableText)
             }
+            .sheet(item: $activeContactDraft) { draft in
+                StillPhotoContactCreatorSheet(draft: draft) { saved in
+                    activeContactDraft = nil
+                    if saved {
+                        onHapticSuccess()
+                        showSheetToast("Đã lưu vào Danh bạ")
+                    }
+                }
+            }
+            .sheet(item: $activeCalendarDraft) { draft in
+                StillPhotoCalendarEventCreatorSheet(draft: draft) { saved in
+                    activeCalendarDraft = nil
+                    if saved {
+                        onHapticSuccess()
+                        showSheetToast("Đã thêm sự kiện vào Lịch")
+                    }
+                }
+            }
+            .onDisappear {
+                sheetToastTask?.cancel()
+            }
         }
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private func inspectorEntityCard(for entity: StillPhotoSmartTextEntity) -> some View {
+        let primary = StillPhotoSmartEntityRouter.primaryAction(for: entity, in: document)
+        let menuActions = StillPhotoSmartEntityExecutor.visibleActions(for: entity, in: document)
+        let isLaunch = entity.kind.isDirectLaunchAction
+
+        HStack(spacing: 0) {
+            // Primary tap body
+            Button {
+                executeAction(primary)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: entity.kind.symbolName)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(isLaunch ? AlignTheme.studioAccent : .white.opacity(0.86))
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 4) {
+                            Text(entity.subtitle ?? entity.kind.badgeTitle)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.55))
+                            Text("· \(entity.kind.primaryActionShortTitle)")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(isLaunch ? AlignTheme.studioAccent : .white.opacity(0.55))
+                        }
+                        Text(entity.displayLabel)
+                            .font(.system(size: 12, weight: .semibold, design: entity.kind == .address ? .default : .monospaced))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                    }
+                    Image(systemName: entity.kind.primaryActionCueSymbol)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(isLaunch ? AlignTheme.studioAccent : .white.opacity(0.50))
+                        .padding(.leading, 2)
+                }
+                .padding(.leading, 11)
+                .padding(.trailing, menuActions.count > 1 ? 8 : 11)
+                .padding(.vertical, 8)
+            }
+            .buttonStyle(.plain)
+
+            // Secondary actions trigger (always accessible with 1 tap — no hidden long-press required)
+            if menuActions.count > 1 {
+                Rectangle()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: 0.6, height: 24)
+
+                Menu {
+                    ForEach(menuActions) { action in
+                        Button {
+                            executeAction(action)
+                        } label: {
+                            Label(action.title, systemImage: action.systemImage)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.68))
+                        .frame(width: 30, height: 38)
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.white.opacity(0.08))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(
+                            isLaunch ? AlignTheme.studioAccent.opacity(0.32) : Color.white.opacity(0.14),
+                            lineWidth: 0.7
+                        )
+                )
+        )
+        .contextMenu {
+            ForEach(menuActions) { action in
+                Button {
+                    executeAction(action)
+                } label: {
+                    Label(action.title, systemImage: action.systemImage)
+                }
+            }
+        }
+    }
+
+    private func executeAction(_ action: StillPhotoSmartEntityAction) {
+        StillPhotoSmartEntityExecutor.execute(
+            action,
+            onPresentContact: { draft in
+                activeContactDraft = draft
+            },
+            onPresentCalendar: { draft in
+                activeCalendarDraft = draft
+            },
+            onFeedback: { isSuccess, toast in
+                if isSuccess {
+                    onHapticSuccess()
+                } else {
+                    onHapticSelection()
+                }
+                if let toast, !toast.isEmpty {
+                    showSheetToast(toast)
+                }
+            }
+        )
+    }
+
+    private func showSheetToast(_ message: String) {
+        sheetToastTask?.cancel()
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+            sheetToastMessage = message
+        }
+        sheetToastTask = Task {
+            try? await Task.sleep(nanoseconds: 1_900_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.20)) {
+                    if sheetToastMessage == message {
+                        sheetToastMessage = nil
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Native Action Executor & System Sheet Bridges (ContactsUI / EventKitUI / URL Schemes)
+
+@MainActor
+public enum StillPhotoSmartEntityExecutor {
+    public static func visibleActions(
+        for entity: StillPhotoSmartTextEntity,
+        in document: StillPhotoTextDocument?
+    ) -> [StillPhotoSmartEntityAction] {
+        StillPhotoSmartEntityRouter.allActions(for: entity, in: document).filter { action in
+            guard action.requiresAppAvailabilityCheck else { return true }
+            if case .openURL(let primary, _, _, _) = action.execution {
+                return UIApplication.shared.canOpenURL(primary)
+            }
+            return true
+        }
+    }
+
+    public static func execute(
+        _ action: StillPhotoSmartEntityAction,
+        onPresentContact: @escaping (StillPhotoContactDraft) -> Void,
+        onPresentCalendar: @escaping (StillPhotoCalendarEventDraft) -> Void,
+        onFeedback: @escaping (_ isSuccess: Bool, _ toastMessage: String?) -> Void
+    ) {
+        switch action.execution {
+        case .openURL(let primary, let fallbacks, let copyFallbackValue, let unavailableNotice):
+            openURLChain(
+                urls: [primary] + fallbacks,
+                index: 0,
+                copyFallbackValue: copyFallbackValue,
+                unavailableNotice: unavailableNotice,
+                onFeedback: onFeedback
+            )
+        case .copy(let value, let toastMessage):
+            UIPasteboard.general.string = value
+            onFeedback(true, toastMessage)
+        case .saveContact(let draft):
+            onFeedback(false, nil)
+            onPresentContact(draft)
+        case .addCalendarEvent(let draft):
+            onFeedback(false, nil)
+            onPresentCalendar(draft)
+        }
+    }
+
+    private static func openURLChain(
+        urls: [URL],
+        index: Int,
+        copyFallbackValue: String,
+        unavailableNotice: String,
+        onFeedback: @escaping (_ isSuccess: Bool, _ toastMessage: String?) -> Void
+    ) {
+        guard index < urls.count else {
+            UIPasteboard.general.string = copyFallbackValue
+            onFeedback(true, unavailableNotice)
+            return
+        }
+        let candidate = urls[index]
+        if index > 0 {
+            let scheme = candidate.scheme?.lowercased() ?? ""
+            if scheme != "http" && scheme != "https" && !UIApplication.shared.canOpenURL(candidate) {
+                openURLChain(
+                    urls: urls,
+                    index: index + 1,
+                    copyFallbackValue: copyFallbackValue,
+                    unavailableNotice: unavailableNotice,
+                    onFeedback: onFeedback
+                )
+                return
+            }
+        }
+        UIApplication.shared.open(candidate, options: [:]) { success in
+            Task { @MainActor in
+                if success {
+                    onFeedback(false, nil)
+                } else {
+                    openURLChain(
+                        urls: urls,
+                        index: index + 1,
+                        copyFallbackValue: copyFallbackValue,
+                        unavailableNotice: unavailableNotice,
+                        onFeedback: onFeedback
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// Native iOS "New Contact" sheet pre-populated from OCR entities (strictly avoids restricted `.note` key).
+public struct StillPhotoContactCreatorSheet: UIViewControllerRepresentable {
+    public let draft: StillPhotoContactDraft
+    public let onFinish: (_ saved: Bool) -> Void
+
+    public init(draft: StillPhotoContactDraft, onFinish: @escaping (_ saved: Bool) -> Void) {
+        self.draft = draft
+        self.onFinish = onFinish
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    public func makeUIViewController(context: Context) -> UINavigationController {
+        let mutableContact = CNMutableContact()
+        mutableContact.phoneNumbers = draft.phoneNumbers.enumerated().map { idx, number in
+            let label = (idx == 0) ? CNLabelPhoneNumberMobile : CNLabelPhoneNumberMain
+            return CNLabeledValue(label: label, value: CNPhoneNumber(stringValue: number))
+        }
+        mutableContact.emailAddresses = draft.emails.map { email in
+            CNLabeledValue(label: CNLabelWork, value: email as NSString)
+        }
+        mutableContact.urlAddresses = draft.urls.map { urlString in
+            CNLabeledValue(label: CNLabelURLAddressHomePage, value: urlString as NSString)
+        }
+        mutableContact.postalAddresses = draft.addresses.map { address in
+            let postal = CNMutablePostalAddress()
+            postal.street = address
+            return CNLabeledValue<CNPostalAddress>(label: CNLabelWork, value: postal)
+        }
+
+        let contactVC = CNContactViewController(forNewContact: mutableContact)
+        contactVC.contactStore = CNContactStore()
+        contactVC.delegate = context.coordinator
+        return UINavigationController(rootViewController: contactVC)
+    }
+
+    public func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+
+    public final class Coordinator: NSObject, CNContactViewControllerDelegate {
+        private let onFinish: (_ saved: Bool) -> Void
+
+        public init(onFinish: @escaping (_ saved: Bool) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        public func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
+            let saved = (contact != nil)
+            if let nav = viewController.navigationController {
+                nav.dismiss(animated: true) {
+                    self.onFinish(saved)
+                }
+            } else {
+                viewController.dismiss(animated: true) {
+                    self.onFinish(saved)
+                }
+            }
+        }
+    }
+}
+
+/// Native iOS Calendar Event Editor pre-populated from OCR date/time & address (owns its EKEventStore safely).
+public struct StillPhotoCalendarEventCreatorSheet: UIViewControllerRepresentable {
+    public let draft: StillPhotoCalendarEventDraft
+    public let onFinish: (_ saved: Bool) -> Void
+
+    public init(draft: StillPhotoCalendarEventDraft, onFinish: @escaping (_ saved: Bool) -> Void) {
+        self.draft = draft
+        self.onFinish = onFinish
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    public func makeUIViewController(context: Context) -> EKEventEditViewController {
+        let store = context.coordinator.eventStore
+        let event = EKEvent(eventStore: store)
+        event.title = draft.title
+        event.startDate = Date(timeIntervalSince1970: draft.startTimestamp)
+        event.endDate = Date(timeIntervalSince1970: draft.startTimestamp + draft.durationSeconds)
+        event.isAllDay = draft.isAllDay
+        if let location = draft.location, !location.isEmpty {
+            event.location = location
+        }
+        if let notes = draft.notes, !notes.isEmpty {
+            event.notes = notes
+        }
+
+        let editor = EKEventEditViewController()
+        editor.eventStore = store
+        editor.event = event
+        editor.editViewDelegate = context.coordinator
+        return editor
+    }
+
+    public func updateUIViewController(_ uiViewController: EKEventEditViewController, context: Context) {}
+
+    public final class Coordinator: NSObject, EKEventEditViewDelegate {
+        let eventStore = EKEventStore()
+        private let onFinish: (_ saved: Bool) -> Void
+
+        public init(onFinish: @escaping (_ saved: Bool) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        public func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+            let saved = (action == .saved)
+            controller.dismiss(animated: true) {
+                self.onFinish(saved)
+            }
+        }
     }
 }
 

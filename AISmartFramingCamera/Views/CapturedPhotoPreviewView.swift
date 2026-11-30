@@ -94,6 +94,8 @@ public struct CapturedPhotoPreviewView: View {
     @State private var recognizedTextDocument: StillPhotoTextDocument? = nil
     @State private var textSelectionRange: StillPhotoTextSelectionRange? = nil
     @State private var isShowingTextInspectorSheet: Bool = false
+    @State private var activeSmartEntityContactDraft: StillPhotoContactDraft? = nil
+    @State private var activeSmartEntityCalendarDraft: StillPhotoCalendarEventDraft? = nil
     @State private var textSessionCache = StillPhotoTextSessionCache()
     @State private var photoTextScanTask: Task<Void, Never>? = nil
 
@@ -358,12 +360,33 @@ public struct CapturedPhotoPreviewView: View {
                         onCopyText: { text, notice in
                             copyCustomStillPhotoQRText(text, notice: notice)
                         },
-                        onTapSmartEntity: { entity in
-                            handleSmartTextEntityTap(entity)
+                        onHapticSuccess: {
+                            viewModel?.haptics.triggerSuccess()
+                        },
+                        onHapticSelection: {
+                            viewModel?.haptics.triggerSelectionChange()
                         }
                     )
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
+                }
+            }
+            .sheet(item: $activeSmartEntityContactDraft) { draft in
+                StillPhotoContactCreatorSheet(draft: draft) { saved in
+                    activeSmartEntityContactDraft = nil
+                    if saved {
+                        viewModel?.haptics.triggerSuccess()
+                        showPhotoQRToast("Đã lưu vào Danh bạ")
+                    }
+                }
+            }
+            .sheet(item: $activeSmartEntityCalendarDraft) { draft in
+                StillPhotoCalendarEventCreatorSheet(draft: draft) { saved in
+                    activeSmartEntityCalendarDraft = nil
+                    if saved {
+                        viewModel?.haptics.triggerSuccess()
+                        showPhotoQRToast("Đã thêm sự kiện vào Lịch")
+                    }
                 }
             }
             .onAppear {
@@ -845,7 +868,9 @@ public struct CapturedPhotoPreviewView: View {
                                     viewModel?.haptics.triggerSelectionChange()
                                     isShowingTextInspectorSheet = true
                                 },
-                                onTapSmartEntity: { entity in handleSmartTextEntityTap(entity) },
+                                onPerformSmartEntityAction: { action, _ in
+                                    performSmartTextEntityAction(action)
+                                },
                                 onDismiss: { exitTextSelectionMode(resetCache: false) }
                             )
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -2140,6 +2165,8 @@ public struct CapturedPhotoPreviewView: View {
             textSelectionRange = nil
         }
         isShowingTextInspectorSheet = false
+        activeSmartEntityContactDraft = nil
+        activeSmartEntityCalendarDraft = nil
         if resetCache {
             recognizedTextDocument = nil
             textSessionCache.invalidate()
@@ -2175,21 +2202,26 @@ public struct CapturedPhotoPreviewView: View {
         }
     }
 
-    private func handleSmartTextEntityTap(_ entity: StillPhotoSmartTextEntity) {
-        if entity.kind == .url {
-            let urlString = entity.copyValue.lowercased().hasPrefix("http")
-                ? entity.copyValue
-                : "https://\(entity.copyValue)"
-            if let url = URL(string: urlString) {
-                viewModel?.haptics.triggerSelectionChange()
-                UIApplication.shared.open(url)
-                return
+    private func performSmartTextEntityAction(_ action: StillPhotoSmartEntityAction) {
+        StillPhotoSmartEntityExecutor.execute(
+            action,
+            onPresentContact: { draft in
+                activeSmartEntityContactDraft = draft
+            },
+            onPresentCalendar: { draft in
+                activeSmartEntityCalendarDraft = draft
+            },
+            onFeedback: { isSuccess, toast in
+                if isSuccess {
+                    viewModel?.haptics.triggerSuccess()
+                } else {
+                    viewModel?.haptics.triggerSelectionChange()
+                }
+                if let toast, !toast.isEmpty {
+                    showPhotoQRToast(toast)
+                }
             }
-        }
-        UIPasteboard.general.string = entity.copyValue
-        viewModel?.haptics.triggerSuccess()
-        let label = entity.subtitle ?? entity.kind.badgeTitle
-        showPhotoQRToast("Đã sao chép \(label): \(entity.copyValue)")
+        )
     }
 
     private func showPhotoQRToast(_ message: String) {
