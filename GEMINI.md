@@ -16,3 +16,4 @@ Mọi agent/AI thao tác trên repo này **bắt buộc** tuân thủ các quy t
 - **Tuyệt đối không chỉnh sửa** các file/khối mã bị khóa SHA-256 trong `tests/TrackingBoundary.json` (19 vùng) và `tests/PhotographicDetectionBoundary.json` (3 vùng) — đặc biệt `CameraService.swift`, `DeviceMotionService.swift`, `SpatialTrackingEngine.swift`, `YOLODetectionEngine.swift`, và các lát cắt khóa trong `CameraViewModel.swift`, `ARFramingOverlayView.swift`.
 - Sau mỗi thay đổi Swift/UI, luôn chạy `python scripts/verify_tracking_boundary.py`, `python scripts/validate_pro_upgrades.py`, `python scripts/check_responsive_layout.py`, và `python scripts/check_swift_brackets.py`.
 - Không động vào các file trọng số model AI (`.mlpackage`, `.mlmodel`, `.pt`, `.bin`, `.onnx`) nếu không có yêu cầu trực tiếp.
+

@@ -63,3 +63,4 @@ Dùng để test pipeline chấm điểm khi chưa có kết quả thật (mỗi
 ```
 
 Xem thêm định dạng JSON đầu vào trong [SCHEMA.md](SCHEMA.md) và ghi chú CI trong [CI_AUDIT.md](CI_AUDIT.md).
+

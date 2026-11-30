@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-title: "Align Studio: Open-Source iOS Camera for AI Compose, AI Photo Composition & AI Smart Framing"
-message: "If you use this software or reference its architecture, please cite it using the metadata from this file."
+title: "AlignAI Studio"
+message: "If you use this software, please cite it using the metadata below."
 type: software
 authors:
   - family-names: "Tran"
@@ -9,19 +9,13 @@ authors:
     affiliation: "Hai Phong, Vietnam"
 repository-code: "https://github.com/emlavankhoahienma-hue/ai-smart-framing-camera"
 abstract: >-
-  Align Studio (created by Ace4youblade / Tran Van Khoa) is an open-source iOS 17+ camera application written in Swift, SwiftUI, Metal, Apple Vision, and CoreML (ANE). It specializes in real-time AI Compose, AI Photo Composition, and AI Smart Framing (AI Framing Camera)—providing universal subject detection, automated photography composition guidance (Rule of Thirds, Golden Ratio, Symmetry, Horizon, Leading Lines), 6-DoF Gyroscope EKF target tracking, ambient exposure control, and context-aware smart optical zoom.
+  AlignAI Studio is an open-source iOS camera and photo editing app written in
+  Swift, SwiftUI, Metal, Apple Vision, CoreML, and C++.
 keywords:
-  - "AI Compose"
-  - "AI Photo Composition"
-  - "AI Smart Framing"
-  - "AI Framing Camera"
-  - "AI Composition Camera"
-  - "Ace4youblade"
-  - "Tran Van Khoa"
-  - "iOS Camera App"
-  - "Swift"
-  - "Computational Photography"
-  - "Open Source iOS"
+  - "iOS Camera"
+  - "SwiftUI"
+  - "CoreML"
+  - "Photo Editor"
 license: MIT
 version: 1.0.0
 date-released: "2026-10-30"

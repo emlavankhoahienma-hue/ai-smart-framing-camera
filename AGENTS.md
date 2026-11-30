@@ -28,3 +28,4 @@
   - Build with `-sdk iphonesimulator -arch arm64 -configuration Release` WITHOUT `-destination` (combining `-destination` + `-arch` fails with `xcodebuild` exit code 70; Debug fails on pre-existing `#if DEBUG` logging in `FocusPeakingMetalProcessor.swift`).
   - Always pre-warm the app launch once on a freshly booted simulator before capturing screenshots so the first PNG never catches the white launch screen.
 - Only merge to `main` after visual verification passes, then watch `ios-build.yml` (`iOS Sideload Build & Release`) to confirm `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` passes and the unsigned IPA GitHub Release is published.
+

@@ -65,3 +65,4 @@ Zebra/false-color monitoring, waveform scopes, ProRes/Log recording, audio meter
 ## Build and release gate
 
 This source snapshot contains the Xcode project but no Git metadata or CI workflow. Run `xcodebuild` with Xcode on macOS, then verify camera, photo, RAW and movie transitions on an iOS 17+ device before release. The Windows development host cannot compile or link against the iOS SDK.
+

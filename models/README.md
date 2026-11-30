@@ -27,3 +27,4 @@ This directory holds local model licenses, pre-packaged CoreML packages, and con
 Every release build runs `scripts/verify_model_bundle.py` on `Payload/AISmartFramingCamera.app` to confirm weight SHA-256 digests, required manifests/licenses, parity check flags, and compiled `.mlmodelc` directory hashes before zipping the `.ipa`.
 
 For runtime model selection, fallback order, and memory lifecycle details, see [PHOTOGRAPHIC_COMPOSITION.md](../docs/PHOTOGRAPHIC_COMPOSITION.md).
+

@@ -86,3 +86,4 @@ bash scripts/run_native_ci_tests.sh
 - **GitHub**: [@emlavankhoahienma-hue](https://github.com/emlavankhoahienma-hue)
 - **Email**: `tranvantrinhhd@gmail.com`
 - **Giấy phép**: MIT License (xem [LICENSE](LICENSE)). Trọng số của các model bên thứ ba tuân theo giấy phép gốc tương ứng (`Apache-2.0`, `MIT`, Ultralytics, và các file license trong `models/`).
+
