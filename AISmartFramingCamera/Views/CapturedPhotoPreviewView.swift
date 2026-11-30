@@ -669,11 +669,11 @@ public struct CapturedPhotoPreviewView: View {
                         PhotoInteractiveCropOverlayView(
                             cropState: $editState.tools.crop,
                             imageSize: cachedDisplayUIImage.size,
-                            viewportSize: geo.size,
                             fullResPixelSize: CGSize(
                                 width: item.originalImage.width,
                                 height: item.originalImage.height
                             ),
+                            viewportSize: geo.size,
                             onCommit: { previousCrop in
                                 var previousEdit = editState
                                 previousEdit.tools.crop = previousCrop
@@ -1430,7 +1430,7 @@ public struct CapturedPhotoPreviewView: View {
         // While interactively dragging crop handles, show full oriented frame (rotation/flip/straighten active, rect uncropped, frame/date hidden)
         if isActivelyCropping {
             previewState.tools.crop.normalizedRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-            previewState.effects.frameStyle = .none
+            previewState.effects.frameStyle = .off
             previewState.effects.dateStamp = .off
         }
         let neuralProfile = editState.isAIEnhanced ? cachedNeuralColorProfile : nil
