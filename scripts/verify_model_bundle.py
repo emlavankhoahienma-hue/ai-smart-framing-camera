@@ -139,6 +139,25 @@ def main() -> None:
     vietocr_manifest["compiledSHA256"] = vietocr_compiled
     vietocr_manifest_path.write_text(json.dumps(vietocr_manifest, indent=2), encoding="utf-8")
 
+    lut_manifest_path = bundle / "Adaptive3DLUTManifest.json"
+    lut_manifest = json.loads(lut_manifest_path.read_text(encoding="utf-8"))
+    if lut_manifest.get("classifierWeightsSHA256") != "bae9865395625ecae58cfe86147e521093bb1e29e7b2544e02adb238b8035021":
+        raise RuntimeError("Invalid Adaptive3DLUTClassifier checkpoint provenance")
+    if lut_manifest.get("basisLUTsWeightsSHA256") != "c1bb2bc4b7239c1a7e96159f5923123ba796b1fceb0b8c3132b423ea825b821a":
+        raise RuntimeError("Invalid Adaptive3DLUTBasis checkpoint provenance")
+    lut_basis_bytes = (bundle / "Adaptive3DLUTBasis.bin").read_bytes()
+    if lut_basis_bytes[:4] != b"3DLT" or len(lut_basis_bytes) != 646898:
+        raise RuntimeError(f"Adaptive3DLUTBasis.bin header/size invalid: {len(lut_basis_bytes)} bytes")
+    lut_basis_sha = hashlib.sha256(lut_basis_bytes).hexdigest()
+    if lut_basis_sha != lut_manifest.get("basisBinarySHA256"):
+        raise RuntimeError("Adaptive3DLUTBasis.bin SHA-256 mismatch")
+    lut_parity = lut_manifest.get("parity") or {}
+    if not lut_parity.get("checked") or lut_parity.get("maxAbsWeightDiff", 1) > 0.02:
+        raise RuntimeError(f"Adaptive3DLUTClassifier failed macOS Core ML parity check: {lut_parity}")
+    lut_compiled = tree_hash(bundle / "Adaptive3DLUTClassifier.mlmodelc")
+    lut_manifest["compiledSHA256"] = lut_compiled
+    lut_manifest_path.write_text(json.dumps(lut_manifest, indent=2), encoding="utf-8")
+
     print(f"SigLIP compiled SHA256: {siglip}")
     print(f"YOLO compiled SHA256: {yolo}")
     print(f"SAMP-Net compiled SHA256: {composition}")
@@ -146,6 +165,7 @@ def main() -> None:
     print(f"OpenWorldPhotoYOLOE compiled SHA256: {ow_compiled}")
     print(f"DepthAnythingV2SmallF16 compiled SHA256: {depth_compiled}")
     print(f"VietOCREncoder compiled SHA256: {vietocr_compiled}")
+    print(f"Adaptive3DLUTClassifier compiled SHA256: {lut_compiled}")
 
 
 if __name__ == "__main__":

@@ -25,8 +25,12 @@ public enum StudioOpticalIcon: String, CaseIterable, Identifiable, Sendable {
     case catalogGrid        // #15 Danh mục tất cả
     case favoriteHeart      // #16 Yêu thích
 
-    // 3. 11 Adjustment Tools (#17–#27)
+    // 3. 16 Adjustment Tools (#17–#32)
+    case brilliance         // Độ chói (Apple Photos Brilliance)
     case exposure           // #17 Phơi sáng EV
+    case brightness         // Độ sáng (Midtone Brightness)
+    case blackPoint         // Điểm đen (Black Point)
+    case whites             // Điểm trắng (Whites)
     case contrast           // #18 Tương phản
     case highlights         // #19 Vùng sáng
     case shadows            // #20 Vùng tối
@@ -37,6 +41,7 @@ public enum StudioOpticalIcon: String, CaseIterable, Identifiable, Sendable {
     case hsl                // #25 Màu HSL (6-Spoke Color Wheel)
     case curves             // #26 Đường cong S-Curve
     case detail             // #27 Độ nét & Clarity (Sharp Prism Triangle)
+    case noiseReduction     // Khử nhiễu (Denoise Wave Grid)
 
     // 4. 14 Optical & Analog Effects (#28–#41)
     case grain              // #28 Hạt phim (Halide Stipple Matrix)
@@ -253,7 +258,50 @@ public struct StudioOpticalIconView: View {
                 p.closeSubpath()
                 stroke(p)
 
-            // 3. 11 Adjustment Tools
+            // 3. 16 Adjustment Tools
+            case .brilliance:
+                // Concentric Aperture Ring + Crisp Radiant Core (Apple Photos Brilliance)
+                stroke(circle(12.0, 12.0, 7.6))
+                fill(circle(12.0, 12.0, 2.4))
+                for deg in stride(from: 0.0, to: 360.0, by: 45.0) {
+                    let rad = CGFloat(deg) * .pi / 180.0
+                    stroke(line(12.0 + cos(rad) * 4.2, 12.0 + sin(rad) * 4.2,
+                                12.0 + cos(rad) * 6.0, 12.0 + sin(rad) * 6.0), thin: true)
+                }
+
+            case .brightness:
+                // Classic Solar Core + 8 Precision Rays
+                stroke(circle(12.0, 12.0, 3.8))
+                for deg in stride(from: 0.0, to: 360.0, by: 45.0) {
+                    let rad = CGFloat(deg) * .pi / 180.0
+                    stroke(line(12.0 + cos(rad) * 6.0, 12.0 + sin(rad) * 6.0,
+                                12.0 + cos(rad) * 8.4, 12.0 + sin(rad) * 8.4))
+                }
+
+            case .blackPoint:
+                // Lower-Half Filled Circle (Deep Black Floor)
+                stroke(circle(12.0, 12.0, 7.6))
+                var lower = Path()
+                lower.addArc(center: pt(12.0, 12.0), radius: 7.4 * s, startAngle: .degrees(0), endAngle: .degrees(180), clockwise: false)
+                lower.closeSubpath()
+                fill(lower)
+
+            case .whites:
+                // Upper-Half Illuminated Circle + Specular Crest
+                stroke(circle(12.0, 12.0, 7.6))
+                var upper = Path()
+                upper.addArc(center: pt(12.0, 12.0), radius: 7.4 * s, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+                upper.closeSubpath()
+                fill(upper, opacity: 0.88)
+
+            case .noiseReduction:
+                // Fine Grain Dots Smoothing Into Clean Horizon Lines
+                for (x, y) in [(5.2, 6.2), (9.0, 5.4), (13.0, 6.6), (17.2, 5.6), (7.0, 9.6), (11.4, 9.2), (16.0, 9.8)] as [(CGFloat, CGFloat)] {
+                    fill(circle(x, y, 0.95), opacity: 0.72)
+                }
+                stroke(line(4.4, 14.0, 19.6, 14.0))
+                stroke(line(5.8, 17.8, 18.2, 17.8), opacity: 0.78)
+
             case .exposure:
                 stroke(circle(12, 12, 4.1))
                 var rays = Path()
@@ -624,7 +672,11 @@ public extension PhotoToolKind {
     var opticalIcon: StudioOpticalIcon {
         switch self {
         case .crop: return .tabCrop
+        case .brilliance: return .brilliance
         case .exposure: return .exposure
+        case .brightness: return .brightness
+        case .blackPoint: return .blackPoint
+        case .whites: return .whites
         case .contrast: return .contrast
         case .highlights: return .highlights
         case .shadows: return .shadows
@@ -635,6 +687,7 @@ public extension PhotoToolKind {
         case .hsl: return .hsl
         case .curves: return .curves
         case .detail: return .detail
+        case .noiseReduction: return .noiseReduction
         }
     }
 }

@@ -40,6 +40,8 @@
 		B200000000000000000000B2 /* TrackingPerformanceMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000B2 /* TrackingPerformanceMonitor.swift */; };
 		B200000000000000000000B3 /* PhotoDarkroomModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000B3 /* PhotoDarkroomModels.swift */; };
 		B200000000000000000000B4 /* PhotoDarkroomRenderEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000B4 /* PhotoDarkroomRenderEngine.swift */; };
+		B200000000000000000000B8 /* NeuralAdaptiveColorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000B8 /* NeuralAdaptiveColorEngine.swift */; };
+		B200000000000000000000B9 /* IOSVersionCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000B9 /* IOSVersionCompatibility.swift */; };
 		B200000000000000000000B5 /* PhotoDarkroomControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */; };
 		B20000000000000000000015 /* SpatialTrackingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000018 /* SpatialTrackingEngine.swift */; };
 		B20000000000000000000016 /* NeuralSubjectIntelligenceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000019 /* NeuralSubjectIntelligenceEngine.swift */; };
@@ -166,6 +168,8 @@
 		B100000000000000000000B2 /* TrackingPerformanceMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingPerformanceMonitor.swift; sourceTree = "<group>"; };
 		B100000000000000000000B3 /* PhotoDarkroomModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDarkroomModels.swift; sourceTree = "<group>"; };
 		B100000000000000000000B4 /* PhotoDarkroomRenderEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDarkroomRenderEngine.swift; sourceTree = "<group>"; };
+		B100000000000000000000B8 /* NeuralAdaptiveColorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuralAdaptiveColorEngine.swift; sourceTree = "<group>"; };
+		B100000000000000000000B9 /* IOSVersionCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSVersionCompatibility.swift; sourceTree = "<group>"; };
 		B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDarkroomControlsView.swift; sourceTree = "<group>"; };
 		B100000000000000000000018 /* SpatialTrackingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialTrackingEngine.swift; sourceTree = "<group>"; };
 		B100000000000000000000019 /* NeuralSubjectIntelligenceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuralSubjectIntelligenceEngine.swift; sourceTree = "<group>"; };
@@ -328,6 +332,8 @@
 				B100000000000000000000B1 /* ZoomTransitionController.swift */,
 				B100000000000000000000B2 /* TrackingPerformanceMonitor.swift */,
 				B100000000000000000000B4 /* PhotoDarkroomRenderEngine.swift */,
+				B100000000000000000000B8 /* NeuralAdaptiveColorEngine.swift */,
+				B100000000000000000000B9 /* IOSVersionCompatibility.swift */,
 				B100000000000000000000018 /* SpatialTrackingEngine.swift */,
 				C10000000000000000000041 /* NeuralTargetTracker.swift */,
 				C10000000000000000000040 /* TrackingGeometry.swift */,
@@ -573,6 +579,8 @@
 				B200000000000000000000B2 /* TrackingPerformanceMonitor.swift in Sources */,
 				B200000000000000000000B3 /* PhotoDarkroomModels.swift in Sources */,
 				B200000000000000000000B4 /* PhotoDarkroomRenderEngine.swift in Sources */,
+				B200000000000000000000B8 /* NeuralAdaptiveColorEngine.swift in Sources */,
+				B200000000000000000000B9 /* IOSVersionCompatibility.swift in Sources */,
 				B200000000000000000000B5 /* PhotoDarkroomControlsView.swift in Sources */,
 				B20000000000000000000015 /* SpatialTrackingEngine.swift in Sources */,
 				C20000000000000000000041 /* NeuralTargetTracker.swift in Sources */,

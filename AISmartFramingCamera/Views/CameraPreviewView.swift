@@ -837,10 +837,7 @@ public class PreviewContainerView: UIView {
     }
 
     public func updateOrientation() {
-        guard let connection = previewLayer?.connection else { return }
-        if connection.isVideoRotationAngleSupported(90), abs(connection.videoRotationAngle - 90) > 0.01 {
-            connection.videoRotationAngle = 90
-        }
+        previewLayer?.connection?.applyPortraitOrientationCompatible()
     }
 
     public func showFocusRing(at point: CGPoint, persist: Bool = false) {

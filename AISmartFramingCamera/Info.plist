@@ -32,6 +32,8 @@
 	<string>AlignAI Studio cần quyền lưu ảnh và video màu sắc AI vào Thư viện của bạn.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>AlignAI Studio cần quyền truy cập Danh bạ để lưu số điện thoại, email và địa chỉ nhận diện từ ảnh vào danh bạ của bạn.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>AlignAI Studio cần quyền thêm sự kiện vào Lịch để lưu lịch hẹn nhận diện từ ảnh (tương thích iOS 16).</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>AlignAI Studio cần quyền thêm sự kiện vào Lịch để lưu lịch hẹn nhận diện từ ảnh.</string>
 	<key>LSApplicationQueriesSchemes</key>

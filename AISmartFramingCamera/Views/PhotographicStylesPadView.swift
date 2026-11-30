@@ -301,14 +301,14 @@ public struct PhotographicStylesTopHUDBar: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .onChange(of: viewModel.activePhotographicStyleAxis) { _, newAxis in
+        .onChangeCompatible(of: viewModel.activePhotographicStyleAxis) { newAxis in
             if newAxis != .none && activeNudgeMetric != nil {
                 withAnimation(.easeOut(duration: 0.16)) {
                     activeNudgeMetric = nil
                 }
             }
         }
-        .onChange(of: orientationMonitor.orientation) { _, newOrient in
+        .onChangeCompatible(of: orientationMonitor.orientation) { newOrient in
             if newOrient.isLandscape && activeNudgeMetric != nil {
                 activeNudgeMetric = nil
             }
@@ -1505,7 +1505,7 @@ private struct PhotographicStyleRecipesSheet: View {
             .navigationTitle("Công thức bảng màu")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Đóng") { dismiss() }
                         .foregroundColor(AlignTheme.studioAccent)
                 }

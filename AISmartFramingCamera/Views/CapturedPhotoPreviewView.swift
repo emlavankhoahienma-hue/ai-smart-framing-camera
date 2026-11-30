@@ -17,6 +17,8 @@ public struct CapturedPhotoPreviewView: View {
     @State private var editState: PhotoDarkroomEditState
     @State private var historyStack = PhotoDarkroomHistoryStack(maxDepth: 40)
     @State private var activeAIColorParams: AIColorParameters? = nil
+    @State private var cachedNeuralColorProfile: NeuralAdaptiveColorProfile? = nil
+    @State private var isAnalyzingAIColor: Bool = false
 
     // Darkroom Studio Navigation States (Studio Closed by Default so Photo Shines!)
     @State private var isEditDrawerOpen: Bool = false
@@ -40,6 +42,7 @@ public struct CapturedPhotoPreviewView: View {
     @State private var isShowingCatalogSheet: Bool = false
     @State private var isShowingSaveRecipeSheet: Bool = false
     @State private var histogramSnapshot: PhotoDarkroomHistogram = .empty
+    @State private var lensSmudgeConfidence: Float? = nil
 
     // Render & Persistence Status
     @State private var isDevelopingPreview: Bool = false
@@ -246,7 +249,9 @@ public struct CapturedPhotoPreviewView: View {
                                     selectedCropSubTool = nil
                                     activeMainTab = (lastNonCropTab == .crop) ? .adjust : lastNonCropTab
                                 }
-                            }
+                            },
+                            aiEngineSummary: cachedNeuralColorProfile?.engineSummary,
+                            isAnalyzingAI: isAnalyzingAIColor
                         )
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
@@ -445,7 +450,10 @@ public struct CapturedPhotoPreviewView: View {
                     resetZoomAndPan()
                     isSplitCompareMode = false
                 }
-                if hasModifiedSinceOpen || !editState.tools.crop.isIdentity {
+                if hasModifiedSinceOpen
+                    || !editState.tools.crop.isIdentity
+                    || editState.effects.frameStyle.isEnabled
+                    || editState.effects.dateStamp.isEnabled {
                     schedulePreviewRender()
                 }
             }
@@ -662,6 +670,10 @@ public struct CapturedPhotoPreviewView: View {
                             cropState: $editState.tools.crop,
                             imageSize: cachedDisplayUIImage.size,
                             viewportSize: geo.size,
+                            fullResPixelSize: CGSize(
+                                width: item.originalImage.width,
+                                height: item.originalImage.height
+                            ),
                             onCommit: { previousCrop in
                                 var previousEdit = editState
                                 previousEdit.tools.crop = previousCrop
@@ -1353,6 +1365,17 @@ public struct CapturedPhotoPreviewView: View {
                             infoStatCell(label: "Phơi sáng", value: "\(formattedShutterSpeed) · ISO \(Int(round(max(25, item.iso))))")
                             infoStatCell(label: "Bối cảnh AI", value: item.sceneType.rawValue)
                             infoStatCell(label: "Bố cục & Điểm", value: "\(item.compositionRule.rawValue) (\(Int(round(item.alignmentScore * 100)))%)")
+                            infoStatCell(label: "Phiên bản SDK", value: IOSCapabilityTier.current.displayLabel)
+                            if let smudge = lensSmudgeConfidence {
+                                infoStatCell(
+                                    label: "Ống kính (iOS 26 Vision)",
+                                    value: smudge >= 0.75
+                                        ? "Có vết mờ (\(Int(round(smudge * 100)))%)"
+                                        : "Trong trẻo (\(Int(round((1.0 - smudge) * 100)))%)"
+                                )
+                            } else if let neuralSummary = cachedNeuralColorProfile?.engineSummary {
+                                infoStatCell(label: "AI Cân màu", value: neuralSummary)
+                            }
                         }
                     }
                 }
@@ -1362,9 +1385,14 @@ public struct CapturedPhotoPreviewView: View {
             .navigationTitle("Thông số ảnh")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Xong") { isShowingInfoSheet = false }
                         .foregroundColor(.white)
+                }
+            }
+            .task {
+                if lensSmudgeConfidence == nil {
+                    lensSmudgeConfidence = await IOSVisionCapabilities.detectLensSmudgeConfidence(in: item.originalImage)
                 }
             }
         }
@@ -1399,11 +1427,16 @@ public struct CapturedPhotoPreviewView: View {
     private func schedulePreviewRender() {
         clearStillPhotoQROverlay(resetScanCache: true)
         var previewState = editState
-        // While interactively dragging crop handles, show full oriented frame (rotation/flip/straighten active, rect uncropped)
+        // While interactively dragging crop handles, show full oriented frame (rotation/flip/straighten active, rect uncropped, frame/date hidden)
         if isActivelyCropping {
             previewState.tools.crop.normalizedRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+            previewState.effects.frameStyle = .none
+            previewState.effects.dateStamp = .off
         }
-        let aiParams = editState.isAIEnhanced ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters) : nil
+        let neuralProfile = editState.isAIEnhanced ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (editState.isAIEnhanced && neuralProfile == nil)
+            ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
+            : nil
         let meta = renderMetadata
         let customLogo = viewModel?.masterWatermarkCustomLogoImage
 
@@ -1412,6 +1445,7 @@ public struct CapturedPhotoPreviewView: View {
             state: previewState,
             metadata: meta,
             aiColorParams: aiParams,
+            neuralColorProfile: neuralProfile,
             customWatermarkLogo: customLogo,
             applyCropGeometry: true
         ) { displayUI, miniUI, hist in
@@ -1426,12 +1460,16 @@ public struct CapturedPhotoPreviewView: View {
 
     private func refreshFullResForDeepZoom() {
         isDevelopingPreview = true
-        let aiParams = editState.isAIEnhanced ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters) : nil
+        let neuralProfile = editState.isAIEnhanced ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (editState.isAIEnhanced && neuralProfile == nil)
+            ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
+            : nil
         coordinator.renderFullResolutionAsync(
             original: item.originalImage,
             state: editState,
             metadata: renderMetadata,
             aiColorParams: aiParams,
+            neuralColorProfile: neuralProfile,
             customWatermarkLogo: viewModel?.masterWatermarkCustomLogoImage
         ) { fullCG in
             self.currentFullResCGImage = fullCG
@@ -1451,13 +1489,45 @@ public struct CapturedPhotoPreviewView: View {
             return
         }
         isDevelopingPreview = true
-        let aiParams = editState.isAIEnhanced ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters) : nil
+        let needsNeural = editState.isAIEnhanced
+        let existingNeural = cachedNeuralColorProfile
+        let capturedState = editState
+        let capturedOriginal = item.originalImage
+        let capturedMeta = renderMetadata
+        let capturedLogo = viewModel?.masterWatermarkCustomLogoImage
+        let fallbackParams = activeAIColorParams ?? item.sceneType.aiFullColorParameters
+
+        if needsNeural && existingNeural == nil {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let computedProfile = NeuralAdaptiveColorEngine.shared.analyze(cgImage: capturedOriginal)
+                DispatchQueue.main.async {
+                    self.cachedNeuralColorProfile = computedProfile
+                    self.coordinator.renderFullResolutionAsync(
+                        original: capturedOriginal,
+                        state: capturedState,
+                        metadata: capturedMeta,
+                        aiColorParams: nil,
+                        neuralColorProfile: computedProfile,
+                        customWatermarkLogo: capturedLogo
+                    ) { fullCG in
+                        self.currentFullResCGImage = fullCG
+                        self.fullResNeedsRefresh = false
+                        self.isDevelopingPreview = false
+                        completion(fullCG)
+                    }
+                }
+            }
+            return
+        }
+
+        let aiParams: AIColorParameters? = (needsNeural && existingNeural == nil) ? fallbackParams : nil
         coordinator.renderFullResolutionAsync(
-            original: item.originalImage,
-            state: editState,
-            metadata: renderMetadata,
+            original: capturedOriginal,
+            state: capturedState,
+            metadata: capturedMeta,
             aiColorParams: aiParams,
-            customWatermarkLogo: viewModel?.masterWatermarkCustomLogoImage
+            neuralColorProfile: needsNeural ? existingNeural : nil,
+            customWatermarkLogo: capturedLogo
         ) { fullCG in
             self.currentFullResCGImage = fullCG
             self.fullResNeedsRefresh = false
@@ -1473,7 +1543,11 @@ public struct CapturedPhotoPreviewView: View {
         fullResNeedsRefresh = true
         cachedShareURL = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        schedulePreviewRender()
+        if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+            analyzeNeuralColorProfileAsync()
+        } else {
+            schedulePreviewRender()
+        }
     }
 
     private func performRedo() {
@@ -1483,17 +1557,21 @@ public struct CapturedPhotoPreviewView: View {
         fullResNeedsRefresh = true
         cachedShareURL = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        schedulePreviewRender()
+        if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+            analyzeNeuralColorProfileAsync()
+        } else {
+            schedulePreviewRender()
+        }
     }
 
     private func toggleAIFullColorEnhancement() {
         let before = editState
         editState.isAIEnhanced.toggle()
         if editState.isAIEnhanced {
-            activeAIColorParams = item.sceneType.aiFullColorParameters
-            if editState.presetRawValue == FilmPreset.standard.rawValue {
-                editState.presetRawValue = item.sceneType.recommendedFilter.rawValue
+            if editState.aiEnhanceIntensity < 0.05 {
+                editState.aiEnhanceIntensity = 0.85
             }
+            activeAIColorParams = nil
         } else {
             activeAIColorParams = nil
         }
@@ -1501,7 +1579,28 @@ public struct CapturedPhotoPreviewView: View {
         hasSavedNewEnhancement = false
         fullResNeedsRefresh = true
         cachedShareURL = nil
-        schedulePreviewRender()
+
+        if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+            analyzeNeuralColorProfileAsync()
+        } else {
+            schedulePreviewRender()
+        }
+    }
+
+    private func analyzeNeuralColorProfileAsync() {
+        guard !isAnalyzingAIColor else { return }
+        isAnalyzingAIColor = true
+        let sourceCG = cachedOriginalDisplayUIImage.cgImage ?? item.originalImage
+        DispatchQueue.global(qos: .userInitiated).async {
+            let profile = NeuralAdaptiveColorEngine.shared.analyze(cgImage: sourceCG)
+            DispatchQueue.main.async {
+                self.cachedNeuralColorProfile = profile
+                self.isAnalyzingAIColor = false
+                if self.editState.isAIEnhanced {
+                    self.schedulePreviewRender()
+                }
+            }
+        }
     }
 
     private func resetToOriginalPhoto() {
@@ -2267,7 +2366,7 @@ private final class StillPhotoLiftSessionCache: @unchecked Sendable {
     private var cachedQRTargets: [String: StillPhotoLiftTarget] = [:]
     private var cachedQRTargetOrder: [String] = []
     private var cachedMaskProxyCG: CGImage? = nil
-    private var cachedMaskObservation: VNInstanceMaskObservation? = nil
+    private var cachedMaskObservationAny: AnyObject? = nil
     private var cachedMaskHandler: VNImageRequestHandler? = nil
 
     func fullFrameQRState() -> (scanned: Bool, codes: [DetectedQRCode]) {
@@ -2308,19 +2407,23 @@ private final class StillPhotoLiftSessionCache: @unchecked Sendable {
         lock.unlock()
     }
 
+    @available(iOS 17.0, *)
     func cachedForegroundSegmentation() -> (proxyCG: CGImage, observation: VNInstanceMaskObservation, handler: VNImageRequestHandler)? {
         lock.lock()
         defer { lock.unlock() }
-        guard let proxy = cachedMaskProxyCG, let obs = cachedMaskObservation, let handler = cachedMaskHandler else {
+        guard let proxy = cachedMaskProxyCG,
+              let obs = cachedMaskObservationAny as? VNInstanceMaskObservation,
+              let handler = cachedMaskHandler else {
             return nil
         }
         return (proxy, obs, handler)
     }
 
+    @available(iOS 17.0, *)
     func storeForegroundSegmentation(proxyCG: CGImage, observation: VNInstanceMaskObservation, handler: VNImageRequestHandler) {
         lock.lock()
         cachedMaskProxyCG = proxyCG
-        cachedMaskObservation = observation
+        cachedMaskObservationAny = observation
         cachedMaskHandler = handler
         lock.unlock()
     }
@@ -2332,7 +2435,7 @@ private final class StillPhotoLiftSessionCache: @unchecked Sendable {
         cachedQRTargets.removeAll()
         cachedQRTargetOrder.removeAll()
         cachedMaskProxyCG = nil
-        cachedMaskObservation = nil
+        cachedMaskObservationAny = nil
         cachedMaskHandler = nil
         lock.unlock()
     }
@@ -2626,6 +2729,29 @@ private enum StillPhotoInteractiveLiftEngine {
         detectedQRCodes: [DetectedQRCode],
         sessionCache: StillPhotoLiftSessionCache
     ) -> StillPhotoLiftTarget? {
+        if #available(iOS 17.0, *) {
+            return segmentAndLiftForegroundSubjectIOS17(
+                fromDisplayCG: displayCG,
+                normalizedTouchPoint: normalizedTouchPoint,
+                detectedQRCodes: detectedQRCodes,
+                sessionCache: sessionCache
+            )
+        } else {
+            return segmentAndLiftPersonFallbackIOS16(
+                fromDisplayCG: displayCG,
+                normalizedTouchPoint: normalizedTouchPoint,
+                detectedQRCodes: detectedQRCodes
+            )
+        }
+    }
+
+    @available(iOS 17.0, *)
+    private static func segmentAndLiftForegroundSubjectIOS17(
+        fromDisplayCG displayCG: CGImage,
+        normalizedTouchPoint: CGPoint,
+        detectedQRCodes: [DetectedQRCode],
+        sessionCache: StillPhotoLiftSessionCache
+    ) -> StillPhotoLiftTarget? {
         let proxyCG: CGImage
         let observation: VNInstanceMaskObservation
         let handler: VNImageRequestHandler
@@ -2687,6 +2813,128 @@ private enum StillPhotoInteractiveLiftEngine {
         guard let bundle = StillPhotoLiftMaskBuilder.buildSubjectLiftBundle(
             maskedSubjectCI: CIImage(cvPixelBuffer: maskedBuffer),
             grayscaleMaskCI: CIImage(cvPixelBuffer: scaledMaskBuffer),
+            paddedBounds: padded,
+            imageHeight: CGFloat(proxyCG.height),
+            ciContext: sharedCIContext
+        ) else {
+            return nil
+        }
+
+        let linkedQR = StillPhotoQRGeometry.findLinkedQR(
+            insideSubjectNormalizedBox: tightBox,
+            codes: detectedQRCodes
+        )
+        let localTouch = relativeTouchPoint(normalizedTouchPoint, inside: bundle.normalizedTopLeft)
+        let cutUI = UIImage(cgImage: bundle.cutoutCG)
+        let rimUI = UIImage(cgImage: bundle.contourCG)
+        let shdUI = UIImage(cgImage: bundle.shadowCG)
+
+        return StillPhotoLiftTarget(
+            cutoutImage: cutUI.preparingForDisplay() ?? cutUI,
+            contourImage: rimUI.preparingForDisplay() ?? rimUI,
+            shadowImage: shdUI.preparingForDisplay() ?? shdUI,
+            normalizedRect: bundle.normalizedTopLeft,
+            touchPointInCutout: localTouch,
+            linkedQR: linkedQR,
+            isSubjectCutout: true
+        )
+    }
+
+    /// iOS 16 fallback using Vision `VNGeneratePersonSegmentationRequest` (iOS 15+).
+    private static func segmentAndLiftPersonFallbackIOS16(
+        fromDisplayCG displayCG: CGImage,
+        normalizedTouchPoint: CGPoint,
+        detectedQRCodes: [DetectedQRCode]
+    ) -> StillPhotoLiftTarget? {
+        let proxyCG = PhotoDarkroomSessionCoordinator.downsampleCG(displayCG, maxSide: 1024)
+        let srcCI = CIImage(cgImage: proxyCG)
+        let reqHandler = VNImageRequestHandler(ciImage: srcCI, orientation: .up, options: [.ciContext: sharedCIContext])
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .accurate
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+
+        guard (try? reqHandler.perform([request])) != nil,
+              let maskBuffer = request.results?.first?.pixelBuffer else {
+            return nil
+        }
+
+        // Verify touch hits segmented foreground (>= 128) and compute tight bounding box (unlock BEFORE CoreImage GPU pass!)
+        let tightBox: CGRect? = {
+            CVPixelBufferLockBaseAddress(maskBuffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(maskBuffer, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(maskBuffer) else { return nil }
+            let mw = CVPixelBufferGetWidth(maskBuffer)
+            let mh = CVPixelBufferGetHeight(maskBuffer)
+            let bpr = CVPixelBufferGetBytesPerRow(maskBuffer)
+            guard mw > 4, mh > 4 else { return nil }
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+
+            let tx = max(0, min(mw - 1, Int(round(normalizedTouchPoint.x * CGFloat(mw - 1)))))
+            let ty = max(0, min(mh - 1, Int(round(normalizedTouchPoint.y * CGFloat(mh - 1)))))
+            var touchHitsPerson = false
+            let searchR = max(4, min(mw, mh) / 28)
+            for dy in -searchR...searchR where !touchHitsPerson {
+                let py = ty + dy
+                if py < 0 || py >= mh { continue }
+                for dx in -searchR...searchR {
+                    let px = tx + dx
+                    if px < 0 || px >= mw { continue }
+                    if ptr[py * bpr + px] >= 128 {
+                        touchHitsPerson = true
+                        break
+                    }
+                }
+            }
+            guard touchHitsPerson else { return nil }
+
+            var minX = mw, minY = mh, maxX = -1, maxY = -1
+            for y in 0..<mh {
+                let row = y * bpr
+                for x in 0..<mw {
+                    if ptr[row + x] >= 128 {
+                        if x < minX { minX = x }
+                        if x > maxX { maxX = x }
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
+                }
+            }
+            guard maxX > minX, maxY > minY else { return nil }
+            return CGRect(
+                x: CGFloat(minX) / CGFloat(mw),
+                y: CGFloat(minY) / CGFloat(mh),
+                width: CGFloat(maxX - minX + 1) / CGFloat(mw),
+                height: CGFloat(maxY - minY + 1) / CGFloat(mh)
+            )
+        }()
+        guard let tightBox else { return nil }
+        let area = tightBox.width * tightBox.height
+        guard tightBox.width >= 0.03, tightBox.height >= 0.03, area < 0.96 else {
+            return nil
+        }
+
+        let rawMaskCI = CIImage(cvPixelBuffer: maskBuffer)
+        let scaleX = srcCI.extent.width / max(1.0, rawMaskCI.extent.width)
+        let scaleY = srcCI.extent.height / max(1.0, rawMaskCI.extent.height)
+        let scaledMaskCI = rawMaskCI.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+            .cropped(to: srcCI.extent)
+
+        guard let blend = CIFilter(name: "CIBlendWithMask") else { return nil }
+        blend.setValue(srcCI, forKey: kCIInputImageKey)
+        blend.setValue(CIImage.empty(), forKey: kCIInputBackgroundImageKey)
+        blend.setValue(scaledMaskCI, forKey: kCIInputMaskImageKey)
+        guard let maskedCI = blend.outputImage?.cropped(to: srcCI.extent) else { return nil }
+
+        let padded = StillPhotoQRGeometry.paddedLiftBounds(
+            fromNormalizedTopLeft: tightBox,
+            imageWidth: proxyCG.width,
+            imageHeight: proxyCG.height,
+            padFraction: 0.04,
+            minPadPx: 26
+        )
+        guard let bundle = StillPhotoLiftMaskBuilder.buildSubjectLiftBundle(
+            maskedSubjectCI: maskedCI,
+            grayscaleMaskCI: scaledMaskCI,
             paddedBounds: padded,
             imageHeight: CGFloat(proxyCG.height),
             ciContext: sharedCIContext

@@ -81,6 +81,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
     private let activeHandleGlowLayer = CAShapeLayer()
     private let startHandleLayer = CAShapeLayer()
     private let endHandleLayer = CAShapeLayer()
+    private let handleSpecularLayer = CAShapeLayer()
 
     // Floating Smoked-Glass Optical Loupe Pill (GPU CALayer + CATextLayer — 120Hz smooth follow!)
     private let loupeContainerLayer = CALayer()
@@ -142,23 +143,25 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         detectedLinesLayer.lineJoin = .round
         layer.addSublayer(detectedLinesLayer)
 
-        let accentBlue = UIColor(red: 53.0 / 255.0, green: 136.0 / 255.0, blue: 216.0 / 255.0, alpha: 1.0)
-        let brightCyan = UIColor(red: 112.0 / 255.0, green: 178.0 / 255.0, blue: 238.0 / 255.0, alpha: 1.0)
+        // Apple-native Live Text selection blue (#007AFF) & soft specular sky tint
+        let systemSelectionBlue = UIColor(red: 0.0, green: 122.0 / 255.0, blue: 1.0, alpha: 1.0)
+        let softSkyTint = UIColor(red: 90.0 / 255.0, green: 175.0 / 255.0, blue: 1.0, alpha: 1.0)
 
-        selectionFillLayer.fillColor = accentBlue.withAlphaComponent(0.35).cgColor
-        selectionFillLayer.strokeColor = accentBlue.withAlphaComponent(0.78).cgColor
-        selectionFillLayer.lineWidth = 1.0
+        // Borderless translucent highlight ribbon (keeps underlying photo text razor-sharp like iOS Live Text)
+        selectionFillLayer.fillColor = systemSelectionBlue.withAlphaComponent(0.24).cgColor
+        selectionFillLayer.strokeColor = nil
+        selectionFillLayer.lineWidth = 0
         selectionFillLayer.lineJoin = .round
         layer.addSublayer(selectionFillLayer)
 
-        // Liquid-blue diagonal glint sweep masked to exact selected text quads
+        // Subtle liquid-blue diagonal glint sweep masked to exact selected text quads
         selectionShimmerMask.fillColor = UIColor.white.cgColor
         selectionShimmerContainer.mask = selectionShimmerMask
         selectionShimmerGradient.colors = [
             UIColor.clear.cgColor,
-            brightCyan.withAlphaComponent(0.42).cgColor,
-            UIColor.white.withAlphaComponent(0.60).cgColor,
-            brightCyan.withAlphaComponent(0.42).cgColor,
+            softSkyTint.withAlphaComponent(0.28).cgColor,
+            UIColor.white.withAlphaComponent(0.42).cgColor,
+            softSkyTint.withAlphaComponent(0.28).cgColor,
             UIColor.clear.cgColor,
         ]
         selectionShimmerGradient.locations = [0.0, 0.34, 0.50, 0.66, 1.0]
@@ -168,42 +171,50 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         selectionShimmerContainer.addSublayer(selectionShimmerGradient)
         layer.addSublayer(selectionShimmerContainer)
 
-        // Per-word magnetic snap bloom layer
-        wordStepPulseLayer.fillColor = brightCyan.withAlphaComponent(0.55).cgColor
-        wordStepPulseLayer.strokeColor = UIColor.white.withAlphaComponent(0.85).cgColor
-        wordStepPulseLayer.lineWidth = 1.2
+        // Subtle per-word magnetic snap pulse
+        wordStepPulseLayer.fillColor = softSkyTint.withAlphaComponent(0.32).cgColor
+        wordStepPulseLayer.strokeColor = nil
+        wordStepPulseLayer.lineWidth = 0
         wordStepPulseLayer.opacity = 0.0
         layer.addSublayer(wordStepPulseLayer)
 
-        // Active grabbed handle luminous sky-blue halo
-        activeHandleGlowLayer.fillColor = accentBlue.withAlphaComponent(0.28).cgColor
-        activeHandleGlowLayer.strokeColor = brightCyan.withAlphaComponent(0.88).cgColor
-        activeHandleGlowLayer.lineWidth = 1.5
-        activeHandleGlowLayer.shadowColor = accentBlue.cgColor
-        activeHandleGlowLayer.shadowOpacity = 0.75
+        // Soft borderless touch bloom around whichever handle is currently grabbed
+        activeHandleGlowLayer.fillColor = systemSelectionBlue.withAlphaComponent(0.22).cgColor
+        activeHandleGlowLayer.strokeColor = nil
+        activeHandleGlowLayer.lineWidth = 0
+        activeHandleGlowLayer.shadowColor = systemSelectionBlue.cgColor
+        activeHandleGlowLayer.shadowOpacity = 0.45
         activeHandleGlowLayer.shadowRadius = 7.0
         activeHandleGlowLayer.shadowOffset = .zero
         activeHandleGlowLayer.isHidden = true
         layer.addSublayer(activeHandleGlowLayer)
 
+        // Seamless Apple-native Live Text lollipop handles (solid rounded stem + smooth droplet, ZERO white seam stroke!)
         for handle in [startHandleLayer, endHandleLayer] {
-            handle.fillColor = accentBlue.cgColor
-            handle.strokeColor = UIColor.white.withAlphaComponent(0.96).cgColor
-            handle.lineWidth = 1.4
+            handle.fillColor = systemSelectionBlue.cgColor
+            handle.strokeColor = nil
+            handle.lineWidth = 0
             handle.shadowColor = UIColor.black.cgColor
-            handle.shadowOpacity = 0.44
-            handle.shadowRadius = 2.6
-            handle.shadowOffset = CGSize(width: 0, height: 1)
+            handle.shadowOpacity = 0.34
+            handle.shadowRadius = 3.8
+            handle.shadowOffset = CGSize(width: 0, height: 1.4)
             handle.isHidden = true
             layer.addSublayer(handle)
         }
 
-        // Smoked-Glass Floating Word Loupe Pill (GPU-accelerated)
-        loupeContainerLayer.backgroundColor = UIColor(white: 0.07, alpha: 0.92).cgColor
-        loupeContainerLayer.borderColor = brightCyan.withAlphaComponent(0.68).cgColor
-        loupeContainerLayer.borderWidth = 1.0
+        // Delicate specular glass rim inside droplet heads only (never cuts across stem joint)
+        handleSpecularLayer.fillColor = nil
+        handleSpecularLayer.strokeColor = UIColor.white.withAlphaComponent(0.34).cgColor
+        handleSpecularLayer.lineWidth = 0.75
+        handleSpecularLayer.isHidden = true
+        layer.addSublayer(handleSpecularLayer)
+
+        // Smoked-Glass Floating Word Loupe Pill (clean neutral hairline, GPU-accelerated)
+        loupeContainerLayer.backgroundColor = UIColor(white: 0.08, alpha: 0.92).cgColor
+        loupeContainerLayer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
+        loupeContainerLayer.borderWidth = 0.75
         loupeContainerLayer.shadowColor = UIColor.black.cgColor
-        loupeContainerLayer.shadowOpacity = 0.55
+        loupeContainerLayer.shadowOpacity = 0.48
         loupeContainerLayer.shadowRadius = 8.0
         loupeContainerLayer.shadowOffset = CGSize(width: 0, height: 3)
         loupeContainerLayer.opacity = 0.0
@@ -251,6 +262,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         activeHandleGlowLayer.frame = bounds
         startHandleLayer.frame = bounds
         endHandleLayer.frame = bounds
+        handleSpecularLayer.frame = bounds
         CATransaction.commit()
         rebuildAllPaths()
     }
@@ -294,9 +306,9 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
 
     // MARK: - Instant Touch-Down Ownership (0ms Separation Between Text Cursor Drag & Photo Pan!)
 
-    /// Screen-consistent local-coordinate handle hit radius (~40 screen pt regardless of 1x..8x zoom).
+    /// Screen-consistent local-coordinate handle hit radius (~46 screen pt regardless of 1x..8x zoom).
     private var localHandleHitRadius: CGFloat {
-        max(12.0, 42.0 / max(1.0, currentZoomScale))
+        max(14.0, 46.0 / max(1.0, currentZoomScale))
     }
 
     private func hitTestHandleOrText(at localPoint: CGPoint) -> Bool {
@@ -392,6 +404,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
             selectionShimmerMask.path = nil
             startHandleLayer.isHidden = true
             endHandleLayer.isHidden = true
+            handleSpecularLayer.isHidden = true
             activeHandleGlowLayer.isHidden = true
             CATransaction.commit()
             return
@@ -417,7 +430,7 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
                 bottomRight: last.quad.bottomRight,
                 bottomLeft: first.quad.bottomLeft
             )
-            appendQuad(mergedQuad, to: selPath, inflatePx: 2.2 * invScale)
+            appendQuad(mergedQuad, to: selPath, inflatePx: 2.0 * invScale)
         }
 
         let firstWord = doc.allWords[lo]
@@ -428,10 +441,11 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         let endTop = toViewPoint(lastWord.quad.topRight)
         let endBot = toViewPoint(lastWord.quad.bottomRight)
 
-        let baseKnobR = 6.0 * invScale
-        let baseBarW = 2.2 * invScale
-        let startKnobR = (activeHandle == .start) ? baseKnobR * 1.36 : baseKnobR
-        let endKnobR = (activeHandle == .end) ? baseKnobR * 1.36 : baseKnobR
+        // Refined Apple-native Live Text lollipop proportions (sleek 2.0pt stem + 5.4pt->6.8pt droplet)
+        let baseKnobR = 5.4 * invScale
+        let baseBarW = 2.0 * invScale
+        let startKnobR = (activeHandle == .start) ? baseKnobR * 1.26 : baseKnobR
+        let endKnobR = (activeHandle == .end) ? baseKnobR * 1.26 : baseKnobR
 
         let startBuilt = makeHandlePath(top: startTop, bottom: startBot, knobAtTop: true, radius: startKnobR, barWidth: baseBarW)
         let endBuilt = makeHandlePath(top: endTop, bottom: endBot, knobAtTop: false, radius: endKnobR, barWidth: baseBarW)
@@ -441,26 +455,43 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         cachedStartBarMid = CGPoint(x: (startTop.x + startBot.x) * 0.5, y: (startTop.y + startBot.y) * 0.5)
         cachedEndBarMid = CGPoint(x: (endTop.x + endBot.x) * 0.5, y: (endTop.y + endBot.y) * 0.5)
 
+        // Delicate specular inner rim inside droplet heads only (never intersects stem)
+        let specPath = CGMutablePath()
+        let startSpecR = max(0.5, startKnobR - 0.85 * invScale)
+        let endSpecR = max(0.5, endKnobR - 0.85 * invScale)
+        specPath.addEllipse(in: CGRect(
+            x: startBuilt.knobCenter.x - startSpecR,
+            y: startBuilt.knobCenter.y - startSpecR,
+            width: startSpecR * 2.0,
+            height: startSpecR * 2.0
+        ))
+        specPath.addEllipse(in: CGRect(
+            x: endBuilt.knobCenter.x - endSpecR,
+            y: endBuilt.knobCenter.y - endSpecR,
+            width: endSpecR * 2.0,
+            height: endSpecR * 2.0
+        ))
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        selectionFillLayer.lineWidth = 1.05 * invScale
         selectionFillLayer.path = selPath
         selectionShimmerMask.path = selPath
 
         startHandleLayer.isHidden = false
-        startHandleLayer.lineWidth = (activeHandle == .start ? 1.85 : 1.35) * invScale
         startHandleLayer.path = startBuilt.path
 
         endHandleLayer.isHidden = false
-        endHandleLayer.lineWidth = (activeHandle == .end ? 1.85 : 1.35) * invScale
         endHandleLayer.path = endBuilt.path
 
-        // Luminous halo ring around whichever handle is currently grabbed
+        handleSpecularLayer.isHidden = false
+        handleSpecularLayer.lineWidth = 0.75 * invScale
+        handleSpecularLayer.path = specPath
+
+        // Soft borderless touch bloom around whichever handle is currently grabbed
         switch activeHandle {
         case .start:
-            let haloR = startKnobR * 2.15
+            let haloR = startKnobR * 2.05
             activeHandleGlowLayer.isHidden = false
-            activeHandleGlowLayer.lineWidth = 1.4 * invScale
             activeHandleGlowLayer.path = CGPath(
                 ellipseIn: CGRect(
                     x: cachedStartHandleCenter.x - haloR,
@@ -471,9 +502,8 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
                 transform: nil
             )
         case .end:
-            let haloR = endKnobR * 2.15
+            let haloR = endKnobR * 2.05
             activeHandleGlowLayer.isHidden = false
-            activeHandleGlowLayer.lineWidth = 1.4 * invScale
             activeHandleGlowLayer.path = CGPath(
                 ellipseIn: CGRect(
                     x: cachedEndHandleCenter.x - haloR,
@@ -500,23 +530,45 @@ public final class NativeTextOverlayCanvasView: UIView, UIGestureRecognizerDeleg
         let p = CGMutablePath()
         let dx = bottom.x - top.x
         let dy = bottom.y - top.y
-        let len = max(6.0, hypot(dx, dy))
+        let len = max(8.0, hypot(dx, dy))
         let ux = dx / len
         let uy = dy / len
-        let px = -uy * (barWidth * 0.5)
-        let py = ux * (barWidth * 0.5)
+        let halfW = barWidth * 0.5
+        let px = -uy * halfW
+        let py = ux * halfW
 
-        p.move(to: CGPoint(x: top.x - px, y: top.y - py))
-        p.addLine(to: CGPoint(x: top.x + px, y: top.y + py))
-        p.addLine(to: CGPoint(x: bottom.x + px, y: bottom.y + py))
-        p.addLine(to: CGPoint(x: bottom.x - px, y: bottom.y - py))
+        // Extend caret stem slightly (~1.8pt) past selection edge for crisp anchoring
+        let stemPad = barWidth * 0.85
+        let sTop = CGPoint(x: top.x - ux * stemPad, y: top.y - uy * stemPad)
+        let sBot = CGPoint(x: bottom.x + ux * stemPad, y: bottom.y + uy * stemPad)
+
+        // Rounded-cap pill caret stem (smooth semicircular tips instead of boxy corners)
+        let stemAngle = atan2(uy, ux)
+        p.move(to: CGPoint(x: sTop.x - px, y: sTop.y - py))
+        p.addArc(
+            center: sTop,
+            radius: halfW,
+            startAngle: stemAngle - .pi * 0.5,
+            endAngle: stemAngle + .pi * 0.5,
+            clockwise: true
+        )
+        p.addLine(to: CGPoint(x: sBot.x + px, y: sBot.y + py))
+        p.addArc(
+            center: sBot,
+            radius: halfW,
+            startAngle: stemAngle + .pi * 0.5,
+            endAngle: stemAngle - .pi * 0.5,
+            clockwise: true
+        )
         p.closeSubpath()
 
+        // Seamlessly merge smooth droplet knob slightly overlapping the rounded stem end
+        let overlap = max(0.6, radius * 0.16)
         let knobCenter: CGPoint
         if knobAtTop {
-            knobCenter = CGPoint(x: top.x - ux * radius, y: top.y - uy * radius)
+            knobCenter = CGPoint(x: sTop.x - ux * (radius - overlap), y: sTop.y - uy * (radius - overlap))
         } else {
-            knobCenter = CGPoint(x: bottom.x + ux * radius, y: bottom.y + uy * radius)
+            knobCenter = CGPoint(x: sBot.x + ux * (radius - overlap), y: sBot.y + uy * (radius - overlap))
         }
         p.addEllipse(in: CGRect(
             x: knobCenter.x - radius,
@@ -978,30 +1030,25 @@ public struct StillPhotoTextFloatingBar: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: entity.kind.symbolName)
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(entity.kind.isDirectLaunchAction ? AlignTheme.studioAccent : .white.opacity(0.86))
+                                        .foregroundColor(.white.opacity(0.92))
                                     Text(entity.subtitle ?? entity.kind.badgeTitle)
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.white.opacity(0.68))
+                                        .foregroundColor(.white.opacity(0.66))
                                     Text(entity.displayLabel)
                                         .font(.system(size: 11.5, weight: .semibold, design: entity.kind == .address ? .default : .monospaced))
                                         .foregroundColor(.white)
                                         .lineLimit(1)
                                     Image(systemName: entity.kind.primaryActionCueSymbol)
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundColor(entity.kind.isDirectLaunchAction ? AlignTheme.studioAccent.opacity(0.90) : .white.opacity(0.46))
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundColor(.white.opacity(0.62))
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6.5)
                                 .background(
                                     Capsule()
-                                        .fill(Color(white: 0.08).opacity(0.88))
+                                        .fill(Color(white: 0.08).opacity(0.86))
                                         .overlay(
-                                            Capsule().stroke(
-                                                entity.kind.isDirectLaunchAction
-                                                    ? AlignTheme.studioAccent.opacity(0.42)
-                                                    : Color.white.opacity(0.16),
-                                                lineWidth: 0.75
-                                            )
+                                            Capsule().stroke(Color.clear, lineWidth: 0)
                                         )
                                 )
                             }
@@ -1174,14 +1221,14 @@ public struct StillPhotoTextInspectorSheetView: View {
                                         Text("Lưu danh bạ")
                                             .font(.system(size: 11, weight: .semibold))
                                     }
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(.white.opacity(0.92))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
                                     .background(
                                         Capsule()
-                                            .fill(AlignTheme.studioAccent.opacity(0.14))
+                                            .fill(Color.white.opacity(0.10))
                                             .overlay(
-                                                Capsule().stroke(AlignTheme.studioAccent.opacity(0.38), lineWidth: 0.65)
+                                                Capsule().stroke(Color.clear, lineWidth: 0)
                                             )
                                     )
                                 }
@@ -1283,7 +1330,7 @@ public struct StillPhotoTextInspectorSheetView: View {
             .navigationTitle("Văn bản trong ảnh")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Xong") { dismiss() }
                         .foregroundColor(.white)
                 }
@@ -1320,7 +1367,6 @@ public struct StillPhotoTextInspectorSheetView: View {
     private func inspectorEntityCard(for entity: StillPhotoSmartTextEntity) -> some View {
         let primary = StillPhotoSmartEntityRouter.primaryAction(for: entity, in: document)
         let menuActions = StillPhotoSmartEntityExecutor.visibleActions(for: entity, in: document)
-        let isLaunch = entity.kind.isDirectLaunchAction
 
         HStack(spacing: 0) {
             // Primary tap body
@@ -1330,7 +1376,7 @@ public struct StillPhotoTextInspectorSheetView: View {
                 HStack(spacing: 7) {
                     Image(systemName: entity.kind.symbolName)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(isLaunch ? AlignTheme.studioAccent : .white.opacity(0.86))
+                        .foregroundColor(.white.opacity(0.92))
                     VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 4) {
                             Text(entity.subtitle ?? entity.kind.badgeTitle)
@@ -1338,7 +1384,7 @@ public struct StillPhotoTextInspectorSheetView: View {
                                 .foregroundColor(.white.opacity(0.55))
                             Text("· \(entity.kind.primaryActionShortTitle)")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(isLaunch ? AlignTheme.studioAccent : .white.opacity(0.55))
+                                .foregroundColor(.white.opacity(0.62))
                         }
                         Text(entity.displayLabel)
                             .font(.system(size: 12, weight: .semibold, design: entity.kind == .address ? .default : .monospaced))
@@ -1347,7 +1393,7 @@ public struct StillPhotoTextInspectorSheetView: View {
                     }
                     Image(systemName: entity.kind.primaryActionCueSymbol)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(isLaunch ? AlignTheme.studioAccent : .white.opacity(0.50))
+                        .foregroundColor(.white.opacity(0.62))
                         .padding(.leading, 2)
                 }
                 .padding(.leading, 11)
@@ -1384,10 +1430,7 @@ public struct StillPhotoTextInspectorSheetView: View {
                 .fill(Color.white.opacity(0.08))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(
-                            isLaunch ? AlignTheme.studioAccent.opacity(0.32) : Color.white.opacity(0.14),
-                            lineWidth: 0.7
-                        )
+                        .stroke(Color.clear, lineWidth: 0)
                 )
         )
         .contextMenu {

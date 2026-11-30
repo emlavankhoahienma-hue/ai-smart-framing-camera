@@ -1413,13 +1413,185 @@ struct PhotoDarkroomEngineRegression {
         check(PhotoDarkroomMainTab.allCases == [.looks, .adjust, .effects, .crop],
               "PhotoDarkroomMainTab exposes exact 4-tab hierarchy (Màu · Chỉnh · Hiệu ứng · Cắt)",
               detail: PhotoDarkroomMainTab.allCases.map(\.rawValue).joined(separator: ","))
-        check(PhotoToolKind.adjustCases.count == 11 && !PhotoToolKind.adjustCases.contains(.crop),
-              "PhotoToolKind.adjustCases contains all 11 tone/color/detail tools without duplicating Crop",
+        check(PhotoToolKind.adjustCases.count == 16 && !PhotoToolKind.adjustCases.contains(.crop),
+              "PhotoToolKind.adjustCases contains all 16 pro Apple-Photos-style tone/color/detail tools without duplicating Crop",
               detail: "count=\(PhotoToolKind.adjustCases.count)")
         check(PhotoCropSubTool.allCases == [.aspectRatio, .straighten, .rotate90, .flipHorizontal],
               "PhotoCropSubTool exposes all 4 geometry sub-tools cleanly")
         check(PhotoEffectKind.allCases.count == 14,
               "All 14 PhotoEffectKind analog & optical effects remain intact")
+
+        // 20. Interactive Crop Geometry Rebuild (4 Corners + 4 Edges + Interior Pan + Locked Vertical Shrink + Pinch + Rotate/Flip)
+        let boxRect = CGRect(x: 100, y: 100, width: 200, height: 200)
+        check(PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 102, y: 103), boxRect: boxRect, isFullFrame: false) == .topLeft
+              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 200, y: 102), boxRect: boxRect, isFullFrame: false) == .topEdge
+              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 298, y: 200), boxRect: boxRect, isFullFrame: false) == .rightEdge
+              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 200, y: 200), boxRect: boxRect, isFullFrame: false) == .interior
+              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 200, y: 112), boxRect: boxRect, isFullFrame: true) == .topEdge,
+              "PhotoCropGeometry.hitTestHandle prioritizes corners > edges > interior and pulls edges even at full frame")
+
+        let midCrop = CGRect(x: 0.20, y: 0.20, width: 0.50, height: 0.50)
+        let movedCrop = PhotoCropGeometry.applyDrag(from: midCrop, handle: .interior, dx: 0.25, dy: -0.15, lockedAspect: nil, imageAspect: 4.0 / 3.0)
+        check(abs(movedCrop.origin.x - 0.45) < 1e-5 && abs(movedCrop.origin.y - 0.05) < 1e-5
+              && abs(movedCrop.width - 0.50) < 1e-5 && abs(movedCrop.height - 0.50) < 1e-5,
+              "PhotoCropGeometry interior drag pans crop box smoothly without altering size")
+
+        let clampedMove = PhotoCropGeometry.applyDrag(from: midCrop, handle: .interior, dx: 0.90, dy: 0.90, lockedAspect: nil, imageAspect: 4.0 / 3.0)
+        check(abs(clampedMove.maxX - 1.0) < 1e-5 && abs(clampedMove.maxY - 1.0) < 1e-5,
+              "PhotoCropGeometry clamps interior pan strictly within [0, 1] photo bounds")
+
+        // Freeform corner shrink down to 8% minimum side
+        let tinyFree = PhotoCropGeometry.applyDrag(from: midCrop, handle: .bottomRight, dx: -0.95, dy: -0.95, lockedAspect: nil, imageAspect: 4.0 / 3.0)
+        check(abs(tinyFree.width - 0.08) < 1e-5 && abs(tinyFree.height - 0.08) < 1e-5,
+              "PhotoCropGeometry freeform corner shrinks cleanly down to 8% minimum side",
+              detail: String(format: "%.3fx%.3f", tinyFree.width, tinyFree.height))
+
+        // Locked 1:1 square on 4:3 image: pure VERTICAL corner drag (dx == 0, dy == +0.25) MUST shrink box smoothly!
+        let squareStart = PhotoCropState.centeredNormalizedRect(for: 1.0, imageWidth: 4000, imageHeight: 3000)
+        let verticalLockedShrink = PhotoCropGeometry.applyDrag(
+            from: squareStart,
+            handle: .topLeft,
+            dx: 0.0,
+            dy: 0.25,
+            lockedAspect: 1.0,
+            imageAspect: 4.0 / 3.0
+        )
+        let shrunkPixelAspect = (verticalLockedShrink.width * 4000.0) / (verticalLockedShrink.height * 3000.0)
+        check(verticalLockedShrink.height < squareStart.height - 0.10
+              && abs(shrunkPixelAspect - 1.0) < 1e-3
+              && abs(verticalLockedShrink.maxX - squareStart.maxX) < 1e-4
+              && abs(verticalLockedShrink.maxY - squareStart.maxY) < 1e-4,
+              "PhotoCropGeometry locked corner shrinks smoothly on PURE vertical drag while preserving exact 1:1 ratio and bottom-right anchor",
+              detail: String(format: "h=%.3f->%.3f aspect=%.4f", squareStart.height, verticalLockedShrink.height, shrunkPixelAspect))
+
+        // Locked edge drag (rightEdge pulling inward) preserves aspect ratio symmetrically
+        let edgeLocked = PhotoCropGeometry.applyDrag(
+            from: squareStart,
+            handle: .rightEdge,
+            dx: -0.20,
+            dy: 0.0,
+            lockedAspect: 1.0,
+            imageAspect: 4.0 / 3.0
+        )
+        let edgeAspect = (edgeLocked.width * 4000.0) / (edgeLocked.height * 3000.0)
+        check(edgeLocked.width < squareStart.width - 0.15 && abs(edgeAspect - 1.0) < 1e-3,
+              "PhotoCropGeometry locked right-edge drag resizes cleanly while maintaining exact 1:1 aspect ratio")
+
+        // Pinch-to-zoom shrinks centered crop cleanly
+        let pinched = PhotoCropGeometry.applyPinchScale(from: CGRect(x: 0, y: 0, width: 1, height: 1), scale: 2.0)
+        check(abs(pinched.width - 0.5) < 1e-5 && abs(pinched.height - 0.5) < 1e-5
+              && abs(pinched.midX - 0.5) < 1e-5 && abs(pinched.midY - 0.5) < 1e-5,
+              "PhotoCropGeometry pinch scale 2x shrinks crop cleanly around center")
+
+        // 4x clockwise 90° rotations return exact original rect; 2x horizontal flips return exact original rect
+        let asymRect = CGRect(x: 0.10, y: 0.25, width: 0.35, height: 0.50)
+        var rRot = asymRect
+        for _ in 0..<4 { rRot = PhotoCropGeometry.rotateNormalizedRectClockwise90(rRot) }
+        let rFlip2 = PhotoCropGeometry.flipNormalizedRectHorizontal(PhotoCropGeometry.flipNormalizedRectHorizontal(asymRect))
+        check(abs(rRot.minX - asymRect.minX) < 1e-5 && abs(rRot.minY - asymRect.minY) < 1e-5
+              && abs(rRot.width - asymRect.width) < 1e-5 && abs(rRot.height - asymRect.height) < 1e-5
+              && abs(rFlip2.minX - asymRect.minX) < 1e-5 && abs(rFlip2.width - asymRect.width) < 1e-5,
+              "PhotoCropGeometry 4x 90-degree rotations and 2x horizontal flips are exact group identities")
+
+        // 21. 5 New Apple-Photos Pro Parameters GPU Pixel Verification (Brilliance, Brightness, BlackPoint, Whites, NoiseReduction)
+        let newToolCases: [(PhotoToolKind, (inout PhotoToolsState) -> Void)] = [
+            (.brilliance, { $0.brilliance = 0.70 }),
+            (.brightness, { $0.brightness = 0.55 }),
+            (.blackPoint, { $0.blackPoint = 0.65 }),
+            (.whites, { $0.whites = 0.60 }),
+            (.noiseReduction, { $0.noiseReduction = 0.80 }),
+        ]
+        for (kind, mutate) in newToolCases {
+            var st = PhotoDarkroomEditState()
+            mutate(&st.tools)
+            let prog = st.tools.normalizedDialProgress(for: kind)
+            let outCG = engine.render(cgImage: chart, state: st)
+            let diff = meanAbsRGBDiff(chart, outCG)
+            var resetTools = st.tools
+            resetTools.reset(kind)
+            check(st.tools.isActive(kind) && !resetTools.isActive(kind) && prog > 0.4 && prog <= 1.0 && diff > 0.004,
+                  "New GPU tool '\(kind.rawValue)' modifies real rendered pixels, updates dial progress, and resets cleanly",
+                  detail: String(format: "progress=%.2f meanDiff=%.4f", prog, diff))
+        }
+
+        // 22. Lightweight Neural Adaptive 3D-LUT Engine & Photometric Telemetry End-to-End Verification
+        func makeSolidTestCG(r: CGFloat, g: CGFloat, b: CGFloat, size: Int = 128) -> CGImage {
+            let ctx = CGContext(
+                data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                space: csRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            ctx.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 1.0))
+            ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+            return ctx.makeImage()!
+        }
+
+        let darkPhoto = makeSolidTestCG(r: 0.14, g: 0.14, b: 0.15)
+        let warmCastPhoto = makeSolidTestCG(r: 0.62, g: 0.50, b: 0.34)
+        let neutralPhoto = makeSolidTestCG(r: 0.48, g: 0.48, b: 0.48)
+
+        let darkTel = AdaptiveColorTelemetry.analyze(cgImage: darkPhoto)
+        let warmTel = AdaptiveColorTelemetry.analyze(cgImage: warmCastPhoto)
+        let neutralTel = AdaptiveColorTelemetry.analyze(cgImage: neutralPhoto)
+        check(darkTel.meanLuminance < 0.20 && warmTel.warmthCast > 0.08 && abs(neutralTel.warmthCast) < 0.02,
+              "AdaptiveColorTelemetry accurately classifies dark underexposure, warm color cast, and neutral balance",
+              detail: String(format: "darkLuma=%.3f warmCast=%+.3f neutralCast=%+.3f",
+                             darkTel.meanLuminance, warmTel.warmthCast, neutralTel.warmthCast))
+
+        // Verify '3DLT' FP16 binary basis parser round-trip and corrupt header rejection
+        let lutEntries = 3 * 33 * 33 * 33 * 3
+        var syntheticBin = Data(count: 32 + lutEntries * 2)
+        syntheticBin.withUnsafeMutableBytes { rawBuf in
+            let hdr = rawBuf.bindMemory(to: UInt32.self)
+            hdr[0] = UInt32(0x544C4433).littleEndian // "3DLT"
+            hdr[1] = UInt32(1).littleEndian
+            hdr[2] = UInt32(3).littleEndian
+            hdr[3] = UInt32(33).littleEndian
+            hdr[4] = UInt32(3).littleEndian
+            hdr[5] = UInt32(2).littleEndian
+            let fp16Ptr = rawBuf.baseAddress!.advanced(by: 32).assumingMemoryBound(to: UInt16.self)
+            fp16Ptr[0] = UInt16(0x3C00).littleEndian // 1.0 in IEEE-754 FP16
+            fp16Ptr[1] = UInt16(0x3800).littleEndian // 0.5 in IEEE-754 FP16
+        }
+        let decodedBasis = NeuralAdaptiveColorEngine.decodeBasisBinary(syntheticBin)
+        let rejectedCorrupt = NeuralAdaptiveColorEngine.decodeBasisBinary(Data("BAD!".utf8))
+        check(decodedBasis?.count == lutEntries
+              && abs((decodedBasis?[0] ?? 0) - 1.0) < 1e-4
+              && abs((decodedBasis?[1] ?? 0) - 0.5) < 1e-4
+              && rejectedCorrupt == nil,
+              "NeuralAdaptiveColorEngine decodes 3DLT FP16 basis binaries accurately and rejects malformed payloads")
+
+        // Verify end-to-end 3D-LUT GPU rendering & monotonic intensity blend (0% -> 50% -> 100%) on dark photo
+        let neuralProfile = NeuralAdaptiveColorEngine.shared.analyze(cgImage: darkPhoto)
+        let st0 = PhotoDarkroomEditState(isAIEnhanced: true, aiEnhanceIntensity: 0.0)
+        let st50 = PhotoDarkroomEditState(isAIEnhanced: true, aiEnhanceIntensity: 0.50)
+        let st100 = PhotoDarkroomEditState(isAIEnhanced: true, aiEnhanceIntensity: 1.00)
+
+        let outAI0 = engine.render(cgImage: darkPhoto, state: st0, extras: .init(neuralColorProfile: neuralProfile))
+        let outAI50 = engine.render(cgImage: darkPhoto, state: st50, extras: .init(neuralColorProfile: neuralProfile))
+        let outAI100 = engine.render(cgImage: darkPhoto, state: st100, extras: .init(neuralColorProfile: neuralProfile))
+
+        let diffAI0 = meanAbsRGBDiff(darkPhoto, outAI0)
+        let diffAI50 = meanAbsRGBDiff(darkPhoto, outAI50)
+        let diffAI100 = meanAbsRGBDiff(darkPhoto, outAI100)
+        check(neuralProfile.cubeDimension == 33
+              && neuralProfile.fullStrengthCubeData.count == 33 * 33 * 33 * 16
+              && diffAI0 < 0.002
+              && diffAI50 > 0.015
+              && diffAI100 > diffAI50,
+              "NeuralAdaptiveColorEngine 33^3 CIColorCube renders smoothly with monotonic intensity 0% -> 50% -> 100%",
+              detail: String(format: "d0=%.4f d50=%.4f d100=%.4f engine=%@",
+                             diffAI0, diffAI50, diffAI100, neuralProfile.engineSummary))
+
+        // 23. Multi-iOS Compatibility Tier & Capability Matrix Verification (iOS 16 / 17 / 18 / 26 / 27+)
+        let m16 = IOSCapabilityMatrix(tier: IOSCapabilityTier.from(majorVersion: 16))
+        let m18 = IOSCapabilityMatrix(tier: IOSCapabilityTier.from(majorVersion: 18))
+        let m26 = IOSCapabilityMatrix(tier: IOSCapabilityTier.from(majorVersion: 26))
+        let m27 = IOSCapabilityMatrix(tier: IOSCapabilityTier.from(majorVersion: 27))
+        check(m16.tier == .ios16 && !m16.supportsForegroundInstanceMask && !m16.supportsVideoRotationAngle && !m16.supportsIOS18AestheticsAndStabilization
+              && m18.tier == .ios18 && m18.supportsForegroundInstanceMask && m18.supportsIOS18AestheticsAndStabilization && !m18.supportsIOS26LiquidGlassAndSmudge
+              && m26.tier == .ios26 && m26.supportsIOS26LiquidGlassAndSmudge && !m26.detectsIOS27Runtime
+              && m27.tier == .ios27OrLater && m27.supportsIOS26LiquidGlassAndSmudge && m27.detectsIOS27Runtime,
+              "IOSCapabilityMatrix maps iOS 16 fallback, iOS 18 native, iOS 26 Liquid Glass/Smudge, and iOS 27+ detection cleanly")
 
         print("=== Summary: \(passedTests) passed, \(failedTests) failed ===")
         if failedTests > 0 {

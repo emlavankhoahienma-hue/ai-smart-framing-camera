@@ -124,40 +124,50 @@ public enum PhotoEffectKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - 12 Real Pro Adjustment Tools (Matching Reference Video 1:1)
+// MARK: - 17 Real Pro Adjustment Tools (Apple Photos + Lightroom Darkroom Parity)
 public enum PhotoToolKind: String, CaseIterable, Identifiable, Sendable {
     case crop
+    case brilliance
     case exposure
-    case warmth
-    case tint
-    case contrast
     case highlights
     case shadows
+    case contrast
+    case brightness
+    case blackPoint
+    case whites
+    case warmth
+    case tint
     case saturation
     case vibrance
     case hsl
     case curves
     case detail
+    case noiseReduction
 
     public var id: String { rawValue }
 
-    /// The 11 color/tone/detail adjustment tools shown inside the `Chỉnh` tab
+    /// The 16 color/tone/detail adjustment tools shown inside the `Chỉnh` tab in Apple Photos workflow order
     /// (`.crop` lives in its own dedicated `Cắt` tab).
     public static var adjustCases: [PhotoToolKind] {
         [
-            .exposure, .contrast, .highlights, .shadows,
-            .warmth, .tint, .saturation, .vibrance,
-            .hsl, .curves, .detail
+            .brilliance, .exposure, .highlights, .shadows,
+            .contrast, .brightness, .blackPoint, .whites,
+            .saturation, .vibrance, .warmth, .tint,
+            .detail, .noiseReduction, .hsl, .curves
         ]
     }
 
     public var title: String {
         switch self {
         case .crop: return "CROP"
-        case .exposure: return "PUSH/PULL"
+        case .brilliance: return "BRILLIANCE"
+        case .exposure: return "EXPOSURE"
         case .warmth: return "WARMTH"
         case .tint: return "TINT"
         case .contrast: return "CONTRAST"
+        case .brightness: return "BRIGHTNESS"
+        case .blackPoint: return "BLACK POINT"
+        case .whites: return "WHITES"
         case .highlights: return "HIGHLIGHTS"
         case .shadows: return "SHADOWS"
         case .saturation: return "SATURATION"
@@ -165,16 +175,21 @@ public enum PhotoToolKind: String, CaseIterable, Identifiable, Sendable {
         case .hsl: return "HSL"
         case .curves: return "CURVES"
         case .detail: return "DETAIL"
+        case .noiseReduction: return "DENOISE"
         }
     }
 
     public var localizedSubtitle: String {
         switch self {
         case .crop: return "Cắt & Xoay"
-        case .exposure: return "Phơi sáng EV"
+        case .brilliance: return "Độ chói"
+        case .exposure: return "Phơi sáng"
         case .warmth: return "Độ ấm"
         case .tint: return "Sắc độ"
         case .contrast: return "Tương phản"
+        case .brightness: return "Độ sáng"
+        case .blackPoint: return "Điểm đen"
+        case .whites: return "Điểm trắng"
         case .highlights: return "Vùng sáng"
         case .shadows: return "Vùng tối"
         case .saturation: return "Bão hòa"
@@ -182,16 +197,21 @@ public enum PhotoToolKind: String, CaseIterable, Identifiable, Sendable {
         case .hsl: return "Màu HSL"
         case .curves: return "Đường cong"
         case .detail: return "Độ nét"
+        case .noiseReduction: return "Khử nhiễu"
         }
     }
 
     public var iconName: String {
         switch self {
         case .crop: return "crop"
-        case .exposure: return "sun.max.fill"
+        case .brilliance: return "sun.max.circle"
+        case .exposure: return "plusminus.circle"
         case .warmth: return "thermometer.medium"
         case .tint: return "eyedropper"
         case .contrast: return "circle.lefthalf.filled"
+        case .brightness: return "sun.max.fill"
+        case .blackPoint: return "circle.bottomhalf.filled"
+        case .whites: return "circle.tophalf.filled"
         case .highlights: return "sun.min"
         case .shadows: return "moon"
         case .saturation: return "drop"
@@ -199,6 +219,7 @@ public enum PhotoToolKind: String, CaseIterable, Identifiable, Sendable {
         case .hsl: return "paintpalette"
         case .curves: return "point.topleft.down.to.point.bottomright.curvepath"
         case .detail: return "viewfinder.circle"
+        case .noiseReduction: return "aqi.medium"
         }
     }
 }
@@ -374,6 +395,8 @@ public struct PhotoCropState: Equatable, Codable, Sendable {
     public var quarterTurns: Int = 0
     /// Horizontal mirror flip.
     public var flipHorizontal: Bool = false
+    /// Locks aspect ratio to the original photo's aspect when explicitly chosen from the ratio picker.
+    public var lockOriginalAspect: Bool = false
 
     public static let identity = PhotoCropState()
 
@@ -385,25 +408,50 @@ public struct PhotoCropState: Equatable, Codable, Sendable {
         cropHeight: Double = 1.0,
         straightenDegrees: Double = 0.0,
         quarterTurns: Int = 0,
-        flipHorizontal: Bool = false
+        flipHorizontal: Bool = false,
+        lockOriginalAspect: Bool = false
     ) {
         self.aspectRatio = aspectRatio
-        self.cropX = max(0.0, min(0.9, cropX))
-        self.cropY = max(0.0, min(0.9, cropY))
-        self.cropWidth = max(0.1, min(1.0 - self.cropX, cropWidth))
-        self.cropHeight = max(0.1, min(1.0 - self.cropY, cropHeight))
+        self.cropX = max(0.0, min(0.92, cropX))
+        self.cropY = max(0.0, min(0.92, cropY))
+        self.cropWidth = max(0.08, min(1.0 - self.cropX, cropWidth))
+        self.cropHeight = max(0.08, min(1.0 - self.cropY, cropHeight))
         self.straightenDegrees = max(-45.0, min(45.0, straightenDegrees))
         self.quarterTurns = ((quarterTurns % 4) + 4) % 4
         self.flipHorizontal = flipHorizontal
+        self.lockOriginalAspect = lockOriginalAspect
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case aspectRatio, cropX, cropY, cropWidth, cropHeight
+        case straightenDegrees, quarterTurns, flipHorizontal, lockOriginalAspect
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.aspectRatio = try c.decodeIfPresent(PhotoCropAspectRatio.self, forKey: .aspectRatio) ?? .original
+        let x = try c.decodeIfPresent(Double.self, forKey: .cropX) ?? 0.0
+        let y = try c.decodeIfPresent(Double.self, forKey: .cropY) ?? 0.0
+        let w = try c.decodeIfPresent(Double.self, forKey: .cropWidth) ?? 1.0
+        let h = try c.decodeIfPresent(Double.self, forKey: .cropHeight) ?? 1.0
+        self.cropX = max(0.0, min(0.92, x))
+        self.cropY = max(0.0, min(0.92, y))
+        self.cropWidth = max(0.08, min(1.0 - self.cropX, w))
+        self.cropHeight = max(0.08, min(1.0 - self.cropY, h))
+        self.straightenDegrees = max(-45.0, min(45.0, try c.decodeIfPresent(Double.self, forKey: .straightenDegrees) ?? 0.0))
+        let turns = try c.decodeIfPresent(Int.self, forKey: .quarterTurns) ?? 0
+        self.quarterTurns = ((turns % 4) + 4) % 4
+        self.flipHorizontal = try c.decodeIfPresent(Bool.self, forKey: .flipHorizontal) ?? false
+        self.lockOriginalAspect = try c.decodeIfPresent(Bool.self, forKey: .lockOriginalAspect) ?? false
     }
 
     public var normalizedRect: CGRect {
         get { CGRect(x: cropX, y: cropY, width: cropWidth, height: cropHeight) }
         set {
-            let x = max(0.0, min(0.9, Double(newValue.origin.x)))
-            let y = max(0.0, min(0.9, Double(newValue.origin.y)))
-            let w = max(0.1, min(1.0 - x, Double(newValue.size.width)))
-            let h = max(0.1, min(1.0 - y, Double(newValue.size.height)))
+            let x = max(0.0, min(0.92, Double(newValue.origin.x)))
+            let y = max(0.0, min(0.92, Double(newValue.origin.y)))
+            let w = max(0.08, min(1.0 - x, Double(newValue.size.width)))
+            let h = max(0.08, min(1.0 - y, Double(newValue.size.height)))
             cropX = x
             cropY = y
             cropWidth = w
@@ -450,6 +498,246 @@ public struct PhotoCropState: Equatable, Codable, Sendable {
         let scaleW = (width * c + height * s) / width
         let scaleH = (height * c + width * s) / height
         return max(1.0, max(scaleW, scaleH))
+    }
+}
+
+// MARK: - Pure Interactive Crop Geometry Engine (4 Corners + 4 Edges + Interior Pan + Pinch-Zoom, CI-Testable)
+public enum PhotoCropGeometry {
+    public enum Handle: Equatable, Sendable {
+        case topLeft
+        case topRight
+        case bottomLeft
+        case bottomRight
+        case topEdge
+        case bottomEdge
+        case leftEdge
+        case rightEdge
+        case interior
+    }
+
+    public static let minimumSide: CGFloat = 0.08
+
+    /// Returns exact oriented pixel dimensions after 90-degree clockwise turns.
+    public static func orientedDimensions(baseWidth: Double, baseHeight: Double, quarterTurns: Int) -> CGSize {
+        let turns = ((quarterTurns % 4) + 4) % 4
+        if turns % 2 == 1 {
+            return CGSize(width: max(1, baseHeight), height: max(1, baseWidth))
+        }
+        return CGSize(width: max(1, baseWidth), height: max(1, baseHeight))
+    }
+
+    /// Hit-tests all 4 corners (highest priority), 4 edges, and interior move area in fixed viewport coordinates.
+    public static func hitTestHandle(
+        point: CGPoint,
+        boxRect: CGRect,
+        isFullFrame: Bool = false,
+        cornerHitRadius: CGFloat = 32,
+        edgeHitMargin: CGFloat = 24
+    ) -> Handle? {
+        // Adaptively cap hit radius on tiny boxes so opposite corners never swallow each other
+        let adaptiveCornerR = min(cornerHitRadius, max(16, min(boxRect.width, boxRect.height) * 0.42))
+        let corners: [(Handle, CGPoint)] = [
+            (.topLeft, CGPoint(x: boxRect.minX, y: boxRect.minY)),
+            (.topRight, CGPoint(x: boxRect.maxX, y: boxRect.minY)),
+            (.bottomLeft, CGPoint(x: boxRect.minX, y: boxRect.maxY)),
+            (.bottomRight, CGPoint(x: boxRect.maxX, y: boxRect.maxY))
+        ]
+        var bestCorner: (Handle, CGFloat)? = nil
+        for (h, pt) in corners {
+            let d = hypot(point.x - pt.x, point.y - pt.y)
+            if d <= adaptiveCornerR {
+                if bestCorner == nil || d < bestCorner!.1 {
+                    bestCorner = (h, d)
+                }
+            }
+        }
+        if let hit = bestCorner {
+            return hit.0
+        }
+
+        // Check 4 edges (top, bottom, left, right)
+        let adaptiveEdgeM = min(edgeHitMargin, max(12, min(boxRect.width, boxRect.height) * 0.30))
+        let inHorizSpan = point.x >= boxRect.minX - adaptiveEdgeM && point.x <= boxRect.maxX + adaptiveEdgeM
+        let inVertSpan = point.y >= boxRect.minY - adaptiveEdgeM && point.y <= boxRect.maxY + adaptiveEdgeM
+        var bestEdge: (Handle, CGFloat)? = nil
+        if inHorizSpan {
+            let dTop = abs(point.y - boxRect.minY)
+            let dBot = abs(point.y - boxRect.maxY)
+            if dTop <= adaptiveEdgeM { bestEdge = (.topEdge, dTop) }
+            if dBot <= adaptiveEdgeM, bestEdge == nil || dBot < bestEdge!.1 { bestEdge = (.bottomEdge, dBot) }
+        }
+        if inVertSpan {
+            let dLeft = abs(point.x - boxRect.minX)
+            let dRight = abs(point.x - boxRect.maxX)
+            if dLeft <= adaptiveEdgeM, bestEdge == nil || dLeft < bestEdge!.1 { bestEdge = (.leftEdge, dLeft) }
+            if dRight <= adaptiveEdgeM, bestEdge == nil || dRight < bestEdge!.1 { bestEdge = (.rightEdge, dRight) }
+        }
+        if let edge = bestEdge {
+            return edge.0
+        }
+
+        // Interior drag moves the crop window freely when smaller than full image
+        if boxRect.contains(point) {
+            if !isFullFrame {
+                return .interior
+            }
+            // Even when full-frame (0,0,1,1), dragging near any side pulls that edge smoothly instead of dead-stopping
+            let dTop = abs(point.y - boxRect.minY)
+            let dBot = abs(point.y - boxRect.maxY)
+            let dLeft = abs(point.x - boxRect.minX)
+            let dRight = abs(point.x - boxRect.maxX)
+            let minSideDist = min(min(dTop, dBot), min(dLeft, dRight))
+            if minSideDist <= 44 {
+                if minSideDist == dTop { return .topEdge }
+                if minSideDist == dBot { return .bottomEdge }
+                if minSideDist == dLeft { return .leftEdge }
+                return .rightEdge
+            }
+            return .interior
+        }
+        return nil
+    }
+
+    /// Computes updated normalized `[0, 1] x [0, 1]` crop rect for any handle drag (freeform OR locked aspect ratio).
+    /// Unlike single-axis naive scaling, locked corners project both `dx` and `dy` onto the aspect ray so
+    /// vertical, horizontal, and diagonal drags all shrink/expand smoothly around the anchored opposite corner.
+    public static func applyDrag(
+        from start: CGRect,
+        handle: Handle,
+        dx: CGFloat,
+        dy: CGFloat,
+        lockedAspect: Double?,
+        imageAspect: Double
+    ) -> CGRect {
+        let minS = minimumSide
+        let safeImgAspect = max(0.05, imageAspect)
+
+        if handle == .interior {
+            let nx = min(max(0.0, 1.0 - start.width), max(0.0, start.origin.x + dx))
+            let ny = min(max(0.0, 1.0 - start.height), max(0.0, start.origin.y + dy))
+            return CGRect(x: nx, y: ny, width: start.width, height: start.height)
+        }
+
+        // Freeform mode: every corner and edge moves independently with zero lock
+        guard let targetRatio = lockedAspect, targetRatio > 0.05 else {
+            var minX = start.minX
+            var maxX = start.maxX
+            var minY = start.minY
+            var maxY = start.maxY
+            switch handle {
+            case .topLeft:
+                minX = min(maxX - minS, max(0, start.minX + dx))
+                minY = min(maxY - minS, max(0, start.minY + dy))
+            case .topRight:
+                maxX = max(minX + minS, min(1, start.maxX + dx))
+                minY = min(maxY - minS, max(0, start.minY + dy))
+            case .bottomLeft:
+                minX = min(maxX - minS, max(0, start.minX + dx))
+                maxY = max(minY + minS, min(1, start.maxY + dy))
+            case .bottomRight:
+                maxX = max(minX + minS, min(1, start.maxX + dx))
+                maxY = max(minY + minS, min(1, start.maxY + dy))
+            case .topEdge:
+                minY = min(maxY - minS, max(0, start.minY + dy))
+            case .bottomEdge:
+                maxY = max(minY + minS, min(1, start.maxY + dy))
+            case .leftEdge:
+                minX = min(maxX - minS, max(0, start.minX + dx))
+            case .rightEdge:
+                maxX = max(minX + minS, min(1, start.maxX + dx))
+            case .interior:
+                break
+            }
+            return CGRect(x: minX, y: minY, width: max(minS, maxX - minX), height: max(minS, maxY - minY))
+        }
+
+        // Locked aspect ratio in normalized image coordinates: w / h = targetRatio / imageAspect
+        let k = CGFloat(targetRatio / safeImgAspect)
+        let minH = max(minS, minS / max(0.05, k))
+        let minW = minH * k
+
+        switch handle {
+        case .topLeft, .topRight, .bottomLeft, .bottomRight:
+            let anchorX: CGFloat = (handle == .topLeft || handle == .bottomLeft) ? start.maxX : start.minX
+            let anchorY: CGFloat = (handle == .topLeft || handle == .topRight) ? start.maxY : start.minY
+            let maxAvailW: CGFloat = (handle == .topLeft || handle == .bottomLeft) ? anchorX : (1.0 - anchorX)
+            let maxAvailH: CGFloat = (handle == .topLeft || handle == .topRight) ? anchorY : (1.0 - anchorY)
+            let maxH = min(maxAvailH, maxAvailW / max(0.05, k))
+
+            let candidateW: CGFloat = (handle == .topLeft || handle == .bottomLeft)
+                ? (start.width - dx)
+                : (start.width + dx)
+            let candidateH: CGFloat = (handle == .topLeft || handle == .topRight)
+                ? (start.height - dy)
+                : (start.height + dy)
+
+            // Orthogonal projection of (candidateW, candidateH) onto locked aspect ray (k * h, h)
+            let projectedH = (candidateW * k + candidateH) / (k * k + 1.0)
+            let clampedH = min(maxH, max(min(minH, maxH), projectedH))
+            let clampedW = clampedH * k
+
+            let nx = (handle == .topLeft || handle == .bottomLeft) ? (anchorX - clampedW) : anchorX
+            let ny = (handle == .topLeft || handle == .topRight) ? (anchorY - clampedH) : anchorY
+            return CGRect(
+                x: max(0, min(1.0 - clampedW, nx)),
+                y: max(0, min(1.0 - clampedH, ny)),
+                width: clampedW,
+                height: clampedH
+            )
+
+        case .topEdge, .bottomEdge:
+            let anchorY: CGFloat = (handle == .topEdge) ? start.maxY : start.minY
+            let maxAvailH: CGFloat = (handle == .topEdge) ? anchorY : (1.0 - anchorY)
+            let maxH = min(maxAvailH, 1.0 / max(0.05, k))
+            let candidateH: CGFloat = (handle == .topEdge) ? (start.height - dy) : (start.height + dy)
+            let clampedH = min(maxH, max(min(minH, maxH), candidateH))
+            let clampedW = clampedH * k
+            let nx = max(0.0, min(1.0 - clampedW, start.midX - clampedW * 0.5))
+            let ny = (handle == .topEdge) ? (anchorY - clampedH) : anchorY
+            return CGRect(x: nx, y: max(0.0, min(1.0 - clampedH, ny)), width: clampedW, height: clampedH)
+
+        case .leftEdge, .rightEdge:
+            let anchorX: CGFloat = (handle == .leftEdge) ? start.maxX : start.minX
+            let maxAvailW: CGFloat = (handle == .leftEdge) ? anchorX : (1.0 - anchorX)
+            let maxW = min(maxAvailW, k)
+            let candidateW: CGFloat = (handle == .leftEdge) ? (start.width - dx) : (start.width + dx)
+            let clampedW = min(maxW, max(min(minW, maxW), candidateW))
+            let clampedH = clampedW / max(0.05, k)
+            let nx = (handle == .leftEdge) ? (anchorX - clampedW) : anchorX
+            let ny = max(0.0, min(1.0 - clampedH, start.midY - clampedH * 0.5))
+            return CGRect(x: max(0.0, min(1.0 - clampedW, nx)), y: ny, width: clampedW, height: clampedH)
+
+        case .interior:
+            return start
+        }
+    }
+
+    /// Pinch gesture inside Crop: pinching out (`scale > 1`) zooms in (shrinks crop window around center);
+    /// pinching in (`scale < 1`) widens crop window back toward full frame while preserving exact aspect ratio.
+    public static func applyPinchScale(from start: CGRect, scale: CGFloat) -> CGRect {
+        let clampedScale = max(0.25, min(6.0, scale))
+        let factor = 1.0 / clampedScale
+        let minFactor = max(minimumSide / max(1e-4, start.width), minimumSide / max(1e-4, start.height))
+        let maxFactor = min(1.0 / max(1e-4, start.width), 1.0 / max(1e-4, start.height))
+        let safeFactor = min(maxFactor, max(minFactor, factor))
+        let newW = start.width * safeFactor
+        let newH = start.height * safeFactor
+        let nx = max(0.0, min(1.0 - newW, start.midX - newW * 0.5))
+        let ny = max(0.0, min(1.0 - newH, start.midY - newH * 0.5))
+        return CGRect(x: nx, y: ny, width: newW, height: newH)
+    }
+
+    /// Maps a top-left normalized crop rect through a 90-degree clockwise image turn so the same subject stays framed.
+    public static func rotateNormalizedRectClockwise90(_ rect: CGRect) -> CGRect {
+        let nx = max(0.0, min(1.0 - rect.height, 1.0 - rect.maxY))
+        let ny = max(0.0, min(1.0 - rect.width, rect.minX))
+        return CGRect(x: nx, y: ny, width: rect.height, height: rect.width)
+    }
+
+    /// Maps a top-left normalized crop rect through a horizontal mirror flip so the same subject stays framed.
+    public static func flipNormalizedRectHorizontal(_ rect: CGRect) -> CGRect {
+        let nx = max(0.0, min(1.0 - rect.width, 1.0 - rect.maxX))
+        return CGRect(x: nx, y: rect.minY, width: rect.width, height: rect.height)
     }
 }
 
@@ -903,11 +1191,19 @@ public struct PhotoEffectsState: Equatable, Codable, Sendable {
     }
 }
 
-// MARK: - Complete 12 Tools State
+// MARK: - Complete 17 Tools State (Backward-Compatible Codable)
 public struct PhotoToolsState: Equatable, Codable, Sendable {
     public var crop: PhotoCropState = .identity
+    /// Apple Photos Brilliance (`-1.0 ... +1.0`) — smart dynamic range + shadow/highlight clarity.
+    public var brilliance: Double = 0.0
     /// Push / Pull Exposure EV (`-2.0 ... +2.0`).
     public var exposureEV: Double = 0.0
+    /// Midtone Brightness (`-1.0 ... +1.0`).
+    public var brightness: Double = 0.0
+    /// Deep Black Point (`-1.0 ... +1.0`).
+    public var blackPoint: Double = 0.0
+    /// Specular Whites (`-1.0 ... +1.0`).
+    public var whites: Double = 0.0
     /// Warmth (`-1.0 ... +1.0`).
     public var warmth: Double = 0.0
     /// Tint (`-1.0 ... +1.0`).
@@ -930,12 +1226,18 @@ public struct PhotoToolsState: Equatable, Codable, Sendable {
     public var sharpness: Double = 0.0
     /// Micro-contrast / Clarity (`0.0 ... 1.0`).
     public var clarity: Double = 0.0
+    /// Luminance / Chroma Noise Reduction (`0.0 ... 1.0`).
+    public var noiseReduction: Double = 0.0
 
     public static let neutral = PhotoToolsState()
 
     public init(
         crop: PhotoCropState = .identity,
+        brilliance: Double = 0.0,
         exposureEV: Double = 0.0,
+        brightness: Double = 0.0,
+        blackPoint: Double = 0.0,
+        whites: Double = 0.0,
         warmth: Double = 0.0,
         tint: Double = 0.0,
         contrast: Double = 0.0,
@@ -946,10 +1248,15 @@ public struct PhotoToolsState: Equatable, Codable, Sendable {
         hsl: PhotoHSLState = .identity,
         curves: PhotoCurvesState = .identity,
         sharpness: Double = 0.0,
-        clarity: Double = 0.0
+        clarity: Double = 0.0,
+        noiseReduction: Double = 0.0
     ) {
         self.crop = crop
+        self.brilliance = brilliance
         self.exposureEV = exposureEV
+        self.brightness = brightness
+        self.blackPoint = blackPoint
+        self.whites = whites
         self.warmth = warmth
         self.tint = tint
         self.contrast = contrast
@@ -961,12 +1268,68 @@ public struct PhotoToolsState: Equatable, Codable, Sendable {
         self.curves = curves
         self.sharpness = sharpness
         self.clarity = clarity
+        self.noiseReduction = noiseReduction
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case crop, brilliance, exposureEV, brightness, blackPoint, whites
+        case warmth, tint, contrast, highlights, shadows, saturation, vibrance
+        case hsl, curves, sharpness, clarity, noiseReduction
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.crop = try c.decodeIfPresent(PhotoCropState.self, forKey: .crop) ?? .identity
+        self.brilliance = try c.decodeIfPresent(Double.self, forKey: .brilliance) ?? 0.0
+        self.exposureEV = try c.decodeIfPresent(Double.self, forKey: .exposureEV) ?? 0.0
+        self.brightness = try c.decodeIfPresent(Double.self, forKey: .brightness) ?? 0.0
+        self.blackPoint = try c.decodeIfPresent(Double.self, forKey: .blackPoint) ?? 0.0
+        self.whites = try c.decodeIfPresent(Double.self, forKey: .whites) ?? 0.0
+        self.warmth = try c.decodeIfPresent(Double.self, forKey: .warmth) ?? 0.0
+        self.tint = try c.decodeIfPresent(Double.self, forKey: .tint) ?? 0.0
+        self.contrast = try c.decodeIfPresent(Double.self, forKey: .contrast) ?? 0.0
+        self.highlights = try c.decodeIfPresent(Double.self, forKey: .highlights) ?? 0.0
+        self.shadows = try c.decodeIfPresent(Double.self, forKey: .shadows) ?? 0.0
+        self.saturation = try c.decodeIfPresent(Double.self, forKey: .saturation) ?? 0.0
+        self.vibrance = try c.decodeIfPresent(Double.self, forKey: .vibrance) ?? 0.0
+        self.hsl = try c.decodeIfPresent(PhotoHSLState.self, forKey: .hsl) ?? .identity
+        self.curves = try c.decodeIfPresent(PhotoCurvesState.self, forKey: .curves) ?? .identity
+        self.sharpness = try c.decodeIfPresent(Double.self, forKey: .sharpness) ?? 0.0
+        self.clarity = try c.decodeIfPresent(Double.self, forKey: .clarity) ?? 0.0
+        self.noiseReduction = try c.decodeIfPresent(Double.self, forKey: .noiseReduction) ?? 0.0
+    }
+
+    /// Normalized signed progress `(-1 ... +1)` for real-iPhone Apple Photos circular ring badges.
+    public func normalizedDialProgress(for kind: PhotoToolKind) -> Double {
+        switch kind {
+        case .crop: return crop.isIdentity ? 0.0 : 1.0
+        case .brilliance: return max(-1.0, min(1.0, brilliance))
+        case .exposure: return max(-1.0, min(1.0, exposureEV / 2.0))
+        case .brightness: return max(-1.0, min(1.0, brightness))
+        case .blackPoint: return max(-1.0, min(1.0, blackPoint))
+        case .whites: return max(-1.0, min(1.0, whites))
+        case .warmth: return max(-1.0, min(1.0, warmth))
+        case .tint: return max(-1.0, min(1.0, tint))
+        case .contrast: return max(-1.0, min(1.0, contrast))
+        case .highlights: return max(-1.0, min(1.0, highlights))
+        case .shadows: return max(-1.0, min(1.0, shadows))
+        case .saturation: return max(-1.0, min(1.0, saturation))
+        case .vibrance: return max(-1.0, min(1.0, vibrance))
+        case .hsl: return hsl.isIdentity ? 0.0 : 1.0
+        case .curves: return curves.isIdentity ? 0.0 : 1.0
+        case .detail: return max(0.0, min(1.0, max(sharpness, clarity)))
+        case .noiseReduction: return max(0.0, min(1.0, noiseReduction))
+        }
     }
 
     public func isActive(_ kind: PhotoToolKind) -> Bool {
         switch kind {
         case .crop: return !crop.isIdentity
+        case .brilliance: return abs(brilliance) >= 0.01
         case .exposure: return abs(exposureEV) >= 0.02
+        case .brightness: return abs(brightness) >= 0.01
+        case .blackPoint: return abs(blackPoint) >= 0.01
+        case .whites: return abs(whites) >= 0.01
         case .warmth: return abs(warmth) >= 0.01
         case .tint: return abs(tint) >= 0.01
         case .contrast: return abs(contrast) >= 0.01
@@ -977,13 +1340,18 @@ public struct PhotoToolsState: Equatable, Codable, Sendable {
         case .hsl: return !hsl.isIdentity
         case .curves: return !curves.isIdentity
         case .detail: return sharpness >= 0.01 || clarity >= 0.01
+        case .noiseReduction: return noiseReduction >= 0.01
         }
     }
 
     public mutating func reset(_ kind: PhotoToolKind) {
         switch kind {
         case .crop: crop = .identity
+        case .brilliance: brilliance = 0.0
         case .exposure: exposureEV = 0.0
+        case .brightness: brightness = 0.0
+        case .blackPoint: blackPoint = 0.0
+        case .whites: whites = 0.0
         case .warmth: warmth = 0.0
         case .tint: tint = 0.0
         case .contrast: contrast = 0.0
@@ -994,6 +1362,7 @@ public struct PhotoToolsState: Equatable, Codable, Sendable {
         case .hsl: hsl = .identity
         case .curves: curves = .identity
         case .detail: sharpness = 0.0; clarity = 0.0
+        case .noiseReduction: noiseReduction = 0.0
         }
     }
 
@@ -1019,11 +1388,13 @@ public struct PhotoDarkroomEditState: Equatable, Codable, Sendable {
     public var activeRecipeID: String?
     /// Optional active Recipe display name.
     public var activeRecipeName: String?
-    /// Toggle for scene-aware AI color balancing.
+    /// Toggle for Neural Image-Adaptive 3D-LUT + Pixel-Aware AI Color Enhancement.
     public var isAIEnhanced: Bool
+    /// Smooth user-tunable intensity (`0.0 ... 1.0`) for AI Color Enhancement.
+    public var aiEnhanceIntensity: Double
     /// All 14 optical & analog effects.
     public var effects: PhotoEffectsState
-    /// All 12 tone, color, geometry, HSL, Curves & detail tools.
+    /// All 17 tone, color, geometry, HSL, Curves, detail & denoise tools.
     public var tools: PhotoToolsState
 
     public init(
@@ -1032,6 +1403,7 @@ public struct PhotoDarkroomEditState: Equatable, Codable, Sendable {
         activeRecipeID: String? = nil,
         activeRecipeName: String? = nil,
         isAIEnhanced: Bool = false,
+        aiEnhanceIntensity: Double = 0.85,
         effects: PhotoEffectsState = .neutral,
         tools: PhotoToolsState = .neutral
     ) {
@@ -1040,21 +1412,39 @@ public struct PhotoDarkroomEditState: Equatable, Codable, Sendable {
         self.activeRecipeID = activeRecipeID
         self.activeRecipeName = activeRecipeName
         self.isAIEnhanced = isAIEnhanced
+        self.aiEnhanceIntensity = max(0.0, min(1.0, aiEnhanceIntensity))
         self.effects = effects
         self.tools = tools
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case presetRawValue, filmIntensity, activeRecipeID, activeRecipeName
+        case isAIEnhanced, aiEnhanceIntensity, effects, tools
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.presetRawValue = try c.decodeIfPresent(String.self, forKey: .presetRawValue) ?? "Original Clean"
+        self.filmIntensity = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .filmIntensity) ?? 1.0))
+        self.activeRecipeID = try c.decodeIfPresent(String.self, forKey: .activeRecipeID)
+        self.activeRecipeName = try c.decodeIfPresent(String.self, forKey: .activeRecipeName)
+        self.isAIEnhanced = try c.decodeIfPresent(Bool.self, forKey: .isAIEnhanced) ?? false
+        self.aiEnhanceIntensity = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .aiEnhanceIntensity) ?? 0.85))
+        self.effects = try c.decodeIfPresent(PhotoEffectsState.self, forKey: .effects) ?? .neutral
+        self.tools = try c.decodeIfPresent(PhotoToolsState.self, forKey: .tools) ?? .neutral
     }
 
     public func isModifiedComparedTo(initialPresetRaw: String) -> Bool {
         presetRawValue != initialPresetRaw ||
         abs(filmIntensity - 1.0) > 0.015 ||
-        isAIEnhanced ||
+        (isAIEnhanced && aiEnhanceIntensity > 0.01) ||
         !effects.isIdentity ||
         !tools.isIdentity
     }
 
     public var hasVisualColorOrEffectOrGeometryWork: Bool {
         let hasFilm = presetRawValue != "Original Clean" && presetRawValue != "AI Full Auto Color" && presetRawValue != "Pro Color" && filmIntensity > 0.005
-        return hasFilm || isAIEnhanced || !effects.isIdentity || !tools.isIdentity
+        return hasFilm || (isAIEnhanced && aiEnhanceIntensity > 0.01) || !effects.isIdentity || !tools.isIdentity
     }
 }
 

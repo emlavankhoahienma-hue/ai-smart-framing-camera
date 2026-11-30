@@ -157,6 +157,10 @@ jobs:
           python scripts/export_vietocr_coreml.py
           xcrun coremlc compile VietOCREncoder.mlpackage .
 
+          # 6. CVPR 2020 Image-Adaptive-3DLUT (MIT-Adobe FiveK lightweight neural colorist + 33^3 FP16 basis LUTs)
+          python scripts/export_adaptive_3dlut_coreml.py --parity-dir validation/photos
+          xcrun coremlc compile Adaptive3DLUTClassifier.mlpackage .
+
           # Stage verified compiled models into cache directory
           CACHE_DIR="${RUNNER_TEMP}/compiled-models"
           rm -rf "$CACHE_DIR"
@@ -170,7 +174,8 @@ jobs:
             SAMPComposition.mlmodelc SAMPModelManifest.json \
             CharmAesthetics.mlmodelc CharmModelManifest.json CharmPositionEmbedding.bin \
             GAICCompositionScorer.mlmodelc GAICModelManifest.json \
-            VietOCREncoder.mlmodelc VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json; do
+            VietOCREncoder.mlmodelc VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json \
+            Adaptive3DLUTClassifier.mlmodelc Adaptive3DLUTBasis.bin Adaptive3DLUTManifest.json; do
             cp -R "$item" "$CACHE_DIR/"
           done
           echo "Compiled CoreML model bundle staged to cache ($(du -sh "$CACHE_DIR" | cut -f1))."
@@ -187,7 +192,8 @@ jobs:
             SAMPComposition.mlmodelc SAMPModelManifest.json \
             CharmAesthetics.mlmodelc CharmModelManifest.json CharmPositionEmbedding.bin \
             GAICCompositionScorer.mlmodelc GAICModelManifest.json \
-            VietOCREncoder.mlmodelc VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json; do
+            VietOCREncoder.mlmodelc VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json \
+            Adaptive3DLUTClassifier.mlmodelc Adaptive3DLUTBasis.bin Adaptive3DLUTManifest.json; do
             if [ ! -e "$item" ]; then
               test -e "${CACHE_DIR}/${item}"
               cp -cR "${CACHE_DIR}/${item}" "./${item}" 2>/dev/null || cp -R "${CACHE_DIR}/${item}" "./${item}"
@@ -212,7 +218,10 @@ jobs:
           test -s VietOCRDecoder.bin
           test -s VietOCRVocab.json
           test -s VietOCRModelManifest.json
-          echo "All 11 compiled CoreML models & manifests verified in workspace (cache-hit=${{ steps.coreml-cache.outputs.cache-hit || 'false' }})."
+          test -d Adaptive3DLUTClassifier.mlmodelc
+          test -s Adaptive3DLUTBasis.bin
+          test -s Adaptive3DLUTManifest.json
+          echo "All 12 compiled CoreML models & manifests verified in workspace (cache-hit=${{ steps.coreml-cache.outputs.cache-hit || 'false' }})."
 
       - name: Cache Xcode DerivedData (incremental iOS build)
         uses: actions/cache@v5
@@ -331,6 +340,9 @@ jobs:
           test -d VietOCREncoder.mlmodelc
           cp -r VietOCREncoder.mlmodelc Payload/AISmartFramingCamera.app/
           cp VietOCRDecoder.bin VietOCRVocab.json VietOCRModelManifest.json Payload/AISmartFramingCamera.app/
+          test -d Adaptive3DLUTClassifier.mlmodelc
+          cp -r Adaptive3DLUTClassifier.mlmodelc Payload/AISmartFramingCamera.app/
+          cp Adaptive3DLUTBasis.bin Adaptive3DLUTManifest.json Payload/AISmartFramingCamera.app/
           if [ -s AISmartFramingCamera/Resources/LocalAutoselectThresholds.json ]; then
             cp AISmartFramingCamera/Resources/LocalAutoselectThresholds.json Payload/AISmartFramingCamera.app/
           fi

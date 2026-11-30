@@ -745,7 +745,7 @@ public struct VideoPreviewSheetView: View {
             .navigationTitle("Thông số video")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Xong") { isShowingInfoSheet = false }
                         .foregroundColor(.white)
                 }

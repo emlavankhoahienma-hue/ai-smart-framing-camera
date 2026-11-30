@@ -2470,7 +2470,7 @@ public struct PreviousSessionLogSheetView: View {
             .navigationTitle("Chẩn đoán & Log")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Đóng") {
                         dismiss()
                     }

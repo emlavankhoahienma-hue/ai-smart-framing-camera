@@ -746,31 +746,38 @@ public final class PhotoboothAssetManager: ObservableObject {
         return nil
     }
 
-    /// Tách chủ thể sắc nét bằng iOS 17 Vision `VNGenerateForegroundInstanceMaskRequest` + thêm viền trắng die-cut chuẩn tiệm Photobooth.
+    /// Tách chủ thể sắc nét bằng iOS 17+ `VNGenerateForegroundInstanceMaskRequest` (fallback iOS 16 `VNGeneratePersonSegmentationRequest`) + thêm viền trắng die-cut chuẩn tiệm Photobooth.
     private nonisolated static func cutoutForegroundAndAddDieCutOutline(cgImage: CGImage, ciContext: CIContext) -> UIImage? {
-        let srcCI = CIImage(cgImage: cgImage)
-        let handler = VNImageRequestHandler(ciImage: srcCI, options: [:])
-        let request = VNGenerateForegroundInstanceMaskRequest()
+        if #available(iOS 17.0, *) {
+            let srcCI = CIImage(cgImage: cgImage)
+            let handler = VNImageRequestHandler(ciImage: srcCI, options: [:])
+            let request = VNGenerateForegroundInstanceMaskRequest()
 
-        do {
-            try handler.perform([request])
-            guard let result = request.results?.first, !result.allInstances.isEmpty else {
+            do {
+                try handler.perform([request])
+                guard let result = request.results?.first, !result.allInstances.isEmpty else {
+                    return nil
+                }
+                let maskedBuffer = try result.generateMaskedImage(
+                    ofInstances: result.allInstances,
+                    from: handler,
+                    croppedToInstancesExtent: true
+                )
+                let cutCI = CIImage(cvPixelBuffer: maskedBuffer)
+                let extent = cutCI.extent
+                guard extent.width > 12, extent.height > 12,
+                      let cutCG = ciContext.createCGImage(cutCI, from: extent) else {
+                    return nil
+                }
+                return wrapWithSoftDieCutBorder(cutCG: cutCG)
+            } catch {
                 return nil
             }
-            let maskedBuffer = try result.generateMaskedImage(
-                ofInstances: result.allInstances,
-                from: handler,
-                croppedToInstancesExtent: true
-            )
-            let cutCI = CIImage(cvPixelBuffer: maskedBuffer)
-            let extent = cutCI.extent
-            guard extent.width > 12, extent.height > 12,
-                  let cutCG = ciContext.createCGImage(cutCI, from: extent) else {
+        } else {
+            guard let cutCG = IOSVisionCapabilities.cutoutPersonFallbackIOS16(cgImage: cgImage, ciContext: ciContext) else {
                 return nil
             }
             return wrapWithSoftDieCutBorder(cutCG: cutCG)
-        } catch {
-            return nil
         }
     }
 

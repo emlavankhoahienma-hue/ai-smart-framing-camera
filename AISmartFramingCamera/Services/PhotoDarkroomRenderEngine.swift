@@ -204,15 +204,23 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
 
     // MARK: - Complete Render Entrypoint (CGImage -> CGImage)
     public struct RenderExtras: @unchecked Sendable {
+        public var neuralColorProfile: NeuralAdaptiveColorProfile?
         #if canImport(UIKit)
         public var aiColorParams: AIColorParameters?
         public var customWatermarkLogo: UIImage?
-        public init(aiColorParams: AIColorParameters? = nil, customWatermarkLogo: UIImage? = nil) {
+        public init(
+            aiColorParams: AIColorParameters? = nil,
+            neuralColorProfile: NeuralAdaptiveColorProfile? = nil,
+            customWatermarkLogo: UIImage? = nil
+        ) {
             self.aiColorParams = aiColorParams
+            self.neuralColorProfile = neuralColorProfile
             self.customWatermarkLogo = customWatermarkLogo
         }
         #else
-        public init() {}
+        public init(neuralColorProfile: NeuralAdaptiveColorProfile? = nil) {
+            self.neuralColorProfile = neuralColorProfile
+        }
         #endif
     }
 
@@ -225,6 +233,7 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
         applyGeometryCrop: Bool = true,
         applyFramesAndDate: Bool = true,
         aiColorParams: AIColorParameters? = nil,
+        neuralColorProfile: NeuralAdaptiveColorProfile? = nil,
         customWatermarkLogo: UIImage? = nil
     ) -> CGImage {
         render(
@@ -234,7 +243,11 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
             isInteractiveProxy: isInteractiveProxy,
             applyGeometryCrop: applyGeometryCrop,
             applyFramesAndDate: applyFramesAndDate,
-            extras: RenderExtras(aiColorParams: aiColorParams, customWatermarkLogo: customWatermarkLogo)
+            extras: RenderExtras(
+                aiColorParams: aiColorParams,
+                neuralColorProfile: neuralColorProfile,
+                customWatermarkLogo: customWatermarkLogo
+            )
         )
     }
     #endif
@@ -259,7 +272,7 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
                 working = applyCropAndGeometry(to: working, crop: state.tools.crop)
             }
 
-            // 2. Film Preset + Optional AI Scene Color Balance (iOS FilmFilterEngine integration)
+            // 2. Film Preset + Neural Image-Adaptive 3D-LUT AI Colorist (or legacy scene fallback)
             #if canImport(UIKit)
             if let preset = FilmPreset(rawValue: state.presetRawValue),
                preset != .standard, preset != .aiFullAuto, preset != .proColorGrade,
@@ -274,12 +287,28 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
                     working = styled
                 }
             }
-            if state.isAIEnhanced, let aiColorParams = extras.aiColorParams {
-                if let aiOut = FilmFilterEngine.shared.applyAIColorParameters(to: working, params: aiColorParams) {
-                    working = aiOut
+            #endif
+
+            if state.isAIEnhanced && state.aiEnhanceIntensity >= 0.01 {
+                if let neuralProfile = extras.neuralColorProfile {
+                    let cubeData = neuralProfile.blendedCubeData(intensity: state.aiEnhanceIntensity)
+                    let clamped = clampToUnitRange(working)
+                    if let cube = CIFilter(name: "CIColorCubeWithColorSpace") {
+                        cube.setValue(clamped, forKey: kCIInputImageKey)
+                        cube.setValue(neuralProfile.cubeDimension, forKey: "inputCubeDimension")
+                        cube.setValue(cubeData, forKey: "inputCubeData")
+                        cube.setValue(srgbColorSpace, forKey: "inputColorSpace")
+                        working = cube.outputImage?.cropped(to: working.extent) ?? working
+                    }
+                } else {
+                    #if canImport(UIKit)
+                    if let aiColorParams = extras.aiColorParams,
+                       let aiOut = FilmFilterEngine.shared.applyAIColorParameters(to: working, params: aiColorParams) {
+                        working = aiOut
+                    }
+                    #endif
                 }
             }
-            #endif
 
             // 3. Tools Tone, White Balance, Selective 8-Band HSL, 4-Channel Curves & Detail
             working = applyToolsGraph(to: working, tools: state.tools)
@@ -388,10 +417,35 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
         return img
     }
 
-    // MARK: - Stage 3: Tools GPU Graph (Push/Pull, WB, Contrast, H/S, Sat, Vib, 3D HSL+Curves Cube, Detail)
+    // MARK: - Stage 3: Tools GPU Graph (Brilliance, EV, WB, Brightness, BlackPoint, Whites, Contrast, H/S, Sat, Vib, 3D HSL+Curves, Denoise, Detail)
     public func applyToolsGraph(to input: CIImage, tools: PhotoToolsState) -> CIImage {
         var output = normalizeOrigin(input)
         let extent = output.extent
+
+        // 3a-0. Apple Photos Brilliance (-1...1): smart dynamic-range lift + gentle highlight protection + local clarity
+        if abs(tools.brilliance) >= 0.008 {
+            let b = Float(tools.brilliance)
+            if b > 0 {
+                output = applyHighlightShadowAdjustment(to: output, highlights: -b * 0.28, shadows: b * 0.56)
+                if let gamma = CIFilter(name: "CIGammaAdjust") {
+                    gamma.setValue(output, forKey: kCIInputImageKey)
+                    gamma.setValue(Float(pow(2.0, -Double(b) * 0.16)), forKey: "inputPower")
+                    output = gamma.outputImage ?? output
+                }
+                if let vib = CIFilter(name: "CIVibrance") {
+                    vib.setValue(output, forKey: kCIInputImageKey)
+                    vib.setValue(b * 0.14, forKey: "inputAmount")
+                    output = vib.outputImage ?? output
+                }
+            } else {
+                output = applyHighlightShadowAdjustment(to: output, highlights: b * 0.22, shadows: b * 0.42)
+                if let gamma = CIFilter(name: "CIGammaAdjust") {
+                    gamma.setValue(output, forKey: kCIInputImageKey)
+                    gamma.setValue(Float(pow(2.0, -Double(b) * 0.24)), forKey: "inputPower")
+                    output = gamma.outputImage ?? output
+                }
+            }
+        }
 
         // 3a. Push / Pull Exposure EV (-2.0 ... +2.0)
         if abs(tools.exposureEV) >= 0.015 {
@@ -406,6 +460,40 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
                 // Soft highlight roll-off compression when pushing exposure significantly
                 let roll = Float(min(0.32, (tools.exposureEV - 0.35) * 0.22))
                 output = applyHighlightShadowAdjustment(to: output, highlights: -roll, shadows: 0.0)
+            }
+        }
+
+        // 3a-2. Midtone Brightness (-1...1): smooth gamma curve preserving true black/white endpoints
+        if abs(tools.brightness) >= 0.008 {
+            if let gamma = CIFilter(name: "CIGammaAdjust") {
+                gamma.setValue(output, forKey: kCIInputImageKey)
+                let power = Float(pow(2.0, -tools.brightness * 0.44))
+                gamma.setValue(power, forKey: "inputPower")
+                output = gamma.outputImage ?? output
+            }
+        }
+
+        // 3a-3. Black Point (-1...1) & Whites (-1...1): smooth CIToneCurve toe/shoulder control
+        if abs(tools.blackPoint) >= 0.008 || abs(tools.whites) >= 0.008 {
+            let bp = tools.blackPoint
+            let wh = tools.whites
+            // Positive blackPoint deepens darks smoothly; negative opens deep matte toe
+            let p0x = CGFloat(max(0.0, bp * 0.14))
+            let p0y = CGFloat(max(0.0, -bp * 0.12))
+            let p1y = CGFloat(max(0.05, min(0.45, 0.25 - bp * 0.09)))
+            let p2y = CGFloat(max(0.38, min(0.62, 0.50 + wh * 0.04 - bp * 0.02)))
+            let p3y = CGFloat(max(0.58, min(0.95, 0.75 + wh * 0.11)))
+            let p4x = CGFloat(min(1.0, 1.0 - max(0.0, wh * 0.12)))
+            let p4y = CGFloat(min(1.0, 1.0 + min(0.0, wh * 0.12)))
+
+            if let tc = CIFilter(name: "CIToneCurve") {
+                tc.setValue(output, forKey: kCIInputImageKey)
+                tc.setValue(CIVector(x: p0x, y: p0y), forKey: "inputPoint0")
+                tc.setValue(CIVector(x: 0.25, y: p1y), forKey: "inputPoint1")
+                tc.setValue(CIVector(x: 0.50, y: p2y), forKey: "inputPoint2")
+                tc.setValue(CIVector(x: 0.75, y: p3y), forKey: "inputPoint3")
+                tc.setValue(CIVector(x: p4x, y: p4y), forKey: "inputPoint4")
+                output = tc.outputImage ?? output
             }
         }
 
@@ -467,7 +555,17 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
             }
         }
 
-        // 3g. Detail: Sharpness + Micro-Contrast Clarity
+        // 3g. Noise Reduction (0...1) — applied cleanly BEFORE sharpening so grain is never amplified
+        if tools.noiseReduction >= 0.008 {
+            if let nr = CIFilter(name: "CINoiseReduction") {
+                nr.setValue(output, forKey: kCIInputImageKey)
+                nr.setValue(Float(0.008 + tools.noiseReduction * 0.068), forKey: "inputNoiseLevel")
+                nr.setValue(Float(max(0.16, 0.52 - tools.noiseReduction * 0.28)), forKey: kCIInputSharpnessKey)
+                output = nr.outputImage?.cropped(to: extent) ?? output
+            }
+        }
+
+        // 3h. Detail: Sharpness + Micro-Contrast Clarity
         if tools.sharpness >= 0.008 || tools.clarity >= 0.008 {
             let dim = max(extent.width, extent.height)
             let resScale = max(0.5, min(2.4, dim / 1400.0))
@@ -1553,6 +1651,7 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
         state: PhotoDarkroomEditState,
         metadata: PhotoDarkroomRenderMetadata,
         aiColorParams: AIColorParameters?,
+        neuralColorProfile: NeuralAdaptiveColorProfile? = nil,
         customWatermarkLogo: UIImage?,
         applyCropGeometry: Bool,
         onComplete: @escaping @MainActor @Sendable (UIImage, UIImage, PhotoDarkroomHistogram) -> Void
@@ -1591,6 +1690,7 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
                     applyGeometryCrop: applyCropGeometry,
                     applyFramesAndDate: true,
                     aiColorParams: aiColorParams,
+                    neuralColorProfile: neuralColorProfile,
                     customWatermarkLogo: customWatermarkLogo
                 )
 
@@ -1662,6 +1762,7 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
         state: PhotoDarkroomEditState,
         metadata: PhotoDarkroomRenderMetadata,
         aiColorParams: AIColorParameters?,
+        neuralColorProfile: NeuralAdaptiveColorProfile? = nil,
         customWatermarkLogo: UIImage?,
         completion: @escaping @MainActor @Sendable (CGImage) -> Void
     ) {
@@ -1675,6 +1776,7 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
                     applyGeometryCrop: true,
                     applyFramesAndDate: true,
                     aiColorParams: aiColorParams,
+                    neuralColorProfile: neuralColorProfile,
                     customWatermarkLogo: customWatermarkLogo
                 )
             }

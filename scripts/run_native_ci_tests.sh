@@ -105,6 +105,8 @@ run_suite() {
         xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
           AISmartFramingCamera/Models/PhotoDarkroomModels.swift \
           AISmartFramingCamera/Models/StillPhotoTextModels.swift \
+          AISmartFramingCamera/Services/NeuralAdaptiveColorEngine.swift \
+          AISmartFramingCamera/Services/IOSVersionCompatibility.swift \
           AISmartFramingCamera/Services/PhotoDarkroomRenderEngine.swift \
           tests/PhotoDarkroomEngineRegression.swift \
           -o "${RUNNER_TEMP}/photo-darkroom-regressions"

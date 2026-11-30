@@ -2264,7 +2264,7 @@ public struct AlignTheme {
     public static let studioPositive = Color(red: 0.24, green: 0.78, blue: 0.44)          // Calm Optical Lock Green
 }
 
-// MARK: - Reusable Smoked Frosted Glass Surfaces (True iOS Material Blur + Controlled Contrast)
+// MARK: - Reusable Smoked Frosted Glass Surfaces (iOS 26 Native Liquid Glass + iOS 16-18 Material Fallback)
 public struct StudioGlassCapsule: View {
     public var tintOpacity: Double
     public var borderOpacity: Double
@@ -2274,7 +2274,29 @@ public struct StudioGlassCapsule: View {
         self.borderOpacity = borderOpacity
     }
 
+    @ViewBuilder
     public var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Capsule()
+                .fill(Color.clear)
+                .glassEffect(
+                    .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.72, tintOpacity))),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(Color.white.opacity(borderOpacity * 0.72), lineWidth: 0.5)
+                )
+        } else {
+            legacyCapsuleSurface
+        }
+        #else
+        legacyCapsuleSurface
+        #endif
+    }
+
+    private var legacyCapsuleSurface: some View {
         Capsule()
             .fill(.ultraThinMaterial)
             .overlay(
@@ -2299,7 +2321,36 @@ public struct StudioGlassRoundedSurface: View {
         self.borderOpacity = borderOpacity
     }
 
+    @ViewBuilder
     public var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            shape
+                .fill(Color.clear)
+                .glassEffect(
+                    .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.78, tintOpacity))),
+                    in: shape
+                )
+                .overlay(
+                    shape.stroke(
+                        LinearGradient(
+                            colors: [Color.white.opacity(borderOpacity * 0.75), Color.white.opacity(borderOpacity * 0.25)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.6
+                    )
+                )
+        } else {
+            legacyRoundedSurface
+        }
+        #else
+        legacyRoundedSurface
+        #endif
+    }
+
+    private var legacyRoundedSurface: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(.ultraThinMaterial)
             .overlay(

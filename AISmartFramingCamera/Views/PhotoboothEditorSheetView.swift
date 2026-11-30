@@ -149,7 +149,15 @@ public struct PhotoboothEditorSheetView: View {
                     Button("Hủy", role: .cancel) {}
                 }
             }
-            .photosPicker(isPresented: $showReplacePhotoPicker, selection: $replacePhotoItem, matching: .images)
+            .compatibleSingleImagePicker(
+                isPresented: $showReplacePhotoPicker,
+                selection: $replacePhotoItem
+            ) { pickedUI in
+                guard let idx = selectedSlotForAction,
+                      let cg = Self.normalizedUprightCGImage(pickedUI) else { return }
+                viewModel.replacePhotoboothSlot(idx, cgImage: cg)
+                baseStripRevision &+= 1
+            }
             .onChangeCompatible(of: replacePhotoItem) { item in
                 guard let item, let idx = selectedSlotForAction else { return }
                 Task { @MainActor in
@@ -1177,7 +1185,7 @@ public struct PhotoboothEditorSheetView: View {
             .navigationTitle("Tùy chọn bản in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Xong") {
                         showMoreOptionsSheet = false
                     }
@@ -1582,16 +1590,15 @@ private struct InteractiveStickerView: View {
                 }
                 .onEnded { _ in scaleStart = nil }
         )
-        .simultaneousGesture(
-            RotateGesture()
-                .onChanged { value in
-                    onSelect()
-                    if rotStart == nil { rotStart = sticker.rotationDegrees }
-                    if let base = rotStart {
-                        sticker.rotationDegrees = base + value.rotation.degrees
-                    }
+        .compatibleSimultaneousRotateGesture(
+            onChanged: { degrees in
+                onSelect()
+                if rotStart == nil { rotStart = sticker.rotationDegrees }
+                if let base = rotStart {
+                    sticker.rotationDegrees = base + degrees
                 }
-                .onEnded { _ in rotStart = nil }
+            },
+            onEnded: { rotStart = nil }
         )
         .onTapGesture {
             onSelect()

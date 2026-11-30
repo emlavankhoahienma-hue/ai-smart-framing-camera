@@ -693,12 +693,12 @@ public struct VintageSampleLookPreviewSheet: View {
                 }
             }
             .onAppear { scheduleRender() }
-            .onChange(of: viewModel.selectedFilmPreset) { _, _ in scheduleRender() }
-            .onChange(of: viewModel.isFilmSimulationActive) { _, _ in scheduleRender() }
-            .onChange(of: viewModel.filmSimulationIntensity) { _, _ in scheduleRender() }
-            .onChange(of: viewModel.vintageLightLeak) { _, _ in scheduleRender() }
-            .onChange(of: viewModel.vintageDateStampStyle) { _, _ in scheduleRender() }
-            .onChange(of: viewModel.filmTuning) { _, _ in scheduleRender() }
+            .onChangeCompatible(of: viewModel.selectedFilmPreset) { _ in scheduleRender() }
+            .onChangeCompatible(of: viewModel.isFilmSimulationActive) { _ in scheduleRender() }
+            .onChangeCompatible(of: viewModel.filmSimulationIntensity) { _ in scheduleRender() }
+            .onChangeCompatible(of: viewModel.vintageLightLeak) { _ in scheduleRender() }
+            .onChangeCompatible(of: viewModel.vintageDateStampStyle) { _ in scheduleRender() }
+            .onChangeCompatible(of: viewModel.filmTuning) { _ in scheduleRender() }
             .onDisappear { renderTask?.cancel() }
         }
         .preferredColorScheme(.dark)

@@ -2919,7 +2919,7 @@ struct QRCodeMultiListSheetView: View {
             .navigationTitle("Mã trong khung hình (\(codes.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Xong") { dismiss() }
                         .foregroundColor(.white)
                 }
@@ -3098,7 +3098,7 @@ struct QRCodeDetailSheetView: View {
             .navigationTitle("Nội dung mã")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
                     Button("Xong") { dismiss() }
                         .foregroundColor(.white)
                 }
