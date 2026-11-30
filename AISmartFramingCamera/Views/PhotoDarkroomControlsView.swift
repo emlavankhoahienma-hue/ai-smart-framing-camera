@@ -119,7 +119,6 @@ public struct StudioPrecisionTickSlider: View {
             let rulerTravel = max(180.0, width * 0.92)
             let centerX = width * 0.5
             let tickCount = 61
-            let tickSpacing = rulerTravel / CGFloat(tickCount - 1)
             let offsetX = CGFloat(0.5 - norm) * rulerTravel
             let defOffsetFromCenter = CGFloat(defNorm - norm) * rulerTravel
 
@@ -2618,7 +2617,8 @@ public struct PhotoDarkroomStudioDeckView: View {
         switch sub {
         case .aspectRatio:
             let orientedRaw = PhotoCropGeometry.orientedDimensions(
-                rawSize: CGSize(width: originalImage.width, height: originalImage.height),
+                baseWidth: Double(max(1, originalImage.width)),
+                baseHeight: Double(max(1, originalImage.height)),
                 quarterTurns: editState.tools.crop.quarterTurns
             )
             let isFreeSelected = editState.tools.crop.aspectRatio == .original && !editState.tools.crop.lockOriginalAspect
