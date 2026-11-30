@@ -127,8 +127,10 @@ public struct AdaptiveColorTelemetry: Equatable, Sendable {
                 skinCount += 1
             }
 
-            if luma >= 0.12 && luma <= 0.88 && sat <= 0.38 {
-                let weight = max(0.05, 1.0 - sat * 2.1)
+            // Smooth saturation-weighted Gray-World WB accumulator:
+            // Keeps strong indoor tungsten/fluorescent casts (sat up to ~0.58) visible while suppressing pure neon colors.
+            if luma >= 0.08 && luma <= 0.92 && sat <= 0.62 {
+                let weight = exp(-(sat * sat) / (2.0 * 0.34 * 0.34))
                 wbWeightSum += weight
                 wbRSum += r * weight
                 wbGSum += g * weight
@@ -587,9 +589,10 @@ public final class NeuralAdaptiveColorEngine: @unchecked Sendable {
         let midShift = max(-0.26, min(maxLift, rawMidDelta * 0.68))
         let gammaPower = pow(2.0, -midShift * 1.15)
 
-        // 2. Dynamic range S-curve punch if photo is flat/hazy
+        // 2. Dynamic range S-curve punch if photo is flat/hazy (damped on underexposed low-key shots so shadows aren't re-crushed)
         let dynamicSpan = max(0.15, telemetry.p95Luminance - telemetry.p05Luminance)
-        let contrastPunch = max(0.0, min(0.24, (0.78 - dynamicSpan) * 0.48))
+        let lowKeyDamp = max(0.0, min(1.0, (telemetry.p50Luminance - 0.22) / 0.22))
+        let contrastPunch = max(0.0, min(0.24, (0.78 - dynamicSpan) * 0.48)) * lowKeyDamp
 
         // 3. Shadow lift if heavily crushed
         let shadowLift = telemetry.shadowCrushFraction > 0.08 ? min(0.065, telemetry.shadowCrushFraction * 0.28) : 0.0
