@@ -1,8 +1,8 @@
 """Export pinned official HuiZeng/Image-Adaptive-3DLUT (CVPR 2020, Apache-2.0) MIT-Adobe FiveK sRGB
-weights to a lightweight iOS 16+ CoreML FP16 classifier + FP16 33x33x33 Basis 3D LUT binary.
+weights to a lightweight iOS 16+ CoreML FP32 classifier + FP16 33x33x33 Basis 3D LUT binary.
 
 Produces:
-  - Adaptive3DLUTClassifier.mlpackage  (~0.55 MB FP16 CoreML MLProgram, iOS 16+, input 1x3x256x256 RGB [0,1])
+  - Adaptive3DLUTClassifier.mlpackage  (~1.08 MB FP32 CoreML MLProgram, iOS 16+, input 1x3x256x256 RGB [0,1])
   - Adaptive3DLUTBasis.bin             (~0.65 MB FP16 binary, 32-byte '3DLT' header + 3x33^3x3 RGB LUTs)
   - Adaptive3DLUTManifest.json         (pinned SHA-256 provenance + macOS CoreML parity metrics)
 """
@@ -216,13 +216,15 @@ def main() -> int:
         with torch.no_grad():
             traced = torch.jit.trace(model, example)
 
+        # Use FLOAT32 precision: classifier is only 270K params (~1.08 MB) and contains 4 stacked InstanceNorm2d
+        # layers whose variance reduction across 128x128 spatial maps loses precision under FLOAT16.
         mlmodel = ct.convert(
             traced,
             convert_to="mlprogram",
             inputs=[ct.TensorType(name="image", shape=(1, 3, 256, 256), dtype=np.float32)],
             outputs=[ct.TensorType(name="lut_weights", dtype=np.float32)],
             minimum_deployment_target=ct.target.iOS16,
-            compute_precision=ct.precision.FLOAT16,
+            compute_precision=ct.precision.FLOAT32,
         )
         mlmodel.short_description = "CVPR 2020 Image-Adaptive-3DLUT sRGB Classifier (MIT-Adobe FiveK Expert C)"
         mlmodel.license = "Apache-2.0"
@@ -261,6 +263,7 @@ def main() -> int:
         "basisCount": LUT_COUNT,
         "inputShape": [1, 3, 256, 256],
         "inputRange": "sRGB float32 NCHW [0, 1]",
+        "computePrecision": "float32",
         "minimumDeploymentTarget": "iOS 16.0",
         "parity": parity_info,
     }
