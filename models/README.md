@@ -1,38 +1,29 @@
-# Local models
+# Local CoreML Models
 
-`scripts/export_charm_coreml.py` converts the released Charm-PARA (2025) DINOv2-small
-checkpoint and its original learned position embedding. The app uses the exact
-unpadded author token path on bounded previews, not the full-resolution multiscale
-benchmark profile. Conversion checks the author's tokenizer and model, Core ML,
-and independent Swift preprocessing on real photos. Checkpoint and source hashes,
-input profile, license and parity are recorded in `CharmModelManifest.json`.
-`Charm-LICENSE.txt` accompanies the compiled model in the IPA.
+This directory holds local model licenses, pre-packaged CoreML packages, and conversion notes for the models bundled into the iOS app during CI builds.
 
-`scripts/export_composition_coreml.py` converts the author-released SAMP-Net
-checkpoint from the BMVC 2021 composition-assessment paper. Source and weight
-hashes are pinned, all weights load strictly, and release builds verify real-photo
-PyTorch/Core ML parity plus production Swift preprocessing and crop safety.
-`SAMPComposition.mlmodelc`, its manifest and MIT license are required in the IPA.
-See [local composition model and evaluation](../docs/LOCAL_COMPOSITION_MODEL.md).
+## Bundled Models & Export Scripts
 
-The iOS workflow downloads official pretrained `yolo12n.pt` and `yolo12s.pt`
-from the Ultralytics v8.3.0 asset release, checks their SHA-256 digests, exports
-FP16 Core ML models with NMS, and compiles them into the IPA. Package versions
-are pinned. `scripts/verify_model_bundle.py` records the source-weight and
-compiled-tree hashes in `YOLOModelManifest.json` in the app bundle.
+- **Object detection (`yolo12n`, `yolo12s`, `yolov26`)**
+  - The workflow downloads `yolo12n.pt` and `yolo12s.pt` from Ultralytics `v8.3.0`, checks their SHA-256 hashes, and exports FP16 CoreML packages with NMS.
+  - `models/yolov26-engine` contains pre-packaged `yolov26_ane.mlpackage` and `yolov26_416_fp16.mlpackage` compiled alongside YOLO12.
+- **Open-world photographic detector (`OpenWorldPhotoYOLOE`)**
+  - `scripts/export_openworld_yoloe_coreml.py` exports the open-vocabulary detector with offline text embeddings (`OpenWorldPhotoClasses.json`) and checks CoreML parity.
+- **Monocular depth (`DepthAnythingV2SmallF16`)**
+  - `scripts/fetch_depth_anything_coreml.py` downloads and verifies the CoreML package and writes `DepthAnythingManifest.json`.
+- **Scene embeddings (`SigLIPBaseImage`)**
+  - `scripts/export_siglip_coreml.py` pins the SigLIP checkpoint digest, verifies conversion parity, and exports the image encoder plus normalized prompt vectors (`SigLIPPrompts.json`).
+- **Composition & aesthetics (`GAICCompositionScorer`, `SAMPComposition`, `CharmAesthetics`)**
+  - `models/gaic-cropper/export_coreml.py` converts the GAIC crop scorer (`gaic_cropper.pt`).
+  - `scripts/export_composition_coreml.py` converts SAMP-Net (BMVC 2021) with pinned hashes and parity checks; `SAMP-Net-LICENSE.txt` is copied into the bundle. See [local composition model notes](../docs/LOCAL_COMPOSITION_MODEL.md).
+  - `scripts/export_charm_coreml.py` converts Charm-PARA (DINOv2-small) and exports its position embedding binary (`CharmPositionEmbedding.bin`); `Charm-LICENSE.txt` is copied into the bundle.
+- **Vietnamese / English line OCR (`VietOCREncoder`, `VietOCRDecoder.bin`)**
+  - `scripts/export_vietocr_coreml.py` converts the VietOCR `vgg_seq2seq` encoder to CoreML and packs the decoder weights and vocabulary (`VietOCRVocab.json`), checking token and text parity against PyTorch.
+- **Auto color grading (`Adaptive3DLUTClassifier`, `Adaptive3DLUTBasis.bin`)**
+  - `scripts/export_adaptive_3dlut_coreml.py` downloads the pinned `HuiZeng/Image-Adaptive-3DLUT` MIT-Adobe FiveK sRGB checkpoints (`Apache-2.0`), exports the classifier to FP32 CoreML (to avoid FP16 variance drift across its `InstanceNorm2d` layers), and packs the three 33×33×33 basis LUTs into `Adaptive3DLUTBasis.bin`.
 
-`scripts/export_siglip_coreml.py` pins the Google SigLIP repository revision and
-weight digest, verifies conversion parity, and exports the image encoder and
-normalized text prompt vectors. Apple Vision saliency, face landmarks and
-iOS 18 aesthetic scoring use system-provided pretrained models.
+## Bundle Verification
 
-The `models/yolov26-engine` directory provides hardware-optimized YOLOv26 ANE
-NMS-free Core ML packages (`yolov26_ane.mlpackage`, `yolov26_416_fp16.mlpackage`)
-engineered for sub-4ms zero-copy inference on Apple Silicon Neural Engines.
-They are packaged and compiled into the application bundle alongside the official
-Ultralytics SOTA YOLO12 models (`yolo12s`, `yolo12n`) for complete 80-class COCO
-object detection. `RobustTargetEmbedder.bin` and the optical target recovery
-implementation are preserved.
+Every release build runs `scripts/verify_model_bundle.py` on `Payload/AISmartFramingCamera.app` to confirm weight SHA-256 digests, required manifests/licenses, parity check flags, and compiled `.mlmodelc` directory hashes before zipping the `.ipa`.
 
-See [photographic composition architecture](../docs/PHOTOGRAPHIC_COMPOSITION.md)
-for the actual selection, fallback and resource-lifetime policy.
+For runtime model selection, fallback order, and memory lifecycle details, see [PHOTOGRAPHIC_COMPOSITION.md](../docs/PHOTOGRAPHIC_COMPOSITION.md).

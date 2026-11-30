@@ -1,50 +1,65 @@
-# README — bộ đánh giá offline AI Target & Zoom (Windows 10)
+# Hướng dẫn bộ chấm điểm bố cục offline (GAICD)
 
-Phạm vi hiện tại: **chỉ phần Python** (chuẩn bị GAICD + chấm điểm). Runner Swift trên macOS CI **chưa viết** (chờ duyệt `CI_AUDIT.md`).
-Không tải model, không cài torch/transformers. Chỉ numpy, pillow, matplotlib, pytest.
+Thư mục này ghi lại cách chuẩn bị dữ liệu GAICD và chấm điểm kết quả cắt khung bằng Python trên máy cá nhân. Phần này không tải model nặng và không cần cài `torch` hay `transformers`, chỉ dùng `numpy`, `pillow`, `matplotlib` và `pytest`.
 
-## 1. Môi trường (đường dẫn Python không chuẩn → luôn dùng venv)
+## 1. Cài môi trường Python
+
+Chạy từ thư mục gốc của repo:
+
 ```powershell
-cd C:\Users\admin\Downloads\taovideo\repo_smart_camera
-C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe -m venv .venv
-.\.venv\Scripts\python.exe -c "import sys; print(sys.executable)"
+python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install numpy pillow matplotlib pytest
 ```
 
-## 2. Kiểm tra harness (bắt buộc trước khi tin số liệu)
+## 2. Chạy test kiểm tra bộ chấm điểm
+
+Nên chạy bước này trước để chắc chắn logic tính IoU và chuyển tọa độ không bị lệch:
+
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tools/eval/test_harness.py -q
 ```
-Bao gồm IoU, chuyển tọa độ, matching (ngưỡng 0.80), percentile, và sanity "crop = crop MOS cao nhất → best_iou=1.0, mos_percentile=100". Dữ liệu trong test là **tổng hợp/giả**.
 
-## 3. Chuẩn bị GAICD
-Giải nén GAICD vào `data\GAICD\` (link ở README của HuiZeng/Grid-Anchor-based-Image-Cropping), rồi:
+Test kiểm tra IoU, chuyển đổi tọa độ, ngưỡng khớp 0.80 và trường hợp chuẩn (crop trùng crop điểm MOS cao nhất cho `best_iou = 1.0`, `mos_percentile = 100`) bằng dữ liệu tổng hợp.
+
+## 3. Chuẩn bị dữ liệu GAICD
+
+Tải bộ GAICD (từ repo `HuiZeng/Grid-Anchor-based-Image-Cropping`), giải nén vào `data\GAICD\`, sau đó chạy:
+
 ```powershell
 .\.venv\Scripts\python.exe tools/eval/prepare_gaicd.py
 ```
-Ghi `docs/eval/GAICD_FORMAT.md` (cấu trúc thật tự khám phá), `debug/gaicd_check_*.jpg` (3 crop MOS cao nhất = xanh lá, 3 thấp nhất = đỏ — **hãy mở xem**), `eval_set.json` (150 ảnh, seed 42, test rồi val), `eval_input/`.
-Nếu thứ tự cột mơ hồ/cấu trúc lạ, script dừng (mã thoát 2) và ghi lý do; chạy lại với `--order xyxy|yxyx|xywh|yxhw` / `--mos-col N` sau khi xem `debug/`.
-`eval_input/`, `data/`, `debug/` nằm trong `.gitignore` (ảnh Flickr không commit).
 
-## 4. Chấm điểm một lần chạy
+Script sẽ tạo:
+- `docs/eval/GAICD_FORMAT.md`: ghi lại cấu trúc cột đọc được từ dataset.
+- `debug/gaicd_check_*.jpg`: ảnh vẽ thử 3 khung điểm cao nhất (xanh lá) và 3 khung điểm thấp nhất (đỏ) để kiểm tra bằng mắt.
+- `eval_set.json` (150 ảnh, seed 42) và thư mục ảnh `eval_input/`.
+
+Nếu thứ tự cột khác mặc định, script sẽ dừng (mã thoát `2`) để bạn truyền thêm `--order xyxy|yxyx|xywh|yxhw` hoặc `--mos-col N`. Các thư mục `data/`, `eval_input/` và `debug/` đều đã nằm trong `.gitignore`.
+
+## 4. Chấm điểm một file kết quả
+
 ```powershell
 .\.venv\Scripts\python.exe tools/eval/score_results.py --results eval_results.json --eval-set eval_set.json
 ```
-Ra `eval_runs\<timestamp>_<git hash>\` gồm `report.md`, `report.csv`, `per_image.csv/json`, `summary.json`, `meta.json`, bản sao `eval_results.json`.
 
-## 5. So sánh hai lần chạy / trực quan hóa
+Kết quả được lưu trong `eval_runs\<timestamp>_<git hash>\` gồm `report.md`, `report.csv`, `per_image.csv`, `per_image.json`, `summary.json`, `meta.json` và bản sao `eval_results.json`.
+
+## 5. So sánh hai lần chạy và vẽ ảnh kiểm tra
+
 ```powershell
 .\.venv\Scripts\python.exe tools/eval/compare_runs.py eval_runs\<A> eval_runs\<B>
 .\.venv\Scripts\python.exe tools/eval/visualize.py --results eval_results.json --eval-set eval_set.json --images eval_input --out debug/vis
 ```
-Đỏ = crop AI, xanh lá = crop MOS cao nhất, vàng = hero box.
 
-## 6. Thử harness bằng dữ liệu GIẢ (không phải kết quả AI)
+Quy ước màu trên ảnh debug: đỏ là khung dự đoán, xanh lá là khung MOS cao nhất, vàng là khung chủ thể.
+
+## 6. Chạy thử bằng dữ liệu giả
+
+Dùng để test pipeline chấm điểm khi chưa có kết quả thật (mỗi bản ghi được gắn `impl: "FAKE_FROM_ANNOTATION"`):
+
 ```powershell
 .\.venv\Scripts\python.exe tools/eval/make_fake_results.py --eval-set eval_set.json --mode best --out fake_results.json
 .\.venv\Scripts\python.exe tools/eval/score_results.py --results fake_results.json --eval-set eval_set.json --label "FAKE DATA"
 ```
-Mọi bản ghi giả mang `impl: "FAKE_FROM_ANNOTATION"`.
 
-## 7. Phần Swift/CI
-Chưa làm. Xem `CI_AUDIT.md` (kết luận + các câu hỏi cần trả lời) và `SCHEMA.md` (định dạng `eval_results.json` mà runner phải sinh).
+Xem thêm định dạng JSON đầu vào trong [SCHEMA.md](SCHEMA.md) và ghi chú CI trong [CI_AUDIT.md](CI_AUDIT.md).

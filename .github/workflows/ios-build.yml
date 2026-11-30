@@ -422,29 +422,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.0-build.${{ github.run_number }}"
-          FAST_URL="https://gh-proxy.com/https://github.com/${{ github.repository }}/releases/download/$TAG/AISmartFramingCamera.ipa"
+          printf '%s\n' \
+            'Bản build `.ipa` chưa ký (unsigned) để cài qua Sideloadly, AltStore hoặc TrollStore.' \
+            '' \
+            '## Cách cài bằng Sideloadly' \
+            '1. Tải file `AISmartFramingCamera.ipa` bên dưới.' \
+            '2. Cắm iPhone vào máy tính, mở Sideloadly và kéo file `.ipa` vào.' \
+            '3. Nhập Apple ID, bấm Start để cài.' \
+            '4. Trên iPhone: Cài đặt > Cài đặt chung > Quản lý VPN & Thiết bị > Tin cậy chứng chỉ.' \
+            '' \
+            '## Yêu cầu' \
+            '- iPhone chạy iOS 17.0 trở lên.' \
+            > release_notes.md
           gh release create "$TAG" \
             AISmartFramingCamera.ipa \
             AISmartFramingCamera-SourceCode.zip \
-            --title "AI Smart Framing Camera $TAG" \
-            --notes "Unsigned IPA build for Sideloadly / AltStore / TrollStore installation.
-
-          ###  Link tải tốc độ cao (Tối ưu cho Việt Nam / Chống bóp băng thông):
-          - **[Tải trực tiếp tốc độ cao qua Cloudflare HK CDN]($FAST_URL)** (Khuyến nghị cho mạng VNPT/Viettel/FPT, hỗ trợ tải tiếp khi rớt mạng).
-
-          ## Features
-          -  Real-time AI Subject & Face Tracking (Neural Engine accelerated)
-          -  Rule of Thirds & Golden Ratio Framing Guides
-          -  Magnetic Snap Haptics & Auto-Alignment Crosshair
-          -  CoreImage Film Simulation Recipes (Fuji Pro 400H, Kodak Portra, Cine Teal/Orange)
-          -  Dynamic Auto-Zoom Adjustment
-
-          ## Installation via Sideloadly
-          1. Download \`AISmartFramingCamera.ipa\` from this release
-          2. Connect iPhone via USB and open Sideloadly
-          3. Drag the IPA into Sideloadly, enter Apple ID, and click Start
-          4. On iPhone: Settings > General > VPN & Device Management > Trust Developer Profile
-
-          ## System Requirements
-          - iPhone compatible with iOS 17 or later
-          - iOS 17.0 or later"
+            --title "AlignAI Studio $TAG" \
+            --notes-file release_notes.md
