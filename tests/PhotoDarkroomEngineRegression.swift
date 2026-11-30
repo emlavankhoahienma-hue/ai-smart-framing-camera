@@ -1194,7 +1194,7 @@ struct PhotoDarkroomEngineRegression {
         Di động: +84 (0) 912 345 678 · +84912345678
         Di động 2: (098) 765-4321
         Máy bàn: (028) 3822 1234
-        Tổng đài: 1900 545 415
+        Tổng đài: 1900 545 415 · 1900 54 54 13
         Global: +1 (415) 555-0199
         """
         let phoneEntities = VietnameseSmartEntityExtractor.extract(from: phoneMatrixText)
@@ -1204,13 +1204,15 @@ struct PhotoDarkroomEngineRegression {
         let vnMobile2 = extractedPhones.first(where: { $0.copyValue == "0987654321" })
         let vnLandline = extractedPhones.first(where: { $0.copyValue == "02838221234" })
         let vnHotline = extractedPhones.first(where: { $0.copyValue == "1900545415" })
+        let vnHotline2 = extractedPhones.first(where: { $0.copyValue == "1900545413" })
         let intlPhone = extractedPhones.first(where: { $0.copyValue == "+14155550199" })
         let mstStolenAsPhone = extractedPhones.contains(where: { $0.copyValue == "0312345678" })
         check(extractedMSTs.first?.copyValue == "0312345678" && !mstStolenAsPhone
-              && extractedPhones.count == 5
+              && extractedPhones.count == 6
               && vnMobile1 != nil && vnMobile2 != nil
               && vnLandline?.phoneCategory == .vietnamLandline && vnLandline?.subtitle == "Máy bàn"
               && vnHotline?.phoneCategory == .vietnamHotline && vnHotline?.subtitle == "Tổng đài"
+              && vnHotline2?.phoneCategory == .vietnamHotline
               && intlPhone?.phoneCategory == .international,
               "Phone extractor handles VN mobile (+84 (0), parens, dedup), 028 landline, 1900 hotline, +1 intl, and never steals HCMC 03x MST",
               detail: "phones=\(extractedPhones.map(\.copyValue)) msts=\(extractedMSTs.map(\.copyValue))")

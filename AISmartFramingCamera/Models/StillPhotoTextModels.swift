@@ -2400,8 +2400,8 @@ public enum VietnameseSmartEntityExtractor {
             ))
         }
 
-        // 3c. Vietnamese Hotlines (1800 / 1900)
-        for item in regexMatchesWithRanges(#"(?<!\d)(?:1800|1900)[ \t.\-]?\d{4}(?:[ \t.\-]?\d{2})?(?!\d)"#, in: text) {
+        // 3c. Vietnamese Hotlines (1800 / 1900 — supports 4-4, 4-3-3, 4-2-2-2, 4-4-2, and 4-6 groupings)
+        for item in regexMatchesWithRanges(#"(?<!\d)(?:1800|1900)(?:[ \t.\-]?\d){4}(?:(?:[ \t.\-]?\d){2})?(?!\d)"#, in: text) {
             guard !isPrecededByNonPhoneIdentifier(at: item.range, in: text) else { continue }
             let digits = item.text.filter(\.isNumber)
             guard digits.count == 8 || digits.count == 10 else { continue }
