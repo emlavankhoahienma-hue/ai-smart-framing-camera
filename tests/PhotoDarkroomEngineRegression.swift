@@ -1423,11 +1423,11 @@ struct PhotoDarkroomEngineRegression {
 
         // 20. Interactive Crop Geometry Rebuild (4 Corners + 4 Edges + Interior Pan + Locked Vertical Shrink + Pinch + Rotate/Flip)
         let boxRect = CGRect(x: 100, y: 100, width: 200, height: 200)
-        check(PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 102, y: 103), boxRect: boxRect, isFullFrame: false) == .topLeft
-              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 200, y: 102), boxRect: boxRect, isFullFrame: false) == .topEdge
-              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 298, y: 200), boxRect: boxRect, isFullFrame: false) == .rightEdge
-              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 200, y: 200), boxRect: boxRect, isFullFrame: false) == .interior
-              && PhotoCropGeometry.hitTestHandle(at: CGPoint(x: 200, y: 112), boxRect: boxRect, isFullFrame: true) == .topEdge,
+        check(PhotoCropGeometry.hitTestHandle(point: CGPoint(x: 102, y: 103), boxRect: boxRect, isFullFrame: false) == .topLeft
+              && PhotoCropGeometry.hitTestHandle(point: CGPoint(x: 200, y: 102), boxRect: boxRect, isFullFrame: false) == .topEdge
+              && PhotoCropGeometry.hitTestHandle(point: CGPoint(x: 298, y: 200), boxRect: boxRect, isFullFrame: false) == .rightEdge
+              && PhotoCropGeometry.hitTestHandle(point: CGPoint(x: 200, y: 200), boxRect: boxRect, isFullFrame: false) == .interior
+              && PhotoCropGeometry.hitTestHandle(point: CGPoint(x: 200, y: 112), boxRect: boxRect, isFullFrame: true) == .topEdge,
               "PhotoCropGeometry.hitTestHandle prioritizes corners > edges > interior and pulls edges even at full frame")
 
         let midCrop = CGRect(x: 0.20, y: 0.20, width: 0.50, height: 0.50)
@@ -1494,6 +1494,7 @@ struct PhotoDarkroomEngineRegression {
               "PhotoCropGeometry 4x 90-degree rotations and 2x horizontal flips are exact group identities")
 
         // 21. 5 New Apple-Photos Pro Parameters GPU Pixel Verification (Brilliance, Brightness, BlackPoint, Whites, NoiseReduction)
+        let chartRGBA = RGBAImageData(cgImage: chart)
         let newToolCases: [(PhotoToolKind, (inout PhotoToolsState) -> Void)] = [
             (.brilliance, { $0.brilliance = 0.70 }),
             (.brightness, { $0.brightness = 0.55 }),
@@ -1506,7 +1507,7 @@ struct PhotoDarkroomEngineRegression {
             mutate(&st.tools)
             let prog = st.tools.normalizedDialProgress(for: kind)
             let outCG = engine.render(cgImage: chart, state: st)
-            let diff = meanAbsRGBDiff(chart, outCG)
+            let diff = RGBAImageData.meanAbsDiff(chartRGBA, RGBAImageData(cgImage: outCG))
             var resetTools = st.tools
             resetTools.reset(kind)
             check(st.tools.isActive(kind) && !resetTools.isActive(kind) && prog > 0.4 && prog <= 1.0 && diff > 0.004,
@@ -1570,9 +1571,10 @@ struct PhotoDarkroomEngineRegression {
         let outAI50 = engine.render(cgImage: darkPhoto, state: st50, extras: .init(neuralColorProfile: neuralProfile))
         let outAI100 = engine.render(cgImage: darkPhoto, state: st100, extras: .init(neuralColorProfile: neuralProfile))
 
-        let diffAI0 = meanAbsRGBDiff(darkPhoto, outAI0)
-        let diffAI50 = meanAbsRGBDiff(darkPhoto, outAI50)
-        let diffAI100 = meanAbsRGBDiff(darkPhoto, outAI100)
+        let darkPhotoRGBA = RGBAImageData(cgImage: darkPhoto)
+        let diffAI0 = RGBAImageData.meanAbsDiff(darkPhotoRGBA, RGBAImageData(cgImage: outAI0))
+        let diffAI50 = RGBAImageData.meanAbsDiff(darkPhotoRGBA, RGBAImageData(cgImage: outAI50))
+        let diffAI100 = RGBAImageData.meanAbsDiff(darkPhotoRGBA, RGBAImageData(cgImage: outAI100))
         check(neuralProfile.cubeDimension == 33
               && neuralProfile.fullStrengthCubeData.count == 33 * 33 * 33 * 16
               && diffAI0 < 0.002
