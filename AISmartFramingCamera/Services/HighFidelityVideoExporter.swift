@@ -612,14 +612,6 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             contentImage = scaled
                 .transformed(by: CGAffineTransform(translationX: offsetX, y: offsetY))
                 .cropped(to: CGRect(origin: .zero, size: videoContentSize))
-
-            if uniformScale > 1.02, let sharpen = CIFilter(name: "CISharpenLuminance") {
-                sharpen.setValue(contentImage, forKey: kCIInputImageKey)
-                sharpen.setValue(min(0.35, 0.14 + Float(uniformScale - 1.0) * 0.08), forKey: kCIInputSharpnessKey)
-                if let sharpened = sharpen.outputImage {
-                    contentImage = sharpened.cropped(to: CGRect(origin: .zero, size: videoContentSize))
-                }
-            }
         } else {
             contentImage = normalizedSource.cropped(to: CGRect(origin: .zero, size: videoContentSize))
         }

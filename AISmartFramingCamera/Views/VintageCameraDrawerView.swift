@@ -456,25 +456,91 @@ private struct VintageLeakAndDateOptionsPanel: View {
             Image(systemName: "circle.slash")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundColor(Color.white.opacity(0.90))
-        case .classicQuartz:
-            Text(style.previewSampleText)
-                .font(.system(size: 10.6, weight: .semibold, design: .monospaced))
-                .tracking(0.6)
-                .foregroundColor(Color(red: 1.00, green: 0.34, blue: 0.14))
-                .shadow(color: Color(red: 1.00, green: 0.18, blue: 0.04).opacity(0.85), radius: 3)
+        case .classicQuartz, .retroLED, .compactSlanted:
+            VintageDotMatrixDateView(
+                text: style.previewSampleText,
+                style: style,
+                dotPitch: 1.55,
+                vertical: false
+            )
+        }
+    }
+}
+
+// MARK: - Authentic 5x7 Glowing Dot-Matrix LED Quartz Date View (Shared by Picker Cards & Viewfinder Overlay)
+public struct VintageDotMatrixDateView: View {
+    let text: String
+    let style: VintageDateStampStyle
+    let dotPitch: CGFloat
+    let vertical: Bool
+
+    public init(text: String, style: VintageDateStampStyle, dotPitch: CGFloat = 2.0, vertical: Bool = false) {
+        self.text = text
+        self.style = style
+        self.dotPitch = dotPitch
+        self.vertical = vertical
+    }
+
+    private var palette: (outer: Color, mid: Color, core: Color) {
+        switch style {
         case .retroLED:
-            Text(style.previewSampleText)
-                .font(.system(size: 10.4, weight: .bold, design: .monospaced))
-                .tracking(0.4)
-                .foregroundColor(Color(red: 1.00, green: 0.48, blue: 0.14))
-                .shadow(color: Color(red: 1.00, green: 0.28, blue: 0.04).opacity(0.85), radius: 3)
+            return (
+                Color(red: 0.88, green: 0.22, blue: 0.02),
+                Color(red: 1.00, green: 0.58, blue: 0.08),
+                Color(red: 1.00, green: 0.92, blue: 0.48)
+            )
         case .compactSlanted:
-            Text(style.previewSampleText)
-                .font(.system(size: 10.8, weight: .bold, design: .monospaced))
-                .italic()
-                .tracking(0.8)
-                .foregroundColor(Color(red: 1.00, green: 0.28, blue: 0.12))
-                .shadow(color: Color(red: 0.98, green: 0.12, blue: 0.04).opacity(0.90), radius: 3.5)
+            return (
+                Color(red: 0.90, green: 0.12, blue: 0.02),
+                Color(red: 1.00, green: 0.38, blue: 0.06),
+                Color(red: 1.00, green: 0.80, blue: 0.38)
+            )
+        case .classicQuartz, .off:
+            return (
+                Color(red: 0.92, green: 0.16, blue: 0.02),
+                Color(red: 1.00, green: 0.44, blue: 0.08),
+                Color(red: 1.00, green: 0.86, blue: 0.44)
+            )
+        }
+    }
+
+    public var body: some View {
+        let slant: CGFloat = (style == .compactSlanted) ? -0.18 : 0.0
+        let charGap = dotPitch * (style == .retroLED ? 1.20 : 1.30)
+        let layout = VintageDotMatrixFont.layoutDotCenters(
+            for: text,
+            dotPitch: dotPitch,
+            charGap: charGap,
+            slantShear: slant
+        )
+        let pad = dotPitch * 1.4
+        let rawW = layout.width + pad * 2.0
+        let rawH = layout.height + pad * 2.0
+        let colors = palette
+
+        let canvas = Canvas { ctx, _ in
+            let dotR = max(0.55, dotPitch * 0.40)
+            let haloR = max(1.0, dotPitch * 0.72)
+            for pt in layout.points {
+                let cx = pt.x + pad
+                let cy = pt.y + pad
+                let haloRect = CGRect(x: cx - haloR, y: cy - haloR, width: haloR * 2.0, height: haloR * 2.0)
+                ctx.fill(Path(ellipseIn: haloRect), with: .color(colors.mid.opacity(0.45)))
+                let dotRect = CGRect(x: cx - dotR, y: cy - dotR, width: dotR * 2.0, height: dotR * 2.0)
+                ctx.fill(Path(ellipseIn: dotRect), with: .color(colors.core))
+            }
+        }
+        .frame(width: rawW, height: rawH)
+        .shadow(color: colors.mid.opacity(0.88), radius: max(1.6, dotPitch * 0.95))
+        .shadow(color: colors.outer.opacity(0.90), radius: max(3.6, dotPitch * 2.1))
+        .blendMode(.screen)
+
+        if vertical {
+            canvas
+                .rotationEffect(.degrees(90))
+                .frame(width: rawH, height: rawW)
+        } else {
+            canvas
         }
     }
 }
@@ -1218,7 +1284,7 @@ public struct VintageCameraDrawerView: View {
     }
 }
 
-// MARK: - Live Glowing 35mm Quartz Date Stamp Overlay on 4:3 Viewfinder
+// MARK: - Live Glowing 35mm Quartz Dot-Matrix Date Stamp Overlay on 4:3 Viewfinder
 public struct VintageDateStampViewfinderOverlay: View {
     @ObservedObject var viewModel: CameraViewModel
 
@@ -1230,34 +1296,12 @@ public struct VintageDateStampViewfinderOverlay: View {
         let style = viewModel.effectiveVintageDateStampStyle
         if style.isEnabled {
             let text = style.formattedDate()
-            Group {
-                switch style {
-                case .off:
-                    EmptyView()
-                case .classicQuartz:
-                    Text(text)
-                        .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
-                        .tracking(1.6)
-                        .foregroundColor(Color(red: 1.00, green: 0.32, blue: 0.12))
-                        .shadow(color: Color(red: 1.00, green: 0.14, blue: 0.02).opacity(0.92), radius: 4.5)
-                        .shadow(color: Color(red: 1.00, green: 0.45, blue: 0.15).opacity(0.55), radius: 1.5)
-                case .retroLED:
-                    Text(text)
-                        .font(.system(size: 13.0, weight: .bold, design: .monospaced))
-                        .tracking(1.2)
-                        .foregroundColor(Color(red: 1.00, green: 0.46, blue: 0.12))
-                        .shadow(color: Color(red: 1.00, green: 0.24, blue: 0.02).opacity(0.90), radius: 4.0)
-                        .shadow(color: Color(red: 1.00, green: 0.68, blue: 0.22).opacity(0.50), radius: 1.2)
-                case .compactSlanted:
-                    Text(text)
-                        .font(.system(size: 13.8, weight: .bold, design: .monospaced))
-                        .italic()
-                        .tracking(1.7)
-                        .foregroundColor(Color(red: 1.00, green: 0.26, blue: 0.10))
-                        .shadow(color: Color(red: 0.98, green: 0.10, blue: 0.02).opacity(0.95), radius: 5.0)
-                        .shadow(color: Color(red: 1.00, green: 0.50, blue: 0.18).opacity(0.55), radius: 1.5)
-                }
-            }
+            VintageDotMatrixDateView(
+                text: text,
+                style: style,
+                dotPitch: style == .retroLED ? 2.15 : 2.05,
+                vertical: style == .retroLED
+            )
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }

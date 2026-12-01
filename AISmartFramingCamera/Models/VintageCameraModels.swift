@@ -243,7 +243,7 @@ extension FilmPreset {
                 colorParams: SIMD4(1.0, 0.0, 0.0, 0.0),
                 hslShift: SIMD4(0, 0, 0, 0),
                 analogParams: SIMD4(0.32, 1.35, 0.19, 0.0),
-                opticalParams: SIMD4(0.06, 0.10, 0.0, 5)
+                opticalParams: SIMD4(0.05, 0.06, 0.0, 5)
             )
 
         case .fxn35:

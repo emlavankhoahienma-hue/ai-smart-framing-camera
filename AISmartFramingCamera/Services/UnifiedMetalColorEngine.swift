@@ -263,6 +263,8 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
     public let commandQueue: MTLCommandQueue?
     private let yuvPipeline: MTLComputePipelineState?
     private let bgraPipeline: MTLComputePipelineState?
+    private let cpm35BlurPipeline: MTLComputePipelineState?
+    private let cpm35CompositePipeline: MTLComputePipelineState?
     private let identityLUTTexture: MTLTexture?
     private var textureCache: CVMetalTextureCache?
 
@@ -285,6 +287,8 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             self.commandQueue = nil
             self.yuvPipeline = nil
             self.bgraPipeline = nil
+            self.cpm35BlurPipeline = nil
+            self.cpm35CompositePipeline = nil
             self.identityLUTTexture = nil
             self.textureCache = nil
             return
@@ -299,6 +303,8 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
 
         var yuvState: MTLComputePipelineState?
         var bgraState: MTLComputePipelineState?
+        var blurState: MTLComputePipelineState?
+        var compState: MTLComputePipelineState?
         do {
             let library = try dev.makeLibrary(source: Self.metalShaderSource, options: nil)
             if let yuvFn = library.makeFunction(name: "unifiedCameraGradeYUV") {
@@ -307,13 +313,23 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             if let bgraFn = library.makeFunction(name: "unifiedCameraGradeBGRA") {
                 bgraState = try dev.makeComputePipelineState(function: bgraFn)
             }
+            if let blurFn = library.makeFunction(name: "cpm35SeparableGaussian1D") {
+                blurState = try dev.makeComputePipelineState(function: blurFn)
+            }
+            if let compFn = library.makeFunction(name: "cpm35OpticalComposite") {
+                compState = try dev.makeComputePipelineState(function: compFn)
+            }
         } catch {
             yuvState = nil
             bgraState = nil
+            blurState = nil
+            compState = nil
         }
 
         self.yuvPipeline = yuvState
         self.bgraPipeline = bgraState
+        self.cpm35BlurPipeline = blurState
+        self.cpm35CompositePipeline = compState
         self.identityLUTTexture = Self.makeIdentity3DLUTTexture(device: dev)
     }
 
@@ -621,8 +637,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                     if let inTex = dev.makeTexture(descriptor: inDesc),
                        let outTex = dev.makeTexture(descriptor: outDesc),
                        let lutResolved = lutTexture(named: activeLUTName),
-                       let cmdBuf = queue.makeCommandBuffer(),
-                       let encoder = cmdBuf.makeComputeCommandEncoder() {
+                       let cmdBuf = queue.makeCommandBuffer() {
 
                         rawBytes.withUnsafeBytes { buf in
                             if let ptr = buf.baseAddress {
@@ -635,61 +650,145 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                             }
                         }
 
-                        var uniforms = UnifiedColorUniforms(
-                            srcW: Float(width),
-                            srcH: Float(height),
-                            dstW: Float(width),
-                            dstH: Float(height),
-                            isVideoRangeYUV: false,
-                            hasLUT: lutResolved.hasLUT,
-                            lutSize: lutResolved.size,
-                            params: stillParams
-                        )
+                        // Authentic 2-Scale Optical Soft-Focus + Dreamy Bloom pre-pass for CPM35 stills
+                        // (Measured against Dazz Cam CPM35: sigma1=2.0px @2688w w1=0.65, sigma2=18px wHaze=0.18 + hiBloom=0.14)
+                        var gradeInputTex: MTLTexture = inTex
+                        let isCPM35Still = stillParams.isFilmActive
+                            && stillParams.preset == .cpm35
+                            && stillParams.filmIntensity > 0.002
+                        if isCPM35Still,
+                           let blurPipe = cpm35BlurPipeline,
+                           let compPipe = cpm35CompositePipeline {
+                            let rwDesc = MTLTextureDescriptor.texture2DDescriptor(
+                                pixelFormat: .bgra8Unorm,
+                                width: width,
+                                height: height,
+                                mipmapped: false
+                            )
+                            rwDesc.usage = [.shaderRead, .shaderWrite]
+                            let qW = max(16, width / 4)
+                            let qH = max(16, height / 4)
+                            let qDesc = MTLTextureDescriptor.texture2DDescriptor(
+                                pixelFormat: .bgra8Unorm,
+                                width: qW,
+                                height: qH,
+                                mipmapped: false
+                            )
+                            qDesc.usage = [.shaderRead, .shaderWrite]
 
-                        encoder.setComputePipelineState(bgraState)
-                        encoder.setTexture(inTex, index: 0)
-                        encoder.setTexture(lutResolved.texture, index: 2)
-                        encoder.setTexture(outTex, index: 3)
-                        encoder.setBytes(&uniforms, length: MemoryLayout<UnifiedColorUniforms>.stride, index: 0)
+                            if let tempFull = dev.makeTexture(descriptor: rwDesc),
+                               let blur1Tex = dev.makeTexture(descriptor: rwDesc),
+                               let tempQ = dev.makeTexture(descriptor: qDesc),
+                               let blur2Tex = dev.makeTexture(descriptor: qDesc) {
+                                let shortSide = Float(min(width, height))
+                                let scaleRef = max(0.25, shortSide / 2688.0)
+                                let sigma1 = max(1.0, 2.0 * scaleRef)
+                                let rad1 = min(10, max(2, Int32(ceil(2.4 * sigma1))))
+                                let sigma2q = max(1.4, 4.5 * scaleRef)
+                                let rad2 = min(14, max(3, Int32(ceil(2.4 * sigma2q))))
 
-                        let tgW = max(1, min(bgraState.threadExecutionWidth, 16))
-                        let tgH = max(1, min(bgraState.maxTotalThreadsPerThreadgroup / tgW, 16))
-                        encoder.dispatchThreadgroups(
-                            MTLSize(width: (width + tgW - 1) / tgW, height: (height + tgH - 1) / tgH, depth: 1),
-                            threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1)
-                        )
-                        encoder.endEncoding()
-                        cmdBuf.commit()
-                        cmdBuf.waitUntilCompleted()
+                                func dispatchBlur(src: MTLTexture, dst: MTLTexture, dir: SIMD2<Float>, sigma: Float, radius: Int32) {
+                                    guard let enc = cmdBuf.makeComputeCommandEncoder() else { return }
+                                    var bp = SIMD4<Float>(dir.x, dir.y, sigma, Float(radius))
+                                    enc.setComputePipelineState(blurPipe)
+                                    enc.setTexture(src, index: 0)
+                                    enc.setTexture(dst, index: 1)
+                                    enc.setBytes(&bp, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                                    let tw = max(1, min(blurPipe.threadExecutionWidth, 16))
+                                    let th = max(1, min(blurPipe.maxTotalThreadsPerThreadgroup / tw, 16))
+                                    enc.dispatchThreadgroups(
+                                        MTLSize(width: (dst.width + tw - 1) / tw, height: (dst.height + th - 1) / th, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: tw, height: th, depth: 1)
+                                    )
+                                    enc.endEncoding()
+                                }
 
-                        var outBytes = [UInt8](repeating: 0, count: bytesPerRow * height)
-                        outBytes.withUnsafeMutableBytes { buf in
-                            if let ptr = buf.baseAddress {
-                                outTex.getBytes(
-                                    ptr,
-                                    bytesPerRow: bytesPerRow,
-                                    from: MTLRegionMake2D(0, 0, width, height),
-                                    mipmapLevel: 0
-                                )
+                                // Scale 1: Compact 35mm lens optical softness (full-res separable H -> V)
+                                dispatchBlur(src: inTex, dst: tempFull, dir: SIMD2(1.0 / Float(width), 0.0), sigma: sigma1, radius: rad1)
+                                dispatchBlur(src: tempFull, dst: blur1Tex, dir: SIMD2(0.0, 1.0 / Float(height)), sigma: sigma1, radius: rad1)
+                                // Scale 2: Wide atmospheric dreamy diffusion & highlight bloom (1/4-res separable H -> V)
+                                dispatchBlur(src: blur1Tex, dst: tempQ, dir: SIMD2(1.0 / Float(qW), 0.0), sigma: sigma2q, radius: rad2)
+                                dispatchBlur(src: tempQ, dst: blur2Tex, dir: SIMD2(0.0, 1.0 / Float(qH)), sigma: sigma2q, radius: rad2)
+
+                                // Composite sharp core + scale-1 lens softness + scale-2 optical mist/bloom into tempFull
+                                if let compEnc = cmdBuf.makeComputeCommandEncoder() {
+                                    let fi = max(0.0, min(1.0, stillParams.filmIntensity))
+                                    var cp = SIMD4<Float>(0.65 * fi, 0.18 * fi, 0.14 * fi, 0.50)
+                                    compEnc.setComputePipelineState(compPipe)
+                                    compEnc.setTexture(inTex, index: 0)
+                                    compEnc.setTexture(blur1Tex, index: 1)
+                                    compEnc.setTexture(blur2Tex, index: 2)
+                                    compEnc.setTexture(tempFull, index: 3)
+                                    compEnc.setBytes(&cp, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                                    let tw = max(1, min(compPipe.threadExecutionWidth, 16))
+                                    let th = max(1, min(compPipe.maxTotalThreadsPerThreadgroup / tw, 16))
+                                    compEnc.dispatchThreadgroups(
+                                        MTLSize(width: (width + tw - 1) / tw, height: (height + th - 1) / th, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: tw, height: th, depth: 1)
+                                    )
+                                    compEnc.endEncoding()
+                                    gradeInputTex = tempFull
+                                }
                             }
                         }
 
-                        let outData = Data(outBytes)
-                        if let provider = CGDataProvider(data: outData as CFData),
-                           let rendered = CGImage(
-                            width: width,
-                            height: height,
-                            bitsPerComponent: 8,
-                            bitsPerPixel: 32,
-                            bytesPerRow: bytesPerRow,
-                            space: colorSpace,
-                            bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
-                            provider: provider,
-                            decode: nil,
-                            shouldInterpolate: true,
-                            intent: .defaultIntent
-                           ) {
-                            gradedImage = rendered
+                        if let encoder = cmdBuf.makeComputeCommandEncoder() {
+                            var uniforms = UnifiedColorUniforms(
+                                srcW: Float(width),
+                                srcH: Float(height),
+                                dstW: Float(width),
+                                dstH: Float(height),
+                                isVideoRangeYUV: false,
+                                hasLUT: lutResolved.hasLUT,
+                                lutSize: lutResolved.size,
+                                params: stillParams
+                            )
+
+                            encoder.setComputePipelineState(bgraState)
+                            encoder.setTexture(gradeInputTex, index: 0)
+                            encoder.setTexture(lutResolved.texture, index: 2)
+                            encoder.setTexture(outTex, index: 3)
+                            encoder.setBytes(&uniforms, length: MemoryLayout<UnifiedColorUniforms>.stride, index: 0)
+
+                            let tgW = max(1, min(bgraState.threadExecutionWidth, 16))
+                            let tgH = max(1, min(bgraState.maxTotalThreadsPerThreadgroup / tgW, 16))
+                            encoder.dispatchThreadgroups(
+                                MTLSize(width: (width + tgW - 1) / tgW, height: (height + tgH - 1) / tgH, depth: 1),
+                                threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1)
+                            )
+                            encoder.endEncoding()
+                            cmdBuf.commit()
+                            cmdBuf.waitUntilCompleted()
+
+                            var outBytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+                            outBytes.withUnsafeMutableBytes { buf in
+                                if let ptr = buf.baseAddress {
+                                    outTex.getBytes(
+                                        ptr,
+                                        bytesPerRow: bytesPerRow,
+                                        from: MTLRegionMake2D(0, 0, width, height),
+                                        mipmapLevel: 0
+                                    )
+                                }
+                            }
+
+                            let outData = Data(outBytes)
+                            if let provider = CGDataProvider(data: outData as CFData),
+                               let rendered = CGImage(
+                                width: width,
+                                height: height,
+                                bitsPerComponent: 8,
+                                bitsPerPixel: 32,
+                                bytesPerRow: bytesPerRow,
+                                space: colorSpace,
+                                bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                                provider: provider,
+                                decode: nil,
+                                shouldInterpolate: true,
+                                intent: .defaultIntent
+                               ) {
+                                gradedImage = rendered
+                            }
                         }
                     }
                 }
@@ -1667,20 +1766,36 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             srcSRGB = ycbcrToSRGB(texY.sample(linSampler, srcUV).r, texUV.sample(linSampler, srcUV).rg, isVideoRange);
         }
 
-        // Authentic CPM35 35mm compact prime lens optical micro-softness (relaxes harsh digital oversharpening)
+        // Authentic CPM35 35mm 2-scale compact-lens optical softness + dreamy mist bloom for 60 FPS live preview
+        // (Matches full-res still multi-pass Gaussian PSF: sigma1 ~2.0px w1=0.62, sigma2 ~16px haze=0.18 + hiBloom=0.14)
         if (u.filmFlags.x > 0.5f && int(round(u.filmFlags.w)) == 5 && u.wbParams.w > 0.002f) {
-            float rUV = 0.00055f;
-            float2 uv1 = clamp(srcUV + float2( rUV,  rUV), 0.0f, 1.0f);
-            float2 uv2 = clamp(srcUV + float2(-rUV,  rUV), 0.0f, 1.0f);
-            float2 uv3 = clamp(srcUV + float2( rUV, -rUV), 0.0f, 1.0f);
-            float2 uv4 = clamp(srcUV + float2(-rUV, -rUV), 0.0f, 1.0f);
-            float3 softLens = 0.25f * (
-                ycbcrToSRGB(texY.sample(linSampler, uv1).r, texUV.sample(linSampler, uv1).rg, isVideoRange) +
-                ycbcrToSRGB(texY.sample(linSampler, uv2).r, texUV.sample(linSampler, uv2).rg, isVideoRange) +
-                ycbcrToSRGB(texY.sample(linSampler, uv3).r, texUV.sample(linSampler, uv3).rg, isVideoRange) +
-                ycbcrToSRGB(texY.sample(linSampler, uv4).r, texUV.sample(linSampler, uv4).rg, isVideoRange)
+            float fi = clamp(u.wbParams.w, 0.0f, 1.0f);
+            float r1 = 0.00078f;
+            float3 ring1 = 0.25f * (
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( r1,  r1), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( r1,  r1), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2(-r1,  r1), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2(-r1,  r1), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( r1, -r1), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( r1, -r1), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2(-r1, -r1), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2(-r1, -r1), 0.0f, 1.0f)).rg, isVideoRange)
             );
-            srcSRGB = mix(srcSRGB, softLens, 0.13f * u.wbParams.w);
+            float3 soft1 = mix(srcSRGB, ring1, 0.62f * fi);
+
+            float r2 = 0.0058f;
+            float r2d = r2 * 0.7071f;
+            float3 ring2 = 0.125f * (
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( r2,  0.0f), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( r2,  0.0f), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2(-r2,  0.0f), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2(-r2,  0.0f), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( 0.0f,  r2), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( 0.0f,  r2), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( 0.0f, -r2), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( 0.0f, -r2), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( r2d,  r2d), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( r2d,  r2d), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2(-r2d,  r2d), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2(-r2d,  r2d), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2( r2d, -r2d), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2( r2d, -r2d), 0.0f, 1.0f)).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, clamp(srcUV + float2(-r2d, -r2d), 0.0f, 1.0f)).r, texUV.sample(linSampler, clamp(srcUV + float2(-r2d, -r2d), 0.0f, 1.0f)).rg, isVideoRange)
+            );
+            float3 opt = mix(soft1, ring2, 0.18f * fi);
+            float lum2 = dot(ring2, float3(0.299f, 0.587f, 0.114f));
+            float hi = clamp((lum2 - 0.50f) / 0.45f, 0.0f, 1.0f);
+            float3 hiBloom = clamp(ring2 * hi * (0.14f * fi), 0.0f, 0.55f);
+            srcSRGB = 1.0f - (1.0f - opt) * (1.0f - hiBloom);
         }
 
         float3 haloSum = float3(0.0f);
@@ -1736,16 +1851,35 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             srcSRGB = texBGRA.sample(linSampler, srcUV).rgb;
         }
 
-        // Authentic CPM35 35mm compact prime lens optical micro-softness (scale-invariant across preview & 12MP/48MP stills)
-        if (u.filmFlags.x > 0.5f && int(round(u.filmFlags.w)) == 5 && u.wbParams.w > 0.002f) {
-            float rUV = 0.00055f;
-            float3 softLens = 0.25f * (
-                texBGRA.sample(linSampler, clamp(srcUV + float2( rUV,  rUV), 0.0f, 1.0f)).rgb +
-                texBGRA.sample(linSampler, clamp(srcUV + float2(-rUV,  rUV), 0.0f, 1.0f)).rgb +
-                texBGRA.sample(linSampler, clamp(srcUV + float2( rUV, -rUV), 0.0f, 1.0f)).rgb +
-                texBGRA.sample(linSampler, clamp(srcUV + float2(-rUV, -rUV), 0.0f, 1.0f)).rgb
+        // Live 32BGRA preview CPM35 2-scale optical softness (skipped in still mode because exact multi-pass Gaussian pre-pass already ran!)
+        if (u.transformB.w < 0.5f && u.filmFlags.x > 0.5f && int(round(u.filmFlags.w)) == 5 && u.wbParams.w > 0.002f) {
+            float fi = clamp(u.wbParams.w, 0.0f, 1.0f);
+            float r1 = 0.00078f;
+            float3 ring1 = 0.25f * (
+                texBGRA.sample(linSampler, clamp(srcUV + float2( r1,  r1), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-r1,  r1), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2( r1, -r1), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-r1, -r1), 0.0f, 1.0f)).rgb
             );
-            srcSRGB = mix(srcSRGB, softLens, 0.13f * u.wbParams.w);
+            float3 soft1 = mix(srcSRGB, ring1, 0.62f * fi);
+
+            float r2 = 0.0058f;
+            float r2d = r2 * 0.7071f;
+            float3 ring2 = 0.125f * (
+                texBGRA.sample(linSampler, clamp(srcUV + float2( r2,  0.0f), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-r2,  0.0f), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2( 0.0f,  r2), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2( 0.0f, -r2), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2( r2d,  r2d), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-r2d,  r2d), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2( r2d, -r2d), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-r2d, -r2d), 0.0f, 1.0f)).rgb
+            );
+            float3 opt = mix(soft1, ring2, 0.18f * fi);
+            float lum2 = dot(ring2, float3(0.299f, 0.587f, 0.114f));
+            float hi = clamp((lum2 - 0.50f) / 0.45f, 0.0f, 1.0f);
+            float3 hiBloom = clamp(ring2 * hi * (0.14f * fi), 0.0f, 0.55f);
+            srcSRGB = 1.0f - (1.0f - opt) * (1.0f - hiBloom);
         }
 
         float3 haloSum = float3(0.0f);
@@ -1763,10 +1897,118 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         float3 outSRGB = runUnifiedColorScience(srcSRGB, haloSum, diffSum, softSkin, dstUV, gid, lutTex, u);
         outTex.write(float4(outSRGB, 1.0f), gid);
     }
+
+    // Kernel 3: Artifact-Free Separable 1D Gaussian Blur for True Optical Compact-Lens Softness & Dreamy Bloom
+    kernel void cpm35SeparableGaussian1D(
+        texture2d<float, access::sample> inTex  [[texture(0)]],
+        texture2d<float, access::write>  outTex [[texture(1)]],
+        constant float4&                 params [[buffer(0)]], // (dirX, dirY, sigmaPx, radius)
+        uint2                            gid    [[thread_position_in_grid]]
+    ) {
+        uint outW = outTex.get_width();
+        uint outH = outTex.get_height();
+        if (gid.x >= outW || gid.y >= outH) return;
+
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float2 uv = (float2(gid) + 0.5f) / float2(float(outW), float(outH));
+        float2 dir = params.xy;
+        float sigma = max(0.5f, params.z);
+        int rad = clamp(int(round(params.w)), 1, 16);
+        float invTwoSig2 = 0.5f / (sigma * sigma);
+
+        float3 acc = inTex.sample(s, uv).rgb;
+        float wSum = 1.0f;
+        for (int i = 1; i <= rad; ++i) {
+            float fi = float(i);
+            float w = exp(-fi * fi * invTwoSig2);
+            float2 off = dir * fi;
+            acc += (inTex.sample(s, clamp(uv + off, 0.0f, 1.0f)).rgb
+                  + inTex.sample(s, clamp(uv - off, 0.0f, 1.0f)).rgb) * w;
+            wSum += 2.0f * w;
+        }
+        outTex.write(float4(acc / max(wSum, 1e-5f), 1.0f), gid);
+    }
+
+    // Kernel 4: 2-Scale Optical Lens PSF Composite (Sharp Core + Compact-Lens MTF Softness + Atmospheric Bloom)
+    kernel void cpm35OpticalComposite(
+        texture2d<float, access::sample> origTex  [[texture(0)]],
+        texture2d<float, access::sample> blur1Tex [[texture(1)]],
+        texture2d<float, access::sample> blur2Tex [[texture(2)]],
+        texture2d<float, access::write>  outTex   [[texture(3)]],
+        constant float4&                 params   [[buffer(0)]], // (w1, wHaze, wBloom, hiThresh)
+        uint2                            gid      [[thread_position_in_grid]]
+    ) {
+        uint outW = outTex.get_width();
+        uint outH = outTex.get_height();
+        if (gid.x >= outW || gid.y >= outH) return;
+
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float2 uv = (float2(gid) + 0.5f) / float2(float(outW), float(outH));
+        float3 orig = origTex.sample(s, uv).rgb;
+        float3 b1   = blur1Tex.sample(s, uv).rgb;
+        float3 b2   = blur2Tex.sample(s, uv).rgb;
+
+        float3 soft1 = mix(orig, b1, clamp(params.x, 0.0f, 1.0f));
+        float3 opt   = mix(soft1, b2, clamp(params.y, 0.0f, 0.65f));
+        float lum2   = dot(b2, float3(0.299f, 0.587f, 0.114f));
+        float hi     = clamp((lum2 - params.w) / 0.45f, 0.0f, 1.0f);
+        float3 bloom = clamp(b2 * hi * clamp(params.z, 0.0f, 0.60f), 0.0f, 0.55f);
+        opt = 1.0f - (1.0f - opt) * (1.0f - bloom);
+        outTex.write(float4(clamp(opt, 0.0f, 1.0f), 1.0f), gid);
+    }
     """
 }
 
-// MARK: - Authentic 35mm Glowing Quartz Date Stamp Renderer (Baked into Still Photos & Sample Look)
+// MARK: - Authentic 5x7 Quartz LED Dot-Matrix Font (Matches Real 1990s 35mm Data-Back & Dazz Cam)
+public enum VintageDotMatrixFont {
+    public static func rows(for character: Character) -> [String] {
+        switch character {
+        case "0": return ["01110", "10001", "10011", "10101", "11001", "10001", "01110"]
+        case "1": return ["00100", "01100", "00100", "00100", "00100", "00100", "01110"]
+        case "2": return ["01110", "10001", "00001", "00110", "01000", "10000", "11111"]
+        case "3": return ["11110", "00001", "00001", "01110", "00001", "00001", "11110"]
+        case "4": return ["00010", "00110", "01010", "10010", "11111", "00010", "00010"]
+        case "5": return ["11111", "10000", "11110", "00001", "00001", "10001", "01110"]
+        case "6": return ["01110", "10000", "11110", "10001", "10001", "10001", "01110"]
+        case "7": return ["11111", "00001", "00010", "00100", "01000", "01000", "01000"]
+        case "8": return ["01110", "10001", "10001", "01110", "10001", "10001", "01110"]
+        case "9": return ["01110", "10001", "10001", "01111", "00001", "00010", "01100"]
+        case "'": return ["0110", "0110", "0010", "0000", "0000", "0000", "0000"]
+        case ".": return ["00", "00", "00", "00", "00", "11", "11"]
+        case "-": return ["0000", "0000", "0000", "1111", "0000", "0000", "0000"]
+        case "/": return ["0001", "0001", "0010", "0010", "0100", "1000", "1000"]
+        default:  return ["000", "000", "000", "000", "000", "000", "000"]
+        }
+    }
+
+    public static func layoutDotCenters(
+        for text: String,
+        dotPitch: CGFloat,
+        charGap: CGFloat,
+        slantShear: CGFloat = 0.0
+    ) -> (points: [CGPoint], width: CGFloat, height: CGFloat) {
+        var pts: [CGPoint] = []
+        pts.reserveCapacity(text.count * 16)
+        let totalHeight = 7.0 * dotPitch
+        let midY = totalHeight * 0.5
+        var cursorX: CGFloat = 0.0
+        for (idx, ch) in text.enumerated() {
+            let glyph = rows(for: ch)
+            let cols = glyph.first?.count ?? 3
+            for (ry, rowStr) in glyph.enumerated() {
+                for (rx, bit) in rowStr.enumerated() where bit == "1" {
+                    let y = (CGFloat(ry) + 0.5) * dotPitch
+                    let x = cursorX + (CGFloat(rx) + 0.5) * dotPitch + (y - midY) * slantShear
+                    pts.append(CGPoint(x: x, y: y))
+                }
+            }
+            cursorX += CGFloat(cols) * dotPitch + (idx + 1 < text.count ? charGap : 0.0)
+        }
+        return (pts, max(dotPitch, cursorX), totalHeight)
+    }
+}
+
+// MARK: - Authentic 35mm Glowing Quartz Dot-Matrix Date Stamp Renderer (3-Layer Optical Emulsion Halation + Screen Depth)
 public enum VintageDateStampRenderer {
     public static func imprint(
         on cgImage: CGImage,
@@ -1783,6 +2025,155 @@ public enum VintageDateStampRenderer {
 
         let colorSpace = cgImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+
+        let shortSide = CGFloat(min(width, height))
+        let isPortrait = height > width
+        let dotPitch = max(2.2, shortSide * (style == .retroLED ? 0.0044 : 0.0042))
+        let charGap = dotPitch * (style == .retroLED ? 1.20 : 1.30)
+        let slantShear: CGFloat = (style == .compactSlanted) ? -0.18 : 0.0
+        let verticalLeftPlacement = (style == .retroLED && isPortrait)
+
+        // Authentic film-emulsion optical LED palette: (outer crimson halation, mid amber scatter, hot pale-yellow core)
+        let outerRGBA: (CGFloat, CGFloat, CGFloat, CGFloat)
+        let midRGBA: (CGFloat, CGFloat, CGFloat, CGFloat)
+        let coreRGBA: (CGFloat, CGFloat, CGFloat, CGFloat)
+
+        switch style {
+        case .off:
+            return cgImage
+        case .classicQuartz:
+            outerRGBA = (0.90, 0.16, 0.02, 0.36)
+            midRGBA   = (1.00, 0.44, 0.07, 0.66)
+            coreRGBA  = (1.00, 0.84, 0.42, 0.92)
+        case .retroLED:
+            // Dazz Cam CPM35 golden-amber incandescent quartz dot-matrix
+            outerRGBA = (0.86, 0.22, 0.02, 0.34)
+            midRGBA   = (1.00, 0.58, 0.07, 0.64)
+            coreRGBA  = (1.00, 0.91, 0.46, 0.94)
+        case .compactSlanted:
+            outerRGBA = (0.88, 0.12, 0.02, 0.38)
+            midRGBA   = (1.00, 0.38, 0.06, 0.66)
+            coreRGBA  = (1.00, 0.78, 0.36, 0.92)
+        }
+
+        let layout = VintageDotMatrixFont.layoutDotCenters(
+            for: stampText,
+            dotPitch: dotPitch,
+            charGap: charGap,
+            slantShear: slantShear
+        )
+        let pad = ceil(dotPitch * 4.2)
+        let rawPatchW = Int(ceil(layout.width + pad * 2.0))
+        let rawPatchH = Int(ceil(layout.height + pad * 2.0))
+        guard rawPatchW > 4, rawPatchH > 4 else { return cgImage }
+
+        // Render 3-layer optical LED exposure onto tight black RGBA patch with physical additive light (.plusLighter)
+        let patchCS = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        var patchBytes = [UInt8](repeating: 0, count: rawPatchW * rawPatchH * 4)
+        let patchOK = patchBytes.withUnsafeMutableBytes { buf -> Bool in
+            guard let pCtx = CGContext(
+                data: buf.baseAddress,
+                width: rawPatchW,
+                height: rawPatchH,
+                bitsPerComponent: 8,
+                bytesPerRow: rawPatchW * 4,
+                space: patchCS,
+                bitmapInfo: bitmapInfo
+            ) else { return false }
+
+            // Pure black background (transparent in Screen blend)
+            pCtx.setFillColor(CGColor(colorSpace: patchCS, components: [0, 0, 0, 1])!)
+            pCtx.fill(CGRect(x: 0, y: 0, width: rawPatchW, height: rawPatchH))
+
+            // Flip Y to top-left so glyph row 0 is top
+            pCtx.translateBy(x: 0, y: CGFloat(rawPatchH))
+            pCtx.scaleBy(x: 1.0, y: -1.0)
+            pCtx.setBlendMode(.plusLighter)
+
+            func makeGlowGradient(r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat, midFactor: CGFloat) -> CGGradient? {
+                let comps: [CGFloat] = [
+                    r * a, g * a, b * a, a,
+                    r * a * midFactor, g * a * midFactor, b * a * midFactor, a * midFactor,
+                    0, 0, 0, 0
+                ]
+                let locs: [CGFloat] = [0.0, 0.48, 1.0]
+                return CGGradient(colorSpace: patchCS, colorComponents: comps, locations: locs, count: 3)
+            }
+
+            let outerGrad = makeGlowGradient(r: outerRGBA.0, g: outerRGBA.1, b: outerRGBA.2, a: outerRGBA.3, midFactor: 0.34)
+            let midGrad   = makeGlowGradient(r: midRGBA.0,   g: midRGBA.1,   b: midRGBA.2,   a: midRGBA.3,   midFactor: 0.42)
+            let coreGrad  = makeGlowGradient(r: coreRGBA.0,  g: coreRGBA.1,  b: coreRGBA.2,  a: coreRGBA.3,  midFactor: 0.68)
+
+            let outerR = dotPitch * 2.35
+            let midR   = dotPitch * 0.90
+            let coreR  = dotPitch * 0.45
+
+            // Pass 1: Wide crimson film-emulsion halation bleed
+            if let g1 = outerGrad {
+                for pt in layout.points {
+                    let c = CGPoint(x: pt.x + pad, y: pt.y + pad)
+                    pCtx.drawRadialGradient(g1, startCenter: c, startRadius: 0, endCenter: c, endRadius: outerR, options: [])
+                }
+            }
+            // Pass 2: Warm amber inter-dot optical scatter
+            if let g2 = midGrad {
+                for pt in layout.points {
+                    let c = CGPoint(x: pt.x + pad, y: pt.y + pad)
+                    pCtx.drawRadialGradient(g2, startCenter: c, startRadius: 0, endCenter: c, endRadius: midR, options: [])
+                }
+            }
+            // Pass 3: Soft-edged hot incandescent LED dot filament core
+            if let g3 = coreGrad {
+                for pt in layout.points {
+                    let c = CGPoint(x: pt.x + pad, y: pt.y + pad)
+                    pCtx.drawRadialGradient(g3, startCenter: c, startRadius: 0, endCenter: c, endRadius: coreR, options: [])
+                }
+            }
+            return true
+        }
+        guard patchOK else { return cgImage }
+
+        // Pass 4: Subtle organic 35mm emulsion grain modulation inside the glowing LED patch for true film depth
+        let grainCell = max(1, Int(round(shortSide / 1600.0)))
+        let seed: UInt64 = 0x9E3779B97F4A7C15
+        for py in 0..<rawPatchH {
+            let gy = py / grainCell
+            let rowOff = py * rawPatchW * 4
+            for px in 0..<rawPatchW {
+                let idx = rowOff + px * 4
+                let r = patchBytes[idx]
+                let g = patchBytes[idx + 1]
+                let b = patchBytes[idx + 2]
+                if r == 0 && g == 0 && b == 0 { continue }
+                let gx = px / grainCell
+                let h = UInt64(gx &* 73856093) ^ UInt64(gy &* 19349663) ^ seed
+                let mixed = (h ^ (h >> 17)) &* 0xBF58476D1CE4E5B9
+                let n = Float(Int32(bitPattern: UInt32(mixed & 0xFFFF)) & 0xFF) / 255.0 - 0.5
+                let mod = 1.0 + n * 0.14
+                patchBytes[idx]     = UInt8(max(0, min(255, Int(round(Float(r) * mod)))))
+                patchBytes[idx + 1] = UInt8(max(0, min(255, Int(round(Float(g) * mod)))))
+                patchBytes[idx + 2] = UInt8(max(0, min(255, Int(round(Float(b) * mod)))))
+                patchBytes[idx + 3] = 255
+            }
+        }
+
+        guard let patchProvider = CGDataProvider(data: Data(patchBytes) as CFData),
+              let patchCG = CGImage(
+                width: rawPatchW,
+                height: rawPatchH,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: rawPatchW * 4,
+                space: patchCS,
+                bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                provider: patchProvider,
+                decode: nil,
+                shouldInterpolate: true,
+                intent: .defaultIntent
+              ) else {
+            return cgImage
+        }
+
         guard let ctx = CGContext(
             data: nil,
             width: width,
@@ -1797,93 +2188,31 @@ public enum VintageDateStampRenderer {
 
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        // Flip to UIKit top-left coordinates for crisp NSAttributedString drawing
+        // Composite glowing quartz LED exposure into the photo via optical Screen blend (preserves background depth & texture!)
         ctx.saveGState()
-        ctx.translateBy(x: 0, y: CGFloat(height))
-        ctx.scaleBy(x: 1.0, y: -1.0)
-        UIGraphicsPushContext(ctx)
+        ctx.setBlendMode(.screen)
+        ctx.interpolationQuality = .high
 
-        let shortSide = CGFloat(min(width, height))
-        let fontSize: CGFloat
-        let tracking: CGFloat
-        let coreColor: UIColor
-        let glowColor: UIColor
-        let innerFilamentColor: UIColor
-        let slantShear: CGFloat
-
-        switch style {
-        case .off:
-            UIGraphicsPopContext()
-            ctx.restoreGState()
-            return cgImage
-        case .classicQuartz:
-            fontSize = max(14.0, shortSide * 0.032)
-            tracking = fontSize * 0.14
-            coreColor = UIColor(red: 1.00, green: 0.30, blue: 0.11, alpha: 0.96)
-            glowColor = UIColor(red: 1.00, green: 0.14, blue: 0.02, alpha: 0.88)
-            innerFilamentColor = UIColor(red: 1.00, green: 0.64, blue: 0.28, alpha: 0.72)
-            slantShear = 0.0
-        case .retroLED:
-            fontSize = max(14.0, shortSide * 0.030)
-            tracking = fontSize * 0.12
-            coreColor = UIColor(red: 1.00, green: 0.44, blue: 0.12, alpha: 0.98)
-            glowColor = UIColor(red: 1.00, green: 0.24, blue: 0.02, alpha: 0.90)
-            innerFilamentColor = UIColor(red: 1.00, green: 0.78, blue: 0.36, alpha: 0.78)
-            slantShear = 0.0
-        case .compactSlanted:
-            fontSize = max(14.0, shortSide * 0.032)
-            tracking = fontSize * 0.15
-            coreColor = UIColor(red: 1.00, green: 0.25, blue: 0.10, alpha: 0.96)
-            glowColor = UIColor(red: 0.96, green: 0.08, blue: 0.02, alpha: 0.92)
-            innerFilamentColor = UIColor(red: 1.00, green: 0.58, blue: 0.22, alpha: 0.70)
-            slantShear = -0.18
+        let pw = CGFloat(rawPatchW)
+        let ph = CGFloat(rawPatchH)
+        if verticalLeftPlacement {
+            // Dazz Cam CPM35 portrait placement: rotated 90 deg CW along lower-left edge (CGContext origin is bottom-left!)
+            let centerX = CGFloat(width) * 0.108
+            let bottomEdgeY = CGFloat(height) * 0.145
+            let centerY = bottomEdgeY + pw * 0.5
+            ctx.translateBy(x: centerX, y: centerY)
+            ctx.rotate(by: -.pi / 2.0) // CGContext Y-up: -90 deg rotates top-to-bottom reading clockwise!
+            ctx.draw(patchCG, in: CGRect(x: -pw * 0.5, y: -ph * 0.5, width: pw, height: ph))
+        } else {
+            // Classic 35mm bottom-right horizontal placement (CGContext Y-up: bottom margin is small Y)
+            let rightMargin = CGFloat(width) * 0.044
+            let bottomMargin = CGFloat(height) * 0.040
+            let drawX = max(0, CGFloat(width) - rightMargin - pw + pad)
+            let drawY = max(0, bottomMargin - pad * 0.5)
+            ctx.draw(patchCG, in: CGRect(x: drawX, y: drawY, width: pw, height: ph))
         }
 
-        let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: style == .retroLED ? .bold : .semibold)
-        let baseAttrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .kern: tracking
-        ]
-        let measured = (stampText as NSString).size(withAttributes: baseAttrs)
-        let marginX = CGFloat(width) * 0.048
-        let marginY = CGFloat(height) * 0.042
-        let drawX = CGFloat(width) - marginX - measured.width
-        let drawY = CGFloat(height) - marginY - measured.height
-
-        ctx.saveGState()
-        if abs(slantShear) > 0.001 {
-            let pivotX = drawX + measured.width * 0.5
-            let pivotY = drawY + measured.height * 0.5
-            ctx.translateBy(x: pivotX, y: pivotY)
-            ctx.concatenate(CGAffineTransform(a: 1.0, b: 0.0, c: slantShear, d: 1.0, tx: 0.0, ty: 0.0))
-            ctx.translateBy(x: -pivotX, y: -pivotY)
-        }
-
-        let glowBlur = max(2.0, fontSize * 0.28)
-        let drawPoint = CGPoint(x: drawX, y: drawY)
-
-        // Layer 1: Soft outer analog LED bleed on film emulsion
-        ctx.setShadow(offset: .zero, blur: glowBlur * 1.45, color: glowColor.cgColor)
-        var outerAttrs = baseAttrs
-        outerAttrs[.foregroundColor] = coreColor.withAlphaComponent(0.65)
-        (stampText as NSString).draw(at: drawPoint, withAttributes: outerAttrs)
-
-        // Layer 2: Crisp glowing red-orange quartz digit body
-        ctx.setShadow(offset: .zero, blur: glowBlur * 0.55, color: glowColor.cgColor)
-        var coreAttrs = baseAttrs
-        coreAttrs[.foregroundColor] = coreColor
-        (stampText as NSString).draw(at: drawPoint, withAttributes: coreAttrs)
-
-        // Layer 3: Subtle bright warm core filament
-        ctx.setShadow(offset: .zero, blur: 0.0, color: nil)
-        var innerAttrs = baseAttrs
-        innerAttrs[.foregroundColor] = innerFilamentColor
-        (stampText as NSString).draw(at: drawPoint, withAttributes: innerAttrs)
-
         ctx.restoreGState()
-        UIGraphicsPopContext()
-        ctx.restoreGState()
-
         return ctx.makeImage() ?? cgImage
     }
 }

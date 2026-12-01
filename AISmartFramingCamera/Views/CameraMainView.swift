@@ -370,14 +370,15 @@ public struct CameraMainView: View {
                             }
                             .padding(.top, layout.viewfinderTopOverlayInset)
                         }
-                        // Live 35mm Glowing Quartz Date Stamp Overlay in Viewfinder Bottom-Right Corner
-                        .overlay(alignment: .bottomTrailing) {
+                        // Live 35mm Glowing Quartz Dot-Matrix Date Stamp Overlay (Vertical Left for Dazz LED 90s, Bottom-Right for Classic/Compact)
+                        .overlay(alignment: viewModel.effectiveVintageDateStampStyle == .retroLED ? .bottomLeading : .bottomTrailing) {
                             if !viewModel.isCameraHibernating && viewModel.effectiveVintageDateStampStyle.isEnabled {
+                                let isVerticalLeft = (viewModel.effectiveVintageDateStampStyle == .retroLED)
                                 let stampBottomPadding: CGFloat = (viewModel.isProPhotoModeEnabled && !viewModel.captureMode.isVideo)
                                     ? max(82, layout.viewfinderBottomOverlayInset + 72)
-                                    : (isPhotoStylePadActive ? 16 : (viewModel.isPhotoboothModeActive ? max(66, layout.viewfinderBottomOverlayInset + 56) : max(50, layout.viewfinderBottomOverlayInset + 40)))
+                                    : (isPhotoStylePadActive ? 16 : (viewModel.isPhotoboothModeActive ? max(66, layout.viewfinderBottomOverlayInset + 56) : max(54, layout.viewfinderBottomOverlayInset + 44)))
                                 VintageDateStampViewfinderOverlay(viewModel: viewModel)
-                                    .padding(.trailing, 14)
+                                    .padding(isVerticalLeft ? .leading : .trailing, isVerticalLeft ? 18 : 14)
                                     .padding(.bottom, stampBottomPadding)
                             }
                         }
