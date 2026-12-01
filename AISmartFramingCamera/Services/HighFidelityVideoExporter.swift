@@ -51,6 +51,7 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
         public let liveShutterText: String
         public let liveISOValue: Int
         public let fallbackFPS: Int
+        public let motionTrackExportPlan: VideoMotionTrackExportPlan?
 
         public init(
             sourceURL: URL,
@@ -67,7 +68,8 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             liveAperture: String,
             liveShutterText: String,
             liveISOValue: Int,
-            fallbackFPS: Int
+            fallbackFPS: Int,
+            motionTrackExportPlan: VideoMotionTrackExportPlan? = nil
         ) {
             self.sourceURL = sourceURL
             self.preferredCodec = preferredCodec
@@ -84,6 +86,7 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             self.liveShutterText = liveShutterText
             self.liveISOValue = liveISOValue
             self.fallbackFPS = fallbackFPS
+            self.motionTrackExportPlan = motionTrackExportPlan
         }
     }
 
@@ -91,12 +94,14 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
         case missingVideoTrack
         case cannotCreateReaderWriter(String)
         case writerFailed(String)
+        case cancelled
 
         public var errorDescription: String? {
             switch self {
             case .missingVideoTrack: return "Không tìm thấy track hình ảnh trong video gốc"
             case .cannotCreateReaderWriter(let detail): return "Không khởi tạo được bộ ghi chất lượng cao: \(detail)"
             case .writerFailed(let detail): return "Xuất video thất bại: \(detail)"
+            case .cancelled: return "Đã hủy xuất video"
             }
         }
     }
@@ -119,6 +124,7 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
 
         private let errorLock = NSLock()
         private var capturedError: Error? = nil
+        private var cancelledFlag: Bool = false
 
         init(
             reader: AVAssetReader,
@@ -158,6 +164,19 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             errorLock.unlock()
             return err
         }
+
+        func markCancelled() {
+            errorLock.lock()
+            cancelledFlag = true
+            errorLock.unlock()
+        }
+
+        func isCancelled() -> Bool {
+            errorLock.lock()
+            let value = cancelledFlag
+            errorLock.unlock()
+            return value
+        }
     }
 
     private static let gpuContext: CIContext = {
@@ -179,6 +198,11 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
         options: ExportOptions,
         progressHandler: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
+        if Task.isCancelled {
+            throw ExportError.cancelled
+        }
+        try VideoMotionTrackingEngine.verifyDiskSpaceForExport(sourceURL: options.sourceURL)
+
         let asset = AVURLAsset(url: options.sourceURL)
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
             throw ExportError.missingVideoTrack
@@ -203,9 +227,11 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             height: max(2, CGFloat(Int(abs(transformedRect.height)) & ~1))
         )
 
-        // 1. Kích thước phần hình video (giữ 1:1 kích thước gốc nếu không crop Windowed Zoom)
+        // 1. Kích thước phần hình video (Motion Track ưu tiên trên Windowed Zoom để không crop chồng 2 lần)
         let videoContentSize: CGSize
-        if options.applyWindowCrop {
+        if let motionPlan = options.motionTrackExportPlan {
+            videoContentSize = motionPlan.outputSize
+        } else if options.applyWindowCrop {
             videoContentSize = computeTargetRenderSize(sourceSize: uprightSourceSize, aspect: options.windowAspect)
         } else {
             videoContentSize = uprightSourceSize
@@ -284,9 +310,18 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
                 progressHandler: progressHandler
             )
         } catch {
+            try? FileManager.default.removeItem(at: outputURL)
+            if error is CancellationError {
+                throw ExportError.cancelled
+            }
+            if let expErr = error as? ExportError, case .cancelled = expErr {
+                throw expErr
+            }
+            if let mtErr = error as? MotionTrackError, case .cancelled = mtErr {
+                throw ExportError.cancelled
+            }
             // Dự phòng an toàn nếu cấu hình P3/HEVC đặc biệt bị phần cứng từ chối -> thử H.264 Rec.709 cùng độ phân giải & bitrate cao
             CameraLogger.warning("HighFidelityVideoExporter: Thử lại với profile tương thích Rec.709 (\(error.localizedDescription))", category: .photoKit)
-            try? FileManager.default.removeItem(at: outputURL)
             let fallbackURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("AlignMasterFB_\(UUID().uuidString).mov")
             return try await runReaderWriterPass(
@@ -439,116 +474,164 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             cachedMasterFooterCI: cachedMasterFooterCI
         )
 
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let group = DispatchGroup()
-
+        let group = DispatchGroup()
+        let hasAudio = (box.audioOutput != nil && box.audioInput != nil)
+        // Enter before withTaskCancellationHandler so an immediate onCancel can never underflow DispatchGroup.
+        group.enter()
+        if hasAudio {
             group.enter()
-            box.videoInput.requestMediaDataWhenReady(on: videoQueue) {
-                guard !box.videoFinished else { return }
-                while box.videoInput.isReadyForMoreMediaData {
-                    var shouldBreak = false
-                    autoreleasepool {
-                        guard let sampleBuffer = box.videoOutput.copyNextSampleBuffer() else {
+        }
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                box.videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                    guard !box.videoFinished else { return }
+                    while box.videoInput.isReadyForMoreMediaData {
+                        if box.isCancelled() {
                             box.videoFinished = true
                             box.videoInput.markAsFinished()
-                            shouldBreak = true
                             group.leave()
                             return
                         }
+                        var shouldBreak = false
+                        autoreleasepool {
+                            guard let sampleBuffer = box.videoOutput.copyNextSampleBuffer() else {
+                                box.videoFinished = true
+                                box.videoInput.markAsFinished()
+                                shouldBreak = true
+                                group.leave()
+                                return
+                            }
 
-                        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                        guard let srcPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
-                              let pool = box.adaptor.pixelBufferPool else {
-                            return
-                        }
+                            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                            guard let srcPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+                                  let pool = box.adaptor.pixelBufferPool else {
+                                return
+                            }
 
-                        var dstPixelBuffer: CVPixelBuffer?
-                        let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dstPixelBuffer)
-                        guard status == kCVReturnSuccess, let outBuffer = dstPixelBuffer else {
-                            return
-                        }
+                            var dstPixelBuffer: CVPixelBuffer?
+                            let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dstPixelBuffer)
+                            guard status == kCVReturnSuccess, let outBuffer = dstPixelBuffer else {
+                                return
+                            }
 
-                        let frameTime = max(0.0, pts.seconds.isFinite ? pts.seconds : 0.0)
-                        let composedCI = Self.processFrame(
-                            pixelBuffer: srcPixelBuffer,
-                            orientation: orientation,
-                            frameTime: frameTime,
-                            videoContentSize: videoContentSize,
-                            finalOutputSize: finalOutputSize,
-                            masterBarHeight: masterBarHeight,
-                            cachedMasterFooterCI: box.cachedMasterFooterCI,
-                            exportFPS: exportFPS,
-                            options: options
-                        )
-
-                        box.ciContext.render(
-                            composedCI,
-                            to: outBuffer,
-                            bounds: renderBounds,
-                            colorSpace: box.colorSpace
-                        )
-
-                        if !box.adaptor.append(outBuffer, withPresentationTime: pts) {
-                            box.recordErrorIfNeeded(
-                                box.writer.error ?? ExportError.writerFailed("Không ghi được frame video")
+                            let frameTime = max(0.0, pts.seconds.isFinite ? pts.seconds : 0.0)
+                            let composedCI = Self.processFrame(
+                                pixelBuffer: srcPixelBuffer,
+                                orientation: orientation,
+                                frameTime: frameTime,
+                                videoContentSize: videoContentSize,
+                                finalOutputSize: finalOutputSize,
+                                masterBarHeight: masterBarHeight,
+                                cachedMasterFooterCI: box.cachedMasterFooterCI,
+                                exportFPS: exportFPS,
+                                options: options
                             )
-                            box.videoFinished = true
-                            box.videoInput.markAsFinished()
-                            shouldBreak = true
-                            group.leave()
-                            return
-                        }
 
-                        let progress = min(0.98, max(0.02, frameTime / totalSeconds))
-                        progressHandler(progress)
-                    }
-                    if shouldBreak { break }
-                }
-            }
+                            box.ciContext.render(
+                                composedCI,
+                                to: outBuffer,
+                                bounds: renderBounds,
+                                colorSpace: box.colorSpace
+                            )
 
-            if box.audioOutput != nil && box.audioInput != nil {
-                group.enter()
-                box.audioInput?.requestMediaDataWhenReady(on: audioQueue) {
-                    guard !box.audioFinished,
-                          let aIn = box.audioInput,
-                          let aOut = box.audioOutput else { return }
-                    while aIn.isReadyForMoreMediaData {
-                        guard let audioSample = aOut.copyNextSampleBuffer() else {
-                            box.audioFinished = true
-                            aIn.markAsFinished()
-                            group.leave()
-                            return
+                            if !box.adaptor.append(outBuffer, withPresentationTime: pts) {
+                                box.recordErrorIfNeeded(
+                                    box.writer.error ?? ExportError.writerFailed("Không ghi được frame video")
+                                )
+                                box.videoFinished = true
+                                box.videoInput.markAsFinished()
+                                shouldBreak = true
+                                group.leave()
+                                return
+                            }
+
+                            let progress = min(0.98, max(0.02, frameTime / totalSeconds))
+                            progressHandler(progress)
                         }
-                        if !aIn.append(audioSample) {
-                            box.audioFinished = true
-                            aIn.markAsFinished()
-                            group.leave()
-                            return
-                        }
+                        if shouldBreak { break }
                     }
                 }
+
+                if hasAudio {
+                    box.audioInput?.requestMediaDataWhenReady(on: audioQueue) {
+                        guard !box.audioFinished,
+                              let aIn = box.audioInput,
+                              let aOut = box.audioOutput else { return }
+                        while aIn.isReadyForMoreMediaData {
+                            if box.isCancelled() {
+                                box.audioFinished = true
+                                aIn.markAsFinished()
+                                group.leave()
+                                return
+                            }
+                            guard let audioSample = aOut.copyNextSampleBuffer() else {
+                                box.audioFinished = true
+                                aIn.markAsFinished()
+                                group.leave()
+                                return
+                            }
+                            if !aIn.append(audioSample) {
+                                box.audioFinished = true
+                                aIn.markAsFinished()
+                                group.leave()
+                                return
+                            }
+                        }
+                    }
+                }
+
+                group.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
+                    if box.isCancelled() {
+                        box.reader.cancelReading()
+                        box.writer.cancelWriting()
+                        try? FileManager.default.removeItem(at: outputURL)
+                        continuation.resume(throwing: ExportError.cancelled)
+                        return
+                    }
+
+                    if let err = box.getCapturedError() {
+                        box.reader.cancelReading()
+                        box.writer.cancelWriting()
+                        try? FileManager.default.removeItem(at: outputURL)
+                        continuation.resume(throwing: err)
+                        return
+                    }
+
+                    if box.reader.status == .failed {
+                        box.writer.cancelWriting()
+                        try? FileManager.default.removeItem(at: outputURL)
+                        continuation.resume(throwing: ExportError.writerFailed(box.reader.error?.localizedDescription ?? "Lỗi đọc video"))
+                        return
+                    }
+
+                    box.writer.finishWriting {
+                        if box.writer.status == .completed {
+                            progressHandler(1.0)
+                            continuation.resume()
+                        } else {
+                            try? FileManager.default.removeItem(at: outputURL)
+                            continuation.resume(throwing: ExportError.writerFailed(box.writer.error?.localizedDescription ?? "Lỗi hoàn tất file video"))
+                        }
+                    }
+                }
             }
-
-            group.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
-                if let err = box.getCapturedError() {
-                    box.reader.cancelReading()
-                    box.writer.cancelWriting()
-                    continuation.resume(throwing: err)
-                    return
+        } onCancel: {
+            box.markCancelled()
+            box.reader.cancelReading()
+            videoQueue.async {
+                if !box.videoFinished {
+                    box.videoFinished = true
+                    box.videoInput.markAsFinished()
+                    group.leave()
                 }
-
-                if box.reader.status == .failed {
-                    box.writer.cancelWriting()
-                    continuation.resume(throwing: ExportError.writerFailed(box.reader.error?.localizedDescription ?? "Lỗi đọc video"))
-                    return
-                }
-
-                box.writer.finishWriting {
-                    if box.writer.status == .completed {
-                        progressHandler(1.0)
-                        continuation.resume()
-                    } else {
-                        continuation.resume(throwing: ExportError.writerFailed(box.writer.error?.localizedDescription ?? "Lỗi hoàn tất file video"))
+            }
+            if hasAudio {
+                audioQueue.async {
+                    if !box.audioFinished {
+                        box.audioFinished = true
+                        box.audioInput?.markAsFinished()
+                        group.leave()
                     }
                 }
             }
@@ -576,8 +659,28 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
 
         var contentImage: CIImage
 
-        // 1. Cắt Windowed Zoom mượt mà theo Hermite Keyframes (nếu có)
-        if options.applyWindowCrop {
+        // 1. Cắt khung theo Motion Track PCHIP Path (ưu tiên) hoặc Windowed Zoom Keyframes
+        if let motionPlan = options.motionTrackExportPlan {
+            let normCrop = motionPlan.normalizedCropRect(at: frameTime)
+            let cropRect = VideoUprightCoordinateMapper.uprightNormalizedToCoreImagePixelRect(
+                normCrop,
+                uprightPixelSize: origExtent.size
+            )
+            let cropped = clampedSource.cropped(to: cropRect)
+            let translated = cropped.transformed(by: CGAffineTransform(translationX: -cropRect.origin.x, y: -cropRect.origin.y))
+
+            let uniformScale = max(
+                videoContentSize.width / max(1.0, cropRect.width),
+                videoContentSize.height / max(1.0, cropRect.height)
+            )
+            let scaled = translated.transformed(by: CGAffineTransform(scaleX: uniformScale, y: uniformScale))
+            let offsetX = (videoContentSize.width - cropRect.width * uniformScale) * 0.5
+            let offsetY = (videoContentSize.height - cropRect.height * uniformScale) * 0.5
+
+            contentImage = scaled
+                .transformed(by: CGAffineTransform(translationX: offsetX, y: offsetY))
+                .cropped(to: CGRect(origin: .zero, size: videoContentSize))
+        } else if options.applyWindowCrop {
             let state = CameraViewModel.interpolateKeyframe(
                 at: frameTime,
                 keyframes: options.recordedKeyframes,

@@ -16,6 +16,8 @@ SUITES=(
   "tracking-boundary"
   "cpp-tracking"
   "cpp-optics"
+  "cpp-video-motion"
+  "video-motion-tracking"
   "composition"
   "zoom-transition"
   "capture-transition"
@@ -52,6 +54,28 @@ run_suite() {
           tests/NativeOpticsCoreRegression.cpp \
           -o "${RUNNER_TEMP}/native-optics-core-regressions"
         "${RUNNER_TEMP}/native-optics-core-regressions"
+        ;;
+
+      cpp-video-motion)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeVideoMotionTracker.cpp \
+          tests/NativeVideoMotionTrackerRegression.cpp \
+          -o "${RUNNER_TEMP}/native-video-motion-regressions"
+        "${RUNNER_TEMP}/native-video-motion-regressions"
+        ;;
+
+      video-motion-tracking)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeVideoMotionTracker.cpp \
+          -o "${RUNNER_TEMP}/NativeVideoMotionTracker.o"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          "${RUNNER_TEMP}/NativeVideoMotionTracker.o" \
+          -lc++ \
+          AISmartFramingCamera/Services/NativeVideoMotionBridge.swift \
+          AISmartFramingCamera/Models/VideoMotionTrackingModels.swift \
+          tests/VideoMotionTrackingRegression.swift \
+          -o "${RUNNER_TEMP}/video-motion-tracking-regressions"
+        "${RUNNER_TEMP}/video-motion-tracking-regressions"
         ;;
 
       composition)

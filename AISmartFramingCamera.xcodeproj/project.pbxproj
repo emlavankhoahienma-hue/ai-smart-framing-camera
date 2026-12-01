@@ -129,6 +129,11 @@
 		C20000000000000000000092 /* StillPhotoTextRecognitionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */; };
 		C20000000000000000000093 /* StillPhotoTextOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000093 /* StillPhotoTextOverlayView.swift */; };
 		C20000000000000000000094 /* PhotoDarkroomIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000094 /* PhotoDarkroomIcons.swift */; };
+		C20000000000000000000096 /* NativeVideoMotionTracker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000096 /* NativeVideoMotionTracker.cpp */; };
+		C20000000000000000000097 /* NativeVideoMotionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000097 /* NativeVideoMotionBridge.swift */; };
+		C20000000000000000000098 /* VideoMotionTrackingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000098 /* VideoMotionTrackingModels.swift */; };
+		C20000000000000000000099 /* VideoMotionTrackingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000099 /* VideoMotionTrackingEngine.swift */; };
+		C2000000000000000000009A /* VideoMotionTrackingOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009A /* VideoMotionTrackingOverlayView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -258,6 +263,12 @@
 		C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextRecognitionEngine.swift; sourceTree = "<group>"; };
 		C10000000000000000000093 /* StillPhotoTextOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillPhotoTextOverlayView.swift; sourceTree = "<group>"; };
 		C10000000000000000000094 /* PhotoDarkroomIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDarkroomIcons.swift; sourceTree = "<group>"; };
+		C10000000000000000000095 /* NativeVideoMotionTracker.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeVideoMotionTracker.h; sourceTree = "<group>"; };
+		C10000000000000000000096 /* NativeVideoMotionTracker.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeVideoMotionTracker.cpp; sourceTree = "<group>"; };
+		C10000000000000000000097 /* NativeVideoMotionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeVideoMotionBridge.swift; sourceTree = "<group>"; };
+		C10000000000000000000098 /* VideoMotionTrackingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMotionTrackingModels.swift; sourceTree = "<group>"; };
+		C10000000000000000000099 /* VideoMotionTrackingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMotionTrackingEngine.swift; sourceTree = "<group>"; };
+		C1000000000000000000009A /* VideoMotionTrackingOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMotionTrackingOverlayView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -312,6 +323,7 @@
 				C1000000000000000000008A /* PhotoboothModels.swift */,
 				B100000000000000000000B3 /* PhotoDarkroomModels.swift */,
 				C10000000000000000000091 /* StillPhotoTextModels.swift */,
+				C10000000000000000000098 /* VideoMotionTrackingModels.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -390,6 +402,10 @@
 				C10000000000000000000060 /* PhotographicCompositionModel.swift */,
 				C10000000000000000000077 /* GAICCompositionModel.swift */,
 				C10000000000000000000092 /* StillPhotoTextRecognitionEngine.swift */,
+				C10000000000000000000095 /* NativeVideoMotionTracker.h */,
+				C10000000000000000000096 /* NativeVideoMotionTracker.cpp */,
+				C10000000000000000000097 /* NativeVideoMotionBridge.swift */,
+				C10000000000000000000099 /* VideoMotionTrackingEngine.swift */,
 				C30000000000000000000001 /* FilmSimulations */,
 			);
 			path = Services;
@@ -453,6 +469,7 @@
 				B100000000000000000000010 /* SettingsSheetView.swift */,
 				C10000000000000000000072 /* MasterWatermarkConfigSheet.swift */,
 				B100000000000000000000016 /* VideoPreviewSheetView.swift */,
+				C1000000000000000000009A /* VideoMotionTrackingOverlayView.swift */,
 				B100000000000000000000022 /* FeedbackView.swift */,
 				B100000000000000000000024 /* LiveColorHistogramHUDView.swift */,
 				C10000000000000000000080 /* ProPhotoControlsOverlayView.swift */,
@@ -665,6 +682,11 @@
 				C20000000000000000000092 /* StillPhotoTextRecognitionEngine.swift in Sources */,
 				C20000000000000000000093 /* StillPhotoTextOverlayView.swift in Sources */,
 				C20000000000000000000094 /* PhotoDarkroomIcons.swift in Sources */,
+				C20000000000000000000096 /* NativeVideoMotionTracker.cpp in Sources */,
+				C20000000000000000000097 /* NativeVideoMotionBridge.swift in Sources */,
+				C20000000000000000000098 /* VideoMotionTrackingModels.swift in Sources */,
+				C20000000000000000000099 /* VideoMotionTrackingEngine.swift in Sources */,
+				C2000000000000000000009A /* VideoMotionTrackingOverlayView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
