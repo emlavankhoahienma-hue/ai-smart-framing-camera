@@ -74,8 +74,10 @@ public struct PhotoDarkroomLookBadgePill: View {
     }
 }
 
-// MARK: - Apple-Photos-Grade Precision Scrolling Ruler Dial (Relative Scrub · Zero Jump · Tactile Haptics)
+// MARK: - Apple-Photos-Grade Precision Floating-Tick Ruler (Pure Black · Zero Baseline · Zero Fill Bar · Tactile Haptics)
 public struct StudioPrecisionTickSlider: View {
+    public static let applePhotosGold = Color(red: 1.00, green: 0.84, blue: 0.04)
+
     @Binding public var value: Double
     public let range: ClosedRange<Double>
     public let defaultValue: Double
@@ -96,7 +98,7 @@ public struct StudioPrecisionTickSlider: View {
         in range: ClosedRange<Double>,
         defaultValue: Double = 0.0,
         step: Double = 0.01,
-        accentColor: Color = AlignTheme.studioAccent,
+        accentColor: Color = Color(red: 1.00, green: 0.84, blue: 0.04),
         onDragChanged: @escaping (Double) -> Void,
         onDragEnded: @escaping () -> Void
     ) {
@@ -116,73 +118,60 @@ public struct StudioPrecisionTickSlider: View {
             let span = max(1e-6, range.upperBound - range.lowerBound)
             let norm = (value - range.lowerBound) / span
             let defNorm = (defaultValue - range.lowerBound) / span
-            let rulerTravel = max(180.0, width * 0.92)
+            let rulerTravel = max(230.0, width * 1.12)
             let centerX = width * 0.5
-            let tickCount = 61
+            let tickCount = 41
             let offsetX = CGFloat(0.5 - norm) * rulerTravel
             let defOffsetFromCenter = CGFloat(defNorm - norm) * rulerTravel
+            let eps = max(step * 0.5, span * 0.004)
+            let isMovedFromDefault = abs(value - defaultValue) >= eps
+            let isPositiveFromDefault = (value - defaultValue) >= eps
+            let tickMidY = height * 0.64
 
             ZStack {
-                // Scrolling calibrated Apple Photos tick ruler drawn in single GPU Canvas (60-120fps smooth!)
+                // Pure floating uniform vertical ticks on pitch black — ZERO horizontal baseline, ZERO smeared fill bar!
                 Canvas { ctx, size in
-                    let midY = size.height * 0.56
                     let activeMinX = min(centerX, centerX + defOffsetFromCenter)
                     let activeMaxX = max(centerX, centerX + defOffsetFromCenter)
-                    let isMovedFromDefault = abs(value - defaultValue) >= max(step * 0.5, span * 0.004)
-
-                    // Subtle calibrated baseline track
-                    var baseLine = Path()
-                    baseLine.move(to: CGPoint(x: 4, y: midY))
-                    baseLine.addLine(to: CGPoint(x: size.width - 4, y: midY))
-                    ctx.stroke(baseLine, with: .color(Color.white.opacity(0.12)), lineWidth: 0.8)
-
-                    // Active highlight span between zero/default tick and center needle
-                    if isMovedFromDefault {
-                        let spanRect = CGRect(
-                            x: max(0, activeMinX),
-                            y: midY - 1.1,
-                            width: max(1.5, min(size.width, activeMaxX) - max(0, activeMinX)),
-                            height: 2.2
-                        )
-                        ctx.fill(Path(roundedRect: spanRect, cornerRadius: 1.1), with: .color(accentColor.opacity(0.75)))
-                    }
+                    let tickH: CGFloat = 11.5
+                    let tickW: CGFloat = 1.25
 
                     for idx in 0..<tickCount {
                         let tickNorm = CGFloat(idx) / CGFloat(tickCount - 1)
                         let x = centerX + (tickNorm - 0.5) * rulerTravel + offsetX
-                        guard x >= -4 && x <= size.width + 4 else { continue }
+                        guard x >= -2 && x <= size.width + 2 else { continue }
 
-                        let edgeFade = max(0.0, min(1.0, 1.0 - pow(abs(x - centerX) / max(1.0, size.width * 0.52), 2.2)))
-                        let isMajor = idx % 10 == 0
-                        let isMid = idx % 5 == 0
+                        let edgeRatio = abs(x - centerX) / max(1.0, size.width * 0.49)
+                        let edgeFade = max(0.0, min(1.0, 1.0 - pow(edgeRatio, 2.5)))
+                        guard edgeFade > 0.015 else { continue }
+
+                        // Subtle brightness lift on ticks between 0-origin and center needle (zero bar!)
                         let inActiveSpan = isMovedFromDefault && x >= activeMinX - 0.8 && x <= activeMaxX + 0.8
+                        let isZeroTick = abs(x - (centerX + defOffsetFromCenter)) < 2.2
+                        let baseAlpha: Double = isZeroTick ? 0.90 : (inActiveSpan ? 0.78 : 0.30)
 
-                        let tickH: CGFloat = isMajor ? 14.0 : (isMid ? 10.5 : 6.5)
-                        let tickW: CGFloat = isMajor ? 1.45 : 1.0
-                        let baseAlpha: Double = inActiveSpan ? 0.96 : (isMajor ? 0.44 : (isMid ? 0.28 : 0.16))
-                        let color = (inActiveSpan ? Color.white : Color.white).opacity(baseAlpha * Double(edgeFade))
-
-                        let rect = CGRect(x: x - tickW * 0.5, y: midY - tickH * 0.5, width: tickW, height: tickH)
-                        ctx.fill(Path(roundedRect: rect, cornerRadius: 0.6), with: .color(color))
+                        let rect = CGRect(x: x - tickW * 0.5, y: tickMidY - tickH * 0.5, width: tickW, height: tickH)
+                        ctx.fill(Path(roundedRect: rect, cornerRadius: 0.6), with: .color(Color.white.opacity(baseAlpha * Double(edgeFade))))
                     }
 
-                    // Default / Zero anchor dot riding smoothly with the ruler
+                    // Iconic Apple Photos solid white 0-origin dot floating cleanly above the default tick
                     let defX = centerX + defOffsetFromCenter
-                    if defX >= 4 && defX <= size.width - 4 {
-                        let dotFade = max(0.0, min(1.0, 1.0 - pow(abs(defX - centerX) / max(1.0, size.width * 0.50), 2.2)))
-                        let dotR: CGFloat = 2.4
-                        let dotRect = CGRect(x: defX - dotR, y: midY - 12.5 - dotR, width: dotR * 2, height: dotR * 2)
-                        ctx.fill(Path(ellipseIn: dotRect), with: .color(Color.white.opacity(0.82 * Double(dotFade))))
+                    if isMovedFromDefault && defX >= 4 && defX <= size.width - 4 {
+                        let dotRatio = abs(defX - centerX) / max(1.0, size.width * 0.48)
+                        let dotFade = max(0.0, min(1.0, 1.0 - pow(dotRatio, 2.4)))
+                        let dotR: CGFloat = 2.6
+                        let dotY = tickMidY - tickH * 0.5 - 7.5
+                        let dotRect = CGRect(x: defX - dotR, y: dotY - dotR, width: dotR * 2, height: dotR * 2)
+                        ctx.fill(Path(ellipseIn: dotRect), with: .color(Color.white.opacity(0.95 * Double(dotFade))))
                     }
                 }
                 .allowsHitTesting(false)
 
-                // Fixed Center Precision Needle (Apple Photos Style)
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(isDragging ? accentColor : Color.white)
-                    .frame(width: isDragging ? 2.6 : 2.1, height: isDragging ? 23 : 19)
-                    .shadow(color: Color.black.opacity(0.65), radius: 2.5, y: 1)
-                    .position(x: centerX, y: height * 0.56)
+                // Fixed Center Precision Needle (rising cleanly above the ticks just like Apple Photos)
+                RoundedRectangle(cornerRadius: 0.9, style: .continuous)
+                    .fill(isPositiveFromDefault ? accentColor : Color.white)
+                    .frame(width: isDragging ? 2.0 : 1.75, height: 22.5)
+                    .position(x: centerX, y: tickMidY - 4.2)
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
@@ -198,10 +187,7 @@ public struct StudioPrecisionTickSlider: View {
                             snapHaptic.prepare()
                         }
                         let base = dragStartValue ?? value
-                        // Dragging left increases value (Apple Photos wheel direction) or dragging right increases?
-                        // Standard iPhone Photos: dragging finger RIGHT moves ruler right (decreases value) OR
-                        // matches intuitive slider direction? Keep natural right = + / left = - scrub so zero confusion!
-                        let deltaNorm = Double(gesture.translation.width / max(160.0, rulerTravel))
+                        let deltaNorm = Double(gesture.translation.width / max(180.0, rulerTravel))
                         var nextVal = base + deltaNorm * span
 
                         let snapBand = span * 0.018
@@ -243,7 +229,7 @@ public struct StudioPrecisionTickSlider: View {
                 onDragEnded()
             }
         }
-        .frame(height: 36)
+        .frame(height: 40)
     }
 }
 
@@ -760,18 +746,17 @@ public struct PhotoDarkroomLiveThumbCard: View {
                     }
                 }
                 .frame(width: thumbSize, height: thumbSize)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(isSelected ? Color.white : AlignTheme.studioHairline, lineWidth: isSelected ? 1.8 : 0.7)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(isSelected ? StudioPrecisionTickSlider.applePhotosGold : Color.white.opacity(0.14), lineWidth: isSelected ? 2.0 : 0.7)
                 )
 
-                Text(title.uppercased())
-                    .font(.system(size: 8.8, weight: isSelected ? .bold : .medium, design: .monospaced))
-                    .tracking(0.25)
-                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                Text(title)
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular, design: .default))
+                    .foregroundColor(isSelected ? .white : Color.white.opacity(0.55))
                     .lineLimit(1)
-                    .frame(width: thumbSize + 6)
+                    .frame(width: thumbSize + 8)
             }
         }
         .buttonStyle(.plain)
@@ -930,16 +915,30 @@ public struct PhotoDarkroomStudioDeckView: View {
 
     private var deckCardHeight: CGFloat {
         if activeMainTab == .adjust {
-            if selectedTool == .curves { return 174 }
-            if selectedTool == .hsl { return 128 }
-            return 148
+            if selectedTool == .curves { return 168 }
+            if selectedTool == .hsl { return 124 }
+            return 138
         }
-        return 112
+        if activeMainTab == .looks && !isTuningFilmIntensity {
+            return 108
+        }
+        return 104
+    }
+
+    private static let applePhotosTabOrder: [PhotoDarkroomMainTab] = [.adjust, .looks, .effects, .crop]
+
+    private func applePhotosTabTitle(for tab: PhotoDarkroomMainTab) -> String {
+        switch tab {
+        case .adjust: return "Điều chỉnh"
+        case .looks: return "Bộ lọc"
+        case .effects: return "Hiệu ứng"
+        case .crop: return "Cắt xén"
+        }
     }
 
     public var body: some View {
-        VStack(spacing: 8) {
-            // SINGLE In-Place Replacement Control Deck Card (NEVER stacks vertically!)
+        VStack(spacing: 4) {
+            // Borderless Pure-Black Native Apple Photos Control Deck (ZERO nested gray boxes!)
             ZStack {
                 switch activeMainTab {
                 case .looks:
@@ -972,10 +971,6 @@ public struct PhotoDarkroomStudioDeckView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: deckCardHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(AlignTheme.studioSurface)
-            )
             .animation(.easeInOut(duration: 0.18), value: activeMainTab)
             .animation(.easeInOut(duration: 0.18), value: selectedTool)
             .animation(.easeInOut(duration: 0.18), value: isEditingAIDial)
@@ -983,25 +978,25 @@ public struct PhotoDarkroomStudioDeckView: View {
             .animation(.easeInOut(duration: 0.18), value: selectedCropSubTool)
             .animation(.easeInOut(duration: 0.18), value: isTuningFilmIntensity)
 
-            // Bottom 4-Tab Pill Bar (OR Dedicated Crop Confirm Bar when activeMainTab == .crop)
+            // Borderless Apple Photos Bottom Tab Bar (OR Clean Crop Confirm Row)
             if activeMainTab == .crop {
                 cropConfirmBottomBar
             } else {
                 fourTabNavigationPillBar
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .padding(.bottom, 8)
-        .background(AlignTheme.studioCanvas)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .background(Color.black)
     }
 
-    // MARK: - Bottom 4-Tab Pill Bar (Pure White Active Pill + Black Ink)
+    // MARK: - Borderless Apple Photos 4-Tab Bar (Tiny Gold Pointer + Crisp 22pt Icon + Quiet SF Pro Title)
     private var fourTabNavigationPillBar: some View {
-        HStack(spacing: 4) {
-            ForEach(PhotoDarkroomMainTab.allCases) { tab in
+        HStack(spacing: 0) {
+            ForEach(Self.applePhotosTabOrder) { tab in
                 let isSelected = activeMainTab == tab
                 Button(action: {
+                    UISelectionFeedbackGenerator().selectionChanged()
                     withAnimation(.easeInOut(duration: 0.18)) {
                         activeMainTab = tab
                         isTuningFilmIntensity = false
@@ -1012,38 +1007,41 @@ public struct PhotoDarkroomStudioDeckView: View {
                         isEditingAIDial = false
                     }
                 }) {
-                    HStack(spacing: 5) {
+                    VStack(spacing: 4) {
+                        // Iconic Apple Photos tiny downward gold triangle pointer above active tab
+                        Path { p in
+                            p.move(to: CGPoint(x: 0, y: 0))
+                            p.addLine(to: CGPoint(x: 6, y: 0))
+                            p.addLine(to: CGPoint(x: 3, y: 4.5))
+                            p.closeSubpath()
+                        }
+                        .fill(isSelected ? StudioPrecisionTickSlider.applePhotosGold : Color.clear)
+                        .frame(width: 6, height: 4.5)
+
                         StudioOpticalIconView(
                             tab.opticalIcon,
-                            size: 14.5,
-                            color: isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary
+                            size: 22,
+                            color: isSelected ? .white : Color.white.opacity(0.42)
                         )
-                        Text(tab.rawValue.uppercased())
-                            .font(.system(size: 10.0, weight: isSelected ? .bold : .semibold, design: .monospaced))
-                            .tracking(0.35)
+
+                        Text(applePhotosTabTitle(for: tab))
+                            .font(.system(size: 10.5, weight: isSelected ? .medium : .regular, design: .default))
+                            .foregroundColor(isSelected ? .white : Color.white.opacity(0.42))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .minimumScaleFactor(0.85)
                     }
-                    .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 38)
-                    .background(
-                        Capsule()
-                            .fill(isSelected ? AlignTheme.studioActivePillFill : Color.clear)
-                    )
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(4)
-        .frame(height: 46)
-        .background(
-            Capsule()
-                .fill(AlignTheme.studioSurface)
-        )
+        .padding(.horizontal, 18)
+        .frame(height: 52)
     }
 
-    // MARK: - Dedicated Crop Confirm Bar ([↺ | CẮT ẢNH | ✓])
+    // MARK: - Clean Borderless Crop Confirm Bar ([Đặt lại | CẮT XÉN | ✓])
     private var cropConfirmBottomBar: some View {
         let canResetCrop = !editState.tools.crop.isIdentity
         return HStack {
@@ -1051,13 +1049,11 @@ public struct PhotoDarkroomStudioDeckView: View {
                 applyImmediateChange { $0.tools.crop = .identity }
                 selectedCropSubTool = nil
             }) {
-                StudioOpticalIconView(
-                    .reset,
-                    size: 17,
-                    color: canResetCrop ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
-                )
-                .frame(width: 38, height: 38)
-                .background(Circle().fill(AlignTheme.studioElevated.opacity(canResetCrop ? 1.0 : 0.45)))
+                Text("Đặt lại")
+                    .font(.system(size: 13.5, weight: .medium, design: .default))
+                    .foregroundColor(canResetCrop ? StudioPrecisionTickSlider.applePhotosGold : Color.white.opacity(0.28))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
             }
             .buttonStyle(.plain)
             .disabled(!canResetCrop)
@@ -1065,10 +1061,10 @@ public struct PhotoDarkroomStudioDeckView: View {
 
             Spacer()
 
-            Text("CẮT ẢNH")
-                .font(.system(size: 11.0, weight: .bold, design: .monospaced))
-                .tracking(1.1)
-                .foregroundColor(AlignTheme.studioInkSecondary)
+            Text("CẮT XÉN")
+                .font(.system(size: 12.0, weight: .medium, design: .default))
+                .tracking(0.6)
+                .foregroundColor(Color.white.opacity(0.64))
 
             Spacer()
 
@@ -1076,24 +1072,20 @@ public struct PhotoDarkroomStudioDeckView: View {
                 StudioOpticalIconView(
                     .confirmCheck,
                     size: 17,
-                    color: AlignTheme.studioActivePillInk,
-                    strokeScale: 1.15
+                    color: .black,
+                    strokeScale: 1.2
                 )
-                .frame(width: 38, height: 38)
-                .background(Circle().fill(AlignTheme.studioActivePillFill))
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(StudioPrecisionTickSlider.applePhotosGold))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Xác nhận cắt ảnh")
         }
-        .padding(.horizontal, 5)
-        .frame(height: 46)
-        .background(
-            Capsule()
-                .fill(AlignTheme.studioSurface)
-        )
+        .padding(.horizontal, 18)
+        .frame(height: 52)
     }
 
-    // MARK: - Reusable Matte Circle Tile (46pt Circle + 20pt Unified Optical Icon + White Modified Dot)
+    // MARK: - Reusable Open-Ring Apple Photos Circle Tile (48pt Transparent Ring on Pitch Black + 22pt Icon)
     private func studioCircleTile(
         icon: StudioOpticalIcon,
         label: String,
@@ -1101,50 +1093,51 @@ public struct PhotoDarkroomStudioDeckView: View {
         isModified: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let ringColor: Color = isSelected
+            ? .white
+            : (isModified ? StudioPrecisionTickSlider.applePhotosGold : Color.white.opacity(0.24))
+        return Button(action: action) {
             VStack(spacing: 6) {
-                ZStack(alignment: .topTrailing) {
+                ZStack(alignment: .top) {
                     ZStack {
                         Circle()
-                            .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
-                            .frame(width: 46, height: 46)
+                            .stroke(ringColor, lineWidth: (isSelected || isModified) ? 1.65 : 1.2)
+                            .frame(width: 48, height: 48)
 
                         StudioOpticalIconView(
                             icon,
-                            size: 20,
-                            color: isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary
+                            size: 22,
+                            color: (isSelected || isModified) ? .white : Color.white.opacity(0.84)
                         )
                     }
 
-                    if isModified {
+                    if isModified && !isSelected {
                         Circle()
-                            .fill(Color.white.opacity(0.92))
-                            .frame(width: 6.5, height: 6.5)
-                            .overlay(
-                                Circle().stroke(AlignTheme.studioSurface, lineWidth: 1.5)
-                            )
-                            .offset(x: -1, y: 1)
+                            .fill(StudioPrecisionTickSlider.applePhotosGold)
+                            .frame(width: 4.5, height: 4.5)
+                            .offset(y: -2.2)
                     }
                 }
 
                 Text(label)
-                    .font(.system(size: 8.6, weight: (isSelected || isModified) ? .bold : .medium, design: .monospaced))
-                    .tracking(0.25)
-                    .foregroundColor((isSelected || isModified) ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                    .font(.system(size: 10.0, weight: (isSelected || isModified) ? .medium : .regular, design: .default))
+                    .foregroundColor((isSelected || isModified) ? .white : Color.white.opacity(0.56))
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
             }
-            .frame(width: 60)
+            .frame(width: 62)
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - Reusable Compact In-Place Back & Reset Buttons
+    // MARK: - Reusable Quiet Borderless Back & Reset Controls
     private func backChipButton(action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            StudioOpticalIconView(.backChevron, size: 16, color: AlignTheme.studioInkPrimary)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(AlignTheme.studioElevated))
+            StudioOpticalIconView(.backChevron, size: 15, color: Color.white.opacity(0.92))
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle().stroke(Color.white.opacity(0.28), lineWidth: 1.15)
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Quay lại")
@@ -1152,21 +1145,23 @@ public struct PhotoDarkroomStudioDeckView: View {
 
     private func resetChipButton(action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            StudioOpticalIconView(.reset, size: 14, color: AlignTheme.studioInkSecondary)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(AlignTheme.studioElevated))
+            StudioOpticalIconView(.reset, size: 13.5, color: Color.white.opacity(0.76))
+                .frame(width: 26, height: 26)
+                .background(
+                    Circle().stroke(Color.white.opacity(0.24), lineWidth: 1.1)
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Đặt lại thông số")
     }
 
-    // MARK: - TAB 1: MÀU (Looks & Recipes — Level 1 & Level 2 In-Place)
+    // MARK: - TAB 1: BỘ LỌC (Looks & Recipes — Borderless on Pure Black)
     private var looksTrayContent: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             // Compact Sub-Tab Selector + All Catalog Grid Icon
             HStack(spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
+                    HStack(spacing: 18) {
                         ForEach(PhotoLooksSubTab.allCases) { sub in
                             let selected = activeLooksSubTab == sub
                             Button(action: {
@@ -1175,35 +1170,31 @@ public struct PhotoDarkroomStudioDeckView: View {
                                     isTuningFilmIntensity = false
                                 }
                             }) {
-                                VStack(spacing: 2.5) {
+                                VStack(spacing: 3) {
                                     Text(sub.rawValue)
-                                        .font(.system(size: 9.8, weight: selected ? .bold : .medium, design: .monospaced))
-                                        .tracking(0.5)
-                                        .foregroundColor(selected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                        .font(.system(size: 11.0, weight: selected ? .semibold : .regular, design: .default))
+                                        .tracking(0.35)
+                                        .foregroundColor(selected ? .white : Color.white.opacity(0.48))
                                     Capsule()
-                                        .fill(selected ? AlignTheme.studioInkPrimary : Color.clear)
+                                        .fill(selected ? StudioPrecisionTickSlider.applePhotosGold : Color.clear)
                                         .frame(width: 16, height: 1.8)
                                 }
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.leading, 14)
+                    .padding(.leading, 18)
                 }
 
                 Button(action: onOpenCatalogSheet) {
-                    StudioOpticalIconView(.catalogGrid, size: 15, color: AlignTheme.studioInkPrimary)
-                        .frame(width: 28, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(AlignTheme.studioElevated)
-                        )
+                    StudioOpticalIconView(.catalogGrid, size: 15.5, color: Color.white.opacity(0.82))
+                        .frame(width: 30, height: 26)
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 12)
+                .padding(.trailing, 14)
                 .accessibilityLabel("Xem tất cả màu phim và công thức")
             }
-            .padding(.top, 8)
+            .padding(.top, 2)
 
             switch activeLooksSubTab {
             case .films:
@@ -1504,52 +1495,135 @@ public struct PhotoDarkroomStudioDeckView: View {
         .padding(.horizontal, 14)
     }
 
-    // MARK: - TAB 2: CHỈNH (Apple Photos Real-iPhone Progress-Ring Dials + Scrolling Precision Ruler)
+    // MARK: - TAB 2: ĐIỀU CHỈNH (Authentic Apple Photos iOS 18 — Centered Title · 52pt Open Dials · Floating Tick Ruler)
+    private static let applePhotosDialOrder: [PhotoToolKind] = [
+        .exposure, .brilliance, .highlights, .shadows, .contrast,
+        .brightness, .blackPoint, .whites, .saturation, .vibrance,
+        .warmth, .tint, .detail, .noiseReduction, .hsl, .curves
+    ]
+
     private var activeSliderAdjustTool: PhotoToolKind {
         if let sel = selectedTool, sel != .hsl, sel != .curves, sel != .crop {
             return sel
         }
-        return .brilliance
+        return .exposure
     }
 
     private var applePhotosUnifiedAdjustDeck: some View {
         let activeTool = activeSliderAdjustTool
-        return VStack(spacing: 6) {
-            // Row 1: Scrollable Apple-Photos-Style Circular Progress-Ring Dials (AI + All 16 Pro Tools)
+        let isActiveMod: Bool = isEditingAIDial
+            ? (editState.isAIEnhanced && abs(editState.aiEnhanceIntensity - 0.85) > 0.015)
+            : editState.tools.isActive(activeTool)
+
+        return VStack(spacing: 8) {
+            // Row 1: Single Quiet Centered Uppercase Active Tool Title (Exact Apple Photos Placement ABOVE Dials!)
+            ZStack {
+                if isEditingAIDial {
+                    HStack(spacing: 6) {
+                        Text("AI CÂN MÀU")
+                            .font(.system(size: 12.5, weight: .medium, design: .default))
+                            .tracking(0.65)
+                            .foregroundColor(Color.white.opacity(0.94))
+
+                        if let tag = aiEngineSummary, editState.isAIEnhanced {
+                            Text(tag)
+                                .font(.system(size: 10.0, weight: .medium, design: .default))
+                                .foregroundColor(Color.white.opacity(0.62))
+                                .lineLimit(1)
+                        }
+                    }
+                } else if activeTool == .detail {
+                    HStack(spacing: 14) {
+                        ForEach(DetailSubParam.allCases) { sub in
+                            let sel = activeDetailSubParam == sub
+                            Button(sub.rawValue.uppercased()) {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                activeDetailSubParam = sub
+                            }
+                            .font(.system(size: 12.0, weight: sel ? .semibold : .regular, design: .default))
+                            .tracking(0.55)
+                            .foregroundColor(sel ? .white : Color.white.opacity(0.42))
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else {
+                    Text(activeTool.localizedSubtitle.uppercased())
+                        .font(.system(size: 12.5, weight: .medium, design: .default))
+                        .tracking(0.65)
+                        .foregroundColor(Color.white.opacity(0.94))
+                }
+
+                // Trailing Quiet Accessory (Inline AI Toggle OR Subtle Reset When Modified — Keeps Title Dead-Center!)
+                HStack {
+                    Spacer()
+                    if isEditingAIDial {
+                        Button(action: { onToggleAIEnhance() }) {
+                            Text(editState.isAIEnhanced ? "Bật" : "Tắt")
+                                .font(.system(size: 11.0, weight: .semibold, design: .default))
+                                .foregroundColor(editState.isAIEnhanced ? .black : Color.white.opacity(0.74))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule().fill(editState.isAIEnhanced ? StudioPrecisionTickSlider.applePhotosGold : Color.white.opacity(0.16))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    } else if isActiveMod {
+                        Button(action: {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            applyImmediateChange { $0.tools.reset(activeTool) }
+                        }) {
+                            StudioOpticalIconView(.reset, size: 13.5, color: Color.white.opacity(0.68))
+                                .frame(width: 24, height: 24)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Đặt lại \(activeTool.localizedSubtitle)")
+                    }
+                }
+            }
+            .frame(height: 22)
+            .padding(.horizontal, 18)
+
+            // Row 2: Generous 52x52pt Open Circular Dials on Pure Pitch Black (ZERO Cluttered Labels Underneath!)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 11) {
-                        // AI Neural 3D-LUT Colorist Dial
+                    HStack(spacing: 16) {
+                        // AI Auto-Balance Magic Wand Dial (Subtle Translucent Disc Fill — Exact Apple Photos Auto Circle!)
                         applePhotosDialButton(
                             icon: .aiBalance,
-                            label: "AI MÀU",
-                            compactValue: editState.isAIEnhanced ? "\(Int(round(editState.aiEnhanceIntensity * 100)))" : nil,
+                            compactValue: (isEditingAIDial && editState.isAIEnhanced) ? "\(Int(round(editState.aiEnhanceIntensity * 100)))" : nil,
                             progress: editState.isAIEnhanced ? editState.aiEnhanceIntensity : 0.0,
                             isSelected: isEditingAIDial,
                             isModified: editState.isAIEnhanced,
-                            isAccentProgress: true,
-                            isLoading: isAnalyzingAI
-                        ) {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if !editState.isAIEnhanced {
-                                isEditingAIDial = true
-                                selectedTool = nil
-                                onToggleAIEnhance()
-                            } else if !isEditingAIDial {
-                                withAnimation(.easeInOut(duration: 0.15)) {
+                            isAutoFilledDisc: true,
+                            isLoading: isAnalyzingAI,
+                            onTap: {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                if !editState.isAIEnhanced {
                                     isEditingAIDial = true
                                     selectedTool = nil
+                                    onToggleAIEnhance()
+                                } else if !isEditingAIDial {
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        isEditingAIDial = true
+                                        selectedTool = nil
+                                    }
+                                } else {
+                                    onToggleAIEnhance()
                                 }
-                            } else {
-                                onToggleAIEnhance()
+                                withAnimation(.easeInOut(duration: 0.20)) {
+                                    proxy.scrollTo("dial_ai", anchor: .center)
+                                }
+                            },
+                            onDoubleTap: {
+                                if editState.isAIEnhanced {
+                                    onToggleAIEnhance()
+                                }
                             }
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                proxy.scrollTo("dial_ai", anchor: .center)
-                            }
-                        }
+                        )
                         .id("dial_ai")
 
-                        ForEach(PhotoToolKind.adjustCases) { kind in
+                        ForEach(Self.applePhotosDialOrder) { kind in
                             let isSpecial = (kind == .hsl || kind == .curves)
                             let isSel = !isEditingAIDial && !isSpecial && (activeTool == kind)
                             let isMod = editState.tools.isActive(kind)
@@ -1558,130 +1632,59 @@ public struct PhotoDarkroomStudioDeckView: View {
 
                             applePhotosDialButton(
                                 icon: kind.opticalIcon,
-                                label: kind.localizedSubtitle.uppercased(),
                                 compactValue: compactVal,
                                 progress: prog,
                                 isSelected: isSel,
                                 isModified: isMod,
-                                isAccentProgress: false,
-                                isLoading: false
-                            ) {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(.easeInOut(duration: 0.15)) {
-                                    isEditingAIDial = false
-                                    selectedTool = kind
-                                }
-                                if !isSpecial {
-                                    withAnimation(.easeInOut(duration: 0.18)) {
-                                        proxy.scrollTo("dial_\(kind.rawValue)", anchor: .center)
+                                isAutoFilledDisc: false,
+                                isLoading: false,
+                                onTap: {
+                                    UISelectionFeedbackGenerator().selectionChanged()
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        isEditingAIDial = false
+                                        selectedTool = kind
+                                    }
+                                    if !isSpecial {
+                                        withAnimation(.easeInOut(duration: 0.20)) {
+                                            proxy.scrollTo("dial_\(kind.rawValue)", anchor: .center)
+                                        }
+                                    }
+                                },
+                                onDoubleTap: {
+                                    if !isSpecial && isMod {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        applyImmediateChange { $0.tools.reset(kind) }
                                     }
                                 }
-                            }
+                            )
                             .id("dial_\(kind.rawValue)")
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 22)
                 }
             }
-            .frame(height: 60)
+            .frame(height: 58)
 
-            // Row 2: Active Parameter Title / Readout / Quick Reset (OR Inline Detail/AI Controls)
-            if isEditingAIDial {
-                HStack(spacing: 7) {
-                    Text("AI CÂN MÀU")
-                        .font(.system(size: 10.6, weight: .bold, design: .monospaced))
-                        .tracking(0.45)
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-
-                    if let tag = aiEngineSummary, editState.isAIEnhanced {
-                        Text(tag)
-                            .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(Capsule().fill(AlignTheme.studioElevated))
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Button(action: { onToggleAIEnhance() }) {
-                        Text(editState.isAIEnhanced ? "BẬT" : "TẮT")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(editState.isAIEnhanced ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .background(
-                                Capsule().fill(editState.isAIEnhanced ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
-                            )
-                    }
-                    .buttonStyle(.plain)
-
-                    Text("\(Int(round(editState.aiEnhanceIntensity * 100)))%")
-                        .font(.system(size: 11.2, weight: .semibold, design: .monospaced))
-                        .foregroundColor(editState.isAIEnhanced ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary)
-                        .monospacedDigit()
-                        .frame(minWidth: 36, alignment: .trailing)
-
-                    if editState.isAIEnhanced && abs(editState.aiEnhanceIntensity - 0.85) > 0.015 {
-                        resetChipButton {
-                            applyImmediateChange { $0.aiEnhanceIntensity = 0.85 }
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-
-                StudioPrecisionTickSlider(
-                    value: $editState.aiEnhanceIntensity,
-                    in: 0.0...1.0,
-                    defaultValue: 0.85,
-                    step: 0.01,
-                    accentColor: AlignTheme.studioSliderActive,
-                    onDragChanged: { _ in
-                        beginInteractiveDragIfNeeded()
-                        if !editState.isAIEnhanced {
-                            onToggleAIEnhance()
-                        } else {
-                            onLiveChange()
-                        }
-                    },
-                    onDragEnded: { commitInteractiveDrag() }
-                )
-                .padding(.horizontal, 14)
-            } else if activeTool == .detail {
-                let isMod = editState.tools.isActive(.detail)
-                let activeReadout = activeDetailSubParam == .sharpness ? pct(editState.tools.sharpness) : pct(editState.tools.clarity)
-
-                HStack(spacing: 6) {
-                    ForEach(DetailSubParam.allCases) { sub in
-                        let sel = activeDetailSubParam == sub
-                        Button(sub.rawValue) {
-                            activeDetailSubParam = sub
-                        }
-                        .font(.system(size: 10.5, weight: sel ? .bold : .medium, design: .rounded))
-                        .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(sel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
-                        .buttonStyle(.plain)
-                    }
-
-                    Spacer()
-
-                    Text(activeReadout)
-                        .font(.system(size: 11.2, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .monospacedDigit()
-
-                    if isMod {
-                        resetChipButton {
-                            applyImmediateChange { $0.tools.reset(.detail) }
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-
-                Group {
+            // Row 3: Pure Floating-Tick Apple Photos Precision Ruler
+            Group {
+                if isEditingAIDial {
+                    StudioPrecisionTickSlider(
+                        value: $editState.aiEnhanceIntensity,
+                        in: 0.0...1.0,
+                        defaultValue: 0.85,
+                        step: 0.01,
+                        accentColor: StudioPrecisionTickSlider.applePhotosGold,
+                        onDragChanged: { _ in
+                            beginInteractiveDragIfNeeded()
+                            if !editState.isAIEnhanced {
+                                onToggleAIEnhance()
+                            } else {
+                                onLiveChange()
+                            }
+                        },
+                        onDragEnded: { commitInteractiveDrag() }
+                    )
+                } else if activeTool == .detail {
                     if activeDetailSubParam == .sharpness {
                         StudioPrecisionTickSlider(
                             value: $editState.tools.sharpness,
@@ -1701,136 +1704,134 @@ public struct PhotoDarkroomStudioDeckView: View {
                             onDragEnded: { commitInteractiveDrag() }
                         )
                     }
+                } else {
+                    toolSliderControl(for: activeTool)
                 }
-                .padding(.horizontal, 14)
-            } else {
-                let isMod = editState.tools.isActive(activeTool)
-                HStack(spacing: 8) {
-                    Text(activeTool.localizedSubtitle.uppercased())
-                        .font(.system(size: 10.6, weight: .bold, design: .monospaced))
-                        .tracking(0.45)
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-
-                    Spacer()
-
-                    Text(toolReadout(for: activeTool))
-                        .font(.system(size: 11.2, weight: .semibold, design: .monospaced))
-                        .foregroundColor(isMod ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                        .monospacedDigit()
-
-                    if isMod {
-                        resetChipButton {
-                            applyImmediateChange { $0.tools.reset(activeTool) }
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-
-                toolSliderControl(for: activeTool)
-                    .padding(.horizontal, 14)
             }
+            .padding(.horizontal, 16)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
     }
 
     private func applePhotosDialButton(
         icon: StudioOpticalIcon,
-        label: String,
         compactValue: String?,
         progress: Double,
         isSelected: Bool,
         isModified: Bool,
-        isAccentProgress: Bool,
+        isAutoFilledDisc: Bool,
         isLoading: Bool,
-        action: @escaping () -> Void
+        onTap: @escaping () -> Void,
+        onDoubleTap: @escaping () -> Void
     ) -> some View {
         let clampedProg = max(-1.0, min(1.0, progress))
         let absProg = abs(clampedProg)
-        _ = isAccentProgress
-        let ringColor: Color = {
-            if clampedProg < -0.005 { return Color.white.opacity(0.58) }
-            return isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.88)
-        }()
+        let isPositive = clampedProg > 0.005
+        let ringColor: Color = isPositive
+            ? StudioPrecisionTickSlider.applePhotosGold
+            : Color.white.opacity(0.90)
+        let dialSize: CGFloat = 52
 
-        return Button(action: action) {
-            VStack(spacing: 4) {
-                ZStack {
+        return ZStack(alignment: .top) {
+            ZStack {
+                // Pure transparent interior on black (except Auto Magic Wand soft gray disc — exact Apple Photos!)
+                if isAutoFilledDisc {
                     Circle()
-                        .fill(isSelected ? Color.white.opacity(0.14) : AlignTheme.studioElevated)
-                        .frame(width: 40, height: 40)
-
-                    // Base hairline ring track
-                    Circle()
-                        .stroke(
-                            isSelected ? Color.white.opacity(0.30) : AlignTheme.studioHairline,
-                            lineWidth: isSelected ? 1.4 : 1.0
-                        )
-                        .frame(width: 40, height: 40)
-
-                    // Apple-Photos-style live circular progress arc (clockwise for +, counter-clockwise for -)
-                    if absProg > 0.005 {
-                        Circle()
-                            .trim(from: 0, to: CGFloat(absProg))
-                            .stroke(ringColor, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                            .frame(width: 40, height: 40)
-                            .rotationEffect(.degrees(-90))
-                            .scaleEffect(x: clampedProg < 0 ? -1 : 1, y: 1)
-                    }
-
-                    if isLoading {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                            .scaleEffect(0.62)
-                    } else if let textVal = compactValue {
-                        Text(textVal)
-                            .font(.system(size: 11.0, weight: .bold, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    } else {
-                        StudioOpticalIconView(
-                            icon,
-                            size: 18,
-                            color: isSelected
-                                ? AlignTheme.studioInkPrimary
-                                : (isModified ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                        )
-                    }
+                        .fill(Color.white.opacity(isSelected ? 0.22 : 0.14))
+                        .frame(width: dialSize, height: dialSize)
                 }
 
-                Text(label)
-                    .font(.system(size: 8.2, weight: (isSelected || isModified) ? .bold : .medium, design: .monospaced))
-                    .tracking(0.2)
-                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : (isModified ? AlignTheme.studioInkPrimary.opacity(0.86) : AlignTheme.studioInkSecondary))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.76)
+                // Base outer ring track
+                Circle()
+                    .stroke(
+                        isSelected && absProg <= 0.005
+                            ? Color.white
+                            : Color.white.opacity(isSelected ? 0.26 : 0.22),
+                        lineWidth: (isSelected && absProg <= 0.005) ? 1.75 : 1.25
+                    )
+                    .frame(width: dialSize, height: dialSize)
+
+                // Apple-Photos-style live circular progress arc (gold clockwise for +, crisp white counter-clockwise for -)
+                if absProg > 0.005 {
+                    Circle()
+                        .trim(from: 0, to: CGFloat(absProg))
+                        .stroke(ringColor, style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                        .frame(width: dialSize, height: dialSize)
+                        .rotationEffect(.degrees(-90))
+                        .scaleEffect(x: clampedProg < 0 ? -1 : 1, y: 1)
+                }
+
+                if isLoading {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .scaleEffect(0.70)
+                } else if let textVal = compactValue {
+                    Text(textVal)
+                        .font(.system(size: 15.5, weight: .medium, design: .default))
+                        .foregroundColor(isPositive ? StudioPrecisionTickSlider.applePhotosGold : .white)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                } else {
+                    StudioOpticalIconView(
+                        icon,
+                        size: 24,
+                        color: isSelected
+                            ? .white
+                            : (isModified ? .white : Color.white.opacity(0.84))
+                    )
+                }
             }
-            .frame(width: 54)
+
+            // Quiet 12-o'clock indicator dot on unselected modified dials (matches Apple Photos!)
+            if isModified && !isSelected {
+                Circle()
+                    .fill(isPositive ? StudioPrecisionTickSlider.applePhotosGold : Color.white)
+                    .frame(width: 4.5, height: 4.5)
+                    .offset(y: -2.2)
+            }
         }
-        .buttonStyle(.plain)
+        .frame(width: dialSize + 2, height: dialSize + 4)
+        .contentShape(Circle())
+        .onTapGesture(count: 2) {
+            onDoubleTap()
+        }
+        .onTapGesture(count: 1) {
+            onTap()
+        }
     }
 
     private func compactDialValue(for kind: PhotoToolKind) -> String {
         switch kind {
-        case .brilliance: return signedInt(editState.tools.brilliance * 100)
-        case .exposure: return String(format: "%+.1f", editState.tools.exposureEV)
-        case .highlights: return signedInt(editState.tools.highlights * 100)
-        case .shadows: return signedInt(editState.tools.shadows * 100)
-        case .contrast: return signedInt(editState.tools.contrast * 100)
-        case .brightness: return signedInt(editState.tools.brightness * 100)
-        case .blackPoint: return signedInt(editState.tools.blackPoint * 100)
-        case .whites: return signedInt(editState.tools.whites * 100)
-        case .saturation: return signedInt(editState.tools.saturation * 100)
-        case .vibrance: return signedInt(editState.tools.vibrance * 100)
-        case .warmth: return signedInt(editState.tools.warmth * 100)
-        case .tint: return signedInt(editState.tools.tint * 100)
+        case .brilliance: return cleanAppleInt(editState.tools.brilliance * 100)
+        case .exposure: return cleanAppleEV(editState.tools.exposureEV)
+        case .highlights: return cleanAppleInt(editState.tools.highlights * 100)
+        case .shadows: return cleanAppleInt(editState.tools.shadows * 100)
+        case .contrast: return cleanAppleInt(editState.tools.contrast * 100)
+        case .brightness: return cleanAppleInt(editState.tools.brightness * 100)
+        case .blackPoint: return cleanAppleInt(editState.tools.blackPoint * 100)
+        case .whites: return cleanAppleInt(editState.tools.whites * 100)
+        case .saturation: return cleanAppleInt(editState.tools.saturation * 100)
+        case .vibrance: return cleanAppleInt(editState.tools.vibrance * 100)
+        case .warmth: return cleanAppleInt(editState.tools.warmth * 100)
+        case .tint: return cleanAppleInt(editState.tools.tint * 100)
         case .detail:
             let v = activeDetailSubParam == .sharpness ? editState.tools.sharpness : editState.tools.clarity
             return "\(Int(round(v * 100)))"
         case .noiseReduction: return "\(Int(round(editState.tools.noiseReduction * 100)))"
         case .hsl, .curves, .crop: return ""
         }
+    }
+
+    private func cleanAppleInt(_ val: Double) -> String {
+        let i = Int(round(val))
+        return "\(i)"
+    }
+
+    private func cleanAppleEV(_ ev: Double) -> String {
+        let rounded = (ev * 10.0).rounded() / 10.0
+        if abs(rounded) < 0.05 { return "0" }
+        return String(format: "%.1f", rounded)
     }
 
     @ViewBuilder
@@ -2018,7 +2019,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                                 .font(.system(size: 10.5, weight: selected ? .bold : .medium, design: .monospaced))
                             if modified {
                                 Circle()
-                                    .fill(selected ? AlignTheme.studioActivePillInk : AlignTheme.studioAccent)
+                                    .fill(selected ? AlignTheme.studioActivePillInk : StudioPrecisionTickSlider.applePhotosGold)
                                     .frame(width: 4, height: 4)
                             }
                         }
@@ -2063,17 +2064,18 @@ public struct PhotoDarkroomStudioDeckView: View {
         }
     }
 
-    // MARK: - TAB 3: HIỆU ỨNG (All 14 Optical & Analog Effects — In-Place Replacement)
+    // MARK: - TAB 3: HIỆU ỨNG (All 14 Optical & Analog Effects — Open-Ring Apple Photos Craft)
     private var effectsIconStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 ForEach(PhotoEffectKind.allCases) { kind in
                     studioCircleTile(
                         icon: kind.opticalIcon,
-                        label: kind.localizedSubtitle.uppercased(),
+                        label: kind.localizedSubtitle,
                         isSelected: false,
                         isModified: editState.effects.isActive(kind)
                     ) {
+                        UISelectionFeedbackGenerator().selectionChanged()
                         withAnimation(.easeInOut(duration: 0.16)) {
                             activeSecondaryEffectParam = false
                             selectedEffect = kind
@@ -2081,7 +2083,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                     }
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 18)
         }
     }
 
@@ -2288,7 +2290,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                                     .foregroundColor(sel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
                                 if mod {
                                     Circle()
-                                        .fill(AlignTheme.studioAccent)
+                                        .fill(StudioPrecisionTickSlider.applePhotosGold)
                                         .frame(width: 4.5, height: 4.5)
                                 }
                             }
@@ -2445,16 +2447,16 @@ public struct PhotoDarkroomStudioDeckView: View {
                         applyImmediateChange { $0.effects.dateStamp = mode }
                     }) {
                         VStack(spacing: 2.5) {
-                            Text(mode == .off ? "TẮT" : (mode == .retroLED ? "'26 11 28" : "11 28 '26"))
-                                .font(.system(size: 9.0, weight: .bold, design: .monospaced))
+                            Text(mode == .off ? "TẮT" : (mode == .retroLED ? "'26 12 01" : "12 01 '26"))
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .foregroundColor(
                                     mode == .off
-                                        ? (sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                                        : Color(red: 0.94, green: 0.44, blue: 0.18)
+                                        ? (sel ? .black : Color.white.opacity(0.65))
+                                        : (sel ? Color(red: 0.65, green: 0.36, blue: 0.02) : Color(red: 1.00, green: 0.88, blue: 0.36))
                                 )
                             Text(mode.displayName)
-                                .font(.system(size: 10.0, weight: sel ? .bold : .medium, design: .rounded))
-                                .foregroundColor(sel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                .font(.system(size: 10.5, weight: sel ? .semibold : .regular, design: .default))
+                                .foregroundColor(sel ? .black : Color.white.opacity(0.75))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -2545,7 +2547,7 @@ public struct PhotoDarkroomStudioDeckView: View {
         return HStack(spacing: 0) {
             studioCircleTile(
                 icon: .aspectRatio,
-                label: ratioModified ? cropAspectStatusLabel : "TỶ LỆ",
+                label: ratioModified ? cropAspectStatusLabel : "Tỷ lệ",
                 isModified: ratioModified
             ) {
                 withAnimation(.easeInOut(duration: 0.16)) { selectedCropSubTool = .aspectRatio }
@@ -2554,7 +2556,7 @@ public struct PhotoDarkroomStudioDeckView: View {
 
             studioCircleTile(
                 icon: .straighten,
-                label: angleModified ? String(format: "%+.1f°", editState.tools.crop.straightenDegrees) : "CÂN GÓC",
+                label: angleModified ? String(format: "%+.1f°", editState.tools.crop.straightenDegrees) : "Cân góc",
                 isModified: angleModified
             ) {
                 withAnimation(.easeInOut(duration: 0.16)) { selectedCropSubTool = .straighten }
@@ -2563,7 +2565,7 @@ public struct PhotoDarkroomStudioDeckView: View {
 
             studioCircleTile(
                 icon: .rotate90,
-                label: rotModified ? "\(editState.tools.crop.quarterTurns * 90)°" : "XOAY 90°",
+                label: rotModified ? "\(editState.tools.crop.quarterTurns * 90)°" : "Xoay 90°",
                 isModified: rotModified
             ) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -2576,7 +2578,7 @@ public struct PhotoDarkroomStudioDeckView: View {
 
             studioCircleTile(
                 icon: .flipHorizontal,
-                label: "LẬT NGANG",
+                label: "Lật ngang",
                 isSelected: flipModified,
                 isModified: flipModified
             ) {
@@ -2588,7 +2590,7 @@ public struct PhotoDarkroomStudioDeckView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
     }
 
     @ViewBuilder
@@ -2750,28 +2752,6 @@ public struct PhotoDarkroomStudioDeckView: View {
         case .star: return pct(editState.effects.star)
         case .date: return editState.effects.dateStamp.displayName
         case .frame: return editState.effects.frameStyle.displayName
-        }
-    }
-
-    private func toolReadout(for kind: PhotoToolKind) -> String {
-        switch kind {
-        case .crop: return cropAspectStatusLabel
-        case .brilliance: return signedInt(editState.tools.brilliance * 100)
-        case .exposure: return String(format: "%+.2f EV", editState.tools.exposureEV)
-        case .highlights: return signedInt(editState.tools.highlights * 100)
-        case .shadows: return signedInt(editState.tools.shadows * 100)
-        case .contrast: return signedInt(editState.tools.contrast * 100)
-        case .brightness: return signedInt(editState.tools.brightness * 100)
-        case .blackPoint: return signedInt(editState.tools.blackPoint * 100)
-        case .whites: return signedInt(editState.tools.whites * 100)
-        case .saturation: return signedInt(editState.tools.saturation * 100)
-        case .vibrance: return signedInt(editState.tools.vibrance * 100)
-        case .warmth: return signedInt(editState.tools.warmth * 100)
-        case .tint: return signedInt(editState.tools.tint * 100)
-        case .detail: return pct(max(editState.tools.sharpness, editState.tools.clarity))
-        case .noiseReduction: return pct(editState.tools.noiseReduction)
-        case .hsl: return selectedHSLChannel.displayName
-        case .curves: return selectedCurveChannel.rawValue
         }
     }
 }

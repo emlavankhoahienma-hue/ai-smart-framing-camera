@@ -230,8 +230,8 @@ extension FilmPreset {
 
         // MARK: - 1. Dazz Signature & Classic 35mm Film Cameras
         case .cpm35:
-            // Dazz Cam CPM35: 32^3 calibrated 35mm photochemical 3D LUT + compact 35mm optical softness
-            // + shadow-weighted color-coupled silver/dye grain + gentle 5.5% lens vignette (specialMode = 5)
+            // Dazz Cam CPM35 v3.1 (Joint Day+Night): 32^3 photochemical 3D LUT + subtle compact-lens MTF softness
+            // + highlight-only bloom + crisp shadow-weighted 35mm silver/dye grain + 5.2% optical vignette (specialMode = 5)
             return VintageCameraOpticalRecipe(
                 lutName: "CPM35-Dazz",
                 matrixRow0: SIMD4(1, 0, 0, 0),
@@ -242,8 +242,8 @@ extension FilmPreset {
                 toneParams: SIMD4(1.0, 0.0, 0.0, 0.0),
                 colorParams: SIMD4(1.0, 0.0, 0.0, 0.0),
                 hslShift: SIMD4(0, 0, 0, 0),
-                analogParams: SIMD4(0.32, 1.35, 0.19, 0.0),
-                opticalParams: SIMD4(0.05, 0.06, 0.0, 5)
+                analogParams: SIMD4(0.32, 1.15, 0.175, 0.0),
+                opticalParams: SIMD4(0.0, 0.0, 0.0, 5)
             )
 
         case .fxn35:

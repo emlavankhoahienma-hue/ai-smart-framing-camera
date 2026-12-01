@@ -22,8 +22,9 @@ public struct CapturedPhotoPreviewView: View {
 
     // Darkroom Studio Navigation States (Studio Closed by Default so Photo Shines!)
     @State private var isEditDrawerOpen: Bool = false
-    @State private var activeMainTab: PhotoDarkroomMainTab = .looks
-    @State private var lastNonCropTab: PhotoDarkroomMainTab = .looks
+    @State private var editSessionStartState: PhotoDarkroomEditState? = nil
+    @State private var activeMainTab: PhotoDarkroomMainTab = .adjust
+    @State private var lastNonCropTab: PhotoDarkroomMainTab = .adjust
     @State private var activeLooksSubTab: PhotoLooksSubTab = .films
     @State private var selectedEffect: PhotoEffectKind? = nil
     @State private var selectedTool: PhotoToolKind? = nil
@@ -181,7 +182,7 @@ public struct CapturedPhotoPreviewView: View {
     public var body: some View {
         NavigationStack {
             ZStack {
-                AlignTheme.studioCanvas.ignoresSafeArea()
+                (isEditDrawerOpen ? Color.black : AlignTheme.studioCanvas).ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     if isEditDrawerOpen && item.saveFormat != .dng {
@@ -194,11 +195,6 @@ public struct CapturedPhotoPreviewView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     if isEditDrawerOpen && item.saveFormat != .dng {
-                        if activeMainTab != .crop {
-                            darkroomFloatingUtilityRow
-                                .transition(.opacity)
-                        }
-
                         PhotoDarkroomStudioDeckView(
                             editState: $editState,
                             activeMainTab: $activeMainTab,
@@ -497,157 +493,201 @@ public struct CapturedPhotoPreviewView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - 1B. Darkroom Edit Mode Header Bar ([✕] [Xong (#3588D8)] ... [ⓘ] [↑] [•••])
-    private var darkroomEditHeaderBar: some View {
-        HStack(spacing: 10) {
-            Button(action: { dismiss() }) {
-                StudioOpticalIconView(.close, size: 17, color: AlignTheme.studioInkPrimary)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(AlignTheme.studioSurface))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Đóng xem ảnh")
-
-            // Single Focal Brand Accent CTA Pill (Optical Cobalt #3588D8)
-            Button(action: {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                    isEditDrawerOpen = false
-                    selectedEffect = nil
-                    selectedTool = nil
-                    selectedCropSubTool = nil
-                    isTuningFilmIntensity = false
-                    isSplitCompareMode = false
-                }
-            }) {
-                Text("Xong")
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioAccentInk)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7.5)
-                    .background(Capsule().fill(AlignTheme.studioAccent))
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 6)
-
-            // Quiet Monochrome Info / RGB Histogram Button
-            Button(action: { isShowingInfoSheet = true }) {
-                StudioOpticalIconView(.info, size: 18, color: AlignTheme.studioInkPrimary)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(AlignTheme.studioSurface))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Thông số & Biểu đồ RGB")
-
-            // Quiet Monochrome Share Button
-            Button(action: { prepareAndPresentShareSheet() }) {
-                ZStack {
-                    Circle().fill(AlignTheme.studioSurface).frame(width: 34, height: 34)
-                    if isPreparingShare {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioInkPrimary))
-                            .scaleEffect(0.70)
-                    } else {
-                        StudioOpticalIconView(.share, size: 17, color: AlignTheme.studioInkPrimary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(isPreparingShare || isDevelopingPreview)
-            .accessibilityLabel("Chia sẻ ảnh")
-
-            // More Actions Menu (...)
-            Menu {
-                Button(action: { saveCurrentVersionToPhotos() }) {
-                    Label(hasSavedNewEnhancement ? "Đã lưu vào Ảnh" : "Lưu bản chỉnh vào Ảnh", systemImage: "square.and.arrow.down")
-                }
-
-                Button(action: { isShowingSaveRecipeSheet = true }) {
-                    Label("Lưu thành Công thức mới", systemImage: "plus.square.on.square")
-                }
-
-                Button(action: { toggleAIFullColorEnhancement() }) {
-                    Label(editState.isAIEnhanced ? "Tắt AI Cân Màu" : "Bật AI Cân Màu", systemImage: "scale.3d")
-                }
-
-                if hasModifiedSinceOpen {
-                    Divider()
-                    Button(role: .destructive, action: { resetToOriginalPhoto() }) {
-                        Label("Đặt lại toàn bộ ảnh gốc", systemImage: "arrow.counterclockwise")
-                    }
-                }
-            } label: {
-                StudioOpticalIconView(.more, size: 18, color: AlignTheme.studioInkPrimary)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(AlignTheme.studioSurface))
-            }
+    // MARK: - 1B. Native Apple Photos 2-Row Edit Header ([Hủy] ... [Xong] + [↶][↷]  ĐIỀU CHỈNH  [◫][ⓘ][•••])
+    private var darkroomEditModeHeaderTitle: String {
+        switch activeMainTab {
+        case .adjust: return "ĐIỀU CHỈNH"
+        case .looks: return "BỘ LỌC"
+        case .effects: return "HIỆU ỨNG"
+        case .crop: return "CẮT XÉN"
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
     }
 
-    // MARK: - 1C. Slim Floating Utility Row Between Photo & Single Control Deck ([↶|↷] ... [◫])
-    private var darkroomFloatingUtilityRow: some View {
-        HStack {
-            HStack(spacing: 2) {
-                Button(action: { performUndo() }) {
-                    StudioOpticalIconView(
-                        .undo,
-                        size: 16,
-                        color: historyStack.canUndo ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
-                    )
-                    .frame(width: 36, height: 30)
+    private var darkroomEditHeaderBar: some View {
+        VStack(spacing: 8) {
+            // Row 1: Quiet [Hủy] on Left — Single Focal Apple Photos Gold [Xong] on Right
+            HStack {
+                Button(action: {
+                    if let snapshot = editSessionStartState, snapshot != editState {
+                        editState = snapshot
+                        historyStack.clear()
+                        hasSavedNewEnhancement = false
+                        fullResNeedsRefresh = true
+                        cachedShareURL = nil
+                        schedulePreviewRender()
+                    }
+                    editSessionStartState = nil
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        isEditDrawerOpen = false
+                        selectedEffect = nil
+                        selectedTool = nil
+                        selectedCropSubTool = nil
+                        isTuningFilmIntensity = false
+                        isSplitCompareMode = false
+                    }
+                }) {
+                    Text("Hủy")
+                        .font(.system(size: 14.0, weight: .semibold, design: .default))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 6.5)
+                        .background(Capsule().fill(Color.white.opacity(0.18)))
                 }
                 .buttonStyle(.plain)
-                .disabled(!historyStack.canUndo)
-                .accessibilityLabel("Hoàn tác")
+                .accessibilityLabel("Hủy chỉnh sửa")
 
-                Rectangle()
-                    .fill(AlignTheme.studioHairlineSubtle)
-                    .frame(width: 0.7, height: 14)
+                Spacer()
 
-                Button(action: { performRedo() }) {
-                    StudioOpticalIconView(
-                        .redo,
-                        size: 16,
-                        color: historyStack.canRedo ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
-                    )
-                    .frame(width: 36, height: 30)
+                Button(action: {
+                    editSessionStartState = nil
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        isEditDrawerOpen = false
+                        selectedEffect = nil
+                        selectedTool = nil
+                        selectedCropSubTool = nil
+                        isTuningFilmIntensity = false
+                        isSplitCompareMode = false
+                    }
+                }) {
+                    Text("Xong")
+                        .font(.system(size: 14.0, weight: .semibold, design: .default))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6.5)
+                        .background(Capsule().fill(StudioPrecisionTickSlider.applePhotosGold))
                 }
                 .buttonStyle(.plain)
-                .disabled(!historyStack.canRedo)
-                .accessibilityLabel("Làm lại")
+                .accessibilityLabel("Hoàn tất chỉnh sửa")
             }
-            .padding(.horizontal, 4)
-            .background(
-                Capsule()
-                    .fill(AlignTheme.studioSurface)
-            )
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
 
-            Spacer()
+            // Row 2: Borderless Utility Strip on Pure Black ([↶] [↷]   ĐIỀU CHỈNH   [◫] [ⓘ] [•••])
+            ZStack {
+                Text(darkroomEditModeHeaderTitle)
+                    .font(.system(size: 12.0, weight: .semibold, design: .default))
+                    .tracking(0.55)
+                    .foregroundColor(Color.white.opacity(0.62))
 
-            Button(action: {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    resetZoomAndPan()
-                    isSplitCompareMode.toggle()
+                HStack(spacing: 12) {
+                    // Left: Undo & Redo circular outline controls
+                    HStack(spacing: 12) {
+                        Button(action: { performUndo() }) {
+                            StudioOpticalIconView(
+                                .undo,
+                                size: 14.5,
+                                color: historyStack.canUndo ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
+                            )
+                            .frame(width: 28, height: 28)
+                            .background(
+                                Circle().stroke(
+                                    Color.white.opacity(historyStack.canUndo ? 0.62 : 0.22),
+                                    lineWidth: 1.2
+                                )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!historyStack.canUndo)
+                        .accessibilityLabel("Hoàn tác")
+
+                        Button(action: { performRedo() }) {
+                            StudioOpticalIconView(
+                                .redo,
+                                size: 14.5,
+                                color: historyStack.canRedo ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
+                            )
+                            .frame(width: 28, height: 28)
+                            .background(
+                                Circle().stroke(
+                                    Color.white.opacity(historyStack.canRedo ? 0.62 : 0.22),
+                                    lineWidth: 1.2
+                                )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!historyStack.canRedo)
+                        .accessibilityLabel("Làm lại")
+                    }
+
+                    Spacer()
+
+                    // Right: Compare · Info · More (...)
+                    HStack(spacing: 12) {
+                        if activeMainTab != .crop {
+                            Button(action: {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    resetZoomAndPan()
+                                    isSplitCompareMode.toggle()
+                                }
+                            }) {
+                                StudioOpticalIconView(
+                                    .splitCompare,
+                                    size: 14.5,
+                                    color: isSplitCompareMode ? .black : Color.white.opacity(0.90)
+                                )
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    Group {
+                                        if isSplitCompareMode {
+                                            Circle().fill(Color.white)
+                                        } else {
+                                            Circle().stroke(Color.white.opacity(0.60), lineWidth: 1.2)
+                                        }
+                                    }
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isSplitCompareMode ? "Tắt so sánh ảnh gốc" : "So sánh ảnh gốc")
+                        }
+
+                        Button(action: { isShowingInfoSheet = true }) {
+                            StudioOpticalIconView(.info, size: 15.5, color: Color.white.opacity(0.90))
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    Circle().stroke(Color.white.opacity(0.60), lineWidth: 1.2)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Thông số & Biểu đồ RGB")
+
+                        Menu {
+                            Button(action: { saveCurrentVersionToPhotos() }) {
+                                Label(hasSavedNewEnhancement ? "Đã lưu vào Ảnh" : "Lưu bản chỉnh vào Ảnh", systemImage: "square.and.arrow.down")
+                            }
+
+                            Button(action: { prepareAndPresentShareSheet() }) {
+                                Label("Chia sẻ ảnh", systemImage: "square.and.arrow.up")
+                            }
+                            .disabled(isPreparingShare || isDevelopingPreview)
+
+                            Button(action: { isShowingSaveRecipeSheet = true }) {
+                                Label("Lưu thành Công thức mới", systemImage: "plus.square.on.square")
+                            }
+
+                            Button(action: { toggleAIFullColorEnhancement() }) {
+                                Label(editState.isAIEnhanced ? "Tắt AI Cân Màu" : "Bật AI Cân Màu", systemImage: "wand.and.stars")
+                            }
+
+                            if hasModifiedSinceOpen {
+                                Divider()
+                                Button(role: .destructive, action: { resetToOriginalPhoto() }) {
+                                    Label("Đặt lại toàn bộ ảnh gốc", systemImage: "arrow.counterclockwise")
+                                }
+                            }
+                        } label: {
+                            StudioOpticalIconView(.more, size: 15.5, color: Color.white.opacity(0.90))
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    Circle().stroke(Color.white.opacity(0.60), lineWidth: 1.2)
+                                )
+                        }
+                    }
                 }
-            }) {
-                StudioOpticalIconView(
-                    .splitCompare,
-                    size: 16,
-                    color: isSplitCompareMode ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary
-                )
-                .frame(width: 38, height: 30)
-                .background(
-                    Capsule()
-                        .fill(isSplitCompareMode ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                )
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isSplitCompareMode ? "Tắt so sánh ảnh gốc" : "So sánh chia đôi ảnh gốc")
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 4)
+        .background(Color.black)
     }
 
     // MARK: - 2. Unobstructed Hero Photo Viewport
@@ -726,23 +766,17 @@ public struct CapturedPhotoPreviewView: View {
                     .transition(.opacity)
                 }
 
-                // Bottom-Left Floating Active Look Pill (Hidden when 3D lift / QR / Text mode is active so zero overlap)
-                if item.saveFormat != .dng && zoomScale <= 1.05 && !isPeekingOriginal && !isActivelyCropping && !isSplitCompareMode && liftedTarget == nil && activePhotoQR == nil && !isTextSelectionMode && photoQRToastMessage == nil {
+                // Bottom-Left Floating Active Look Pill (Hidden while editing so photo stays 100% unobstructed!)
+                if !isEditDrawerOpen && item.saveFormat != .dng && zoomScale <= 1.05 && !isPeekingOriginal && !isActivelyCropping && !isSplitCompareMode && liftedTarget == nil && activePhotoQR == nil && !isTextSelectionMode && photoQRToastMessage == nil {
                     VStack {
                         Spacer()
                         HStack {
                             PhotoDarkroomLookBadgePill(title: activeLookBadgeTitle) {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                    if !isEditDrawerOpen {
-                                        isEditDrawerOpen = true
-                                        activeMainTab = .looks
-                                        activeLooksSubTab = (editState.activeRecipeID != nil) ? .recipes : .films
-                                    } else {
-                                        activeMainTab = .looks
-                                        if editState.presetRawValue != FilmPreset.standard.rawValue {
-                                            isTuningFilmIntensity.toggle()
-                                        }
-                                    }
+                                    editSessionStartState = editState
+                                    isEditDrawerOpen = true
+                                    activeMainTab = .looks
+                                    activeLooksSubTab = (editState.activeRecipeID != nil) ? .recipes : .films
                                 }
                             }
                             .padding(.leading, 14)
@@ -1220,6 +1254,8 @@ public struct CapturedPhotoPreviewView: View {
                 Button(action: {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         resetZoomAndPan()
+                        editSessionStartState = editState
+                        activeMainTab = .adjust
                         isEditDrawerOpen = true
                     }
                 }) {

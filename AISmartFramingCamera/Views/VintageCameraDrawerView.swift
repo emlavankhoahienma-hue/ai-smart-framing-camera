@@ -485,54 +485,54 @@ public struct VintageDotMatrixDateView: View {
         switch style {
         case .retroLED:
             return (
-                Color(red: 0.88, green: 0.22, blue: 0.02),
-                Color(red: 1.00, green: 0.58, blue: 0.08),
-                Color(red: 1.00, green: 0.92, blue: 0.48)
+                Color(red: 0.95, green: 0.44, blue: 0.04),
+                Color(red: 1.00, green: 0.70, blue: 0.09),
+                Color(red: 1.00, green: 0.97, blue: 0.54)
             )
         case .compactSlanted:
             return (
-                Color(red: 0.90, green: 0.12, blue: 0.02),
-                Color(red: 1.00, green: 0.38, blue: 0.06),
-                Color(red: 1.00, green: 0.80, blue: 0.38)
+                Color(red: 0.92, green: 0.20, blue: 0.03),
+                Color(red: 1.00, green: 0.46, blue: 0.07),
+                Color(red: 1.00, green: 0.86, blue: 0.44)
             )
         case .classicQuartz, .off:
             return (
-                Color(red: 0.92, green: 0.16, blue: 0.02),
-                Color(red: 1.00, green: 0.44, blue: 0.08),
-                Color(red: 1.00, green: 0.86, blue: 0.44)
+                Color(red: 0.94, green: 0.26, blue: 0.03),
+                Color(red: 1.00, green: 0.54, blue: 0.08),
+                Color(red: 1.00, green: 0.90, blue: 0.48)
             )
         }
     }
 
     public var body: some View {
         let slant: CGFloat = (style == .compactSlanted) ? -0.18 : 0.0
-        let charGap = dotPitch * (style == .retroLED ? 1.20 : 1.30)
+        let charGap = dotPitch * (style == .retroLED ? 1.15 : 1.25)
         let layout = VintageDotMatrixFont.layoutDotCenters(
             for: text,
             dotPitch: dotPitch,
             charGap: charGap,
             slantShear: slant
         )
-        let pad = dotPitch * 1.4
+        let pad = dotPitch * 1.3
         let rawW = layout.width + pad * 2.0
         let rawH = layout.height + pad * 2.0
         let colors = palette
 
         let canvas = Canvas { ctx, _ in
-            let dotR = max(0.55, dotPitch * 0.40)
-            let haloR = max(1.0, dotPitch * 0.72)
+            let dotR = max(0.55, dotPitch * 0.36)
+            let haloR = max(0.85, dotPitch * 0.54)
             for pt in layout.points {
                 let cx = pt.x + pad
                 let cy = pt.y + pad
                 let haloRect = CGRect(x: cx - haloR, y: cy - haloR, width: haloR * 2.0, height: haloR * 2.0)
-                ctx.fill(Path(ellipseIn: haloRect), with: .color(colors.mid.opacity(0.45)))
+                ctx.fill(Path(ellipseIn: haloRect), with: .color(colors.mid.opacity(0.36)))
                 let dotRect = CGRect(x: cx - dotR, y: cy - dotR, width: dotR * 2.0, height: dotR * 2.0)
                 ctx.fill(Path(ellipseIn: dotRect), with: .color(colors.core))
             }
         }
         .frame(width: rawW, height: rawH)
-        .shadow(color: colors.mid.opacity(0.88), radius: max(1.6, dotPitch * 0.95))
-        .shadow(color: colors.outer.opacity(0.90), radius: max(3.6, dotPitch * 2.1))
+        .shadow(color: colors.mid.opacity(0.68), radius: max(0.9, dotPitch * 0.48))
+        .shadow(color: colors.outer.opacity(0.52), radius: max(1.8, dotPitch * 1.15))
         .blendMode(.screen)
 
         if vertical {

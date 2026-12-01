@@ -217,31 +217,23 @@ public enum VintageCamSimulations {
         return FilmSimulationCore.applyVignette(out, intensity: 0.22, radius: 2.1)
     }
 
-    // MARK: - 9. CPM35 (May phim compact 35mm kieu Dazz Cam: 2-scale optical soft-focus/bloom + 3D LUT CPM35-Dazz + hat phim huu co)
+    // MARK: - 9. CPM35 (May phim compact 35mm kieu Dazz Cam v3.1: subtle optical softness + highlight-only bloom + 3D LUT CPM35-Dazz + hat phim sac net)
     private static func applyCPM35(_ input: CIImage) -> CIImage {
         let extent = input.extent
         let shortSide = max(32.0, min(extent.width, extent.height))
         let scaleRef = max(0.25, shortSide / 2688.0)
         var out = input
 
-        // Scale 1: Compact 35mm optical lens softness (sigma1 = 2.0px @2688w, blend 65%)
-        let sigma1 = max(1.0, 2.0 * scaleRef)
+        // Scale 1: Subtle compact 35mm optical lens MTF softness (sigma1 = 0.90px @2688w, blend 34%, preserves leaf crispness!)
+        let sigma1 = max(0.6, 0.90 * scaleRef)
         if let blur1 = CIFilter(name: "CIGaussianBlur") {
             blur1.setValue(out.clampedToExtent(), forKey: kCIInputImageKey)
             blur1.setValue(sigma1, forKey: kCIInputRadiusKey)
             if let b1 = blur1.outputImage?.cropped(to: extent) {
-                out = FilmSimulationCore.applyIntensityBlend(original: out, filtered: b1, intensity: 0.65)
+                out = FilmSimulationCore.applyIntensityBlend(original: out, filtered: b1, intensity: 0.34)
             }
         }
-        // Scale 2: Wide atmospheric dreamy mist haze (sigma2 = 18.0px @2688w, blend 18%) + gentle highlight bloom
-        let sigma2 = max(4.0, 18.0 * scaleRef)
-        if let blur2 = CIFilter(name: "CIGaussianBlur") {
-            blur2.setValue(out.clampedToExtent(), forKey: kCIInputImageKey)
-            blur2.setValue(sigma2, forKey: kCIInputRadiusKey)
-            if let b2 = blur2.outputImage?.cropped(to: extent) {
-                out = FilmSimulationCore.applyIntensityBlend(original: out, filtered: b2, intensity: 0.18)
-            }
-        }
+        // Scale 2: Highlight-only optical bloom (ZERO full-frame milky haze on dark shadows/leaves)
         out = FilmSimulationCore.applyLensDiffusion(out, intensity: 0.14, radius: Float(max(4.0, 14.0 * scaleRef)))
 
         if let cubeData = FilmSimulationCore.load3DLUT(named: "CPM35-Dazz", dimension: 32) {
@@ -265,9 +257,8 @@ public enum VintageCamSimulations {
             )
             out = FilmSimulationCore.applyColorControls(out, contrast: 0.94, saturation: 0.88)
         }
-        out = FilmSimulationCore.applyHalationGlow(out, intensity: 0.05, radius: 10.0)
-        out = FilmSimulationCore.applyOrganicGrain(out, intensity: 0.30, grainSize: 1.45)
-        return FilmSimulationCore.applyVignette(out, intensity: 0.16, radius: 2.2)
+        out = FilmSimulationCore.applyOrganicGrain(out, intensity: 0.32, grainSize: 1.15)
+        return FilmSimulationCore.applyVignette(out, intensity: 0.15, radius: 2.2)
     }
 
     // MARK: - 10. Vintage Warm 70s (Tone mau am ap thap nien 70, vang dong hoai niem)
