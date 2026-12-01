@@ -76,7 +76,7 @@ private func testSourcePixelZoomPolicy() {
     // 4K landscape -> 9:16 produces 1080x1920 even dimensions and >= 594px cap
     let out4Kto916 = SourcePixelZoomPolicy.computeOutputSize(
         uprightSourceSize: CGSize(width: 3840, height: 2160),
-        aspect: .portrait9x16
+        aspect: .ratio9_16
     )
     expect(out4Kto916 == CGSize(width: 1080, height: 1920), "4K 16:9 -> 9:16 should be 1080x1920, got \(out4Kto916)")
     let cap4K = SourcePixelZoomPolicy.minimumSourceShortPixels(
@@ -88,14 +88,14 @@ private func testSourcePixelZoomPolicy() {
     // 1080p landscape -> 9:16 produces 1080x1920 and cap ~594px
     let out1080to916 = SourcePixelZoomPolicy.computeOutputSize(
         uprightSourceSize: CGSize(width: 1920, height: 1080),
-        aspect: .portrait9x16
+        aspect: .ratio9_16
     )
     expect(out1080to916 == CGSize(width: 1080, height: 1920), "1080p 16:9 -> 9:16 should be 1080x1920, got \(out1080to916)")
 
     // 4K portrait -> 9:16 stays full 4K portrait 2160x3840
     let out4KPortrait = SourcePixelZoomPolicy.computeOutputSize(
         uprightSourceSize: CGSize(width: 2160, height: 3840),
-        aspect: .portrait9x16
+        aspect: .ratio9_16
     )
     expect(out4KPortrait == CGSize(width: 2160, height: 3840), "4K portrait -> 9:16 stays 2160x3840, got \(out4KPortrait)")
 
@@ -196,7 +196,7 @@ private func testGraphSolveMultiAnchorAndSidecarRoundTrip() {
         isInitialAnchor: true
     )
 
-    let config916 = MotionTrackConfig(aspectRatio: .portrait9x16, framingScale: .medium, smoothness: .cinematic)
+    let config916 = MotionTrackConfig(aspectRatio: .ratio9_16, framingScale: .medium, smoothness: .cinema)
     guard let result = graph.solveTrackAndCameraPath(anchors: [initAnchor], config: config916) else {
         expect(false, "solveTrackAndCameraPath returned nil")
         return
@@ -216,7 +216,7 @@ private func testGraphSolveMultiAnchorAndSidecarRoundTrip() {
     }
 
     // Instant in-memory aspect switch to 1:1 must complete fast and change outputSize to 1080x1080
-    let config11 = MotionTrackConfig(aspectRatio: .square1x1, framingScale: .close, smoothness: .responsive)
+    let config11 = MotionTrackConfig(aspectRatio: .ratio1_1, framingScale: .close, smoothness: .tight)
     guard let result11 = graph.solveTrackAndCameraPath(anchors: [initAnchor], config: config11) else {
         expect(false, "1:1 recompute failed")
         return

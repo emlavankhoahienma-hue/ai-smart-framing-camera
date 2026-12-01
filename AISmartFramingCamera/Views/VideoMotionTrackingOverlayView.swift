@@ -515,7 +515,7 @@ public struct VideoMotionPreviewBottomBar: View {
                     icon: "waveform.path",
                     label: config.smoothness.rawValue
                 ) {
-                    config.smoothness = (config.smoothness == .cinematic) ? .responsive : .cinematic
+                    config.smoothness = config.smoothness.toggled
                 }
 
                 inlineControlButton(
