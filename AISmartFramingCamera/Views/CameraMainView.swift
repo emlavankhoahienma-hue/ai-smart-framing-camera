@@ -1312,14 +1312,10 @@ struct CameraPermissionOnboardingView: View {
                     VStack(alignment: .leading, spacing: isCompact ? 8 : 11) {
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(snapshot.isAllSatisfied ? AlignTheme.studioPositive : AlignTheme.studioAccent)
+                                .fill(snapshot.isAllSatisfied ? AlignTheme.studioPositive : Color.white.opacity(0.75))
                                 .frame(width: 6, height: 6)
-                                .shadow(
-                                    color: (snapshot.isAllSatisfied ? AlignTheme.studioPositive : AlignTheme.studioAccent).opacity(0.8),
-                                    radius: ambientBreath ? 5 : 2
-                                )
 
-                            Text("ALIGN AI STUDIO")
+                            Text("ALIGN STUDIO")
                                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                 .tracking(1.6)
                                 .foregroundColor(AlignTheme.studioInkSecondary)
@@ -1329,7 +1325,7 @@ struct CameraPermissionOnboardingView: View {
 
                             Text("\(snapshot.grantedCount)/\(AppPermissionKind.allCases.count)")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundColor(snapshot.isAllSatisfied ? AlignTheme.studioPositive : AlignTheme.studioAccent)
+                                .foregroundColor(AlignTheme.studioInkPrimary)
                                 .contentTransition(.numericText())
                                 .animation(.spring(response: 0.34, dampingFraction: 0.80), value: snapshot.grantedCount)
                         }
