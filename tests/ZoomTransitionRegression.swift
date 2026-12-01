@@ -358,10 +358,13 @@ enum ZoomTransitionRegression {
             let d = ctrl.requestZoom(2.0, source: .auto, smooth: true, reason: "AI.zoomIn", at: 10.0)
             let midRejectAuto = ctrl.requestZoom(3.0, source: .auto, smooth: true, reason: "AI.duringRamp", at: 10.3)
             let midStaleFrame = ctrl.isDetectionFreshForCurrentZoom(frameTimestamp: 9.95, frameDisplayZoom: 1.0, at: 10.3)
-            _ = ctrl.step(at: 10.0 + d.duration + 0.01) // finishes at ~10.86s, settleUntil ~11.14s
-            let settleRejectAuto = ctrl.requestZoom(3.0, source: .auto, smooth: true, reason: "AI.duringSettle", at: 10.95)
-            let preZoomStaleAfter = ctrl.isDetectionFreshForCurrentZoom(frameTimestamp: 10.40, frameDisplayZoom: 1.4, at: 11.20)
-            let freshAfter = ctrl.isDetectionFreshForCurrentZoom(frameTimestamp: 11.10, frameDisplayZoom: 2.0, at: 11.20)
+            let finishAt = 10.0 + d.duration + 0.01
+            _ = ctrl.step(at: finishAt)
+            let duringSettleAt = finishAt + ctrl.policy.settleWindowSeconds * 0.50
+            let afterSettleAt = finishAt + ctrl.policy.settleWindowSeconds + 0.08
+            let settleRejectAuto = ctrl.requestZoom(3.0, source: .auto, smooth: true, reason: "AI.duringSettle", at: duringSettleAt)
+            let preZoomStaleAfter = ctrl.isDetectionFreshForCurrentZoom(frameTimestamp: 10.40, frameDisplayZoom: 1.4, at: afterSettleAt)
+            let freshAfter = ctrl.isDetectionFreshForCurrentZoom(frameTimestamp: finishAt + 0.12, frameDisplayZoom: 2.0, at: afterSettleAt)
             try record(
                 "T14", group: "TUNING", name: "Transition freeze & stale detection rejection during ramp+settle",
                 legacyPassed: false,
