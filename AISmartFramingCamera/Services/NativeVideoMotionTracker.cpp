@@ -447,16 +447,20 @@ void runDirectionalPass(
                     appDist = std::min(dRef, dEma) * 0.65f + std::max(dRef, dEma) * 0.35f;
                 }
 
-                // When recovering from occlusion or lost state, require strong appearance consistency
-                // so we do not latch onto a passing bystander.
-                if ((st.state == NVMT_STATE_OCCLUDED_COAST || st.state == NVMT_STATE_LOST_HOLD) && st.hasDesc) {
-                    if (appDist > 0.34f && iou < 0.32f) {
+                // Hard appearance mismatch gates (BoT-SORT style) so a passing bystander with
+                // different appearance cannot hijack the track even when crossing directly over the box.
+                if (st.hasDesc && detDescriptors) {
+                    const bool isRecovering = (st.state == NVMT_STATE_OCCLUDED_COAST || st.state == NVMT_STATE_LOST_HOLD);
+                    if (isRecovering && appDist > 0.38f) {
+                        continue;
+                    }
+                    if (!isRecovering && (appDist > 0.52f || (appDist > 0.42f && iou < 0.35f))) {
                         continue;
                     }
                 }
 
                 const float cost = st.hasDesc
-                    ? (0.38f * (1.0f - iou) + 0.34f * clampf(appDist, 0.0f, 1.0f) + 0.18f * normDist + 0.10f * sizeCost)
+                    ? (0.34f * (1.0f - iou) + 0.42f * clampf(appDist, 0.0f, 1.0f) + 0.15f * normDist + 0.09f * sizeCost)
                     : (0.52f * (1.0f - iou) + 0.32f * normDist + 0.16f * sizeCost);
 
                 if (cost < outBestCost) {

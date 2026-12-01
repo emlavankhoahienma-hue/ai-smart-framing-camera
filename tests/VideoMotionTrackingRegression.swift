@@ -238,8 +238,13 @@ private func testGraphSolveMultiAnchorAndSidecarRoundTrip() {
     print("[PASS] testGraphSolveMultiAnchorAndSidecarRoundTrip")
 }
 
-testStructABISizeParity()
-testCoordinateMapperAll8TransformsAndCoreImage()
-testSourcePixelZoomPolicy()
-testGraphSolveMultiAnchorAndSidecarRoundTrip()
-print("ALL VideoMotionTracking Swift + C++20 Bridge REGRESSIONS PASSED!")
+@main
+enum VideoMotionTrackingRegressionMain {
+    static func main() {
+        testStructABISizeParity()
+        testCoordinateMapperAll8TransformsAndCoreImage()
+        testSourcePixelZoomPolicy()
+        testGraphSolveMultiAnchorAndSidecarRoundTrip()
+        print("ALL VideoMotionTracking Swift + C++20 Bridge REGRESSIONS PASSED!")
+    }
+}
