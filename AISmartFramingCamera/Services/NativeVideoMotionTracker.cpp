@@ -1866,7 +1866,7 @@ static void runVisualPatchPass(
         const float minSide = static_cast<float>(std::min(width, height));
         const int32_t searchRad = std::max<int32_t>(
             18,
-            static_cast<int32_t>(minSide * (lostSteps > 0 ? 0.36f : 0.24f))
+            static_cast<int32_t>(minSide * (lostSteps > 0 ? 0.44f : 0.26f))
         );
         const int32_t coarseStep = 3;
 
@@ -1979,7 +1979,10 @@ static void runVisualPatchPass(
         }
 
         // Accept detection only if ZNCC and Peak-to-Sidelobe Ratio confirm genuine target lock
-        const bool isLocked = (bestFineRawZncc >= 0.48f) && (psr >= 2.8f || bestFineRawZncc >= 0.72f);
+        // (allows strong sharp peaks during handheld tilt/motion blur while rejecting flat background)
+        const bool isLocked = (bestFineRawZncc >= 0.42f && psr >= 3.3f)
+            || (bestFineRawZncc >= 0.50f && psr >= 2.6f)
+            || (bestFineRawZncc >= 0.70f);
         NVMTDetection det{};
         det.categoryId = categoryId;
         det.headY = -1.0f;

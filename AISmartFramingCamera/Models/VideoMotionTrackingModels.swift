@@ -36,9 +36,9 @@ public enum MotionTrackFramingScale: String, CaseIterable, Identifiable, Codable
     /// Target fraction of crop height occupied by the tracked subject.
     public var targetSubjectHeightRatio: Float {
         switch self {
-        case .close: return 0.50
-        case .medium: return 0.36
-        case .wide: return 0.25
+        case .close: return 0.56
+        case .medium: return 0.44
+        case .wide: return 0.30
         }
     }
 

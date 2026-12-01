@@ -626,6 +626,11 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
                             }
                             swap(&prevGray, &currGray)
                             hasPrevGray = true
+                        } else if lumaHistoryComplete && (lumaHistoryFlat.count + frameLumaBytes) <= maxLumaHistoryBytes {
+                            // Keep luma history frame count strictly locked 1:1 with `timestamps`
+                            lumaHistoryFlat.append(contentsOf: prevGray)
+                        } else {
+                            lumaHistoryComplete = false
                         }
 
                         detItems = self.extractDescriptorsLocked(

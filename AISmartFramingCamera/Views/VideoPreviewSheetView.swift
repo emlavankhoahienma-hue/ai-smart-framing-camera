@@ -539,15 +539,15 @@ public struct VideoPreviewSheetView: View {
                 Color.clear
 
                 ZStack {
-                    // Instant First-Frame Poster (prevents blank box during player attach or export)
-                    if let poster = posterThumbnail {
+                    // Instant First-Frame Poster (hidden when live tracked composition is active so uncropped frame never flashes behind)
+                    if let poster = posterThumbnail, (activeMotionComposition == nil || isComparingOriginalMotion || motionMode == .selectingSubject || motionMode == .correctingAnchor) {
                         Image(uiImage: poster)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
                             .frame(width: fittedSize.width, height: fittedSize.height)
                             .clipped()
                     } else {
-                        Color(white: 0.08)
+                        Color.black
                     }
 
                     // Pixel-Exact AVPlayerLayer Synced to Active Video Aspect
@@ -1352,7 +1352,10 @@ public struct VideoPreviewSheetView: View {
             do {
                 let finalURL = try await HighFidelityVideoExporter.export(options: options) { progress in
                     Task { @MainActor in
-                        self.exportProgress = progress
+                        let clamped = min(1.0, max(0.0, progress))
+                        if clamped >= self.exportProgress {
+                            self.exportProgress = clamped
+                        }
                     }
                 }
 
@@ -1561,11 +1564,13 @@ public struct VideoPreviewSheetView: View {
     private func startMotionTrackingAnalysis() {
         guard let chosen = selectedSubjectForTracking else { return }
         viewModel.haptics.triggerSelectionChange()
+        playback.pause()
         motionScanTask?.cancel()
         motionAnalyzeTask?.cancel()
         exportErrorMessage = nil
         statusBannerText = nil
         motionAnalyzeProgress = 0.02
+        motionAnalyzeStatus = "Đang theo dõi chủ thể..."
         motionMode = .analyzing
 
         let url = videoURL
@@ -1583,7 +1588,10 @@ public struct VideoPreviewSheetView: View {
                     config: currentConfig
                 ) { progress, status in
                     Task { @MainActor in
-                        self.motionAnalyzeProgress = progress
+                        let clamped = min(1.0, max(0.0, progress))
+                        if clamped >= self.motionAnalyzeProgress {
+                            self.motionAnalyzeProgress = clamped
+                        }
                         self.motionAnalyzeStatus = status
                     }
                 }
