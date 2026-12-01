@@ -8139,6 +8139,12 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    private nonisolated static let windowedSharpnessCIContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .highQualityDownsample: true,
+        .cacheIntermediates: false
+    ])
+
     /// Giữ nguyên 100% pixel gốc, độ nét tự nhiên và không gian màu gốc (Display P3 / sRGB) của ảnh cắt Windowed Zoom:
     /// không áp Denoise, Lanczos upscale, UnsharpMask, SharpenLuminance hay tăng Contrast/đổi profile màu.
     private nonisolated static func enhanceWindowedZoomCropSharpness(_ image: CGImage, focalLength: Double) -> CGImage {
