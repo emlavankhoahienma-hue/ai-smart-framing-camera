@@ -154,15 +154,15 @@ public enum DisplayDeviceZoomMapper {
     }
 }
 
-/// Logarithmic (power-of-2) C2-blended optical ease-in-out curve for native-Camera-like smoothness.
+/// Logarithmic (power-of-2) C2-blended optical ease-in-out curve for flagship-grade 60/120fps smoothness.
 public struct ZoomAnimationProfile: Sendable, Equatable {
     /// Default base duration (seconds) for a 1-octave auto-zoom change (e.g. 1.0x -> 2.0x).
     /// Tunable in Debug mode via slider inside [0.40s, 1.50s].
-    public static let defaultOneOctaveDuration: TimeInterval = 0.72
+    public static let defaultOneOctaveDuration: TimeInterval = 0.64
     public static let minConfigurableDuration: TimeInterval = 0.40
     public static let maxConfigurableDuration: TimeInterval = 1.50
-    /// Peak normalized slope of `easeInOut` (0.78 * 1.5 + 0.22 * 1.875 = 1.5825).
-    public static let peakEaseSlope: Double = 1.5825
+    /// Peak normalized slope of `easeInOut` (0.38 * 1.5 + 0.62 * 1.875 = 1.7325).
+    public static let peakEaseSlope: Double = 1.7325
 
     public var baseOneOctaveDuration: TimeInterval
 
@@ -174,9 +174,9 @@ public struct ZoomAnimationProfile: Sendable, Equatable {
     }
 
     /// Computes duration proportional to logarithmic (octave) distance:
-    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.34s (snappy without snapping)
-    /// - 1-octave change (1.0x -> 2.0x): 0.72s (natural optical pace, neither sluggish nor jerky)
-    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~0.93s (silky inside 0.6-1.2s)
+    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.31s (snappy without snapping)
+    /// - 1-octave change (1.0x -> 2.0x): 0.64s (decisive flagship optical pace)
+    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~0.88s (fluid mid-sweep + buttery settle inside 0.6-1.2s)
     public func duration(from startDisplayZoom: CGFloat, to targetDisplayZoom: CGFloat) -> TimeInterval {
         let z0 = max(0.25, Double(startDisplayZoom.isFinite ? startDisplayZoom : 1.0))
         let z1 = max(0.25, Double(targetDisplayZoom.isFinite ? targetDisplayZoom : 1.0))
@@ -185,16 +185,17 @@ public struct ZoomAnimationProfile: Sendable, Equatable {
         let speedScale = baseOneOctaveDuration / Self.defaultOneOctaveDuration
         let minDur = 0.31 * speedScale
         let maxDur = 1.15 * speedScale
-        let raw = baseOneOctaveDuration * pow(max(0.05, octaves), 0.56)
+        let raw = baseOneOctaveDuration * pow(max(0.05, octaves), 0.70)
         return max(minDur, min(maxDur, raw))
     }
 
-    /// Symmetric C2-blended optical ease-in-out: zero start/end velocity with damped endpoint acceleration.
+    /// Symmetric C2 optical ease-in-out (38% cubic + 62% quintic):
+    /// Velvet zero-jerk launch, decisive fluid mid-push, and long cushioned asymptotic settle at 60/120fps.
     public static func easeInOut(_ progress: Double) -> Double {
         let u = max(0.0, min(1.0, progress))
         let cubic = u * u * (3.0 - 2.0 * u)
         let quintic = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
-        return 0.78 * cubic + 0.22 * quintic
+        return 0.38 * cubic + 0.62 * quintic
     }
 
     /// Perceptually uniform logarithmic (power-of-2) interpolation between display zooms.
@@ -572,7 +573,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
             var dur = animationProfile.duration(from: currentDisplayZoom, to: clamped)
             // Manual lens button taps feel noticeably crisper than AI framing pulls while honoring speed cap.
             if source == .manual {
-                dur *= 0.78
+                dur *= 0.72
             }
             // Enforce maximum octave speed cap even if debug slider is set fast
             let octaves = abs(log2(Double(max(0.25, clamped)) / Double(max(0.25, currentDisplayZoom))))
@@ -834,5 +835,53 @@ public final class ZoomTransitionController: @unchecked Sendable {
         if auditRing.count > maxAuditEntries {
             auditRing.removeFirst(auditRing.count - maxAuditEntries)
         }
+    }
+}
+
+/// Pure optical geometry math synchronizing the AI Zoom crop preview frame 1:1 with live hardware zoom
+/// (world-locked expansion: the preview rectangle tracks the exact destination field-of-view as the sensor zooms).
+public enum ZoomOpticalChoreographyMath {
+    /// Base destination crop fraction (`startZoom / targetZoom`) for zoom-in, clamped safely inside `[0.18, 0.94]`.
+    public static func previewBoxFraction(startZoom: CGFloat, targetZoom: CGFloat) -> CGFloat {
+        let s = (startZoom.isFinite && startZoom > 0.1) ? startZoom : 1.0
+        let t = (targetZoom.isFinite && targetZoom > 0.1) ? targetZoom : 1.0
+        if t > s + 0.04 {
+            return max(0.18, min(0.94, s / t))
+        }
+        return 0.94
+    }
+
+    /// Perceptually uniform logarithmic progress `0...1` of `liveZoom` between `startZoom` and `targetZoom`.
+    public static func opticalLogProgress(startZoom: CGFloat, targetZoom: CGFloat, liveZoom: CGFloat) -> Double {
+        let s = max(0.25, Double(startZoom.isFinite ? startZoom : 1.0))
+        let t = max(0.25, Double(targetZoom.isFinite ? targetZoom : 1.0))
+        let cur = max(0.25, Double(liveZoom.isFinite ? liveZoom : s))
+        let span = log2(t) - log2(s)
+        guard abs(span) > 1e-4 else { return 1.0 }
+        return max(0.0, min(1.0, (log2(cur) - log2(s)) / span))
+    }
+
+    /// World-locked normalized frame width/height (`0.18...1.0`) during optical expansion:
+    /// - Zoom-in (`target > start`): `liveZoom / targetZoom`, which keeps the preview border pinned to the exact
+    ///   physical destination composition edges in world space until landing flush at `1.0` on viewfinder arrival.
+    /// - Zoom-out (`target < start`): gentle optical breathe `0.94 -> 0.88 -> 1.0` synchronized to log progress.
+    public static func worldLockedBoxFraction(
+        startZoom: CGFloat,
+        targetZoom: CGFloat,
+        liveZoom: CGFloat
+    ) -> CGFloat {
+        let s = (startZoom.isFinite && startZoom > 0.1) ? startZoom : 1.0
+        let t = (targetZoom.isFinite && targetZoom > 0.1) ? targetZoom : 1.0
+        let cur = (liveZoom.isFinite && liveZoom > 0.1) ? liveZoom : s
+        if t > s + 0.04 {
+            let minFrac = previewBoxFraction(startZoom: s, targetZoom: t)
+            let rawFrac = cur / t
+            return max(minFrac, min(1.0, rawFrac))
+        } else if s > t + 0.04 {
+            let p = opticalLogProgress(startZoom: s, targetZoom: t, liveZoom: cur)
+            let dip = sin(p * .pi) * 0.06
+            return CGFloat(max(0.84, min(1.0, 0.94 + 0.06 * p - dip)))
+        }
+        return 1.0
     }
 }

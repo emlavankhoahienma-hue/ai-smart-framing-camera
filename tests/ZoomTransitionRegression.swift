@@ -656,6 +656,87 @@ enum ZoomTransitionRegression {
             }
         }
 
+        // H11: Flagship C2 optical curve (38% cubic + 62% quintic) velvet launch, brisk mid-push & cushioned landing
+        do {
+            let e0 = ZoomAnimationProfile.easeInOut(0.0)
+            let e10 = ZoomAnimationProfile.easeInOut(0.10)
+            let e50 = ZoomAnimationProfile.easeInOut(0.50)
+            let e90 = ZoomAnimationProfile.easeInOut(0.90)
+            let e100 = ZoomAnimationProfile.easeInOut(1.0)
+            let center10 = ZoomAnimationProfile.easeInOut(0.55) - ZoomAnimationProfile.easeInOut(0.45)
+            try record(
+                "H11", group: "HELD_OUT", name: "C2 optical zoom curve velvet launch + decisive mid + cushioned settle",
+                legacyPassed: true,
+                detail: String(format: "e10=%.4f mid=%.4f center10=%.4f e90=%.4f", e10, e50, center10, e90)
+            ) {
+                try require(abs(e0) < 1e-9 && abs(e100 - 1.0) < 1e-9, "endpoints must be exact 0 and 1")
+                try require(abs(e50 - 0.5) < 1e-9, "symmetry midpoint must be exact 0.5")
+                try require(e10 <= 0.020, "first 10% launch should stay velvet <= 2%: got \(e10)")
+                try require(e90 >= 0.980, "last 10% settle should stay cushioned >= 98%: got \(e90)")
+                try require(center10 >= 0.165, "mid-sweep should stay decisive >= 16.5%: got \(center10)")
+            }
+        }
+
+        // H12: World-locked 1:1 optical crop box expansion across 60Hz 1.0x -> 3.1x AI zoom ramp + safe zoom-out
+        do {
+            let ctrl = ZoomTransitionController(config: tripleConfig, initialDisplayZoom: 1.0)
+            let d = ctrl.requestZoom(3.1, source: .auto, smooth: true, reason: "AI.pura3.1x", at: 1.0)
+            let startFrac = ZoomOpticalChoreographyMath.previewBoxFraction(startZoom: 1.0, targetZoom: 3.1)
+            let midFrac = ZoomOpticalChoreographyMath.worldLockedBoxFraction(startZoom: 1.0, targetZoom: 3.1, liveZoom: 1.55)
+            var prevFrac = startFrac
+            var maxFrameJump: CGFloat = 0
+            let dt = 1.0 / 60.0
+            var t = 1.0 + dt
+            while t <= 1.0 + d.duration + dt {
+                let s = ctrl.step(at: t)
+                let f = ZoomOpticalChoreographyMath.worldLockedBoxFraction(startZoom: 1.0, targetZoom: 3.1, liveZoom: s.displayZoom)
+                try require(f >= prevFrac - 1e-5 && f <= 1.0 + 1e-5, "world-locked box must expand monotonically in [startFrac, 1.0]")
+                maxFrameJump = max(maxFrameJump, f - prevFrac)
+                prevFrac = f
+                t += dt
+            }
+            let endFrac = ZoomOpticalChoreographyMath.worldLockedBoxFraction(startZoom: 1.0, targetZoom: 3.1, liveZoom: ctrl.currentDisplayZoom)
+            let zoomOutMid = ZoomOpticalChoreographyMath.worldLockedBoxFraction(startZoom: 3.0, targetZoom: 1.0, liveZoom: 1.732)
+            let nanSafe = ZoomOpticalChoreographyMath.worldLockedBoxFraction(startZoom: .nan, targetZoom: .infinity, liveZoom: -2.0)
+            try record(
+                "H12", group: "HELD_OUT", name: "World-locked 1:1 AI zoom box expansion at 60Hz (1.0x->3.1x) + NaN safety",
+                legacyPassed: false,
+                detail: String(format: "start=%.4f mid@1.55x=%.4f end=%.4f maxStep=%.4f outMid=%.3f", Double(startFrac), Double(midFrac), Double(endFrac), Double(maxFrameJump), Double(zoomOutMid))
+            ) {
+                try require(abs(Double(startFrac) - (1.0 / 3.1)) < 1e-4, "initial preview crop must be exact 1/3.1")
+                try require(abs(Double(midFrac) - 0.50) < 1e-4, "box at 1.55x must be exact 0.50 world-locked")
+                try require(abs(Double(endFrac) - 1.0) < 1e-4, "box must land flush at 1.0 on arrival")
+                try require(maxFrameJump < 0.055, "60Hz box expansion step too steep: \(maxFrameJump)")
+                try require(zoomOutMid >= 0.84 && zoomOutMid <= 1.0, "zoom-out breathe out of bounds: \(zoomOutMid)")
+                try require(nanSafe.isFinite && nanSafe >= 0.18 && nanSafe <= 1.0, "non-finite inputs must clamp safely")
+            }
+        }
+
+        // H13: Manual zoom button taps (1x->2x, 2x->3x) execute snappy monotonic 60Hz ramps within optical speed limit
+        do {
+            let ctrl = ZoomTransitionController(config: tripleConfig, initialDisplayZoom: 1.0)
+            let d12 = ctrl.requestZoom(2.0, source: .manual, smooth: true, reason: "UI.btn2x", at: 1.0)
+            var prev = ctrl.currentDisplayZoom
+            let dt = 1.0 / 60.0
+            var t = 1.0 + dt
+            while t <= 1.0 + d12.duration + dt {
+                let s = ctrl.step(at: t)
+                try require(s.displayZoom >= prev - 1e-6, "manual 1->2x ramp must be monotonic")
+                prev = s.displayZoom
+                t += dt
+            }
+            let d23 = ctrl.requestZoom(3.0, source: .manual, smooth: true, reason: "UI.btn3x", at: 3.0)
+            let end23 = ctrl.step(at: 3.0 + d23.duration + 0.02)
+            try record(
+                "H13", group: "HELD_OUT", name: "Manual zoom buttons (1->2x, 2->3x) glide crisply at 60Hz",
+                legacyPassed: true,
+                detail: String(format: "dur(1->2)=%.2fs dur(2->3)=%.2fs final=%.2fx", d12.duration, d23.duration, Double(end23.displayZoom))
+            ) {
+                try require((0.40...0.60).contains(d12.duration), "manual 1->2x should be crisp in [0.40, 0.60]s, got \(d12.duration)")
+                try require(abs(end23.displayZoom - 3.0) < 1e-4, "must land exactly on 3.0x")
+            }
+        }
+
         // MARK: - Summary Report (Tuning 60% vs Held-Out 40%, BEFORE vs AFTER)
         let tuning = outcomes.filter { $0.group == "TUNING" }
         let heldOut = outcomes.filter { $0.group == "HELD_OUT" }
@@ -664,7 +745,7 @@ enum ZoomTransitionRegression {
         let legacyHeldPass = heldOut.filter(\.legacyPassed).count
         let newHeldPass = heldOut.filter(\.newPassed).count
 
-        print("=== ZOOM TRANSITION & TRACKING ISOLATION REGRESSIONS (25 SCENARIOS) ===")
+        print("=== ZOOM TRANSITION & TRACKING ISOLATION REGRESSIONS (\(outcomes.count) SCENARIOS) ===")
         for o in outcomes {
             print("[\(o.group)] \(o.id) \(o.name) | BEFORE=\(o.legacyPassed ? "PASS" : "FAIL") -> AFTER=\(o.newPassed ? "PASS" : "FAIL") | \(o.detail)")
         }
@@ -672,6 +753,6 @@ enum ZoomTransitionRegression {
         print("TUNING (60%, n=\(tuning.count)):   BEFORE \(legacyTuningPass)/\(tuning.count) -> AFTER \(newTuningPass)/\(tuning.count)")
         print("HELD-OUT (40%, n=\(heldOut.count)): BEFORE \(legacyHeldPass)/\(heldOut.count) -> AFTER \(newHeldPass)/\(heldOut.count)")
         print("OVERALL (n=\(outcomes.count)):      BEFORE \(legacyTuningPass + legacyHeldPass)/\(outcomes.count) -> AFTER \(newTuningPass + newHeldPass)/\(outcomes.count)")
-        try require(newTuningPass == tuning.count && newHeldPass == heldOut.count, "All 25 scenarios must pass in AFTER")
+        try require(newTuningPass == tuning.count && newHeldPass == heldOut.count, "All \(outcomes.count) scenarios must pass in AFTER")
     }
 }

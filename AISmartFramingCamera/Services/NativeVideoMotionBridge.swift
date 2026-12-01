@@ -25,13 +25,13 @@ public struct NVMTDetectionC: Sendable {
     public var reserved: Int32
 
     public init(
-        cx: Float,
-        cy: Float,
-        w: Float,
-        h: Float,
+        cx: Float = 0,
+        cy: Float = 0,
+        w: Float = 0,
+        h: Float = 0,
         headY: Float = -1.0,
-        confidence: Float,
-        categoryId: Int32
+        confidence: Float = 0,
+        categoryId: Int32 = 0
     ) {
         self.cx = cx
         self.cy = cy

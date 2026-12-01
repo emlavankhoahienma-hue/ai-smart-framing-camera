@@ -407,7 +407,10 @@ public struct CameraMainView: View {
                                         ProPhotoManualDeckView(viewModel: viewModel)
                                             .transition(.move(edge: .bottom).combined(with: .opacity))
                                     } else {
-                                        ViewfinderZoomSelectorPill(viewModel: viewModel)
+                                        VStack(spacing: 10) {
+                                            PuraLiveZoomFloatingLabel(zoomState: viewModel.liveZoomVisualState)
+                                            ViewfinderZoomSelectorPill(viewModel: viewModel)
+                                        }
                                     }
                                 }
                                 .padding(.bottom, (viewModel.isProPhotoModeEnabled && !visualIsVideo) ? max(6, layout.viewfinderBottomOverlayInset - 2) : layout.viewfinderBottomOverlayInset)
@@ -1014,7 +1017,37 @@ struct TopCameraBar: View {
     }
 }
 
-// MARK: - Smoked Frosted Glass Optical Zoom Capsule (0.5x, 1x, 2x, 3x + Smooth Scrubbing)
+// MARK: - Huawei Pura-Style Floating Clean White AI Zoom Readout (Zero Box, Pure Floating Text)
+private struct PuraLiveZoomFloatingLabel: View {
+    @ObservedObject var zoomState: LiveZoomVisualState
+
+    private var isVisible: Bool {
+        zoomState.phase == .expanding || zoomState.phase == .arrivalRim
+    }
+
+    private var displayLabel: String {
+        let z = (zoomState.phase == .arrivalRim) ? zoomState.targetDisplayZoom : zoomState.liveDisplayZoom
+        let roundedTenth = (max(0.5, z) * 10.0).rounded() / 10.0
+        return String(format: "%.1fx", roundedTenth)
+    }
+
+    var body: some View {
+        Group {
+            if isVisible {
+                Text(displayLabel)
+                    .font(.system(size: 22, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(.white)
+                    .shadow(color: Color.black.opacity(0.45), radius: 4, x: 0, y: 1.5)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            }
+        }
+        .animation(.easeOut(duration: 0.20), value: isVisible)
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Smoked Frosted Glass Optical Zoom Capsule (0.5x, 1x, 2x, 3x + 60fps Glide + AI Iridescent Ring)
 struct ViewfinderZoomSelectorPill: View {
     @ObservedObject var viewModel: CameraViewModel
     @Namespace private var zoomPillNamespace
@@ -1025,18 +1058,6 @@ struct ViewfinderZoomSelectorPill: View {
         viewModel.availableDisplayZoomOptions.filter { $0 < 4.9 }
     }
 
-    private func label(for zoom: CGFloat, isSelected: Bool) -> String {
-        if isSelected {
-            let liveZ = viewModel.displayZoom
-            let roundedTenth = (liveZ * 10.0).rounded() / 10.0
-            if abs(roundedTenth - roundedTenth.rounded()) > 0.04 || roundedTenth < 0.95 {
-                return String(format: "%.1fx", roundedTenth)
-            }
-            return "\(Int(roundedTenth.rounded()))x"
-        }
-        return zoom == 0.5 ? ".5" : "\(Int(zoom))"
-    }
-
     var body: some View {
         HStack(spacing: 4) {
             ForEach(zoomOptions, id: \.self) { zoom in
@@ -1045,29 +1066,18 @@ struct ViewfinderZoomSelectorPill: View {
                     HapticFeedbackService.shared.triggerMechanicalDialTick()
                     viewModel.setVideoAwareZoomFromButton(zoom)
                 }) {
-                    ZStack {
-                        if isSelected {
-                            Circle()
-                                .fill(AlignTheme.studioActivePillFill)
-                                .frame(width: 32, height: 32)
-                                .matchedGeometryEffect(id: "active_viewfinder_zoom_ring", in: zoomPillNamespace)
-                        }
-
-                        Text(label(for: zoom, isSelected: isSelected))
-                            .font(.system(size: isSelected ? 11.5 : 11, weight: isSelected ? .bold : .medium, design: .rounded))
-                            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : Color.white.opacity(0.76))
-                            .monospacedDigit()
-                            .minimumScaleFactor(0.75)
-                            .lineLimit(1)
-                    }
-                    .frame(width: 34, height: 32)
-                    .contentShape(Rectangle())
+                    PuraZoomSelectorItemView(
+                        presetZoom: zoom,
+                        isSelected: isSelected,
+                        zoomState: viewModel.liveZoomVisualState,
+                        namespace: zoomPillNamespace
+                    )
                 }
                 .buttonStyle(PlainButtonStyle())
                 .accessibilityLabel(zoom == 0.5 ? "Thu phong 0.5 lan" : "Thu phong \(Int(zoom)) lan")
             }
         }
-        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.selectedZoomPreset)
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: viewModel.selectedZoomPreset)
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
         .background(StudioGlassCapsule(tintOpacity: 0.48, borderOpacity: 0.14))
@@ -1077,7 +1087,7 @@ struct ViewfinderZoomSelectorPill: View {
                 .onChanged { value in
                     if !isScrubbingZoom {
                         isScrubbingZoom = true
-                        dragStartZoom = viewModel.displayZoom
+                        dragStartZoom = viewModel.liveZoomVisualState.liveDisplayZoom
                         viewModel.beginVideoAwareManualZoomGesture()
                     }
                     // Vuốt sang phải tăng zoom, sang trái giảm zoom theo thang logarit mượt mà
@@ -1098,6 +1108,93 @@ struct ViewfinderZoomSelectorPill: View {
                     isScrubbingZoom = false
                 }
         )
+    }
+}
+
+private struct PuraZoomSelectorItemView: View {
+    let presetZoom: CGFloat
+    let isSelected: Bool
+    @ObservedObject var zoomState: LiveZoomVisualState
+    let namespace: Namespace.ID
+
+    private static let aiRingColors: [Color] = [
+        Color(red: 1.00, green: 0.80, blue: 0.34),
+        Color(red: 0.98, green: 0.56, blue: 0.42),
+        Color(red: 0.90, green: 0.52, blue: 0.86),
+        Color(red: 0.66, green: 0.64, blue: 0.96),
+        Color(red: 0.44, green: 0.84, blue: 0.96),
+        Color(red: 1.00, green: 0.80, blue: 0.34)
+    ]
+
+    private var labelText: String {
+        if isSelected {
+            let liveZ = zoomState.liveDisplayZoom
+            let roundedTenth = (max(0.5, liveZ) * 10.0).rounded() / 10.0
+            if abs(roundedTenth - roundedTenth.rounded()) > 0.04 || roundedTenth < 0.95 {
+                return String(format: "%.1fx", roundedTenth)
+            }
+            return "\(Int(roundedTenth.rounded()))x"
+        }
+        return presetZoom == 0.5 ? ".5" : "\(Int(presetZoom))"
+    }
+
+    var body: some View {
+        let showAIRing = isSelected && zoomState.isAIZoomActiveHighlight
+        ZStack {
+            if isSelected {
+                ZStack {
+                    if showAIRing {
+                        Group {
+                            if zoomState.phase != .idle {
+                                TimelineView(.animation) { timeline in
+                                    let deg = (timeline.date.timeIntervalSinceReferenceDate * 96.0)
+                                        .truncatingRemainder(dividingBy: 360.0)
+                                    Circle()
+                                        .stroke(
+                                            AngularGradient(
+                                                colors: Self.aiRingColors,
+                                                center: .center,
+                                                angle: .degrees(deg)
+                                            ),
+                                            lineWidth: 2.8
+                                        )
+                                        .frame(width: 33.5, height: 33.5)
+                                        .shadow(color: Color(red: 0.96, green: 0.64, blue: 0.72).opacity(0.42), radius: 4.5)
+                                }
+                            } else {
+                                Circle()
+                                    .stroke(
+                                        AngularGradient(
+                                            colors: Self.aiRingColors,
+                                            center: .center,
+                                            angle: .degrees(-45.0)
+                                        ),
+                                        lineWidth: 2.6
+                                    )
+                                    .frame(width: 33.5, height: 33.5)
+                                    .shadow(color: Color(red: 0.96, green: 0.64, blue: 0.72).opacity(0.32), radius: 3.5)
+                            }
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.88)))
+                    }
+
+                    Circle()
+                        .fill(AlignTheme.studioActivePillFill)
+                        .frame(width: showAIRing ? 29.5 : 32.0, height: showAIRing ? 29.5 : 32.0)
+                }
+                .matchedGeometryEffect(id: "active_viewfinder_zoom_ring", in: namespace)
+                .animation(.easeOut(duration: 0.22), value: showAIRing)
+            }
+
+            Text(labelText)
+                .font(.system(size: isSelected ? 11.2 : 11, weight: isSelected ? .bold : .medium, design: .rounded))
+                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : Color.white.opacity(0.76))
+                .monospacedDigit()
+                .minimumScaleFactor(0.72)
+                .lineLimit(1)
+        }
+        .frame(width: 35, height: 34)
+        .contentShape(Rectangle())
     }
 }
 

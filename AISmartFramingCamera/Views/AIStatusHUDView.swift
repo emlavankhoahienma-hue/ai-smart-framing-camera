@@ -16,7 +16,7 @@ public struct AIStatusHUDView: View {
                     .foregroundColor(AlignTheme.studioInkPrimary)
                     .lineLimit(1)
 
-                if viewModel.aiSessionState.isTargetPlacedOrAligned && viewModel.pendingSuggestedZoom > 1.05 {
+                if viewModel.aiSessionState.isTargetPlacedOrAligned && !viewModel.isRevealingZoomTarget && viewModel.pendingSuggestedZoom > 1.05 {
                     Text(String(format: "%.1fx", viewModel.pendingSuggestedZoom))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundColor(AlignTheme.studioAccent)
@@ -96,14 +96,20 @@ public struct AIStatusHUDView: View {
     }
 
     private var statusText: String {
+        if viewModel.isRevealingZoomTarget && viewModel.zoomRevealTargetZoom > 0.5 {
+            return String(format: "Điều chỉnh mức thu phóng lên %.1fx", Double(viewModel.zoomRevealTargetZoom))
+        }
         switch viewModel.aiSessionState {
         case .idle:
             return "Bố cục thông minh"
         case .analyzing:
             return "Đang phân tích bố cục…"
         case .targetPlaced:
-            return "Lia máy vào khung"
+            return "Di chuyển máy để căn chấm vào vòng tròn"
         case .alignmentPerfect:
+            if viewModel.hasExecutedAutoZoomForSession && !viewModel.isAutoCaptureOnAlignEnabled {
+                return "Đã hoàn tất bố cục AI · Chạm nút chụp"
+            }
             return "Khóa nét & Bố cục hoàn hảo"
         case .capturing:
             return "Đang chụp…"

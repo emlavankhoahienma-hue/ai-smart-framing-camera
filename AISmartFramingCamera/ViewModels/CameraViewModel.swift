@@ -682,10 +682,152 @@ public final class LiveTargetOverlayState: ObservableObject {
     }
 }
 
+/// Visual choreography phases for the 60/120fps Huawei Pura-style AI Zoom effect.
+public enum AIZoomVisualPhase: Equatable, Sendable {
+    case idle
+    case previewFrame   // Phase 1: Target crop preview + radial twinkling micro-dot matrix + 4 orbiting streaks
+    case expanding      // Phase 2: World-locked 1:1 optical zoom expansion + floating zoom text + iridescent zoom ring
+    case arrivalRim     // Phase 3: Transient perimeter iridescent shimmer upon arrival, fading cleanly to idle
+}
+
+/// Isolated 60–120Hz visual state for live zoom readouts, manual zoom button glide, and AI Zoom choreography.
+/// Observing this only inside lightweight zoom overlays & zoom pill avoids invalidating `CameraMainView` at 60–120Hz.
+@MainActor
+public final class LiveZoomVisualState: ObservableObject {
+    @Published public private(set) var liveDisplayZoom: CGFloat = 1.0
+    @Published public private(set) var startDisplayZoom: CGFloat = 1.0
+    @Published public private(set) var targetDisplayZoom: CGFloat = 1.0
+    @Published public private(set) var phase: AIZoomVisualPhase = .idle
+    @Published public private(set) var phaseStartTime: TimeInterval = 0
+    @Published public private(set) var rampStartTime: TimeInterval = 0
+    @Published public private(set) var arrivalStartTime: TimeInterval = 0
+    @Published public private(set) var expectedRampDuration: TimeInterval = 0.64
+    @Published public private(set) var isManualRamping: Bool = false
+    @Published public private(set) var isAIZoomActiveHighlight: Bool = false
+
+    private var arrivalDismissTask: Task<Void, Never>? = nil
+
+    public init() {}
+
+    public func beginAIZoomPreview(startZoom: CGFloat, targetZoom: CGFloat, now: TimeInterval) {
+        arrivalDismissTask?.cancel()
+        arrivalDismissTask = nil
+        let safeStart = (startZoom.isFinite && startZoom > 0.1) ? startZoom : 1.0
+        let safeTarget = (targetZoom.isFinite && targetZoom > 0.1) ? targetZoom : safeStart
+        startDisplayZoom = safeStart
+        targetDisplayZoom = safeTarget
+        liveDisplayZoom = safeStart
+        isManualRamping = false
+        phaseStartTime = now
+        phase = .previewFrame
+    }
+
+    public func beginAIZoomExpansion(targetZoom: CGFloat, expectedDuration: TimeInterval, now: TimeInterval) {
+        arrivalDismissTask?.cancel()
+        arrivalDismissTask = nil
+        let safeTarget = (targetZoom.isFinite && targetZoom > 0.1) ? targetZoom : targetDisplayZoom
+        targetDisplayZoom = safeTarget
+        expectedRampDuration = max(0.28, expectedDuration.isFinite ? expectedDuration : 0.64)
+        rampStartTime = now
+        isManualRamping = false
+        isAIZoomActiveHighlight = true
+        phase = .expanding
+    }
+
+    public func transitionToArrivalRim(now: TimeInterval) {
+        guard phase == .expanding || phase == .previewFrame else { return }
+        arrivalStartTime = now
+        phase = .arrivalRim
+        isAIZoomActiveHighlight = true
+        scheduleArrivalDismiss()
+    }
+
+    public func handleRevealEnded(reachedTarget: Bool, sessionStillActive: Bool, now: TimeInterval) {
+        if phase == .expanding || phase == .previewFrame {
+            if reachedTarget && sessionStillActive {
+                transitionToArrivalRim(now: now)
+            } else {
+                cancel(clearHighlight: !sessionStillActive)
+            }
+        } else if !sessionStillActive {
+            cancel(clearHighlight: true)
+        }
+    }
+
+    public func updateLiveDisplayZoom(_ disp: CGFloat, isTransitioning: Bool, now: TimeInterval) {
+        guard disp.isFinite, disp > 0.1 else { return }
+        if abs(liveDisplayZoom - disp) >= 0.0015 {
+            liveDisplayZoom = disp
+        }
+        if isManualRamping && !isTransitioning {
+            isManualRamping = false
+        }
+        if phase == .expanding {
+            let logProg = ZoomOpticalChoreographyMath.opticalLogProgress(
+                startZoom: startDisplayZoom,
+                targetZoom: targetDisplayZoom,
+                liveZoom: disp
+            )
+            let closeEnough = abs(disp - targetDisplayZoom) <= 0.035
+            if logProg >= 0.985 || closeEnough {
+                transitionToArrivalRim(now: now)
+            }
+        }
+    }
+
+    public func beginManualInteraction(targetZoom: CGFloat?, isSmoothRamp: Bool) {
+        arrivalDismissTask?.cancel()
+        arrivalDismissTask = nil
+        isAIZoomActiveHighlight = false
+        if phase != .idle {
+            phase = .idle
+        }
+        isManualRamping = isSmoothRamp
+        if let tz = targetZoom, tz.isFinite, tz > 0.1 {
+            targetDisplayZoom = tz
+            if !isSmoothRamp && abs(liveDisplayZoom - tz) >= 0.0015 {
+                liveDisplayZoom = tz
+            }
+        }
+    }
+
+    public func finishManualRamp(settledDisplayZoom: CGFloat) {
+        isManualRamping = false
+        if settledDisplayZoom.isFinite, settledDisplayZoom > 0.1, abs(liveDisplayZoom - settledDisplayZoom) >= 0.001 {
+            liveDisplayZoom = settledDisplayZoom
+        }
+    }
+
+    public func cancel(clearHighlight: Bool) {
+        arrivalDismissTask?.cancel()
+        arrivalDismissTask = nil
+        if phase != .idle {
+            phase = .idle
+        }
+        if clearHighlight && isAIZoomActiveHighlight {
+            isAIZoomActiveHighlight = false
+        }
+    }
+
+    private func scheduleArrivalDismiss() {
+        arrivalDismissTask?.cancel()
+        arrivalDismissTask = Task { @MainActor [weak self] in
+            // 0.78s gentle perimeter glow hold + 0.48s smooth dissolve -> clean unmount
+            try? await Task.sleep(nanoseconds: 1_260_000_000)
+            guard let self, !Task.isCancelled else { return }
+            if self.phase == .arrivalRim {
+                self.phase = .idle
+            }
+        }
+    }
+}
+
 @MainActor
 public final class CameraViewModel: ObservableObject {
     /// Isolated 60–120Hz target reticle overlay state (zero CameraMainView re-renders during tracking).
     public let liveTargetOverlayState = LiveTargetOverlayState()
+    /// Isolated 60–120Hz optical zoom & AI choreography visual state (zero CameraMainView re-renders during zoom).
+    public let liveZoomVisualState = LiveZoomVisualState()
     /// Isolated 4Hz tracking performance telemetry state (default OFF; zero overhead unless enabled in Debug).
     public let trackingPerfHUDState = TrackingPerfHUDState()
     private struct AITrackingSource: @unchecked Sendable {
@@ -776,10 +918,16 @@ public final class CameraViewModel: ObservableObject {
     @Published public var aiSessionState: AISessionState = .idle {
         didSet {
             switch aiSessionState {
-            case .idle, .done:
+            case .idle:
                 visionEngine.isIdlePreviewMode = true
                 localCompositionAim = nil
                 localCompositionAimPoint = nil
+                liveZoomVisualState.cancel(clearHighlight: true)
+            case .done:
+                visionEngine.isIdlePreviewMode = true
+                localCompositionAim = nil
+                localCompositionAimPoint = nil
+                liveZoomVisualState.cancel(clearHighlight: true)
             default:
                 visionEngine.isIdlePreviewMode = false
                 if isShowingPhotographicStylePad {
@@ -2071,6 +2219,7 @@ public final class CameraViewModel: ObservableObject {
               !isCameraHibernating else { return }
         if !captureMode.isVideo && isShutterPressing { return }
         cancelAIZoomForGesture()
+        liveZoomVisualState.beginManualInteraction(targetZoom: displayZoom, isSmoothRamp: false)
         isPinchingZoom = true
     }
 
@@ -2087,6 +2236,7 @@ public final class CameraViewModel: ObservableObject {
         }
         let clamped = max(minAvailableDisplayZoom, min(rawDisplayZoom, maxAvailableDisplayZoom))
         syncSimulatedUltraWideState(for: clamped)
+        liveZoomVisualState.beginManualInteraction(targetZoom: clamped, isSmoothRamp: false)
         self.displayZoom = clamped
         self.selectedZoomPreset = resolveClosestZoomPreset(for: clamped)
         presentZoomChangeHUD(displayZoom: clamped)
@@ -2166,6 +2316,7 @@ public final class CameraViewModel: ObservableObject {
         let clamped = max(minAvailableDisplayZoom, min(rawDisplayZoom, maxAvailableDisplayZoom))
         let useSmooth = smooth
         syncSimulatedUltraWideState(for: clamped)
+        liveZoomVisualState.beginManualInteraction(targetZoom: clamped, isSmoothRamp: useSmooth)
         if !useSmooth {
             self.displayZoom = clamped
         }
@@ -2186,6 +2337,13 @@ public final class CameraViewModel: ObservableObject {
             self.manualZoomRequestID = nil
             self.pendingManualZoomTarget = nil
             self.manualZoomSettledAt = CACurrentMediaTime()
+            if let actualDev = actualDeviceZoom {
+                let settledDisp = self.cameraService.convertDeviceZoomToDisplayZoom(actualDev)
+                self.displayZoom = settledDisp
+                self.liveZoomVisualState.finishManualRamp(settledDisplayZoom: settledDisp)
+            } else {
+                self.liveZoomVisualState.finishManualRamp(settledDisplayZoom: self.displayZoom)
+            }
             self.zoomVerified = actualDeviceZoom != nil
             self.alignmentGate.reset()
             if self.isProPhotoModeEnabled {
@@ -2194,13 +2352,48 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
-    @Published public var isRevealingZoomTarget: Bool = false
+    @Published public var isRevealingZoomTarget: Bool = false {
+        didSet {
+            guard isRevealingZoomTarget != oldValue else { return }
+            let now = CACurrentMediaTime()
+            if isRevealingZoomTarget {
+                liveZoomVisualState.beginAIZoomPreview(
+                    startZoom: zoomRevealStartDisplayZoom,
+                    targetZoom: pendingTargetZoomForReveal,
+                    now: now
+                )
+            } else {
+                let reached = abs(liveZoomVisualState.liveDisplayZoom - pendingTargetZoomForReveal) <= 0.22
+                liveZoomVisualState.handleRevealEnded(
+                    reachedTarget: reached,
+                    sessionStillActive: aiSessionState.isSessionActive,
+                    now: now
+                )
+            }
+        }
+    }
     @Published public var lockOnProgress: CGFloat = 0
     public var liveZoomFactorForReveal: CGFloat = 1.0
     public private(set) var pendingTargetZoomForReveal: CGFloat = 1.0
     public private(set) var zoomRevealStartDisplayZoom: CGFloat = 1.0
     private var zoomRevealStartsIn = true
-    private var isZoomRampPhase: Bool = false
+    private var isZoomRampPhase: Bool = false {
+        didSet {
+            guard isZoomRampPhase != oldValue, isZoomRampPhase, isRevealingZoomTarget else { return }
+            let estDur = max(
+                0.36,
+                cameraService.estimatedSmoothZoomDuration(
+                    from: zoomRevealStartDisplayZoom,
+                    to: pendingTargetZoomForReveal
+                )
+            )
+            liveZoomVisualState.beginAIZoomExpansion(
+                targetZoom: pendingTargetZoomForReveal,
+                expectedDuration: estDur,
+                now: CACurrentMediaTime()
+            )
+        }
+    }
     @Published public var zoomExpansionProgress: CGFloat = 0.0
     private var zoomAwaitingVerification = false
     private var zoomVerified = true
@@ -4600,9 +4793,19 @@ public final class CameraViewModel: ObservableObject {
             self.currentZoom = zoom
             let disp = self.cameraService.convertDeviceZoomToDisplayZoom(zoom)
             self.liveZoomFactorForReveal = disp
-            // Giảm nhịp invalidate SwiftUI CameraMainView khi đang ramp bằng nút bấm (phần cứng & tracking vẫn chạy đủ 60Hz)
-            let uiThreshold: CGFloat = (self.manualZoomRequestID != nil && !self.isPinchingZoom) ? 0.045 : 0.008
-            if abs(self.displayZoom - disp) >= uiThreshold {
+            let isTransitioning = self.cameraService.isZoomTransitioningOrSettling
+            // 1. Feed full 60–120Hz optical zoom ticks to isolated `LiveZoomVisualState` (ZERO CameraMainView redraws!)
+            self.liveZoomVisualState.updateLiveDisplayZoom(
+                disp,
+                isTransitioning: isTransitioning,
+                now: CACurrentMediaTime()
+            )
+            // 2. Keep `displayZoom` synced at milestone granularity during smooth ramps & exact on arrival/settle
+            let nearRevealTarget = self.isRevealingZoomTarget && abs(disp - self.pendingTargetZoomForReveal) <= 0.06
+            let uiThreshold: CGFloat = (self.manualZoomRequestID != nil || self.isRevealingZoomTarget) && !self.isPinchingZoom
+                ? 0.065
+                : 0.008
+            if !isTransitioning || nearRevealTarget || abs(self.displayZoom - disp) >= uiThreshold {
                 self.displayZoom = disp
             }
             let closestPreset = self.resolveClosestZoomPreset(for: disp)

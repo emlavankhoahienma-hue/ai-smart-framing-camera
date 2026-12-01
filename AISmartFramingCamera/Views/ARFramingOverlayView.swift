@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 
 public struct ARFramingOverlayView: View {
     @ObservedObject var viewModel: CameraViewModel
@@ -129,26 +130,31 @@ public struct ARFramingOverlayView: View {
                     .allowsHitTesting(false)
                 }
 
-                // 4. VÒNG TRÒN TARGET VÀNG (Tách biệt hoàn toàn khỏi CameraMainView để 60-120Hz tracking không re-render toàn UI)
-                if viewModel.showTargetCircle && viewModel.hasActiveTargetPoint {
-                    LiveTargetReticleOverlayView(
+                // 4. Huawei Pura 80 Ultra Optical Reticle System (Fixed Hollow Ring + Moving Solid Target Dot -> Yellow Bullseye -> Dissolve into AI Zoom)
+                // Isolated subview observing ONLY `LiveTargetOverlayState` & `LiveZoomVisualState` (ZERO CameraMainView redraws at 60–120Hz)
+                if viewModel.showTargetCircle && !viewModel.captureMode.isVideo {
+                    PuraOpticalReticleOverlayView(
                         targetState: viewModel.liveTargetOverlayState,
-                        showGuidanceRay: viewModel.showGuidanceRay,
+                        zoomState: viewModel.liveZoomVisualState,
+                        hasActiveTargetPoint: viewModel.hasActiveTargetPoint,
                         size: size
                     )
                 }
 
-                // Optical centre is always fixed in the photo viewfinder.
-                if viewModel.showTargetCircle && !viewModel.captureMode.isVideo {
-                    CurrentCenterCrosshair()
-                    .position(screenCenter)
-                    .transition(.opacity.combined(with: .scale(scale: 0.7)))
-                }
+                // 5. Huawei Pura 80 Ultra 60/120fps 3-Phase AI Zoom Choreography Overlay
+                // Phase 1: Radial twinkling micro-dot matrix + 4 orbiting iridescent streaks on 1/targetZoom preview rect
+                // Phase 2: World-locked 1:1 optical expansion synchronized to live CADisplayLink hardware zoom
+                // Phase 3: Transient viewfinder perimeter iridescent shimmer (~1.2s) fading cleanly to 0
+                PuraAIZoomChoreographyOverlay(
+                    zoomState: viewModel.liveZoomVisualState,
+                    size: size,
+                    viewfinderCornerRadius: viewModel.captureMode.isVideo ? 18 : 20
+                )
 
-                // 7. Subtle Optical Confirmation Flash (no thick colored outer frame)
-                if viewModel.showAlignmentSuccessFlash {
+                // 7. Subtle Optical Confirmation Flash (suppressed during AI Zoom perimeter halo to avoid double borders)
+                if viewModel.showAlignmentSuccessFlash && !viewModel.isRevealingZoomTarget {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.white.opacity(0.42), lineWidth: 1.5)
+                        .stroke(Color.white.opacity(0.36), lineWidth: 1.4)
                         .padding(6)
                         .transition(.opacity)
                 }
@@ -1050,7 +1056,504 @@ public struct ZoomCornerBracketsShape: Shape {
     }
 }
 
-// MARK: - AI Zoom Reveal Overlay (No-op: optical hardware ramp runs cleanly without white corner boxes)
+// MARK: - Huawei Pura 80 Ultra Optical Reticles (Fixed Hollow Ring + Moving Solid Dot -> Golden Yellow Bullseye)
+
+private struct PuraOpticalReticleOverlayView: View {
+    @ObservedObject var targetState: LiveTargetOverlayState
+    @ObservedObject var zoomState: LiveZoomVisualState
+    let hasActiveTargetPoint: Bool
+    let size: CGSize
+
+    /// Exact XMAGE / Pura 80 Ultra golden lock yellow (#F6D417)
+    private static let lockYellow = Color(red: 0.965, green: 0.831, blue: 0.090)
+    /// Brief warm cream-white flash at the exact frame the dot kisses the center ring
+    private static let snapCreamWhite = Color(red: 1.00, green: 0.985, blue: 0.88)
+
+    @State private var lockImpactFlash: Double = 0.0
+    @State private var lockPopScale: CGFloat = 1.0
+    @State private var wasLocked: Bool = false
+
+    var body: some View {
+        let screenCenter = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+        let hideForZoom = zoomState.phase != .idle
+            || (zoomState.isAIZoomActiveHighlight && targetState.isAligned)
+
+        let geometry = resolvedGeometry(screenCenter: screenCenter)
+        let isLocked = geometry.isLocked
+        let approachTighten = geometry.approachTighten
+
+        // Fixed Center Hollow Ring: 36pt idle -> smoothly tightens to 32.5pt on approach -> 33.5pt golden bullseye lock
+        let ringDiameter: CGFloat = isLocked
+            ? 33.5 * lockPopScale
+            : (36.0 - 3.5 * approachTighten)
+        let ringStrokeWidth: CGFloat = isLocked ? 3.6 : 3.8
+        let ringColor: Color = {
+            if isLocked {
+                return lockImpactFlash > 0.35
+                    ? Self.snapCreamWhite.opacity(0.92)
+                    : Self.lockYellow.opacity(0.88)
+            }
+            return Color.white.opacity(0.76 + 0.08 * Double(approachTighten))
+        }()
+
+        // Moving Target Solid Dot: 17.5pt crisp solid white -> 21pt cream-white kiss flash -> 17.8pt solid golden yellow
+        let dotDiameter: CGFloat = {
+            if isLocked {
+                return 17.8 + CGFloat(lockImpactFlash) * 3.4
+            }
+            return 17.5
+        }()
+        let dotColor: Color = {
+            if isLocked {
+                return lockImpactFlash > 0.35 ? Self.snapCreamWhite : Self.lockYellow
+            }
+            if targetState.trackingQuality == .lost || targetState.trackingQuality == .reacquiring {
+                return Color.white.opacity(0.62)
+            }
+            return Color.white.opacity(0.98)
+        }()
+
+        ZStack {
+            // 1. Fixed Center Hollow Ring (Tâm Cố Định ở chính giữa khung ngắm)
+            Circle()
+                .stroke(ringColor, lineWidth: ringStrokeWidth)
+                .frame(width: ringDiameter, height: ringDiameter)
+                .shadow(color: Color.black.opacity(0.28), radius: 2.2, x: 0, y: 0.6)
+                .shadow(
+                    color: isLocked ? Self.lockYellow.opacity(0.32) : Color.clear,
+                    radius: isLocked ? 4.5 : 0
+                )
+                .position(screenCenter)
+                .animation(.easeOut(duration: 0.10), value: isLocked)
+
+            // 2. Moving Target Solid Dot (Tâm Target di chuyển mượt theo chủ thể 3D)
+            if hasActiveTargetPoint, let dotPos = geometry.effectiveTargetScreen {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: dotDiameter, height: dotDiameter)
+                    .shadow(color: Color.black.opacity(0.32), radius: 2.2, x: 0, y: 0.6)
+                    .shadow(
+                        color: isLocked ? Self.lockYellow.opacity(0.36) : Color.clear,
+                        radius: isLocked ? 4.0 : 0
+                    )
+                    .position(dotPos)
+                    .transaction { $0.animation = nil }
+
+                // Minimal edge chevron ONLY when target moves completely off-screen
+                if geometry.isDocked, let projected = geometry.projectedScreen {
+                    let angleRad = Double(atan2(projected.y - screenCenter.y, projected.x - screenCenter.x))
+                    let chevronOffsetX = cos(angleRad) * 15.5
+                    let chevronOffsetY = sin(angleRad) * 15.5
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .shadow(color: Color.black.opacity(0.55), radius: 2)
+                        .rotationEffect(Angle(radians: angleRad + Double.pi * 0.5))
+                        .position(x: dotPos.x + CGFloat(chevronOffsetX), y: dotPos.y + CGFloat(chevronOffsetY))
+                        .accessibilityLabel("Quay camera theo hướng mũi tên để tìm lại mục tiêu")
+                        .transaction { $0.animation = nil }
+                }
+
+                if targetState.trackingQuality == .reacquiring || targetState.trackingQuality == .lost {
+                    Text("Đang tìm lại chủ thể…")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.92))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background(Capsule().fill(Color.black.opacity(0.62)))
+                        .fixedSize()
+                        .position(x: screenCenter.x, y: screenCenter.y + 38)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .scaleEffect(hideForZoom ? 0.62 : 1.0)
+        .opacity(hideForZoom ? 0.0 : 1.0)
+        .animation(.easeIn(duration: 0.10), value: hideForZoom)
+        .allowsHitTesting(false)
+        .onChangeCompatible(of: isLocked) { nowLocked in
+            if nowLocked && !wasLocked {
+                // Frame #119 cream-white bloom + Frame #120 elastic yellow bullseye pop
+                lockImpactFlash = 1.0
+                lockPopScale = 1.13
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.042) {
+                    withAnimation(.easeOut(duration: 0.065)) {
+                        lockImpactFlash = 0.0
+                    }
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.68)) {
+                        lockPopScale = 1.0
+                    }
+                }
+            } else if !nowLocked {
+                lockImpactFlash = 0.0
+                lockPopScale = 1.0
+            }
+            wasLocked = nowLocked
+        }
+    }
+
+    private struct ReticleGeometry {
+        let projectedScreen: CGPoint?
+        let effectiveTargetScreen: CGPoint?
+        let isDocked: Bool
+        let isLocked: Bool
+        let approachTighten: CGFloat
+    }
+
+    private func resolvedGeometry(screenCenter: CGPoint) -> ReticleGeometry {
+        guard hasActiveTargetPoint, let targetPoint = targetState.targetPoint else {
+            return ReticleGeometry(
+                projectedScreen: nil,
+                effectiveTargetScreen: nil,
+                isDocked: false,
+                isLocked: false,
+                approachTighten: 0
+            )
+        }
+        let projectedScreen = ARFramingOverlayView.convertBufferPointToScreen(targetPoint, in: size)
+        let targetScreen = TrackingGeometry.dock(projectedScreen, size: size)
+        let isDocked = hypot(projectedScreen.x - targetScreen.x, projectedScreen.y - targetScreen.y) > 0.5
+
+        let rawDist = hypot(targetScreen.x - screenCenter.x, targetScreen.y - screenCenter.y)
+        let snapThreshold: CGFloat = 23.0
+        let outerWellRadius: CGFloat = 36.0
+        let innerCoreRadius: CGFloat = 13.0
+        let isLocked = (targetState.isAligned || targetState.isSnapped || rawDist <= snapThreshold) && !isDocked
+        let approachTighten: CGFloat = isDocked ? 0 : max(0.0, min(1.0, 1.0 - rawDist / 44.0))
+
+        let effectiveScreen: CGPoint = {
+            if isLocked && rawDist <= innerCoreRadius {
+                return screenCenter
+            }
+            guard !isDocked, rawDist < outerWellRadius else {
+                return targetScreen
+            }
+            let radialScale: CGFloat
+            if rawDist <= innerCoreRadius {
+                radialScale = 0.06 * (rawDist / innerCoreRadius)
+            } else {
+                let u = min(1.0, max(0.0, (rawDist - innerCoreRadius) / (outerWellRadius - innerCoreRadius)))
+                let smoothstep = u * u * (3.0 - 2.0 * u)
+                radialScale = 0.06 + 0.94 * smoothstep
+            }
+            return CGPoint(
+                x: screenCenter.x + (targetScreen.x - screenCenter.x) * radialScale,
+                y: screenCenter.y + (targetScreen.y - screenCenter.y) * radialScale
+            )
+        }()
+
+        return ReticleGeometry(
+            projectedScreen: projectedScreen,
+            effectiveTargetScreen: effectiveScreen,
+            isDocked: isDocked,
+            isLocked: isLocked,
+            approachTighten: approachTighten
+        )
+    }
+}
+
+// MARK: - Huawei Pura 80 Ultra 60/120fps 3-Phase AI Zoom Choreography Overlay
+
+private struct PuraAIZoomChoreographyOverlay: View {
+    @ObservedObject var zoomState: LiveZoomVisualState
+    let size: CGSize
+    let viewfinderCornerRadius: CGFloat
+
+    /// Exact 4 pastel-iridescent hues sampled from Huawei Pura 80 Ultra XMAGE AI framing reference
+    private static let gold = Color(red: 1.00, green: 0.84, blue: 0.36)
+    private static let coral = Color(red: 0.98, green: 0.60, blue: 0.40)
+    private static let orchidRose = Color(red: 0.90, green: 0.55, blue: 0.88)
+    private static let softViolet = Color(red: 0.72, green: 0.64, blue: 0.96)
+    private static let skyCyan = Color(red: 0.46, green: 0.86, blue: 0.96)
+
+    var body: some View {
+        if zoomState.phase != .idle && size.width > 8 && size.height > 8 {
+            TimelineView(.animation) { _ in
+                Canvas { context, canvasSize in
+                    drawChoreography(in: &context, size: canvasSize, now: CACurrentMediaTime())
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func drawChoreography(in context: inout GraphicsContext, size: CGSize, now: TimeInterval) {
+        let totalAge = max(0.0, now - zoomState.phaseStartTime)
+        let previewFrac = ZoomOpticalChoreographyMath.previewBoxFraction(
+            startZoom: zoomState.startDisplayZoom,
+            targetZoom: zoomState.targetDisplayZoom
+        )
+
+        let boxFrac: CGFloat
+        let boxCorner: CGFloat
+        let dotAlpha: Double
+        let streakLength: Double
+        let streakOpacity: Double
+        let rimMerge: Double
+        let rimOpacity: Double
+
+        switch zoomState.phase {
+        case .idle:
+            return
+
+        case .previewFrame:
+            let appear = min(1.0, totalAge / 0.13)
+            let easeAppear = 1.0 - pow(1.0 - appear, 3.0)
+            let settleScale = 1.0 + 0.045 * (1.0 - easeAppear)
+            boxFrac = min(0.98, previewFrac * CGFloat(settleScale))
+            boxCorner = 14.0
+            dotAlpha = easeAppear * 0.92
+            streakLength = 0.115
+            streakOpacity = easeAppear
+            rimMerge = 0.0
+            rimOpacity = 0.0
+
+        case .expanding:
+            let opticalFrac = ZoomOpticalChoreographyMath.worldLockedBoxFraction(
+                startZoom: zoomState.startDisplayZoom,
+                targetZoom: zoomState.targetDisplayZoom,
+                liveZoom: zoomState.liveDisplayZoom
+            )
+            let logProg = ZoomOpticalChoreographyMath.opticalLogProgress(
+                startZoom: zoomState.startDisplayZoom,
+                targetZoom: zoomState.targetDisplayZoom,
+                liveZoom: zoomState.liveDisplayZoom
+            )
+            boxFrac = opticalFrac
+            boxCorner = 14.0 + (viewfinderCornerRadius - 14.0) * CGFloat(logProg)
+            dotAlpha = max(0.0, 1.0 - logProg / 0.28) * 0.92
+            streakLength = 0.115 + 0.145 * logProg
+            rimMerge = max(0.0, min(1.0, (logProg - 0.72) / 0.28))
+            streakOpacity = 1.0 - rimMerge * 0.65
+            rimOpacity = rimMerge * 0.92
+
+        case .arrivalRim:
+            let arrivalAge = max(0.0, now - zoomState.arrivalStartTime)
+            let holdDuration = 0.72
+            let fadeDuration = 0.48
+            let fade: Double
+            if arrivalAge <= holdDuration {
+                fade = 1.0
+            } else {
+                let u = min(1.0, (arrivalAge - holdDuration) / fadeDuration)
+                fade = pow(1.0 - u, 2.2)
+            }
+            boxFrac = 1.0
+            boxCorner = viewfinderCornerRadius
+            dotAlpha = 0.0
+            streakLength = 0.25
+            streakOpacity = 0.0
+            rimMerge = 1.0
+            rimOpacity = 0.92 * fade
+        }
+
+        let inset: CGFloat = 1.2
+        let maxW = max(16.0, size.width - inset * 2.0)
+        let maxH = max(16.0, size.height - inset * 2.0)
+        let w = maxW * boxFrac
+        let h = maxH * boxFrac
+        let boxRect = CGRect(
+            x: (size.width - w) * 0.5,
+            y: (size.height - h) * 0.5,
+            width: w,
+            height: h
+        )
+        let safeCorner = max(2.0, min(boxCorner, min(w, h) * 0.45))
+
+        // 1. Phase 1 Radial-Masked Twinkling Micro-Dot Matrix
+        if dotAlpha > 0.015 {
+            drawTwinklingDotMatrix(in: &context, rect: boxRect, time: totalAge, alpha: dotAlpha)
+        }
+
+        // 2. Phase 1 & 2 Faint Guide + 4 Orbiting Tapered Iridescent Light Streaks
+        if streakOpacity > 0.015 {
+            let roundedPath = Path(roundedRect: boxRect, cornerRadius: safeCorner, style: .continuous)
+            let baseHairlineAlpha = 0.14 * streakOpacity * (1.0 - rimMerge)
+            if baseHairlineAlpha > 0.01 {
+                context.stroke(
+                    roundedPath,
+                    with: .color(Color.white.opacity(baseHairlineAlpha)),
+                    lineWidth: 0.75
+                )
+            }
+
+            let orbitPhase = (totalAge * 0.42).truncatingRemainder(dividingBy: 1.0)
+            let streaks: [(offset: Double, color: Color)] = [
+                (0.00, Self.gold),
+                (0.25, Self.orchidRose),
+                (0.50, Self.skyCyan),
+                (0.75, Self.coral)
+            ]
+            for spec in streaks {
+                let centerFrac = (orbitPhase + spec.offset).truncatingRemainder(dividingBy: 1.0)
+                drawTaperedOrbitStreak(
+                    in: &context,
+                    path: roundedPath,
+                    centerFraction: centerFrac,
+                    lengthFraction: streakLength,
+                    color: spec.color,
+                    opacity: streakOpacity
+                )
+            }
+        }
+
+        // 3. Phase 3 Viewfinder Arrival Iridescent Perimeter Halo (Transient -> Fades to 0)
+        if rimOpacity > 0.01 {
+            let rimPath = Path(roundedRect: boxRect, cornerRadius: safeCorner, style: .continuous)
+            let rotDeg = (totalAge * 108.0).truncatingRemainder(dividingBy: 360.0)
+            let grad = Gradient(colors: [
+                Self.gold,
+                Self.coral,
+                Self.orchidRose,
+                Self.softViolet,
+                Self.skyCyan,
+                Self.gold
+            ])
+            let shading = GraphicsContext.Shading.conicGradient(
+                grad,
+                center: CGPoint(x: size.width * 0.5, y: size.height * 0.5),
+                angle: .degrees(rotDeg)
+            )
+            // Soft feathered inner glow
+            var bloomCtx = context
+            bloomCtx.opacity = rimOpacity * 0.26
+            bloomCtx.stroke(rimPath, with: shading, style: StrokeStyle(lineWidth: 6.0, lineCap: .round, lineJoin: .round))
+
+            // Razor-thin luminous iridescent rim
+            var crispCtx = context
+            crispCtx.opacity = rimOpacity * 0.94
+            crispCtx.stroke(rimPath, with: shading, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+
+            // Subtle white specular sheen along rim core
+            var coreCtx = context
+            coreCtx.opacity = rimOpacity * 0.30
+            coreCtx.stroke(rimPath, with: .color(.white), style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round))
+        }
+    }
+
+    private func drawTwinklingDotMatrix(
+        in context: inout GraphicsContext,
+        rect: CGRect,
+        time: TimeInterval,
+        alpha: Double
+    ) {
+        let cx = rect.midX
+        let cy = rect.midY
+        let maxR = min(rect.width, rect.height) * 0.44
+        guard maxR > 8 else { return }
+
+        let spacing: CGFloat = 6.2
+        let halfCols = Int(ceil(maxR / spacing))
+        let halfRows = Int(ceil(maxR / spacing))
+
+        for row in -halfRows...halfRows {
+            let dy = CGFloat(row) * spacing
+            for col in -halfCols...halfCols {
+                let dx = CGFloat(col) * spacing
+                let dist = hypot(dx, dy)
+                if dist > maxR { continue }
+
+                let normDist = Double(dist / maxR)
+                let radialFalloff = pow(max(0.0, 1.0 - normDist), 1.65)
+                if radialFalloff < 0.04 { continue }
+
+                // Fast deterministic hash per grid node for organic optical sparkle
+                let rawHash = sin(Double(col) * 12.9898 + Double(row) * 78.233) * 43758.5453
+                let seed = rawHash - floor(rawHash)
+                let wave = 0.5 + 0.5 * sin(time * 8.4 - Double(dist) * 0.085 + seed * 6.283185)
+                let sparkle = 0.28 + 0.72 * wave
+
+                let dotAlpha = alpha * radialFalloff * sparkle * 0.88
+                if dotAlpha < 0.025 { continue }
+
+                let dotRadius = CGFloat(0.75 + 0.55 * wave)
+                let dotRect = CGRect(
+                    x: cx + dx - dotRadius,
+                    y: cy + dy - dotRadius,
+                    width: dotRadius * 2.0,
+                    height: dotRadius * 2.0
+                )
+
+                let dotColor: Color
+                if seed < 0.70 {
+                    dotColor = Color.white
+                } else if seed < 0.80 {
+                    dotColor = Self.gold
+                } else if seed < 0.90 {
+                    dotColor = Self.orchidRose
+                } else {
+                    dotColor = Self.skyCyan
+                }
+
+                context.fill(Path(ellipseIn: dotRect), with: .color(dotColor.opacity(dotAlpha)))
+            }
+        }
+    }
+
+    private func drawTaperedOrbitStreak(
+        in context: inout GraphicsContext,
+        path: Path,
+        centerFraction: Double,
+        lengthFraction: Double,
+        color: Color,
+        opacity: Double
+    ) {
+        let halfLen = lengthFraction * 0.5
+        // Pass 1: Soft outer feathered comet glow
+        strokeWrappedTrim(
+            in: &context,
+            path: path,
+            start: centerFraction - halfLen,
+            end: centerFraction + halfLen,
+            color: color.opacity(opacity * 0.22),
+            lineWidth: 5.0
+        )
+        // Pass 2: Main luminous tinted streak (middle 78% of comet)
+        strokeWrappedTrim(
+            in: &context,
+            path: path,
+            start: centerFraction - halfLen * 0.78,
+            end: centerFraction + halfLen * 0.78,
+            color: color.opacity(opacity * 0.88),
+            lineWidth: 2.0
+        )
+        // Pass 3: White-hot specular core (middle 44% of comet for natural tapered ends)
+        strokeWrappedTrim(
+            in: &context,
+            path: path,
+            start: centerFraction - halfLen * 0.44,
+            end: centerFraction + halfLen * 0.44,
+            color: Color.white.opacity(opacity * 0.72),
+            lineWidth: 1.0
+        )
+    }
+
+    private func strokeWrappedTrim(
+        in context: inout GraphicsContext,
+        path: Path,
+        start: Double,
+        end: Double,
+        color: Color,
+        lineWidth: CGFloat
+    ) {
+        let style = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+        let s = start - floor(start)
+        let span = min(1.0, max(0.0, end - start))
+        guard span > 0.001 else { return }
+        if s + span <= 1.0 {
+            let seg = path.trimmedPath(from: CGFloat(s), to: CGFloat(s + span))
+            context.stroke(seg, with: .color(color), style: style)
+        } else {
+            let segA = path.trimmedPath(from: CGFloat(s), to: 1.0)
+            let segB = path.trimmedPath(from: 0.0, to: CGFloat((s + span) - 1.0))
+            context.stroke(segA, with: .color(color), style: style)
+            context.stroke(segB, with: .color(color), style: style)
+        }
+    }
+}
+
+// MARK: - AI Zoom Reveal Overlay (Public Compatibility Wrapper)
 public struct ZoomRevealOverlay: View {
     @ObservedObject var viewModel: CameraViewModel
     let containerSize: CGSize
@@ -1061,7 +1564,11 @@ public struct ZoomRevealOverlay: View {
     }
 
     public var body: some View {
-        EmptyView()
+        PuraAIZoomChoreographyOverlay(
+            zoomState: viewModel.liveZoomVisualState,
+            size: containerSize,
+            viewfinderCornerRadius: viewModel.captureMode.isVideo ? 18 : 20
+        )
     }
 }
 
