@@ -158,7 +158,7 @@ public enum DisplayDeviceZoomMapper {
 public struct ZoomAnimationProfile: Sendable, Equatable {
     /// Default base duration (seconds) for a 1-octave auto-zoom change (e.g. 1.0x -> 2.0x).
     /// Tunable in Debug mode via slider inside [0.40s, 1.50s].
-    public static let defaultOneOctaveDuration: TimeInterval = 0.66
+    public static let defaultOneOctaveDuration: TimeInterval = 0.72
     public static let minConfigurableDuration: TimeInterval = 0.40
     public static let maxConfigurableDuration: TimeInterval = 1.50
     /// Peak normalized slope of `easeInOut` (0.78 * 1.5 + 0.22 * 1.875 = 1.5825).
@@ -174,9 +174,9 @@ public struct ZoomAnimationProfile: Sendable, Equatable {
     }
 
     /// Computes duration proportional to logarithmic (octave) distance:
-    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.31s (snappy without snapping)
-    /// - 1-octave change (1.0x -> 2.0x): 0.66s (natural optical pace, neither sluggish nor jerky)
-    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~0.85s (silky inside 0.6-1.2s)
+    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.34s (snappy without snapping)
+    /// - 1-octave change (1.0x -> 2.0x): 0.72s (natural optical pace, neither sluggish nor jerky)
+    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~0.93s (silky inside 0.6-1.2s)
     public func duration(from startDisplayZoom: CGFloat, to targetDisplayZoom: CGFloat) -> TimeInterval {
         let z0 = max(0.25, Double(startDisplayZoom.isFinite ? startDisplayZoom : 1.0))
         let z1 = max(0.25, Double(targetDisplayZoom.isFinite ? targetDisplayZoom : 1.0))
