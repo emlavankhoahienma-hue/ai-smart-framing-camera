@@ -154,13 +154,15 @@ public enum DisplayDeviceZoomMapper {
     }
 }
 
-/// Logarithmic (power-of-2) ease-in-out curve for native-Camera-like perceptual smoothness.
+/// Logarithmic (power-of-2) C2-blended optical ease-in-out curve for native-Camera-like smoothness.
 public struct ZoomAnimationProfile: Sendable, Equatable {
-    /// Default base duration (seconds) for a 1-octave zoom change (e.g. 1.0x -> 2.0x).
+    /// Default base duration (seconds) for a 1-octave auto-zoom change (e.g. 1.0x -> 2.0x).
     /// Tunable in Debug mode via slider inside [0.40s, 1.50s].
-    public static let defaultOneOctaveDuration: TimeInterval = 0.85
+    public static let defaultOneOctaveDuration: TimeInterval = 0.66
     public static let minConfigurableDuration: TimeInterval = 0.40
     public static let maxConfigurableDuration: TimeInterval = 1.50
+    /// Peak normalized slope of `easeInOut` (0.78 * 1.5 + 0.22 * 1.875 = 1.5825).
+    public static let peakEaseSlope: Double = 1.5825
 
     public var baseOneOctaveDuration: TimeInterval
 
@@ -172,25 +174,27 @@ public struct ZoomAnimationProfile: Sendable, Equatable {
     }
 
     /// Computes duration proportional to logarithmic (octave) distance:
-    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.39s (snappy without snapping)
-    /// - 1-octave change (1.0x -> 2.0x): 0.85s
-    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~1.11s (silky inside 0.6-1.2s)
+    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.31s (snappy without snapping)
+    /// - 1-octave change (1.0x -> 2.0x): 0.66s (natural optical pace, neither sluggish nor jerky)
+    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~0.85s (silky inside 0.6-1.2s)
     public func duration(from startDisplayZoom: CGFloat, to targetDisplayZoom: CGFloat) -> TimeInterval {
         let z0 = max(0.25, Double(startDisplayZoom.isFinite ? startDisplayZoom : 1.0))
         let z1 = max(0.25, Double(targetDisplayZoom.isFinite ? targetDisplayZoom : 1.0))
         let octaves = abs(log2(z1 / z0))
         if octaves < 1e-4 { return 0.0 }
         let speedScale = baseOneOctaveDuration / Self.defaultOneOctaveDuration
-        let minDur = 0.34 * speedScale
-        let maxDur = 1.20 * speedScale
-        let raw = baseOneOctaveDuration * pow(max(0.05, octaves), 0.58)
+        let minDur = 0.31 * speedScale
+        let maxDur = 1.15 * speedScale
+        let raw = baseOneOctaveDuration * pow(max(0.05, octaves), 0.56)
         return max(minDur, min(maxDur, raw))
     }
 
-    /// Symmetric cubic ease-in-out `3u^2 - 2u^3`: zero velocity at start & end, peak slope 1.5.
+    /// Symmetric C2-blended optical ease-in-out: zero start/end velocity with damped endpoint acceleration.
     public static func easeInOut(_ progress: Double) -> Double {
         let u = max(0.0, min(1.0, progress))
-        return u * u * (3.0 - 2.0 * u)
+        let cubic = u * u * (3.0 - 2.0 * u)
+        let quintic = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+        return 0.78 * cubic + 0.22 * quintic
     }
 
     /// Perceptually uniform logarithmic (power-of-2) interpolation between display zooms.
@@ -209,7 +213,7 @@ public struct ZoomAnimationProfile: Sendable, Equatable {
         let z0 = max(0.25, Double(startZoom))
         let z1 = max(0.25, Double(targetZoom))
         let octaves = abs(log2(z1 / z0))
-        return 1.5 * octaves / dur
+        return Self.peakEaseSlope * octaves / dur
     }
 }
 
@@ -566,10 +570,14 @@ public final class ZoomTransitionController: @unchecked Sendable {
         let wasTransitioning = isTransitioning
         if smooth && abs(clamped - currentDisplayZoom) >= 0.015 {
             var dur = animationProfile.duration(from: currentDisplayZoom, to: clamped)
+            // Manual lens button taps feel noticeably crisper than AI framing pulls while honoring speed cap.
+            if source == .manual {
+                dur *= 0.78
+            }
             // Enforce maximum octave speed cap even if debug slider is set fast
             let octaves = abs(log2(Double(max(0.25, clamped)) / Double(max(0.25, currentDisplayZoom))))
-            if dur > 0 && (1.5 * octaves / dur) > policy.maxAllowedPeakOctavesPerSecond {
-                dur = (1.5 * octaves) / policy.maxAllowedPeakOctavesPerSecond
+            if dur > 0 && (ZoomAnimationProfile.peakEaseSlope * octaves / dur) > policy.maxAllowedPeakOctavesPerSecond {
+                dur = (ZoomAnimationProfile.peakEaseSlope * octaves) / policy.maxAllowedPeakOctavesPerSecond
             }
             isTransitioning = true
             rampStartZoom = currentDisplayZoom

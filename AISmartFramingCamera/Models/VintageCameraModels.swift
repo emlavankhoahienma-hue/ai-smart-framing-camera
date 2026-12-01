@@ -91,7 +91,7 @@ public struct VintageCameraOpticalRecipe: Equatable, Sendable {
     public var hslShift: SIMD4<Float>         // (redWarmth, greenTealShift, blueCyanShift, skinGlow)
     public var analogParams: SIMD4<Float>     // (grainIntensity, grainSize, vignetteIntensity, fadeAmount)
     public var opticalParams: SIMD4<Float>    // (halationIntensity, diffusionIntensity, chromaBleedPx, specialMode)
-    // specialMode: 0 = Color, 1 = Silver Monochrome, 2 = Cyanotype Blue, 3 = Nokia 3310 Olive LCD, 4 = Bleach Bypass
+    // specialMode: 0 = Color, 1 = Silver Monochrome, 2 = Cyanotype Blue, 3 = Nokia 3310 Olive LCD, 4 = Bleach Bypass, 5 = Authentic CPM35 35mm Emulsion
 
     public static let identity = VintageCameraOpticalRecipe(
         lutName: nil,
@@ -113,8 +113,11 @@ extension FilmPreset {
     /// Tên tệp PNG minh họa thân máy ảnh thu nhỏ trong `Resources/CameraIcons/` (nền trong suốt 160x160).
     public var cameraIconAssetName: String {
         switch self {
-        // 1. Classic 35mm Compact & Everyday Film
-        case .cpm35, .cam1998Street, .vintageWarm, .streetClassic:
+        // 1. Dazz CPM35 Champagne-Silver 35mm Compact
+        case .cpm35:
+            return "cam_cpm35"
+        // 1b. Classic 35mm Compact & Everyday Film
+        case .cam1998Street, .vintageWarm, .streetClassic:
             return "cam_classic35"
         // 2. Silver Rangefinder (Fuji X / FXN / Classic Neg)
         case .fujiX, .classicNeg, .fxn35, .tokyoAiry:
@@ -227,19 +230,20 @@ extension FilmPreset {
 
         // MARK: - 1. Dazz Signature & Classic 35mm Film Cameras
         case .cpm35:
-            // Compact 35mm ấm mịn, vùng tối nâu ấm nhẹ, hạt mịn hữu cơ
+            // Dazz Cam CPM35: 32^3 calibrated 35mm photochemical 3D LUT + compact 35mm optical softness
+            // + shadow-weighted color-coupled silver/dye grain + gentle 5.5% lens vignette (specialMode = 5)
             return VintageCameraOpticalRecipe(
-                lutName: nil,
-                matrixRow0: SIMD4(1.04, 0.02, -0.02, 0),
-                matrixRow1: SIMD4(0.01, 1.00, -0.01, 0),
-                matrixRow2: SIMD4(-0.02, 0.01, 0.93, 0),
-                shadowTint: SIMD4(0.024, 0.014, 0.002, 0.55),
-                highlightTint: SIMD4(0.026, 0.016, -0.014, 0.45),
-                toneParams: SIMD4(1.09, 0.028, 0.16, 0.02),
-                colorParams: SIMD4(1.03, 0.08, 0.14, 0.02),
-                hslShift: SIMD4(0.05, -0.06, -0.04, 0.14),
-                analogParams: SIMD4(0.24, 1.25, 0.24, 0.14),
-                opticalParams: SIMD4(0.08, 0.04, 0.0, 0)
+                lutName: "CPM35-Dazz",
+                matrixRow0: SIMD4(1, 0, 0, 0),
+                matrixRow1: SIMD4(0, 1, 0, 0),
+                matrixRow2: SIMD4(0, 0, 1, 0),
+                shadowTint: SIMD4(0, 0, 0, 0),
+                highlightTint: SIMD4(0, 0, 0, 0),
+                toneParams: SIMD4(1.0, 0.0, 0.0, 0.0),
+                colorParams: SIMD4(1.0, 0.0, 0.0, 0.0),
+                hslShift: SIMD4(0, 0, 0, 0),
+                analogParams: SIMD4(0.32, 1.35, 0.19, 0.0),
+                opticalParams: SIMD4(0.06, 0.10, 0.0, 5)
             )
 
         case .fxn35:

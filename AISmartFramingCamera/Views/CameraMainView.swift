@@ -238,26 +238,6 @@ public struct CameraMainView: View {
                                 .transition(.opacity.combined(with: .scale(scale: 0.94)))
                             }
 
-                            // Optical Zoom HUD Feedback Badge (Smoked Glass)
-                            if viewModel.isZoomHUDVisible, let hudText = viewModel.activeZoomHUDText {
-                                VStack {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "camera.aperture")
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundColor(AlignTheme.studioInkPrimary)
-                                        Text(hudText)
-                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                            .foregroundColor(AlignTheme.studioInkPrimary)
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(StudioGlassCapsule(tintOpacity: 0.54, borderOpacity: 0.14))
-                                    .padding(.top, (viewModel.isProPhotoModeEnabled && !viewModel.captureMode.isVideo) ? 74 : max(14, layout.viewfinderTopOverlayInset + 2))
-                                    Spacer()
-                                }
-                                .transition(.scale(scale: 0.92).combined(with: .opacity))
-                            }
-
                             // Ultra Sharp Progress HUD & Cancel Button (Smoked Glass)
                             if let progressText = viewModel.ultraSharpProgressString {
                                 VStack {
@@ -1062,9 +1042,7 @@ struct ViewfinderZoomSelectorPill: View {
                 let isSelected = viewModel.selectedZoomPreset == zoom
                 Button(action: {
                     HapticFeedbackService.shared.triggerMechanicalDialTick()
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
-                        viewModel.setVideoAwareZoomFromButton(zoom)
-                    }
+                    viewModel.setVideoAwareZoomFromButton(zoom)
                 }) {
                     ZStack {
                         if isSelected {
@@ -1077,6 +1055,7 @@ struct ViewfinderZoomSelectorPill: View {
                         Text(label(for: zoom, isSelected: isSelected))
                             .font(.system(size: isSelected ? 11.5 : 11, weight: isSelected ? .bold : .medium, design: .rounded))
                             .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : Color.white.opacity(0.76))
+                            .monospacedDigit()
                             .minimumScaleFactor(0.75)
                             .lineLimit(1)
                     }
@@ -1087,6 +1066,7 @@ struct ViewfinderZoomSelectorPill: View {
                 .accessibilityLabel(zoom == 0.5 ? "Thu phong 0.5 lan" : "Thu phong \(Int(zoom)) lan")
             }
         }
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.selectedZoomPreset)
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
         .background(StudioGlassCapsule(tintOpacity: 0.48, borderOpacity: 0.14))
@@ -1254,11 +1234,16 @@ struct CompositionRuleRow: View {
     }
 }
 
-// MARK: - AlignAI Studio Clean Permission Onboarding View
+// MARK: - Native iOS Permission Onboarding View (Uses Real App Icon, Zero AI Chrome)
 struct CameraPermissionOnboardingView: View {
     @ObservedObject var viewModel: CameraViewModel
 
     @State private var appeared: Bool = false
+
+    private var appIconUIImage: UIImage? {
+        UIImage(named: "AppLogo")
+            ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "AppLogo", ofType: "png") ?? "")
+    }
 
     var body: some View {
         let snapshot = viewModel.permissionSnapshot
@@ -1268,154 +1253,130 @@ struct CameraPermissionOnboardingView: View {
             let horizontalPad: CGFloat = isCompact ? 20 : 24
 
             ZStack {
-                // 1. Atmospheric Obsidian Darkroom Backdrop + Subtle Rangefinder Ticks
-                permissionAtmosphereBackdrop(size: geo.size, fraction: snapshot.completionFraction)
-                    .ignoresSafeArea()
+                Color.black.ignoresSafeArea()
 
-                VStack(alignment: .leading, spacing: 0) {
-                    // Top Row: Signature Kinetic Aperture Emblem + Optional Close Pill (Manual Review)
-                    HStack(alignment: .top) {
-                        AlignKineticApertureEmblem(
-                            grantedCount: snapshot.grantedCount,
-                            isCameraGranted: snapshot.camera.isSatisfied,
-                            isAllReady: snapshot.isAllSatisfied
-                        )
-                        .scaleEffect(appeared ? 1.0 : 0.78)
-                        .opacity(appeared ? 1.0 : 0.0)
-                        .animation(.spring(response: 0.62, dampingFraction: 0.78).delay(0.04), value: appeared)
-
+                VStack(spacing: 0) {
+                    // Optional top-right close button when manually reopened from Settings
+                    HStack {
                         Spacer()
-
                         if viewModel.isManualPermissionReview && viewModel.hasCameraPermission {
                             Button(action: {
                                 viewModel.completePermissionOnboardingAndEnterCamera()
                             }) {
-                                HStack(spacing: 5) {
-                                    Text("Quay lại")
-                                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 10, weight: .bold))
-                                }
-                                .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.90))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(StudioGlassCapsule(tintOpacity: 0.65, borderOpacity: 0.16))
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundColor(.white.opacity(0.88))
+                                    .frame(width: 34, height: 34)
+                                    .background(Circle().fill(Color.white.opacity(0.14)))
                             }
                             .buttonStyle(.plain)
-                            .opacity(appeared ? 1.0 : 0.0)
-                            .animation(.easeOut(duration: 0.35).delay(0.15), value: appeared)
+                            .accessibilityLabel("Quay lại máy ảnh")
                         }
                     }
-                    .padding(.top, max(geo.safeAreaInsets.top + (isCompact ? 14 : 24), 26))
+                    .frame(height: 36)
+                    .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
 
-                    // Editorial Eyebrow + Headline + Optical Readiness Gauge
-                    VStack(alignment: .leading, spacing: isCompact ? 8 : 11) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(snapshot.isAllSatisfied ? AlignTheme.studioPositive : Color.white.opacity(0.75))
-                                .frame(width: 6, height: 6)
+                    Spacer(minLength: isCompact ? 10 : 24)
 
-                            Text("ALIGN STUDIO")
-                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                .tracking(1.6)
-                                .foregroundColor(AlignTheme.studioInkSecondary)
+                    // Centered Real App Icon + Concise Human Title
+                    VStack(spacing: isCompact ? 12 : 16) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .fill(Color(red: 0.09, green: 0.09, blue: 0.10))
+                                .frame(width: isCompact ? 72 : 82, height: isCompact ? 72 : 82)
 
-                            Text("·")
-                                .foregroundColor(AlignTheme.studioInkTertiary)
-
-                            Text("\(snapshot.grantedCount)/\(AppPermissionKind.allCases.count)")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                .contentTransition(.numericText())
-                                .animation(.spring(response: 0.34, dampingFraction: 0.80), value: snapshot.grantedCount)
+                            if let iconImg = appIconUIImage {
+                                Image(uiImage: iconImg)
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .scaledToFit()
+                                    .frame(width: isCompact ? 54 : 62, height: isCompact ? 54 : 62)
+                            } else {
+                                Image("AppLogo")
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .scaledToFit()
+                                    .frame(width: isCompact ? 54 : 62, height: isCompact ? 54 : 62)
+                            }
                         }
+                        .shadow(color: Color.black.opacity(0.55), radius: 14, y: 6)
 
-                        Text(snapshot.headlineText)
-                            .font(.system(size: isCompact ? 25 : 29, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .tracking(-0.3)
-                            .contentTransition(.opacity)
-                            .animation(.easeInOut(duration: 0.25), value: snapshot.headlineText)
+                        VStack(spacing: 6) {
+                            Text(snapshot.isAllSatisfied ? "Sẵn sàng chụp" : "Cấp quyền cho Align Studio")
+                                .font(.system(size: isCompact ? 23 : 26, weight: .bold))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
 
-                        Text(snapshot.subtitleText)
-                            .font(.system(size: isCompact ? 13 : 13.8, weight: .regular))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
-                            .lineSpacing(2.5)
+                            Text(
+                                snapshot.isAllSatisfied
+                                    ? "Mọi quyền đã sẵn sàng để bạn bắt đầu chụp và quay."
+                                    : "Cho phép truy cập các quyền cần thiết để chụp, quay và lưu ảnh vào máy."
+                            )
+                            .font(.system(size: isCompact ? 13.5 : 14.5))
+                            .foregroundColor(.white.opacity(0.58))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 12)
                             .fixedSize(horizontal: false, vertical: true)
-                            .contentTransition(.opacity)
-                            .animation(.easeInOut(duration: 0.25), value: snapshot.subtitleText)
-
-                        // Precision Optical Readiness Hairline Bar
-                        opticalProgressGauge(snapshot: snapshot)
-                            .padding(.top, isCompact ? 4 : 8)
+                        }
                     }
-                    .padding(.top, isCompact ? 18 : 26)
-                    .offset(y: appeared ? 0 : 14)
                     .opacity(appeared ? 1.0 : 0.0)
-                    .animation(.spring(response: 0.56, dampingFraction: 0.84).delay(0.12), value: appeared)
+                    .offset(y: appeared ? 0 : 10)
+                    .animation(.easeOut(duration: 0.35), value: appeared)
 
-                    Spacer(minLength: isCompact ? 14 : 24)
+                    Spacer(minLength: isCompact ? 20 : 32)
 
-                    // Interactive Architectural Permission Checklist (Clean Hairline Rhythm)
+                    // Single Clean iOS Grouped Card (3 Simple Rows, Zero Outer Border)
                     VStack(spacing: 0) {
-                        Rectangle()
-                            .fill(AlignTheme.studioHairlineSubtle)
-                            .frame(height: 0.65)
-
-                        ForEach(Array(AppPermissionKind.allCases.enumerated()), id: \.element.id) { index, kind in
+                        let allKinds = AppPermissionKind.allCases
+                        ForEach(Array(allKinds.enumerated()), id: \.element.id) { index, kind in
                             let state = snapshot.state(for: kind)
-                            let isNextActive = (snapshot.nextPendingPermission == kind) && !viewModel.isSteppingPermissionsSequentially
-
                             PermissionChecklistRowView(
                                 kind: kind,
                                 state: state,
-                                isNextActive: isNextActive,
                                 compact: isCompact,
                                 onTap: {
                                     viewModel.requestSinglePermission(kind)
                                 }
                             )
-                            .offset(y: appeared ? 0 : 18)
-                            .opacity(appeared ? 1.0 : 0.0)
-                            .animation(
-                                .spring(response: 0.54, dampingFraction: 0.84)
-                                    .delay(0.20 + Double(index) * 0.08),
-                                value: appeared
-                            )
 
-                            Rectangle()
-                                .fill(AlignTheme.studioHairlineSubtle)
-                                .frame(height: 0.65)
+                            if index < allKinds.count - 1 {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(height: 0.5)
+                                    .padding(.leading, 62)
+                            }
                         }
                     }
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(AlignTheme.studioSurface)
+                    )
+                    .opacity(appeared ? 1.0 : 0.0)
+                    .offset(y: appeared ? 0 : 12)
+                    .animation(.easeOut(duration: 0.38).delay(0.06), value: appeared)
 
-                    // Bottom Full-Width Native CTA + Optional Skip Link
-                    VStack(spacing: isCompact ? 10 : 12) {
+                    Spacer(minLength: isCompact ? 20 : 32)
+
+                    // Clean Native Primary Action Button
+                    VStack(spacing: 12) {
                         Button(action: {
                             viewModel.runPrimaryPermissionAction()
                         }) {
                             HStack(spacing: 8) {
                                 if viewModel.isSteppingPermissionsSequentially {
                                     ProgressView()
-                                        .scaleEffect(0.82)
-                                        .tint(AlignTheme.studioActivePillInk)
+                                        .scaleEffect(0.85)
+                                        .tint(.black)
                                 }
-                                Text(viewModel.isSteppingPermissionsSequentially ? "Đang xác nhận quyền…" : snapshot.primaryCTATitle)
-                                    .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioActivePillInk)
-                                    .contentTransition(.opacity)
-
-                                if !viewModel.isSteppingPermissionsSequentially {
-                                    Image(systemName: snapshot.camera.needsSettingsRedirect ? "arrow.up.right" : "arrow.right")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundColor(AlignTheme.studioActivePillInk)
-                                }
+                                Text(primaryButtonTitle(for: snapshot))
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.black)
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(height: isCompact ? 50 : 54)
+                            .frame(height: isCompact ? 48 : 52)
                             .background(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(AlignTheme.studioActivePillFill)
+                                    .fill(Color.white)
                             )
                         }
                         .buttonStyle(PermissionTactileButtonStyle())
@@ -1425,30 +1386,22 @@ struct CameraPermissionOnboardingView: View {
                             Button(action: {
                                 viewModel.completePermissionOnboardingAndEnterCamera()
                             }) {
-                                HStack(spacing: 5) {
-                                    Text("Bỏ qua quyền tùy chọn · Vào máy ảnh")
-                                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 10, weight: .semibold))
-                                }
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                                .padding(.vertical, 4)
+                                Text("Để sau")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.60))
+                                    .padding(.vertical, 4)
                             }
                             .buttonStyle(.plain)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                         } else {
-                            Text("Xử lý hoàn toàn trên thiết bị · Bạn có thể đổi quyền bất cứ lúc nào trong Cài đặt.")
-                                .font(.system(size: 11, weight: .regular))
-                                .foregroundColor(AlignTheme.studioInkTertiary)
+                            Text("Bạn luôn có thể thay đổi quyền trong Cài đặt iPhone.")
+                                .font(.system(size: 12))
+                                .foregroundColor(.white.opacity(0.38))
                                 .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
                         }
                     }
-                    .padding(.top, isCompact ? 16 : 22)
-                    .padding(.bottom, max(geo.safeAreaInsets.bottom + (isCompact ? 14 : 18), 20))
-                    .offset(y: appeared ? 0 : 16)
+                    .padding(.bottom, max(geo.safeAreaInsets.bottom + 14, 22))
                     .opacity(appeared ? 1.0 : 0.0)
-                    .animation(.spring(response: 0.56, dampingFraction: 0.84).delay(0.42), value: appeared)
+                    .animation(.easeOut(duration: 0.40).delay(0.10), value: appeared)
                 }
                 .padding(.horizontal, horizontalPad)
             }
@@ -1458,239 +1411,100 @@ struct CameraPermissionOnboardingView: View {
         }
     }
 
-    // MARK: - Calm Matte Studio Backdrop
-    private func permissionAtmosphereBackdrop(size: CGSize, fraction: Double) -> some View {
-        AlignTheme.studioCanvas
-    }
-
-    // MARK: - Minimal Optical Readiness Progress Bar
-    private func opticalProgressGauge(snapshot: AppPermissionSnapshot) -> some View {
-        VStack(spacing: 6) {
-            GeometryReader { barGeo in
-                let fillW = max(snapshot.grantedCount > 0 ? 10 : 0, barGeo.size.width * CGFloat(snapshot.completionFraction))
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.10))
-                        .frame(height: 2.5)
-
-                    Capsule()
-                        .fill(Color.white.opacity(0.88))
-                        .frame(width: fillW, height: 2.5)
-                        .animation(.spring(response: 0.48, dampingFraction: 0.80), value: snapshot.completionFraction)
-                }
-            }
-            .frame(height: 4)
-
-            HStack {
-                gaugeStepTag("01 CAM", satisfied: snapshot.camera.isSatisfied, denied: snapshot.camera.needsSettingsRedirect)
-                Spacer()
-                gaugeStepTag("02 PHOTOS", satisfied: snapshot.photos.isSatisfied, denied: snapshot.photos.needsSettingsRedirect)
-                Spacer()
-                gaugeStepTag("03 MIC", satisfied: snapshot.microphone.isSatisfied, denied: snapshot.microphone.needsSettingsRedirect)
-            }
+    private func primaryButtonTitle(for snapshot: AppPermissionSnapshot) -> String {
+        if viewModel.isSteppingPermissionsSequentially {
+            return "Đang yêu cầu quyền…"
         }
-    }
-
-    private func gaugeStepTag(_ text: String, satisfied: Bool, denied: Bool) -> some View {
-        Text(text)
-            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-            .tracking(0.8)
-            .foregroundColor(
-                satisfied
-                    ? AlignTheme.studioInkPrimary
-                    : (denied ? AlignTheme.studioWarmNotice.opacity(0.85) : AlignTheme.studioInkTertiary)
-            )
-            .animation(.easeInOut(duration: 0.25), value: satisfied)
+        if snapshot.isAllSatisfied {
+            return "Bắt đầu chụp"
+        }
+        if snapshot.camera.needsSettingsRedirect {
+            return "Mở Cài đặt"
+        }
+        return "Tiếp tục"
     }
 }
 
-// MARK: - Clean Monochrome Aperture Emblem
-private struct AlignKineticApertureEmblem: View {
-    let grantedCount: Int
-    let isCameraGranted: Bool
-    let isAllReady: Bool
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(AlignTheme.studioSurface)
-                .frame(width: 60, height: 60)
-
-            Image(systemName: isAllReady ? "checkmark" : "camera.aperture")
-                .font(.system(size: isAllReady ? 22 : 26, weight: isAllReady ? .semibold : .light))
-                .foregroundColor(isCameraGranted || isAllReady ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                .rotationEffect(.degrees(Double(grantedCount) * 18.0))
-                .animation(.spring(response: 0.45, dampingFraction: 0.78), value: grantedCount)
-        }
-        .frame(width: 60, height: 60)
-    }
-}
-
-// MARK: - Clean Borderless Permission Checklist Row
+// MARK: - Clean Native Permission Row
 private struct PermissionChecklistRowView: View {
     let kind: AppPermissionKind
     let state: AppPermissionGrantState
-    let isNextActive: Bool
     let compact: Bool
     let onTap: () -> Void
 
-    @State private var spinAngle: Double = 0
-
     var body: some View {
         Button(action: onTap) {
-            HStack(alignment: .center, spacing: 13) {
-                // Left Icon Tile (Flat Matte Surface, Zero Outer Border)
+            HStack(alignment: .center, spacing: 14) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            state.isSatisfied || isNextActive
-                                ? AlignTheme.studioElevated
-                                : AlignTheme.studioSurface
-                        )
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.white.opacity(0.09))
+                        .frame(width: 34, height: 34)
 
                     Image(systemName: kind.iconName)
                         .font(.system(size: 15.5, weight: .medium))
-                        .foregroundColor(
-                            state.needsSettingsRedirect
-                                ? AlignTheme.studioWarmNotice
-                                : (state.isSatisfied ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
-                        )
-                        .animation(.spring(response: 0.32, dampingFraction: 0.75), value: state)
+                        .foregroundColor(.white.opacity(0.92))
                 }
-                .frame(width: 38, height: 38)
 
-                // Center Title + Tag + Honest Explanation
-                VStack(alignment: .leading, spacing: 3.5) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     HStack(spacing: 6) {
                         Text(kind.title)
-                            .font(.system(size: compact ? 14.5 : 15, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .font(.system(size: compact ? 14.5 : 15.5, weight: .semibold))
+                            .foregroundColor(.white)
 
-                        let badgeText = state.statusBadgeText ?? kind.requirementTag
-                        Text(badgeText)
-                            .font(.system(size: 8.8, weight: .bold, design: .monospaced))
-                            .tracking(0.5)
-                            .foregroundColor(badgeForegroundColor)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule()
-                                    .fill(badgeBackgroundColor)
-                            )
-                            .contentTransition(.opacity)
-                            .animation(.easeInOut(duration: 0.22), value: badgeText)
+                        if !kind.isRequired && !state.isSatisfied {
+                            Text("Tùy chọn")
+                                .font(.system(size: 11.5, weight: .regular))
+                                .foregroundColor(.white.opacity(0.42))
+                        }
                     }
 
                     Text(kind.subtitle)
-                        .font(.system(size: compact ? 11.8 : 12.2, weight: .regular))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
+                        .font(.system(size: compact ? 12 : 12.5))
+                        .foregroundColor(.white.opacity(0.55))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 8)
 
-                // Right State Indicator
-                statusRingIndicator
+                trailingStatusView
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, compact ? 13 : 15.5)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isNextActive ? AlignTheme.studioSurface.opacity(0.75) : Color.clear)
-                    .padding(.vertical, 3)
-            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, compact ? 13 : 15)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onAppear {
-            if state == .requesting {
-                startSpinner()
-            }
-        }
-        .onChangeCompatible(of: state) { newState in
-            if newState == .requesting {
-                startSpinner()
-            }
-        }
     }
 
-    private func startSpinner() {
-        spinAngle = 0
-        withAnimation(.linear(duration: 0.95).repeatForever(autoreverses: false)) {
-            spinAngle = 360
-        }
-    }
-
-    private var badgeForegroundColor: Color {
+    @ViewBuilder
+    private var trailingStatusView: some View {
         switch state {
-        case .granted, .limited: return AlignTheme.studioInkPrimary
-        case .denied: return AlignTheme.studioWarmNotice
-        case .requesting: return AlignTheme.studioInkPrimary
-        case .notDetermined: return kind.isRequired ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
+        case .granted, .limited:
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundColor(.white)
+
+        case .requesting:
+            ProgressView()
+                .scaleEffect(0.8)
+                .tint(.white)
+
+        case .denied:
+            Text("Cài đặt")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundColor(.white.opacity(0.88))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
+                .background(Capsule().fill(Color.white.opacity(0.14)))
+
+        case .notDetermined:
+            Text("Bật")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundColor(.white.opacity(0.88))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5.5)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
         }
-    }
-
-    private var badgeBackgroundColor: Color {
-        switch state {
-        case .granted, .limited: return Color.white.opacity(0.14)
-        case .denied: return AlignTheme.studioWarmNotice.opacity(0.16)
-        case .requesting: return Color.white.opacity(0.12)
-        case .notDetermined: return kind.isRequired ? Color.white.opacity(0.10) : Color.white.opacity(0.06)
-        }
-    }
-
-    private var statusRingIndicator: some View {
-        ZStack {
-            switch state {
-            case .notDetermined:
-                Circle()
-                    .stroke(
-                        isNextActive ? Color.white.opacity(0.55) : Color.white.opacity(0.22),
-                        lineWidth: 1.4
-                    )
-                    .frame(width: 24, height: 24)
-
-            case .requesting:
-                ZStack {
-                    Circle()
-                        .stroke(Color.white.opacity(0.12), lineWidth: 1.6)
-                        .frame(width: 24, height: 24)
-                    Circle()
-                        .trim(from: 0.08, to: 0.72)
-                        .stroke(
-                            Color.white.opacity(0.88),
-                            style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
-                        )
-                        .frame(width: 24, height: 24)
-                        .rotationEffect(.degrees(spinAngle))
-                }
-
-            case .granted, .limited:
-                ZStack {
-                    Circle()
-                        .fill(AlignTheme.studioActivePillFill)
-                        .frame(width: 24, height: 24)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(AlignTheme.studioActivePillInk)
-                }
-                .transition(.scale(scale: 0.4).combined(with: .opacity))
-
-            case .denied:
-                ZStack {
-                    Circle()
-                        .fill(AlignTheme.studioWarmNotice.opacity(0.18))
-                        .frame(width: 24, height: 24)
-                    Image(systemName: "exclamationmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(AlignTheme.studioWarmNotice)
-                }
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
-        }
-        .frame(width: 26, height: 26)
-        .animation(.spring(response: 0.34, dampingFraction: 0.74), value: state)
     }
 }
 

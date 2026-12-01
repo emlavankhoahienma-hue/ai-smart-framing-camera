@@ -610,6 +610,9 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                     stillParams.isStillMode = true
                     stillParams.splitTransition = .inactive
                     stillParams.isHorizonLock = false
+                    if stillParams.frameSeed == 0.0 {
+                        stillParams.frameSeed = Float.random(in: 1.0...512.0)
+                    }
 
                     let activeLUTName: String? = (stillParams.isFilmActive && stillParams.preset != .standard && stillParams.preset != .proColorGrade && stillParams.preset != .aiFullAuto && stillParams.filmIntensity > 0.002)
                         ? stillParams.preset.metalOpticalRecipe.lutName
@@ -1237,23 +1240,27 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         if (u.filmFlags.x > 0.5f && filmIntensity > 0.002f) {
             float3 preFilm = lin;
             float3 f = lin;
+            int specialMode = int(round(u.filmFlags.w));
 
-            // 4a. Pre-LUT Gamut Compression + C1 Rational Highlight Rolloff (threshold 0.82)
-            float maxC = max(f.r, max(f.g, f.b));
-            if (maxC > 0.82f) {
-                float over = maxC - 0.82f;
-                float rolled = 0.82f + (over * 0.18f) / (over + 0.18f);
-                f *= (rolled / max(maxC, 1e-5f));
+            // 4a. Pre-LUT Gamut Compression + C1 Rational Highlight Rolloff (threshold 0.82; skipped for calibrated CPM35 LUT)
+            if (specialMode != 5) {
+                float maxC = max(f.r, max(f.g, f.b));
+                if (maxC > 0.82f) {
+                    float over = maxC - 0.82f;
+                    float rolled = 0.82f + (over * 0.18f) / (over + 0.18f);
+                    f *= (rolled / max(maxC, 1e-5f));
+                }
             }
             f = clamp(f, 0.0f, 1.0f);
 
-            // 4b. Hardware Trilinear 3D LUT Texture (when present for Fuji/CCD/Canon recipes)
+            // 4b. Hardware Trilinear 3D LUT Texture (100% calibrated blend for CPM35; 72% for hybrid recipes)
             if (u.filmFlags.y > 0.5f) {
                 float3 sLUTIn = linearToSRGBExact(f);
                 float lutN = u.filmFlags.z;
                 float3 lutUV = (sLUTIn * (lutN - 1.0f) + 0.5f) / lutN;
                 float3 lutOutSRGB = clamp(lutTex.sample(triSampler, lutUV).rgb, 0.0f, 1.0f);
-                f = mix(f, srgbToLinearExact(lutOutSRGB), 0.72f);
+                float lutBlend = (specialMode == 5) ? 1.0f : 0.72f;
+                f = mix(f, srgbToLinearExact(lutOutSRGB), lutBlend);
             }
 
             // 4c. Analog Exposure EV + Warmth/Tint + 3x3 Emulsion Color Matrix
@@ -1302,7 +1309,6 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             }
 
             // 4f. Special Emulsion Modes vs Color Emulsion OkLab Hue-Selective Shift
-            int specialMode = int(round(u.filmFlags.w));
             if (specialMode == 1) {
                 // Silver-Halide Monochrome (Tri-X / Acros / Leica / GR High B&W)
                 float mono = dot(f, float3(0.30f, 0.59f, 0.11f));
@@ -1326,6 +1332,9 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                 float3 lcdDark   = srgbToLinearExact(float3(0.145f, 0.208f, 0.118f));
                 float3 lcdBright = srgbToLinearExact(float3(0.659f, 0.725f, 0.443f));
                 f = mix(lcdDark, lcdBright, q);
+            } else if (specialMode == 5) {
+                // Authentic CPM35 35mm Emulsion: calibrated 32^3 3D LUT owns full dye-coupler matrix,
+                // selective hue shifts, shadow jade-teal toe, and highlight rolloff (no double-grading).
             } else {
                 // OkLab Hue-Selective Emulsion Shift (Red Warmth, Green->Emerald/Teal, Blue->Cyan, Skin Glow) + Saturation/Vibrance
                 float3 lab = linearSRGBToOkLab(f);
@@ -1463,17 +1472,51 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             srgb = 1.0f - (1.0f - srgb) * (1.0f - clamp(leakRGB, 0.0f, 0.96f));
         }
 
-        // 10. Resolution-Normalized Midtone-Weighted Silver-Halide Film Grain (1080p == 12MP == 48MP)
+        // 10. Resolution-Normalized Film Grain (1080p == 12MP == 48MP)
+        bool isCPM35Grain = (u.filmFlags.x > 0.5f && int(round(u.filmFlags.w)) == 5 && filmIntensity > 0.002f);
         if (totalGrain > 0.004f) {
             float maxDim = max(u.viewportGeo.z, u.viewportGeo.w);
-            float cellPx = max(1.0f, (maxDim / 1080.0f) * grainSize);
-            float2 cell = floor(float2(gid) / cellPx);
-            float n1 = hash12(cell + float2(u.splitParams.z * 17.3f, u.splitParams.z * 31.7f));
-            float n2 = hash12(cell * 1.37f + float2(19.1f + u.splitParams.z * 7.1f, 43.9f));
-            float grain = ((n1 + n2) - 1.0f); // triangular zero-mean silver grain [-1, +1]
-            float lum = dot(srgb, float3(0.299f, 0.587f, 0.114f));
-            float midWeight = 0.35f + 0.65f * (4.0f * lum * (1.0f - lum));
-            srgb = clamp(srgb + float3(grain * totalGrain * 0.115f * midWeight), 0.0f, 1.0f);
+            if (isCPM35Grain) {
+                // Measured Dazz Cam CPM35 35mm Emulsion Grain:
+                // Shadow-weighted (std ~0.036 darks, ~0.014 midtones, ~0.006 sky),
+                // 2-octave clumped grain (~1.5px @ 2688w) + 88% silver luma / 12% organic RGB dye clouds.
+                float cellPx = max(1.0f, (maxDim / 1850.0f) * grainSize);
+                float2 pCell = float2(gid) / cellPx;
+                float2 c0 = floor(pCell);
+                float2 fr = fract(pCell);
+                float2 sm = fr * fr * (3.0f - 2.0f * fr);
+                float seedT = u.splitParams.z;
+                float2 seedOff = float2(seedT * 17.3f, seedT * 31.7f);
+                float v00 = hash12(c0 + seedOff);
+                float v10 = hash12(c0 + float2(1.0f, 0.0f) + seedOff);
+                float v01 = hash12(c0 + float2(0.0f, 1.0f) + seedOff);
+                float v11 = hash12(c0 + float2(1.0f, 1.0f) + seedOff);
+                float fineLuma = (mix(mix(v00, v10, sm.x), mix(v01, v11, sm.x), sm.y) - 0.5f) * 5.20f;
+                float microLuma = (hash12(floor(float2(gid) / max(1.0f, cellPx * 0.65f)) + float2(53.1f + seedT * 7.1f, 29.3f)) - 0.5f) * 3.464f;
+                float lumaG = fineLuma * 0.82f + microLuma * 0.57f;
+
+                float2 cChroma = floor(pCell * 0.82f);
+                float3 dyeG = float3(
+                    hash12(cChroma + float2(11.3f, 71.9f + seedT * 5.3f)) - 0.5f,
+                    hash12(cChroma + float2(37.7f + seedT * 3.1f, 19.1f)) - 0.5f,
+                    hash12(cChroma + float2(83.1f, 47.3f + seedT * 9.7f)) - 0.5f
+                ) * 3.464f;
+
+                float lum = dot(srgb, float3(0.299f, 0.587f, 0.114f));
+                float shadowCurve = 0.0055f + 0.0365f * pow(clamp(1.0f - lum, 0.0f, 1.0f), 1.65f);
+                float grainGain = clamp(totalGrain / 0.32f, 0.0f, 2.8f) * filmIntensity;
+                float3 grainRGB = (float3(lumaG) * 0.88f + dyeG * 0.12f) * (1.12f * shadowCurve * grainGain);
+                srgb = clamp(srgb + grainRGB, 0.0f, 1.0f);
+            } else {
+                float cellPx = max(1.0f, (maxDim / 1080.0f) * grainSize);
+                float2 cell = floor(float2(gid) / cellPx);
+                float n1 = hash12(cell + float2(u.splitParams.z * 17.3f, u.splitParams.z * 31.7f));
+                float n2 = hash12(cell * 1.37f + float2(19.1f + u.splitParams.z * 7.1f, 43.9f));
+                float grain = ((n1 + n2) - 1.0f); // triangular zero-mean silver grain [-1, +1]
+                float lum = dot(srgb, float3(0.299f, 0.587f, 0.114f));
+                float midWeight = 0.35f + 0.65f * (4.0f * lum * (1.0f - lum));
+                srgb = clamp(srgb + float3(grain * totalGrain * 0.115f * midWeight), 0.0f, 1.0f);
+            }
         }
 
         // 11. Smooth Optical Radial Vignette
@@ -1624,6 +1667,22 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             srcSRGB = ycbcrToSRGB(texY.sample(linSampler, srcUV).r, texUV.sample(linSampler, srcUV).rg, isVideoRange);
         }
 
+        // Authentic CPM35 35mm compact prime lens optical micro-softness (relaxes harsh digital oversharpening)
+        if (u.filmFlags.x > 0.5f && int(round(u.filmFlags.w)) == 5 && u.wbParams.w > 0.002f) {
+            float rUV = 0.00055f;
+            float2 uv1 = clamp(srcUV + float2( rUV,  rUV), 0.0f, 1.0f);
+            float2 uv2 = clamp(srcUV + float2(-rUV,  rUV), 0.0f, 1.0f);
+            float2 uv3 = clamp(srcUV + float2( rUV, -rUV), 0.0f, 1.0f);
+            float2 uv4 = clamp(srcUV + float2(-rUV, -rUV), 0.0f, 1.0f);
+            float3 softLens = 0.25f * (
+                ycbcrToSRGB(texY.sample(linSampler, uv1).r, texUV.sample(linSampler, uv1).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, uv2).r, texUV.sample(linSampler, uv2).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, uv3).r, texUV.sample(linSampler, uv3).rg, isVideoRange) +
+                ycbcrToSRGB(texY.sample(linSampler, uv4).r, texUV.sample(linSampler, uv4).rg, isVideoRange)
+            );
+            srcSRGB = mix(srcSRGB, softLens, 0.13f * u.wbParams.w);
+        }
+
         float3 haloSum = float3(0.0f);
         float3 diffSum = float3(0.0f);
         float3 softSkin = srcSRGB;
@@ -1675,6 +1734,18 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             srcSRGB = float3(cL.r, cC.g, cR.b);
         } else {
             srcSRGB = texBGRA.sample(linSampler, srcUV).rgb;
+        }
+
+        // Authentic CPM35 35mm compact prime lens optical micro-softness (scale-invariant across preview & 12MP/48MP stills)
+        if (u.filmFlags.x > 0.5f && int(round(u.filmFlags.w)) == 5 && u.wbParams.w > 0.002f) {
+            float rUV = 0.00055f;
+            float3 softLens = 0.25f * (
+                texBGRA.sample(linSampler, clamp(srcUV + float2( rUV,  rUV), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-rUV,  rUV), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2( rUV, -rUV), 0.0f, 1.0f)).rgb +
+                texBGRA.sample(linSampler, clamp(srcUV + float2(-rUV, -rUV), 0.0f, 1.0f)).rgb
+            );
+            srcSRGB = mix(srcSRGB, softLens, 0.13f * u.wbParams.w);
         }
 
         float3 haloSum = float3(0.0f);

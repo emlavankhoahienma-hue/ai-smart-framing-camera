@@ -885,10 +885,25 @@ public struct VintageCameraDrawerView: View {
     @ViewBuilder
     private var compactIntensityStrip: some View {
         HStack(spacing: 8) {
-            Text(viewModel.selectedFilmPreset.cameraDisplayTag.uppercased())
-                .font(.system(size: 9.2, weight: .bold, design: .monospaced))
-                .foregroundColor(Color.white.opacity(0.86))
+            Button(action: {
+                HapticFeedbackService.shared.triggerSelectionChange()
+                viewModel.triggerTimedFilmPreview()
+            }) {
+                HStack(spacing: 4.5) {
+                    Circle()
+                        .fill(viewModel.isLiveFilmPreviewWindowActive ? AlignTheme.accent : Color.white.opacity(0.45))
+                        .frame(width: 5, height: 5)
+                    Text(viewModel.selectedFilmPreset.cameraDisplayTag.uppercased())
+                        .font(.system(size: 9.2, weight: .bold, design: .monospaced))
+                        .foregroundColor(Color.white.opacity(0.90))
+                    Text(viewModel.isLiveFilmPreviewWindowActive ? "Xem thử" : "Áp khi chụp")
+                        .font(.system(size: 9.0, weight: .medium, design: .rounded))
+                        .foregroundColor(Color.white.opacity(0.54))
+                }
                 .fixedSize()
+            }
+            .buttonStyle(PlainButtonStyle())
+            .accessibilityLabel("Xem thử lại màu phim trên khung ngắm")
 
             Slider(value: $viewModel.filmSimulationIntensity, in: 0.1...1.0, step: 0.05)
                 .tint(Color.white)
@@ -930,6 +945,7 @@ public struct VintageCameraDrawerView: View {
                         let isSelected = viewModel.isFilmSimulationActive && viewModel.selectedFilmPreset == preset
                         Button(action: {
                             viewModel.selectPreset(preset)
+                            viewModel.triggerTimedFilmPreview()
                         }) {
                             VintageHardwareCameraCard(preset: preset, isSelected: isSelected)
                         }

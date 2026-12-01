@@ -226,13 +226,7 @@ public struct ARFramingOverlayView: View {
                         .transition(.opacity)
                 }
 
-                // 11. AI Zoom Reveal Overlay (Optical Window Pull-In Effect: 4 Giai đoạn Chuẩn TikTok/Douyin)
-                ZoomRevealOverlay(
-                    viewModel: viewModel,
-                    containerSize: size
-                )
-
-                // 12. Realtime Diagnostic & Experiment Overlay
+                // 11. Realtime Diagnostic & Experiment Overlay
                 if CompositionTuning.isDebugOverlayEnabled {
                     CompositionDebugOverlayView(viewModel: viewModel, containerSize: size)
                 }
@@ -1056,7 +1050,7 @@ public struct ZoomCornerBracketsShape: Shape {
     }
 }
 
-// MARK: - AI Zoom Reveal Overlay (Optical Window Pull-In Effect: 4 Giai đoạn Chuẩn TikTok/Douyin)
+// MARK: - AI Zoom Reveal Overlay (No-op: optical hardware ramp runs cleanly without white corner boxes)
 public struct ZoomRevealOverlay: View {
     @ObservedObject var viewModel: CameraViewModel
     let containerSize: CGSize
@@ -1066,117 +1060,8 @@ public struct ZoomRevealOverlay: View {
         self.containerSize = containerSize
     }
 
-    // Giai đoạn 1: Khung ngắm mục tiêu nhỏ (Pre-Zoom Crop Box) khi AI đề xuất mức zoom mà chưa khóa
-    private var isPreZoomSuggested: Bool {
-        guard !viewModel.hasExecutedAutoZoomForSession,
-              viewModel.isAutoZoomEnabled,
-              (viewModel.pendingSuggestedZoom - viewModel.displayZoom) > 0.15,
-              viewModel.hasActiveTargetPoint else { return false }
-        switch viewModel.aiSessionState {
-        case .analyzing, .targetPlaced:
-            return true
-        default:
-            return false
-        }
-    }
-
-    // Hiệu ứng đưa khung và zoom mượt chỉ kích hoạt khi tâm target đã đạt và khóa cứng (Hard Lock)
-    private var isEffectActive: Bool {
-        viewModel.isRevealingZoomTarget
-    }
-
-    private var startDisplayZoom: CGFloat {
-        max(0.5, viewModel.isRevealingZoomTarget ? viewModel.zoomRevealStartDisplayZoom : viewModel.displayZoom)
-    }
-
-    private var targetDisplayZoom: CGFloat {
-        max(startDisplayZoom, viewModel.isRevealingZoomTarget ? viewModel.pendingTargetZoomForReveal : viewModel.pendingSuggestedZoom)
-    }
-
-    private var windowRect: CGRect {
-        guard containerSize.width > 0, containerSize.height > 0 else { return .zero }
-
-        let s = min(1.0, max(0.18, startDisplayZoom / targetDisplayZoom))
-        let cropW = containerSize.width * s
-        let cropH = containerSize.height * s
-
-        let centerNorm = viewModel.currentTargetPoint ?? CGPoint(x: 0.5, y: 0.5)
-        let centerX = centerNorm.x * containerSize.width
-        let centerY = centerNorm.y * containerSize.height
-
-        let minX = max(0.0, min(containerSize.width - cropW, centerX - cropW / 2.0))
-        let minY = max(0.0, min(containerSize.height - cropH, centerY - cropH / 2.0))
-        let initialRect = CGRect(x: minX, y: minY, width: cropW, height: cropH)
-
-        let fullRect = CGRect(origin: .zero, size: containerSize)
-
-        let t = viewModel.isRevealingZoomTarget ? viewModel.zoomExpansionProgress : 0.0
-        return interpolateRect(from: initialRect, to: fullRect, progress: t)
-    }
-
-    private func interpolateRect(from startRect: CGRect, to endRect: CGRect, progress t: CGFloat) -> CGRect {
-        let clampedT = max(0.0, min(1.0, t))
-        return CGRect(
-            x: startRect.origin.x + (endRect.origin.x - startRect.origin.x) * clampedT,
-            y: startRect.origin.y + (endRect.origin.y - startRect.origin.y) * clampedT,
-            width: startRect.width + (endRect.width - startRect.width) * clampedT,
-            height: startRect.height + (endRect.height - startRect.height) * clampedT
-        )
-    }
-
     public var body: some View {
-        if isEffectActive {
-            let rect = windowRect
-            let isRevealing = viewModel.isRevealingZoomTarget
-            let lockProgress = isRevealing ? viewModel.lockOnProgress : 0.0
-            let expansionProgress = isRevealing ? viewModel.zoomExpansionProgress : 0.0
-
-            // Giai đoạn 4: Settle & Fade Out (Khi expansionProgress từ 0.82 -> 1.0, tan biến mượt mà)
-            let fadeMultiplier: CGFloat = expansionProgress >= 0.82 ? max(0.0, (1.0 - expansionProgress) / 0.18) : 1.0
-            let strokeOpacity = (isRevealing ? lockProgress : 0.75) * fadeMultiplier
-            let dimmingOpacity = (isRevealing ? 0.32 * lockProgress : 0.0) * fadeMultiplier
-
-            ZStack {
-                // 1. Giai đoạn 2: Mặt nạ khoét lỗ Even-Odd Cutout Mask (Tối nhẹ 32% bên ngoài, trong suốt hoàn toàn bên trong khung)
-                if dimmingOpacity > 0.01 {
-                    ZoomRevealCutoutShape(windowRect: rect)
-                        .fill(Color.black.opacity(dimmingOpacity), style: FillStyle(eoFill: true))
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
-                }
-
-                // 2. Viền bóng mờ nhẹ chuyển tiếp (Soft feathered shadow)
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(Color.black.opacity(0.18 * strokeOpacity), lineWidth: 3)
-                    .blur(radius: 2)
-                    .frame(width: max(20, rect.width), height: max(20, rect.height))
-                    .position(x: rect.midX, y: rect.midY)
-
-                // 3. Khung viền chính: trắng quang học sạch sẽ (không viền màu phát sáng)
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.white.opacity(isRevealing ? 0.78 : 0.60), lineWidth: isRevealing ? 1.4 : 1.2)
-                    .frame(width: max(20, rect.width), height: max(20, rect.height))
-                    .position(x: rect.midX, y: rect.midY)
-                    .opacity(strokeOpacity)
-
-                // 4. 4 Ngoặc Vuông Góc Khung (Corner Brackets)
-                if isRevealing {
-                    ZoomCornerBracketsShape(cornerLength: 18.0, cornerRadius: 16.0)
-                        .stroke(AlignTheme.studioInkPrimary, lineWidth: 2.4)
-                        .frame(width: max(20, rect.width), height: max(20, rect.height))
-                        .position(x: rect.midX, y: rect.midY)
-                        .opacity(strokeOpacity)
-                } else {
-                    ZoomCornerBracketsShape(cornerLength: 18.0, cornerRadius: 16.0)
-                        .stroke(Color.white.opacity(0.85), lineWidth: 2.0)
-                        .frame(width: max(20, rect.width), height: max(20, rect.height))
-                        .position(x: rect.midX, y: rect.midY)
-                        .opacity(strokeOpacity)
-                }
-            }
-            .allowsHitTesting(false)
-            .animation(.easeInOut(duration: 0.20), value: isEffectActive)
-        }
+        EmptyView()
     }
 }
 

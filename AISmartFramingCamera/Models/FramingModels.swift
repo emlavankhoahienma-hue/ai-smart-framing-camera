@@ -1036,7 +1036,7 @@ public enum FilmPreset: String, CaseIterable, Identifiable, Sendable {
         case .nokia3310: return "Mo phong man hinh ma tran LCD don sac xanh reu cua dien thoai Nokia 3310 (nam 2000)"
         case .luxury8800: return "Tong kim loai vang am sang trong, tuong phan dam am"
         case .kambo: return "May anh do choi Nhat Ban, trong treo, anh cam am ap"
-        case .cpm35: return "Cam hung Canon SureShot 35mm dam chat du lich doi thuong"
+        case .cpm35: return "May phim compact 35mm tone xanh reu bong toi, do gach diu va hat phim huu co"
         case .bleachBypass: return "Ky thuat giu bac dien anh, tuong phan gat, khu bao hoa mau 60% kim loai"
 
         case .nokiaSymbian: return "Chat anh camera phone Carl Zeiss thoi dau smartphone N-Series"
@@ -1354,7 +1354,7 @@ public enum FilmPreset: String, CaseIterable, Identifiable, Sendable {
     /// Danh muc cac preset mau chinh thuc tuyen chon (65 tones phan bo can xung 11 nhom)
     public static let mainCuratedPresets: [FilmPreset] = [
         // 1. Trending (7)
-        .fujiX, .cam1998, .nokia3310, .luxury8800, .kambo, .cpm35, .bleachBypass,
+        .cpm35, .fujiX, .cam1998, .nokia3310, .luxury8800, .kambo, .bleachBypass,
         // 2. Vintage phone (6)
         .nokiaSymbian, .motorolaV3, .iphone3GS, .blackberryQ10, .keitai88, .sonyK800i,
         // 3. Fuji (6)

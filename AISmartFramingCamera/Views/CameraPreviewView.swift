@@ -51,7 +51,7 @@ public struct CameraPreviewView: UIViewRepresentable {
         uiView.setHibernating(viewModel.isCameraHibernating)
         let isStillColorAllowed = !viewModel.captureMode.isVideo && viewModel.selectedPhotoFormat != .dng
         uiView.updateMetalPreviewState(
-            isActive: viewModel.isFilmSimulationActive,
+            isActive: viewModel.shouldShowLiveFilmPreview,
             isDualCamera: isDual,
             isVideoMode: false,
             isSimulatedUltraWide: viewModel.isSimulatedUltraWideActive,
@@ -63,11 +63,11 @@ public struct CameraPreviewView: UIViewRepresentable {
             preset: viewModel.selectedFilmPreset,
             intensity: Float(viewModel.filmSimulationIntensity),
             softwareWB: viewModel.activeProSoftwareWB,
-            filmTuning: viewModel.filmTuning,
+            filmTuning: viewModel.livePreviewFilmTuning,
             photographicStyle: viewModel.effectivePhotographicStyle,
             isPhotographicStylePadOpen: viewModel.isShowingPhotographicStylePad && isStillColorAllowed,
             photographicStyleSplit: isStillColorAllowed ? viewModel.photographicStyleSplit : .inactive,
-            lightLeak: isStillColorAllowed ? viewModel.vintageLightLeak : .off
+            lightLeak: isStillColorAllowed ? viewModel.livePreviewVintageLightLeak : .off
         )
     }
 
@@ -760,14 +760,42 @@ public class PreviewContainerView: UIView {
             dualPrimaryContainerView.isHidden = shouldRender || (multiCamOverlayLayer == nil)
         }
         let wasHidden = metalView?.isHidden ?? true
-        if metalView?.isHidden != !shouldRender {
-            metalView?.isHidden = !shouldRender
-        }
-        if metalView?.isPaused != !effectiveRender {
-            metalView?.isPaused = !effectiveRender
-        }
-        if effectiveRender && wasHidden {
-            metalRenderer?.resetPresentationDirtyState()
+        if shouldRender {
+            if let mtk = metalView {
+                mtk.layer.removeAllAnimations()
+                mtk.alpha = 1.0
+                if mtk.isHidden {
+                    mtk.isHidden = false
+                }
+                if mtk.isPaused != !effectiveRender {
+                    mtk.isPaused = !effectiveRender
+                }
+            }
+            if effectiveRender && wasHidden {
+                metalRenderer?.resetPresentationDirtyState()
+            }
+        } else {
+            if let mtk = metalView {
+                if !mtk.isHidden {
+                    // Gently dissolve live Metal preview back to zero-overhead native AVCaptureVideoPreviewLayer
+                    mtk.isPaused = true
+                    UIView.animate(
+                        withDuration: 0.22,
+                        delay: 0.0,
+                        options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+                    ) {
+                        mtk.alpha = 0.0
+                    } completion: { [weak self, weak mtk] _ in
+                        guard let self, let mtk else { return }
+                        if !self.lastDesiredMetalRender {
+                            mtk.isHidden = true
+                            mtk.alpha = 1.0
+                        }
+                    }
+                } else if !mtk.isPaused {
+                    mtk.isPaused = true
+                }
+            }
         }
     }
 
@@ -796,12 +824,16 @@ public class PreviewContainerView: UIView {
             || !lightLeak.isIdentity
         if hasColorPass {
             lastDesiredMetalRender = true
-            if metalView?.isHidden == true {
-                metalView?.isHidden = false
-                metalRenderer?.resetPresentationDirtyState()
-            }
-            if !isHibernating && metalView?.isPaused == true {
-                metalView?.isPaused = false
+            if let mtk = metalView {
+                mtk.layer.removeAllAnimations()
+                mtk.alpha = 1.0
+                if mtk.isHidden {
+                    mtk.isHidden = false
+                    metalRenderer?.resetPresentationDirtyState()
+                }
+                if !isHibernating && mtk.isPaused {
+                    mtk.isPaused = false
+                }
             }
         }
     }

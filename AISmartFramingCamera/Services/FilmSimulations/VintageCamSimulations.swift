@@ -217,26 +217,35 @@ public enum VintageCamSimulations {
         return FilmSimulationCore.applyVignette(out, intensity: 0.22, radius: 2.1)
     }
 
-    // MARK: - 9. CPM35 (May anh 35mm compact nhe nhang, mau sac trung thuc, hat min)
+    // MARK: - 9. CPM35 (May phim compact 35mm kieu Dazz Cam: 3D LUT CPM35-Dazz, bong toi xanh reu, hat phim huu co)
     private static func applyCPM35(_ input: CIImage) -> CIImage {
-        var out = FilmSimulationCore.applyColorMatrix(
-            input,
-            red: CIVector(x: 1.03, y: 0.01, z: -0.01, w: 0),
-            green: CIVector(x: 0.00, y: 1.02, z: 0.01, w: 0),
-            blue: CIVector(x: -0.02, y: 0.01, z: 0.99, w: 0),
-            bias: CIVector(x: 0.01, y: 0.01, z: 0.00, w: 0)
-        )
-        out = FilmSimulationCore.applyColorControls(out, contrast: 1.08, saturation: 1.00)
-        out = FilmSimulationCore.applyToneCurve(
-            out,
-            p0: CGPoint(x: 0.00, y: 0.04),
-            p1: CGPoint(x: 0.25, y: 0.24),
-            p2: CGPoint(x: 0.50, y: 0.50),
-            p3: CGPoint(x: 0.75, y: 0.77),
-            p4: CGPoint(x: 1.00, y: 0.97)
-        )
-        out = FilmSimulationCore.applyOrganicGrain(out, intensity: 0.18, grainSize: 1.4)
-        return FilmSimulationCore.applyVignette(out, intensity: 0.20, radius: 2.1)
+        var out = input
+        // Compact 35mm lens micro-softness (nhe nhang khu do sac ky thuat so iPhone)
+        out = FilmSimulationCore.applyLensDiffusion(out, intensity: 0.10, radius: 5.5)
+        if let cubeData = FilmSimulationCore.load3DLUT(named: "CPM35-Dazz", dimension: 32) {
+            let srgbCS = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            if let cube = CIFilter(name: "CIColorCubeWithColorSpace") {
+                cube.setValue(out, forKey: kCIInputImageKey)
+                cube.setValue(32, forKey: "inputCubeDimension")
+                cube.setValue(cubeData, forKey: "inputCubeData")
+                cube.setValue(srgbCS, forKey: "inputColorSpace")
+                if let graded = cube.outputImage {
+                    out = graded
+                }
+            }
+        } else {
+            out = FilmSimulationCore.applyColorMatrix(
+                out,
+                red: CIVector(x: 0.96, y: 0.03, z: 0.01, w: 0),
+                green: CIVector(x: -0.01, y: 1.03, z: 0.02, w: 0),
+                blue: CIVector(x: -0.01, y: 0.04, z: 0.93, w: 0),
+                bias: CIVector(x: 0.04, y: 0.08, z: 0.06, w: 0)
+            )
+            out = FilmSimulationCore.applyColorControls(out, contrast: 0.94, saturation: 0.88)
+        }
+        out = FilmSimulationCore.applyHalationGlow(out, intensity: 0.06, radius: 10.0)
+        out = FilmSimulationCore.applyOrganicGrain(out, intensity: 0.28, grainSize: 1.45)
+        return FilmSimulationCore.applyVignette(out, intensity: 0.16, radius: 2.2)
     }
 
     // MARK: - 10. Vintage Warm 70s (Tone mau am ap thap nien 70, vang dong hoai niem)

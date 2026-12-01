@@ -807,6 +807,7 @@ public final class CameraViewModel: ObservableObject {
     @Published public var isFilmSimulationActive: Bool = false {
         didSet {
             if !isFilmSimulationActive {
+                cancelTimedFilmPreview()
                 isColorAppliedByAI = false
                 let targetPreset: FilmPreset = (!activeProSoftwareWB.isIdentity || !filmTuning.isIdentity || !effectivePhotographicStyle.isIdentity || !effectiveVintageLightLeak.isIdentity || effectiveVintageDateStampStyle.isEnabled) ? .proColorGrade : .standard
                 if selectedFilmPreset != targetPreset {
@@ -816,13 +817,78 @@ public final class CameraViewModel: ObservableObject {
                 geminiColorRecipe = nil
             }
             MechanicalShutterEngine.shared.activeFilmPreset = isFilmSimulationActive ? selectedFilmPreset : .standard
-            pushLiveColorStateFastToPreview()
+            if isFilmSimulationActive {
+                triggerTimedFilmPreview()
+            } else {
+                pushLiveColorStateFastToPreview()
+            }
         }
     }
     @Published public var selectedFilmPreset: FilmPreset = .standard {
         didSet {
             MechanicalShutterEngine.shared.activeFilmPreset = isFilmSimulationActive ? selectedFilmPreset : .standard
-            pushLiveColorStateFastToPreview()
+            if isFilmSimulationActive && selectedFilmPreset != .standard && selectedFilmPreset != .proColorGrade {
+                triggerTimedFilmPreview()
+            } else {
+                pushLiveColorStateFastToPreview()
+            }
+        }
+    }
+    /// Cửa sổ xem thử trực tiếp ngắn (~3.2s) khi chọn/tinh chỉnh màu phim.
+    /// Sau vài giây xem trước, khung ngắm trả về AVCaptureVideoPreviewLayer gốc mượt 60 FPS không gây lag,
+    /// còn ảnh chụp thực tế luôn được áp đầy đủ công thức giả lập phim sau khi chụp.
+    @Published public var isLiveFilmPreviewWindowActive: Bool = false
+    private var liveFilmPreviewTimerTask: Task<Void, Never>? = nil
+    private var isSilentBackgroundLightLeakRotation: Bool = false
+
+    public var shouldShowLiveFilmPreview: Bool {
+        isFilmSimulationActive
+            && selectedFilmPreset != .standard
+            && selectedFilmPreset != .proColorGrade
+            && isLiveFilmPreviewWindowActive
+    }
+
+    public var livePreviewFilmTuning: FilmSimulationTuning {
+        isLiveFilmPreviewWindowActive ? filmTuning : .neutral
+    }
+
+    public var livePreviewVintageLightLeak: VintageLightLeakConfig {
+        isLiveFilmPreviewWindowActive ? effectiveVintageLightLeak : .off
+    }
+
+    public func triggerTimedFilmPreview(duration: TimeInterval = 3.2) {
+        let hasPreviewableLook =
+            (isFilmSimulationActive && selectedFilmPreset != .standard && selectedFilmPreset != .proColorGrade)
+            || !filmTuning.isIdentity
+            || !effectiveVintageLightLeak.isIdentity
+        guard hasPreviewableLook else {
+            cancelTimedFilmPreview()
+            return
+        }
+        if !isLiveFilmPreviewWindowActive {
+            isLiveFilmPreviewWindowActive = true
+        }
+        pushLiveColorStateFastToPreview()
+        liveFilmPreviewTimerTask?.cancel()
+        let nanos = UInt64(max(0.8, duration) * 1_000_000_000.0)
+        liveFilmPreviewTimerTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: nanos)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.isLiveFilmPreviewWindowActive = false
+            self.liveFilmPreviewTimerTask = nil
+            self.pushLiveColorStateFastToPreview()
+        }
+    }
+
+    public func cancelTimedFilmPreview() {
+        liveFilmPreviewTimerTask?.cancel()
+        liveFilmPreviewTimerTask = nil
+        if isLiveFilmPreviewWindowActive {
+            isLiveFilmPreviewWindowActive = false
         }
     }
     private var isColorAppliedByAI: Bool = false
@@ -1008,13 +1074,13 @@ public final class CameraViewModel: ObservableObject {
         let effective = effectivePhotographicStyle
         FilmFilterEngine.shared.activePhotographicStyle = effective
         previewContainerView?.pushLiveColorStateFast(
-            isFilmActive: isFilmSimulationActive,
+            isFilmActive: shouldShowLiveFilmPreview,
             preset: selectedFilmPreset,
             intensity: Float(filmSimulationIntensity),
             softwareWB: activeProSoftwareWB,
-            filmTuning: filmTuning,
+            filmTuning: livePreviewFilmTuning,
             photographicStyle: effective,
-            lightLeak: effectiveVintageLightLeak
+            lightLeak: livePreviewVintageLightLeak
         )
     }
 
@@ -1560,7 +1626,11 @@ public final class CameraViewModel: ObservableObject {
         didSet {
             FilmFilterEngine.shared.activeFilmTuning = filmTuning
             syncProColorPassthroughPreset()
-            pushLiveColorStateFastToPreview()
+            if !filmTuning.isIdentity || isFilmSimulationActive {
+                triggerTimedFilmPreview()
+            } else {
+                pushLiveColorStateFastToPreview()
+            }
         }
     }
 
@@ -1575,14 +1645,20 @@ public final class CameraViewModel: ObservableObject {
                         guard let self, !self.vintageLightLeak.isIdentity, self.vintageLightLeak.randomizeOnCapture else { return }
                         var next = self.vintageLightLeak
                         next.patternIndex = (next.patternIndex + Int.random(in: 1...7)) % 8
+                        self.isSilentBackgroundLightLeakRotation = true
                         self.vintageLightLeak = next
+                        self.isSilentBackgroundLightLeakRotation = false
                     }
                 }
             } else {
                 FilmFilterEngine.shared.onLightLeakCaptureConsumed = nil
             }
             syncProColorPassthroughPreset()
-            pushLiveColorStateFastToPreview()
+            if !isSilentBackgroundLightLeakRotation && (!eff.isIdentity || isFilmSimulationActive) {
+                triggerTimedFilmPreview()
+            } else {
+                pushLiveColorStateFastToPreview()
+            }
         }
     }
 
@@ -1631,13 +1707,13 @@ public final class CameraViewModel: ObservableObject {
 
     private func pushLiveColorStateFastToPreview() {
         previewContainerView?.pushLiveColorStateFast(
-            isFilmActive: isFilmSimulationActive,
+            isFilmActive: shouldShowLiveFilmPreview,
             preset: selectedFilmPreset,
             intensity: Float(filmSimulationIntensity),
             softwareWB: activeProSoftwareWB,
-            filmTuning: filmTuning,
+            filmTuning: livePreviewFilmTuning,
             photographicStyle: effectivePhotographicStyle,
-            lightLeak: effectiveVintageLightLeak
+            lightLeak: livePreviewVintageLightLeak
         )
     }
 
@@ -1684,7 +1760,11 @@ public final class CameraViewModel: ObservableObject {
     @Published public var filmSimulationIntensity: Double = 1.0 {
         didSet {
             UserDefaults.standard.set(filmSimulationIntensity, forKey: "filmSimulationIntensity")
-            pushLiveColorStateFastToPreview()
+            if isFilmSimulationActive {
+                triggerTimedFilmPreview()
+            } else {
+                pushLiveColorStateFastToPreview()
+            }
         }
     }
     @Published public var isAIFullColorEnabled: Bool = false {
@@ -1923,33 +2003,16 @@ public final class CameraViewModel: ObservableObject {
     private var zoomHUDDismissWorkItem: DispatchWorkItem? = nil
 
     public func presentZoomChangeHUD(displayZoom: CGFloat) {
-        let label: String
-        let isTele = displayZoom >= 1.95 && cameraService.hasPhysicalTelephotoLens
-        if displayZoom < 0.75 {
-            label = "0.5x • 13mm ULTRA WIDE"
-        } else if displayZoom < 1.4 {
-            label = "1.0x • 24mm WIDE"
-        } else if displayZoom < 2.5 {
-            label = isTele ? "2.0x • 48mm TELE" : "2.0x • 48mm"
-        } else if displayZoom < 4.0 {
-            label = isTele ? "\(String(format: "%.1f", displayZoom))x • 77mm TELE" : "\(String(format: "%.1f", displayZoom))x"
-        } else {
-            label = isTele ? "\(String(format: "%.1f", displayZoom))x • 120mm TELE" : "\(String(format: "%.1f", displayZoom))x"
-        }
-
+        // Đã gỡ bảng báo 2.0x / 48mm TELE thừa ở đầu khung ngắm; giữ hàm rỗng để tương thích mọi caller & boundary khóa.
+        _ = displayZoom
         zoomHUDDismissWorkItem?.cancel()
-        activeZoomHUDText = label
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.75)) {
-            self.isZoomHUDVisible = true
+        zoomHUDDismissWorkItem = nil
+        if isZoomHUDVisible {
+            isZoomHUDVisible = false
         }
-
-        let workItem = DispatchWorkItem { [weak self] in
-            withAnimation(.easeOut(duration: 0.35)) {
-                self?.isZoomHUDVisible = false
-            }
+        if activeZoomHUDText != nil {
+            activeZoomHUDText = nil
         }
-        zoomHUDDismissWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: workItem)
     }
 
     public var minAvailableDisplayZoom: CGFloat {
@@ -2101,17 +2164,12 @@ public final class CameraViewModel: ObservableObject {
         if !captureMode.isVideo && isShutterPressing { return }
         cancelAIZoomForGesture()
         let clamped = max(minAvailableDisplayZoom, min(rawDisplayZoom, maxAvailableDisplayZoom))
-        let prevZoom = displayZoom
-        let useSmooth = smooth && !captureMode.isVideo
+        let useSmooth = smooth
         syncSimulatedUltraWideState(for: clamped)
         if !useSmooth {
             self.displayZoom = clamped
         }
         self.selectedZoomPreset = resolveClosestZoomPreset(for: clamped)
-        if abs(clamped - prevZoom) >= 0.45 && !isRecordingVideo {
-            previewContainerView?.animateLensTransition()
-        }
-        presentZoomChangeHUD(displayZoom: clamped)
 
         let allowSwitch = canPerformPhysicalLensSwitch(for: clamped)
         let requestID = UUID()
@@ -2543,7 +2601,7 @@ public final class CameraViewModel: ObservableObject {
                         singleSession: self.cameraService.captureSession
                     )
                     self.previewContainerView?.updateMetalPreviewState(
-                        isActive: self.isFilmSimulationActive,
+                        isActive: self.shouldShowLiveFilmPreview,
                         isDualCamera: false,
                         preset: self.selectedFilmPreset,
                         intensity: Float(self.filmSimulationIntensity)
@@ -2577,7 +2635,7 @@ public final class CameraViewModel: ObservableObject {
                             singleSession: self.cameraService.captureSession
                         )
                         self.previewContainerView?.updateMetalPreviewState(
-                            isActive: self.isFilmSimulationActive,
+                            isActive: self.shouldShowLiveFilmPreview,
                             isDualCamera: true,
                             preset: self.selectedFilmPreset,
                             intensity: Float(self.filmSimulationIntensity)
@@ -2594,7 +2652,7 @@ public final class CameraViewModel: ObservableObject {
                             singleSession: self.cameraService.captureSession
                         )
                         self.previewContainerView?.updateMetalPreviewState(
-                            isActive: self.isFilmSimulationActive,
+                            isActive: self.shouldShowLiveFilmPreview,
                             isDualCamera: false,
                             preset: self.selectedFilmPreset,
                             intensity: Float(self.filmSimulationIntensity)
@@ -3241,6 +3299,9 @@ public final class CameraViewModel: ObservableObject {
         didSet {
             if isShowingFilmDrawer && isShowingPhotographicStylePad {
                 isShowingPhotographicStylePad = false
+            }
+            if isShowingFilmDrawer && isFilmSimulationActive {
+                triggerTimedFilmPreview()
             }
         }
     }
@@ -4539,7 +4600,9 @@ public final class CameraViewModel: ObservableObject {
             self.currentZoom = zoom
             let disp = self.cameraService.convertDeviceZoomToDisplayZoom(zoom)
             self.liveZoomFactorForReveal = disp
-            if abs(self.displayZoom - disp) >= 0.005 {
+            // Giảm nhịp invalidate SwiftUI CameraMainView khi đang ramp bằng nút bấm (phần cứng & tracking vẫn chạy đủ 60Hz)
+            let uiThreshold: CGFloat = (self.manualZoomRequestID != nil && !self.isPinchingZoom) ? 0.045 : 0.008
+            if abs(self.displayZoom - disp) >= uiThreshold {
                 self.displayZoom = disp
             }
             let closestPreset = self.resolveClosestZoomPreset(for: disp)
@@ -4607,12 +4670,12 @@ public final class CameraViewModel: ObservableObject {
                 singleSession: self.cameraService.captureSession
             )
             self.previewContainerView?.updateMetalPreviewState(
-                isActive: self.isFilmSimulationActive,
+                isActive: self.shouldShowLiveFilmPreview,
                 isDualCamera: isActive,
                 preset: self.selectedFilmPreset,
                 intensity: Float(self.filmSimulationIntensity),
                 softwareWB: self.activeProSoftwareWB,
-                filmTuning: self.filmTuning,
+                filmTuning: self.livePreviewFilmTuning,
                 photographicStyle: self.effectivePhotographicStyle
             )
         }
