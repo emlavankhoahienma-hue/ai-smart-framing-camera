@@ -891,7 +891,7 @@ public struct VintageCameraDrawerView: View {
             }) {
                 HStack(spacing: 4.5) {
                     Circle()
-                        .fill(viewModel.isLiveFilmPreviewWindowActive ? AlignTheme.accent : Color.white.opacity(0.45))
+                        .fill(viewModel.isLiveFilmPreviewWindowActive ? Color.white : Color.white.opacity(0.38))
                         .frame(width: 5, height: 5)
                     Text(viewModel.selectedFilmPreset.cameraDisplayTag.uppercased())
                         .font(.system(size: 9.2, weight: .bold, design: .monospaced))
