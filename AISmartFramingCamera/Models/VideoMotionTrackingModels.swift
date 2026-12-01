@@ -384,16 +384,36 @@ public enum SourcePixelZoomPolicy {
         return CGSize(width: evenW, height: evenH)
     }
 
-    /// Explicit Source-Pixel Zoom Cap: ensures the cropped source region never shrinks below
-    /// 55% of `min(srcShort, outShort)` pixels on its shorter side, preventing blurry over-zooming.
+    /// Explicit Source-Pixel Zoom Cap:
+    /// - On 1080p sources: never shrinks cropped source below 55% of min(srcShort, outShort) (~594px -> <= 1.8x).
+    /// - On 4K sources (>= 1800px short side): leverages 4K pixel headroom cleanly down to max(594px, 32% of srcShort) (~691px -> <= 3.1x crisp zoom!).
     public static func minimumSourceShortPixels(
         uprightSourceSize: CGSize,
         outputSize: CGSize
     ) -> Float {
         let srcShort = min(Double(uprightSourceSize.width), Double(uprightSourceSize.height))
         let outShort = min(Double(outputSize.width), Double(outputSize.height))
+        if srcShort >= 1800.0 {
+            let floor4K = max(594.0, srcShort * 0.32)
+            return Float(min(srcShort * 0.90, floor4K))
+        }
         let refShort = min(srcShort, outShort)
         return Float(max(64.0, refShort * 0.55))
+    }
+
+    /// Caps live AVPlayer preview renderSize short side to <= 1080px for silky 60fps playback on 4K clips
+    /// while preserving exact output aspect ratio (full outputSize is still used by HighFidelityVideoExporter).
+    public static func previewRenderSize(for outputSize: CGSize) -> CGSize {
+        let w = max(2.0, Double(outputSize.width))
+        let h = max(2.0, Double(outputSize.height))
+        let shortSide = min(w, h)
+        guard shortSide > 1080.0 else {
+            return CGSize(width: Int(round(w)) & ~1, height: Int(round(h)) & ~1)
+        }
+        let scale = 1080.0 / shortSide
+        let pw = max(2, Int(round(w * scale)) & ~1)
+        let ph = max(2, Int(round(h * scale)) & ~1)
+        return CGSize(width: pw, height: ph)
     }
 
     /// Recommended analysis sampling rate (fps) bounded for predictable time & RAM on long clips.
@@ -479,7 +499,7 @@ public struct CachedVideoTrackGraph: Codable, Sendable {
     /// Flat array of length `detections.count * NVMTDescriptorDimension` (108 floats per detection).
     public let descriptorsFlat: [Float]
 
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public init(
         assetCacheKey: String,
@@ -561,6 +581,60 @@ public struct CachedVideoTrackGraph: Codable, Sendable {
             ))
         }
         return result
+    }
+
+    /// Produces a copy of this track graph with per-frame visual tracker detections fused in
+    /// (so arbitrary non-COCO objects & fast/blurred subjects stay rock-solid alongside YOLO/Vision boxes).
+    public func mergingVisualDetections(
+        _ visualPerFrame: [(det: CachedTrackDetection, descriptor: [Float]?)?]
+    ) -> CachedVideoTrackGraph {
+        guard visualPerFrame.count == timestamps.count else { return self }
+        var newOffsets: [Int32] = [0]
+        newOffsets.reserveCapacity(timestamps.count + 1)
+        var newDets: [CachedTrackDetection] = []
+        newDets.reserveCapacity(detections.count + timestamps.count)
+        var newDescs: [Float] = []
+        newDescs.reserveCapacity(descriptorsFlat.count + timestamps.count * NVMTDescriptorDimension)
+
+        for f in 0..<timestamps.count {
+            let begin = (f < frameDetOffsets.count) ? Int(frameDetOffsets[f]) : detections.count
+            let end = (f + 1 < frameDetOffsets.count) ? Int(frameDetOffsets[f + 1]) : detections.count
+            if begin >= 0 && end >= begin && end <= detections.count {
+                for idx in begin..<end {
+                    newDets.append(detections[idx])
+                    let ds = idx * NVMTDescriptorDimension
+                    let de = ds + NVMTDescriptorDimension
+                    if de <= descriptorsFlat.count {
+                        newDescs.append(contentsOf: descriptorsFlat[ds..<de])
+                    } else {
+                        newDescs.append(contentsOf: repeatElement(0, count: NVMTDescriptorDimension))
+                    }
+                }
+            }
+            if let vis = visualPerFrame[f], vis.det.confidence > 0.05 {
+                newDets.append(vis.det)
+                if let d = vis.descriptor, d.count == NVMTDescriptorDimension {
+                    newDescs.append(contentsOf: d)
+                } else {
+                    newDescs.append(contentsOf: repeatElement(0, count: NVMTDescriptorDimension))
+                }
+            }
+            newOffsets.append(Int32(newDets.count))
+        }
+
+        return CachedVideoTrackGraph(
+            assetCacheKey: assetCacheKey,
+            uprightWidth: uprightWidth,
+            uprightHeight: uprightHeight,
+            durationSeconds: durationSeconds,
+            analysisFPS: analysisFPS,
+            timestamps: timestamps,
+            gmcDx: gmcDx,
+            gmcDy: gmcDy,
+            frameDetOffsets: newOffsets,
+            detections: newDets,
+            descriptorsFlat: newDescs
+        )
     }
 
     /// Re-runs Bidirectional Multi-Anchor Association + Unified L1 Camera Path Solver in C++20

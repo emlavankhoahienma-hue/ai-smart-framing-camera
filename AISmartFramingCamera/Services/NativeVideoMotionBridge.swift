@@ -270,6 +270,23 @@ private func _nvmt_evaluate_camera_path_pchip(
     _ outCropH: UnsafeMutablePointer<Float>
 )
 
+@_silgen_name("nvmt_track_visual_patch_bidirectional")
+private func _nvmt_track_visual_patch_bidirectional(
+    _ numFrames: Int32,
+    _ lumaFramesFlat: UnsafePointer<UInt8>,
+    _ width: Int32,
+    _ height: Int32,
+    _ gmcDx: UnsafePointer<Float>?,
+    _ gmcDy: UnsafePointer<Float>?,
+    _ anchorFrameIdx: Int32,
+    _ anchorCx: Float,
+    _ anchorCy: Float,
+    _ anchorW: Float,
+    _ anchorH: Float,
+    _ categoryId: Int32,
+    _ outVisualDets: UnsafeMutableRawPointer
+) -> Bool
+
 // MARK: - Safe Swift Facade
 
 public enum NativeVideoMotionBridge {
@@ -513,5 +530,51 @@ public enum NativeVideoMotionBridge {
         let minX = max(0.0, min(1.0 - Double(cw), Double(cx) - Double(cw) * 0.5))
         let minY = max(0.0, min(1.0 - Double(ch), Double(cy) - Double(ch) * 0.5))
         return CGRect(x: minX, y: minY, width: Double(cw), height: Double(ch))
+    }
+
+    public static func trackVisualPatchBidirectional(
+        numFrames: Int,
+        lumaFramesFlat: [UInt8],
+        width: Int,
+        height: Int,
+        gmcDx: [Float],
+        gmcDy: [Float],
+        anchorFrameIdx: Int,
+        anchorBox: CGRect,
+        categoryId: Int32
+    ) -> [NVMTDetectionC]? {
+        guard numFrames > 0, width >= 16, height >= 16,
+              lumaFramesFlat.count >= numFrames * width * height else {
+            return nil
+        }
+        var outDets = [NVMTDetectionC](repeating: NVMTDetectionC(), count: numFrames)
+        let ok: Bool = lumaFramesFlat.withUnsafeBufferPointer { lumaBuf in
+            gmcDx.withUnsafeBufferPointer { dxBuf in
+                gmcDy.withUnsafeBufferPointer { dyBuf in
+                    outDets.withUnsafeMutableBytes { outBytes in
+                        guard let lumaPtr = lumaBuf.baseAddress,
+                              let outPtr = outBytes.baseAddress else {
+                            return false
+                        }
+                        return _nvmt_track_visual_patch_bidirectional(
+                            Int32(numFrames),
+                            lumaPtr,
+                            Int32(width),
+                            Int32(height),
+                            dxBuf.count == numFrames ? dxBuf.baseAddress : nil,
+                            dyBuf.count == numFrames ? dyBuf.baseAddress : nil,
+                            Int32(anchorFrameIdx),
+                            Float(anchorBox.midX),
+                            Float(anchorBox.midY),
+                            Float(max(0.03, anchorBox.width)),
+                            Float(max(0.03, anchorBox.height)),
+                            categoryId,
+                            outPtr
+                        )
+                    }
+                }
+            }
+        }
+        return ok ? outDets : nil
     }
 }

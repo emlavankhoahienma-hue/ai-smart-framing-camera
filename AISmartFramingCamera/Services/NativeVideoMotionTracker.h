@@ -177,6 +177,26 @@ void nvmt_evaluate_camera_path_pchip(
     float* outCropH
 );
 
+// 8. Bidirectional Multi-Scale ZNCC Visual Patch Tracker over compact upright luma frames.
+// Tracks ANY arbitrary visual object (non-COCO toys, cups, pets, blurred dancers) both backward
+// (anchor -> 0) and forward (anchor -> numFrames - 1) using GMC prediction, 3-scale coarse-to-fine ZNCC,
+// Peak-to-Sidelobe Ratio (PSR) occlusion gating, sub-pixel refinement, and 55/45 anchor/online template bank.
+bool nvmt_track_visual_patch_bidirectional(
+    int32_t numFrames,
+    const uint8_t* lumaFramesFlat, // length numFrames * width * height
+    int32_t width,
+    int32_t height,
+    const float* gmcDx,            // length numFrames (nullable)
+    const float* gmcDy,            // length numFrames (nullable)
+    int32_t anchorFrameIdx,
+    float anchorCx,
+    float anchorCy,
+    float anchorW,
+    float anchorH,
+    int32_t categoryId,
+    NVMTDetection* outVisualDets   // length numFrames; confidence == 0 indicates occluded/lost
+);
+
 #ifdef __cplusplus
 }
 #endif

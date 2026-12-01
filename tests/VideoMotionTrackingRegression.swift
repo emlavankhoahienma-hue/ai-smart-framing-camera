@@ -73,7 +73,7 @@ private func testCoordinateMapperAll8TransformsAndCoreImage() {
 }
 
 private func testSourcePixelZoomPolicy() {
-    // 4K landscape -> 9:16 produces 1080x1920 even dimensions and >= 594px cap
+    // 4K landscape -> 9:16 produces 1080x1920 even dimensions and leverages 4K headroom (~691px = 3.1x crisp zoom)
     let out4Kto916 = SourcePixelZoomPolicy.computeOutputSize(
         uprightSourceSize: CGSize(width: 3840, height: 2160),
         aspect: .ratio9_16
@@ -83,7 +83,7 @@ private func testSourcePixelZoomPolicy() {
         uprightSourceSize: CGSize(width: 3840, height: 2160),
         outputSize: out4Kto916
     )
-    expect(abs(cap4K - 594.0) < 1.0, "4K->9:16 zoom cap must be ~594px, got \(cap4K)")
+    expect(abs(cap4K - 691.2) < 2.0, "4K zoom cap must leverage 4K headroom (~691px), got \(cap4K)")
 
     // 1080p landscape -> 9:16 produces 1080x1920 and cap ~594px
     let out1080to916 = SourcePixelZoomPolicy.computeOutputSize(
@@ -91,13 +91,20 @@ private func testSourcePixelZoomPolicy() {
         aspect: .ratio9_16
     )
     expect(out1080to916 == CGSize(width: 1080, height: 1920), "1080p 16:9 -> 9:16 should be 1080x1920, got \(out1080to916)")
+    let cap1080 = SourcePixelZoomPolicy.minimumSourceShortPixels(
+        uprightSourceSize: CGSize(width: 1920, height: 1080),
+        outputSize: out1080to916
+    )
+    expect(abs(cap1080 - 594.0) < 1.0, "1080p zoom cap must be ~594px, got \(cap1080)")
 
-    // 4K portrait -> 9:16 stays full 4K portrait 2160x3840
+    // 4K portrait -> 9:16 stays full 4K portrait 2160x3840 for export, while live preview caps cleanly at 1080x1920
     let out4KPortrait = SourcePixelZoomPolicy.computeOutputSize(
         uprightSourceSize: CGSize(width: 2160, height: 3840),
         aspect: .ratio9_16
     )
     expect(out4KPortrait == CGSize(width: 2160, height: 3840), "4K portrait -> 9:16 stays 2160x3840, got \(out4KPortrait)")
+    let preview4K = SourcePixelZoomPolicy.previewRenderSize(for: out4KPortrait)
+    expect(preview4K == CGSize(width: 1080, height: 1920), "4K portrait live preview must cap at 1080x1920, got \(preview4K)")
 
     // All aspect ratios produce strictly even >= 2 dimensions
     for ratio in MotionTrackAspectRatio.allCases {
@@ -235,7 +242,55 @@ private func testGraphSolveMultiAnchorAndSidecarRoundTrip() {
     expect(loaded.graph.frameCount == frameCount, "Loaded graph frameCount parity")
     expect(loaded.graph.detections.count == dets.count, "Loaded graph detection count parity")
     expect(loaded.anchors.count == 1 && loaded.config == config916, "Loaded anchor/config parity")
-    print("[PASS] testGraphSolveMultiAnchorAndSidecarRoundTrip")
+
+    // Empty-YOLO arbitrary-object graph fused with visual tracker detections -> must lock & pan smoothly!
+    let emptySemanticGraph = CachedVideoTrackGraph(
+        assetCacheKey: "custom_obj_test",
+        uprightWidth: 2160,
+        uprightHeight: 3840,
+        durationSeconds: 4.0,
+        analysisFPS: 15.0,
+        timestamps: timestamps,
+        gmcDx: gmcDx,
+        gmcDy: gmcDy,
+        frameDetOffsets: [Int32](repeating: 0, count: frameCount + 1),
+        detections: [],
+        descriptorsFlat: []
+    )
+    let visualPerFrame: [(det: CachedTrackDetection, descriptor: [Float]?)?] = (0..<frameCount).map { f in
+        let u = Float(f) / Float(frameCount - 1)
+        let det = CachedTrackDetection(
+            cx: 0.22 + 0.56 * u,
+            cy: 0.48 + 0.14 * sin(u * 3.14159),
+            w: 0.18,
+            h: 0.14,
+            headY: -1.0,
+            confidence: 0.90,
+            categoryRaw: MotionSubjectCategory.custom.rawValue,
+            label: "Vật thể"
+        )
+        return (det, desc0)
+    }
+    let fusedGraph = emptySemanticGraph.mergingVisualDetections(visualPerFrame)
+    let customAnchor = MotionTrackUserAnchor(
+        timestamp: timestamps[0],
+        frameIndex: 0,
+        detIndex: 0,
+        boundingBox: visualPerFrame[0]!.det.boundingBox,
+        headY: nil,
+        category: .custom,
+        descriptor: desc0,
+        isInitialAnchor: true
+    )
+    guard let customRes = fusedGraph.solveTrackAndCameraPath(anchors: [customAnchor], config: config916) else {
+        expect(false, "Custom object fused graph solve failed")
+        return
+    }
+    expect(customRes.diagnostics.lockedFrames == frameCount, "Custom object must stay locked all \(frameCount) frames")
+    let camXs = customRes.cameraPath.map(\.cx)
+    let spanX = (camXs.max() ?? 0) - (camXs.min() ?? 0)
+    expect(spanX >= 0.40, "Camera must actively pan to track moving custom object (spanX=\(spanX))")
+    print("[PASS] testGraphSolveMultiAnchorAndSidecarRoundTrip (customObjectSpanX=\(String(format: "%.3f", spanX)))")
 }
 
 @main

@@ -776,18 +776,15 @@ void solveUnifiedL1Path1D(
     const double d2Coeff[3] = {1.0, -2.0, 1.0};
     const double d3Coeff[4] = {-1.0, 3.0, -3.0, 1.0};
     const double eps2 = epsL1 * epsL1;
-    const double dataEps2 = (epsL1 * 4.0) * (epsL1 * 4.0);
 
     for (int32_t iter = 0; iter < iterations; ++iter) {
         std::fill(band.begin(), band.end(), 0.0);
         std::fill(rhs.begin(), rhs.end(), 0.0);
 
-        // 1. Robust Huber/Charbonnier data term
+        // 1. Direct L2 data fidelity term (outlier rejections happen upstream in GMC/BoT-SORT;
+        //    never Huber-downweight genuine locked subject motion or the camera will freeze behind!)
         for (int32_t t = 0; t < n; ++t) {
-            const double err = outP[static_cast<size_t>(t)] - z[static_cast<size_t>(t)];
-            // Mild Huber robustness dampens single-frame detector jitter while keeping strong lock
-            const double huber = 1.0 / std::sqrt(1.0 + (err * err) / std::max(1e-6, dataEps2 * 9.0));
-            const double w = std::max(1e-4, wData[static_cast<size_t>(t)] * huber);
+            const double w = std::max(1e-4, wData[static_cast<size_t>(t)]);
             band[static_cast<size_t>(t) * 4 + 0] += w;
             rhs[static_cast<size_t>(t)] += w * z[static_cast<size_t>(t)];
         }
@@ -1537,23 +1534,25 @@ bool nvmt_solve_l1_camera_path(
     }
 
     // Step 2: Single Unified L1 Optimal Camera Path (Grundmann et al., CVPR 2011)
-    // Regularization scaled by fpsScale so behavior is invariant across 8fps / 15fps / 30fps analysis.
+    // Calibrated strictly against epsL1 = 0.004 so effective IRLS stiffness removes hand/detector jitter
+    // while following fast curved/oscillating subject motion closely (zero bricking / zero lag drift!).
     const bool isTight = (config->smoothnessMode == NVMT_SMOOTH_TIGHT);
-    const double panLam1 = (isTight ? 0.14 : 0.42) * fpsScale;
-    const double panLam2 = (isTight ? 0.48 : 1.65) * fpsScale * fpsScale;
-    const double panLam3 = (isTight ? 0.85 : 3.20) * fpsScale * fpsScale * fpsScale;
+    const double panLam1 = (isTight ? 0.0020 : 0.0065) * fpsScale;
+    const double panLam2 = (isTight ? 0.0120 : 0.0420) * fpsScale * fpsScale;
+    const double panLam3 = (isTight ? 0.0200 : 0.0850) * fpsScale * fpsScale * fpsScale;
 
-    // Stronger D1/D2 weights on logCropH produce stable piecewise-constant zoom without step hysteresis!
-    const double zoomLam1 = (isTight ? 0.75 : 1.85) * fpsScale;
-    const double zoomLam2 = (isTight ? 1.80 : 4.50) * fpsScale * fpsScale;
-    const double zoomLam3 = (isTight ? 2.40 : 6.00) * fpsScale * fpsScale * fpsScale;
+    // Slightly firmer D1/D2 weights on logCropH give clean piecewise-constant zoom without abrupt steps.
+    const double zoomLam1 = (isTight ? 0.0140 : 0.0400) * fpsScale;
+    const double zoomLam2 = (isTight ? 0.0550 : 0.1600) * fpsScale * fpsScale;
+    const double zoomLam3 = (isTight ? 0.0800 : 0.2400) * fpsScale * fpsScale * fpsScale;
 
     std::vector<double> solvedCx, solvedCy, solvedLogH;
-    solveUnifiedL1Path1D(zCx, wPos, panLam1, panLam2, panLam3, 0.0025, 16, solvedCx);
-    solveUnifiedL1Path1D(zCy, wPos, panLam1, panLam2, panLam3, 0.0025, 16, solvedCy);
-    solveUnifiedL1Path1D(zLogH, wZoom, zoomLam1, zoomLam2, zoomLam3, 0.0035, 16, solvedLogH);
+    solveUnifiedL1Path1D(zCx, wPos, panLam1, panLam2, panLam3, 0.0040, 14, solvedCx);
+    solveUnifiedL1Path1D(zCy, wPos, panLam1, panLam2, panLam3, 0.0040, 14, solvedCy);
+    solveUnifiedL1Path1D(zLogH, wZoom, zoomLam1, zoomLam2, zoomLam3, 0.0050, 14, solvedLogH);
 
-    // Step 3: Reconstruct exact crop rects + strict post-solve [0, 1] clamping
+    // Step 3: Reconstruct exact crop rects + Subject-Inside-Frame Safety Pull + strict [0, 1] clamping
+    bool pulledAny = false;
     for (int32_t i = 0; i < numFrames; ++i) {
         const double rawH = std::exp(solvedLogH[static_cast<size_t>(i)]);
         const bool capped = (rawH <= minCropH + 1e-4 && hitCapAny != 0);
@@ -1562,15 +1561,54 @@ bool nvmt_solve_l1_camera_path(
         const double halfW = cropW * 0.5;
         const double halfH = cropH * 0.5;
 
+        double cxVal = solvedCx[static_cast<size_t>(i)];
+        double cyVal = solvedCy[static_cast<size_t>(i)];
+
+        // Hard safety margin on locked frames: never allow smoothing lag to clip the tracked subject!
+        const NVMTTrackSample& s = track[i];
+        if (s.state == NVMT_STATE_LOCKED || s.state == NVMT_STATE_REACQUIRED) {
+            const double safeHalfSpanX = std::max(0.02, halfW * 0.84 - static_cast<double>(s.w) * 0.38);
+            const double safeHalfSpanY = std::max(0.02, halfH * 0.84 - static_cast<double>(s.h) * 0.38);
+            const double minCxKeep = static_cast<double>(s.cx) - safeHalfSpanX;
+            const double maxCxKeep = static_cast<double>(s.cx) + safeHalfSpanX;
+            const double minCyKeep = static_cast<double>(s.cy) - safeHalfSpanY;
+            const double maxCyKeep = static_cast<double>(s.cy) + safeHalfSpanY;
+            const double clampedCx = clampd(cxVal, minCxKeep, maxCxKeep);
+            const double clampedCy = clampd(cyVal, minCyKeep, maxCyKeep);
+            if (std::fabs(clampedCx - cxVal) > 1e-5 || std::fabs(clampedCy - cyVal) > 1e-5) {
+                pulledAny = true;
+                cxVal = clampedCx;
+                cyVal = clampedCy;
+            }
+        }
+
         NVMTCameraSample out{};
         out.timestamp = track[i].timestamp;
-        out.cx = static_cast<float>(clampd(solvedCx[static_cast<size_t>(i)], halfW, 1.0 - halfW));
-        out.cy = static_cast<float>(clampd(solvedCy[static_cast<size_t>(i)], halfH, 1.0 - halfH));
+        out.cx = static_cast<float>(clampd(cxVal, halfW, 1.0 - halfW));
+        out.cy = static_cast<float>(clampd(cyVal, halfH, 1.0 - halfH));
         out.cropW = static_cast<float>(cropW);
         out.cropH = static_cast<float>(cropH);
         out.rawZoom = static_cast<float>(maxCropH / std::max(1e-5, cropH));
         out.hitZoomCap = capped ? 1 : 0;
         outPath[i] = out;
+    }
+
+    // Light 3-tap binomial feather if any safety pull occurred, keeping transitions silky with exact bounds.
+    if (pulledAny && numFrames >= 3) {
+        std::vector<float> tmpCx(static_cast<size_t>(numFrames));
+        std::vector<float> tmpCy(static_cast<size_t>(numFrames));
+        for (int32_t i = 0; i < numFrames; ++i) {
+            tmpCx[static_cast<size_t>(i)] = outPath[i].cx;
+            tmpCy[static_cast<size_t>(i)] = outPath[i].cy;
+        }
+        for (int32_t i = 1; i < numFrames - 1; ++i) {
+            const double halfW = static_cast<double>(outPath[i].cropW) * 0.5;
+            const double halfH = static_cast<double>(outPath[i].cropH) * 0.5;
+            const double smX = 0.25 * tmpCx[static_cast<size_t>(i - 1)] + 0.50 * tmpCx[static_cast<size_t>(i)] + 0.25 * tmpCx[static_cast<size_t>(i + 1)];
+            const double smY = 0.25 * tmpCy[static_cast<size_t>(i - 1)] + 0.50 * tmpCy[static_cast<size_t>(i)] + 0.25 * tmpCy[static_cast<size_t>(i + 1)];
+            outPath[i].cx = static_cast<float>(clampd(smX, halfW, 1.0 - halfW));
+            outPath[i].cy = static_cast<float>(clampd(smY, halfH, 1.0 - halfH));
+        }
     }
 
     if (outHitZoomCapAny) {
@@ -1646,6 +1684,425 @@ void nvmt_evaluate_camera_path_pchip(
     *outCy = static_cast<float>(cy);
     *outCropW = static_cast<float>(cropW);
     *outCropH = static_cast<float>(cropH);
+}
+
+} // extern "C"
+
+namespace {
+
+constexpr int32_t kPatchSide = 16;
+constexpr int32_t kPatchDim = kPatchSide * kPatchSide; // 256 floats
+
+inline float bilinearLumaPatch(const uint8_t* img, int32_t w, int32_t h, float x, float y) noexcept {
+    const float cx = clampf(x, 0.0f, static_cast<float>(w - 1));
+    const float cy = clampf(y, 0.0f, static_cast<float>(h - 1));
+    const int32_t x0 = static_cast<int32_t>(cx);
+    const int32_t y0 = static_cast<int32_t>(cy);
+    const int32_t x1 = (x0 + 1 < w) ? (x0 + 1) : x0;
+    const int32_t y1 = (y0 + 1 < h) ? (y0 + 1) : y0;
+    const float fx = cx - static_cast<float>(x0);
+    const float fy = cy - static_cast<float>(y0);
+    const uint8_t* r0 = img + static_cast<size_t>(y0) * static_cast<size_t>(w);
+    const uint8_t* r1 = img + static_cast<size_t>(y1) * static_cast<size_t>(w);
+    const float top = static_cast<float>(r0[x0]) * (1.0f - fx) + static_cast<float>(r0[x1]) * fx;
+    const float bot = static_cast<float>(r1[x0]) * (1.0f - fx) + static_cast<float>(r1[x1]) * fx;
+    return top * (1.0f - fy) + bot * fy;
+}
+
+inline void buildCosineWindow256(float* win) noexcept {
+    constexpr float kPi = 3.14159265f;
+    for (int32_t py = 0; py < kPatchSide; ++py) {
+        const float wy = 0.62f + 0.38f * std::sin(kPi * (static_cast<float>(py) + 0.5f) / static_cast<float>(kPatchSide));
+        for (int32_t px = 0; px < kPatchSide; ++px) {
+            const float wx = 0.62f + 0.38f * std::sin(kPi * (static_cast<float>(px) + 0.5f) / static_cast<float>(kPatchSide));
+            win[py * kPatchSide + px] = wx * wy;
+        }
+    }
+}
+
+inline bool extractWeightedZNCCPatch(
+    const uint8_t* img,
+    int32_t w,
+    int32_t h,
+    float centerX,
+    float centerY,
+    float boxW,
+    float boxH,
+    const float* win,
+    float* outPatch256
+) noexcept {
+    // Slightly inset (90%) so box border background pixels don't corrupt object template
+    const float spanX = std::max(4.0f, boxW * 0.90f);
+    const float spanY = std::max(4.0f, boxH * 0.90f);
+    const float x0 = centerX - spanX * 0.5f;
+    const float y0 = centerY - spanY * 0.5f;
+    const float stepX = spanX / static_cast<float>(kPatchSide - 1);
+    const float stepY = spanY / static_cast<float>(kPatchSide - 1);
+
+    float sum = 0.0f;
+    for (int32_t py = 0; py < kPatchSide; ++py) {
+        const float sy = y0 + static_cast<float>(py) * stepY;
+        const int32_t rowBase = py * kPatchSide;
+        for (int32_t px = 0; px < kPatchSide; ++px) {
+            const float sx = x0 + static_cast<float>(px) * stepX;
+            const float v = bilinearLumaPatch(img, w, h, sx, sy);
+            outPatch256[rowBase + px] = v;
+            sum += v;
+        }
+    }
+    const float mean = sum * (1.0f / static_cast<float>(kPatchDim));
+
+    float normSq = 0.0f;
+    for (int32_t i = 0; i < kPatchDim; ++i) {
+        const float z = (outPatch256[i] - mean) * win[i];
+        outPatch256[i] = z;
+        normSq += z * z;
+    }
+    if (normSq < 25.0f) {
+        return false; // Completely flat / featureless patch
+    }
+    const float invNorm = 1.0f / std::sqrt(normSq);
+    for (int32_t i = 0; i < kPatchDim; ++i) {
+        outPatch256[i] *= invNorm;
+    }
+    return true;
+}
+
+inline float dot256(const float* a, const float* b) noexcept {
+#if NVMT_HAS_NEON
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    for (int32_t i = 0; i < kPatchDim; i += 8) {
+        acc0 = vmlaq_f32(acc0, vld1q_f32(a + i), vld1q_f32(b + i));
+        acc1 = vmlaq_f32(acc1, vld1q_f32(a + i + 4), vld1q_f32(b + i + 4));
+    }
+    return vaddvq_f32(vaddq_f32(acc0, acc1));
+#else
+    float s = 0.0f;
+    for (int32_t i = 0; i < kPatchDim; ++i) {
+        s += a[i] * b[i];
+    }
+    return s;
+#endif
+}
+
+inline void blendAndNormalizeTemplate256(const float* anchorTpl, const float* onlineTpl, float* outMixed) noexcept {
+    float normSq = 0.0f;
+    for (int32_t i = 0; i < kPatchDim; ++i) {
+        const float v = anchorTpl[i] * 0.55f + onlineTpl[i] * 0.45f;
+        outMixed[i] = v;
+        normSq += v * v;
+    }
+    const float inv = (normSq > 1e-8f) ? (1.0f / std::sqrt(normSq)) : 1.0f;
+    for (int32_t i = 0; i < kPatchDim; ++i) {
+        outMixed[i] *= inv;
+    }
+}
+
+static void runVisualPatchPass(
+    int32_t startIdx,
+    int32_t endIdx,
+    const uint8_t* lumaFramesFlat,
+    int32_t width,
+    int32_t height,
+    const float* gmcDx,
+    const float* gmcDy,
+    float anchorCxPx,
+    float anchorCyPx,
+    float anchorWPx,
+    float anchorHPx,
+    int32_t categoryId,
+    const float* win,
+    const float* anchorTpl,
+    NVMTDetection* outVisualDets
+) {
+    const size_t frameStride = static_cast<size_t>(width) * static_cast<size_t>(height);
+    const float invW = 1.0f / static_cast<float>(width);
+    const float invH = 1.0f / static_cast<float>(height);
+    const float minWPx = std::max(6.0f, anchorWPx * 0.45f);
+    const float maxWPx = std::min(static_cast<float>(width) * 0.95f, anchorWPx * 2.20f);
+    const float minHPx = std::max(6.0f, anchorHPx * 0.45f);
+    const float maxHPx = std::min(static_cast<float>(height) * 0.95f, anchorHPx * 2.20f);
+
+    std::array<float, kPatchDim> onlineTpl{};
+    std::array<float, kPatchDim> mixedTpl{};
+    std::array<float, kPatchDim> candPatch{};
+    std::memcpy(onlineTpl.data(), anchorTpl, sizeof(float) * kPatchDim);
+    std::memcpy(mixedTpl.data(), anchorTpl, sizeof(float) * kPatchDim);
+
+    float curX = anchorCxPx;
+    float curY = anchorCyPx;
+    float curW = anchorWPx;
+    float curH = anchorHPx;
+    float vx = 0.0f;
+    float vy = 0.0f;
+    int32_t lostSteps = 0;
+
+    const int32_t dir = (endIdx >= startIdx) ? 1 : -1;
+    const int32_t steps = std::abs(endIdx - startIdx);
+
+    for (int32_t s = 1; s <= steps; ++s) {
+        const int32_t fIdx = startIdx + s * dir;
+        const int32_t prevFIdx = fIdx - dir;
+        const uint8_t* img = lumaFramesFlat + static_cast<size_t>(fIdx) * frameStride;
+
+        float bgDxPx = 0.0f;
+        float bgDyPx = 0.0f;
+        if (gmcDx && gmcDy) {
+            if (dir > 0) {
+                bgDxPx = gmcDx[fIdx] * static_cast<float>(width);
+                bgDyPx = gmcDy[fIdx] * static_cast<float>(height);
+            } else {
+                bgDxPx = -gmcDx[prevFIdx] * static_cast<float>(width);
+                bgDyPx = -gmcDy[prevFIdx] * static_cast<float>(height);
+            }
+        }
+
+        const float damp = (lostSteps == 0) ? 0.65f : 0.35f;
+        const float predX = clampf(curX + vx * damp + bgDxPx, 2.0f, static_cast<float>(width - 3));
+        const float predY = clampf(curY + vy * damp + bgDyPx, 2.0f, static_cast<float>(height - 3));
+
+        // Stage 1: Coarse translation search around GMC+velocity prediction
+        const float minSide = static_cast<float>(std::min(width, height));
+        const int32_t searchRad = std::max<int32_t>(
+            18,
+            static_cast<int32_t>(minSide * (lostSteps > 0 ? 0.36f : 0.24f))
+        );
+        const int32_t coarseStep = 3;
+
+        float bestCoarseScore = -2.0f;
+        float bestCoarseX = predX;
+        float bestCoarseY = predY;
+
+        struct CoarseHit {
+            float x;
+            float y;
+            float score;
+        };
+        std::vector<CoarseHit> coarseHits;
+        coarseHits.reserve(512);
+
+        for (int32_t dy = -searchRad; dy <= searchRad; dy += coarseStep) {
+            const float cy = predY + static_cast<float>(dy);
+            if (cy < 2.0f || cy > static_cast<float>(height - 3)) continue;
+            for (int32_t dx = -searchRad; dx <= searchRad; dx += coarseStep) {
+                const float cx = predX + static_cast<float>(dx);
+                if (cx < 2.0f || cx > static_cast<float>(width - 3)) continue;
+                if (!extractWeightedZNCCPatch(img, width, height, cx, cy, curW, curH, win, candPatch.data())) {
+                    continue;
+                }
+                const float score = dot256(mixedTpl.data(), candPatch.data());
+                coarseHits.push_back(CoarseHit{cx, cy, score});
+                if (score > bestCoarseScore) {
+                    bestCoarseScore = score;
+                    bestCoarseX = cx;
+                    bestCoarseY = cy;
+                }
+            }
+        }
+
+        // Compute Peak-to-Sidelobe Ratio (PSR) outside 6px radius around peak
+        double sideSum = 0.0;
+        double sideSum2 = 0.0;
+        int32_t sideCount = 0;
+        for (const auto& hit : coarseHits) {
+            if (std::fabs(hit.x - bestCoarseX) > 6.5f || std::fabs(hit.y - bestCoarseY) > 6.5f) {
+                sideSum += static_cast<double>(hit.score);
+                sideSum2 += static_cast<double>(hit.score) * static_cast<double>(hit.score);
+                ++sideCount;
+            }
+        }
+        float psr = 0.0f;
+        if (sideCount >= 8) {
+            const double sideMean = sideSum / static_cast<double>(sideCount);
+            const double sideVar = std::max(0.0, sideSum2 / static_cast<double>(sideCount) - sideMean * sideMean);
+            const double sideStd = std::max(0.035, std::sqrt(sideVar));
+            psr = static_cast<float>((static_cast<double>(bestCoarseScore) - sideMean) / sideStd);
+        }
+
+        // Stage 2: Fine 1px translation + 3-scale refinement around coarse peak
+        const float scales[3] = {0.95f, 1.00f, 1.05f};
+        float bestFineScore = -2.0f;
+        float bestFineRawZncc = -2.0f;
+        float bestFineX = bestCoarseX;
+        float bestFineY = bestCoarseY;
+        float bestFineW = curW;
+        float bestFineH = curH;
+
+        for (int32_t si = 0; si < 3; ++si) {
+            const float sc = scales[si];
+            const float candW = clampf(curW * sc, minWPx, maxWPx);
+            const float candH = clampf(curH * sc, minHPx, maxHPx);
+            const float scalePenalty = (si == 1) ? 0.0f : 0.012f;
+
+            for (int32_t dy = -3; dy <= 3; ++dy) {
+                const float cy = clampf(bestCoarseY + static_cast<float>(dy), 2.0f, static_cast<float>(height - 3));
+                for (int32_t dx = -3; dx <= 3; ++dx) {
+                    const float cx = clampf(bestCoarseX + static_cast<float>(dx), 2.0f, static_cast<float>(width - 3));
+                    if (!extractWeightedZNCCPatch(img, width, height, cx, cy, candW, candH, win, candPatch.data())) {
+                        continue;
+                    }
+                    const float zncc = dot256(mixedTpl.data(), candPatch.data());
+                    const float penalized = zncc - scalePenalty;
+                    if (penalized > bestFineScore) {
+                        bestFineScore = penalized;
+                        bestFineRawZncc = zncc;
+                        bestFineX = cx;
+                        bestFineY = cy;
+                        bestFineW = candW;
+                        bestFineH = candH;
+                    }
+                }
+            }
+        }
+
+        // Sub-pixel parabolic peak refinement along X and Y (eliminates 1px stair-stepping)
+        if (bestFineRawZncc >= 0.45f) {
+            auto evalAt = [&](float px, float py) -> float {
+                if (!extractWeightedZNCCPatch(img, width, height, px, py, bestFineW, bestFineH, win, candPatch.data())) {
+                    return bestFineRawZncc;
+                }
+                return dot256(mixedTpl.data(), candPatch.data());
+            };
+            const float sL = evalAt(bestFineX - 1.0f, bestFineY);
+            const float sR = evalAt(bestFineX + 1.0f, bestFineY);
+            const float denomX = 2.0f * (sL - 2.0f * bestFineRawZncc + sR);
+            if (std::fabs(denomX) > 1e-4f && denomX < 0.0f) {
+                bestFineX = clampf(bestFineX + clampf((sL - sR) / denomX, -0.5f, 0.5f), 2.0f, static_cast<float>(width - 3));
+            }
+            const float sU = evalAt(bestFineX, bestFineY - 1.0f);
+            const float sD = evalAt(bestFineX, bestFineY + 1.0f);
+            const float denomY = 2.0f * (sU - 2.0f * bestFineRawZncc + sD);
+            if (std::fabs(denomY) > 1e-4f && denomY < 0.0f) {
+                bestFineY = clampf(bestFineY + clampf((sU - sD) / denomY, -0.5f, 0.5f), 2.0f, static_cast<float>(height - 3));
+            }
+        }
+
+        // Accept detection only if ZNCC and Peak-to-Sidelobe Ratio confirm genuine target lock
+        const bool isLocked = (bestFineRawZncc >= 0.48f) && (psr >= 2.8f || bestFineRawZncc >= 0.72f);
+        NVMTDetection det{};
+        det.categoryId = categoryId;
+        det.headY = -1.0f;
+        det.reserved = 0;
+
+        if (isLocked) {
+            const float stepVx = (bestFineX - curX) - bgDxPx;
+            const float stepVy = (bestFineY - curY) - bgDyPx;
+            vx = clampf(vx * 0.45f + stepVx * 0.55f, -minSide * 0.25f, minSide * 0.25f);
+            vy = clampf(vy * 0.45f + stepVy * 0.55f, -minSide * 0.25f, minSide * 0.25f);
+            curX = bestFineX;
+            curY = bestFineY;
+            curW = curW * 0.70f + bestFineW * 0.30f;
+            curH = curH * 0.70f + bestFineH * 0.30f;
+            lostSteps = 0;
+
+            det.cx = clampf(curX * invW, 0.01f, 0.99f);
+            det.cy = clampf(curY * invH, 0.01f, 0.99f);
+            det.w = clampf(curW * invW, 0.02f, 0.98f);
+            det.h = clampf(curH * invH, 0.02f, 0.98f);
+            det.confidence = clampf((bestFineRawZncc - 0.34f) / 0.54f, 0.32f, 0.94f);
+
+            // Conservative online template adaptation only on very confident locks (prevents drift!)
+            if (bestFineRawZncc >= 0.70f && psr >= 4.2f) {
+                if (extractWeightedZNCCPatch(img, width, height, curX, curY, curW, curH, win, candPatch.data())) {
+                    float normSq = 0.0f;
+                    for (int32_t i = 0; i < kPatchDim; ++i) {
+                        onlineTpl[static_cast<size_t>(i)] = onlineTpl[static_cast<size_t>(i)] * 0.86f + candPatch[static_cast<size_t>(i)] * 0.14f;
+                        normSq += onlineTpl[static_cast<size_t>(i)] * onlineTpl[static_cast<size_t>(i)];
+                    }
+                    const float inv = (normSq > 1e-8f) ? (1.0f / std::sqrt(normSq)) : 1.0f;
+                    for (int32_t i = 0; i < kPatchDim; ++i) {
+                        onlineTpl[static_cast<size_t>(i)] *= inv;
+                    }
+                    blendAndNormalizeTemplate256(anchorTpl, onlineTpl.data(), mixedTpl.data());
+                }
+            }
+        } else {
+            // Coast gently with GMC while searching wider next frame; confidence == 0 signals occlusion
+            curX = predX;
+            curY = predY;
+            vx *= 0.60f;
+            vy *= 0.60f;
+            lostSteps++;
+            det.cx = clampf(curX * invW, 0.01f, 0.99f);
+            det.cy = clampf(curY * invH, 0.01f, 0.99f);
+            det.w = clampf(curW * invW, 0.02f, 0.98f);
+            det.h = clampf(curH * invH, 0.02f, 0.98f);
+            det.confidence = 0.0f;
+        }
+
+        outVisualDets[fIdx] = det;
+    }
+}
+
+} // namespace
+
+extern "C" {
+
+bool nvmt_track_visual_patch_bidirectional(
+    int32_t numFrames,
+    const uint8_t* lumaFramesFlat,
+    int32_t width,
+    int32_t height,
+    const float* gmcDx,
+    const float* gmcDy,
+    int32_t anchorFrameIdx,
+    float anchorCx,
+    float anchorCy,
+    float anchorW,
+    float anchorH,
+    int32_t categoryId,
+    NVMTDetection* outVisualDets
+) {
+    if (numFrames <= 0 || !lumaFramesFlat || width < 16 || height < 16 || !outVisualDets) {
+        return false;
+    }
+    const int32_t aIdx = clampi(anchorFrameIdx, 0, numFrames - 1);
+    const size_t frameStride = static_cast<size_t>(width) * static_cast<size_t>(height);
+
+    const float aCxPx = clampf(anchorCx, 0.01f, 0.99f) * static_cast<float>(width);
+    const float aCyPx = clampf(anchorCy, 0.01f, 0.99f) * static_cast<float>(height);
+    const float aWPx = clampf(anchorW, 0.03f, 0.95f) * static_cast<float>(width);
+    const float aHPx = clampf(anchorH, 0.03f, 0.95f) * static_cast<float>(height);
+
+    std::array<float, kPatchDim> win{};
+    buildCosineWindow256(win.data());
+
+    std::array<float, kPatchDim> anchorTpl{};
+    const uint8_t* anchorImg = lumaFramesFlat + static_cast<size_t>(aIdx) * frameStride;
+    if (!extractWeightedZNCCPatch(anchorImg, width, height, aCxPx, aCyPx, aWPx, aHPx, win.data(), anchorTpl.data())) {
+        // Featureless flat box: still populate anchor frame cleanly, mark rest 0 confidence
+        for (int32_t i = 0; i < numFrames; ++i) {
+            outVisualDets[i] = NVMTDetection{anchorCx, anchorCy, anchorW, anchorH, -1.0f, 0.0f, categoryId, 0};
+        }
+        outVisualDets[aIdx].confidence = 0.95f;
+        return true;
+    }
+
+    outVisualDets[aIdx] = NVMTDetection{
+        clampf(anchorCx, 0.01f, 0.99f),
+        clampf(anchorCy, 0.01f, 0.99f),
+        clampf(anchorW, 0.02f, 0.98f),
+        clampf(anchorH, 0.02f, 0.98f),
+        -1.0f,
+        0.96f,
+        categoryId,
+        0
+    };
+
+    if (aIdx > 0) {
+        runVisualPatchPass(
+            aIdx, 0, lumaFramesFlat, width, height, gmcDx, gmcDy,
+            aCxPx, aCyPx, aWPx, aHPx, categoryId, win.data(), anchorTpl.data(), outVisualDets
+        );
+    }
+    if (aIdx < numFrames - 1) {
+        runVisualPatchPass(
+            aIdx, numFrames - 1, lumaFramesFlat, width, height, gmcDx, gmcDy,
+            aCxPx, aCyPx, aWPx, aHPx, categoryId, win.data(), anchorTpl.data(), outVisualDets
+        );
+    }
+    return true;
 }
 
 } // extern "C"

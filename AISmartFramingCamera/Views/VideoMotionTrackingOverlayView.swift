@@ -1,114 +1,356 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 1. Subject Detection & Selection Box Overlay (Rendered Inside Video Fitted Frame)
+// MARK: - 1. Clean Monochrome Video Scrubber (Replaces Blue System Slider)
+
+public struct VideoMonochromeScrubber: View {
+    public let currentTime: Double
+    public let duration: Double
+    public let isPlaying: Bool
+    public let isMuted: Bool
+    public let isDisabled: Bool
+    public let onTogglePlayPause: () -> Void
+    public let onToggleMute: () -> Void
+    public let onScrubChanged: (Double) -> Void
+    public let onScrubEnded: (Double) -> Void
+
+    @State private var isDragging: Bool = false
+
+    public init(
+        currentTime: Double,
+        duration: Double,
+        isPlaying: Bool,
+        isMuted: Bool,
+        isDisabled: Bool = false,
+        onTogglePlayPause: @escaping () -> Void,
+        onToggleMute: @escaping () -> Void,
+        onScrubChanged: @escaping (Double) -> Void,
+        onScrubEnded: @escaping (Double) -> Void
+    ) {
+        self.currentTime = currentTime
+        self.duration = duration
+        self.isPlaying = isPlaying
+        self.isMuted = isMuted
+        self.isDisabled = isDisabled
+        self.onTogglePlayPause = onTogglePlayPause
+        self.onToggleMute = onToggleMute
+        self.onScrubChanged = onScrubChanged
+        self.onScrubEnded = onScrubEnded
+    }
+
+    public var body: some View {
+        let safeDuration = max(duration, 0.1)
+        let clamped = min(max(currentTime, 0.0), safeDuration)
+        let fraction = min(max(clamped / safeDuration, 0.0), 1.0)
+
+        HStack(spacing: 12) {
+            Button(action: onTogglePlayPause) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isDisabled)
+
+            Text(VideoPreviewMetadata.formatDuration(clamped))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.white.opacity(0.72))
+                .frame(minWidth: 34, alignment: .leading)
+
+            GeometryReader { geo in
+                let w = max(1.0, geo.size.width)
+                let h = geo.size.height
+                let fillW = CGFloat(fraction) * w
+                let trackH: CGFloat = isDragging ? 4.5 : 3.0
+                let thumbD: CGFloat = isDragging ? 14.0 : 10.5
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.20))
+                        .frame(width: w, height: trackH)
+
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: max(trackH, fillW), height: trackH)
+
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: thumbD, height: thumbD)
+                        .position(x: min(max(fillW, thumbD * 0.5), w - thumbD * 0.5), y: h * 0.5)
+                        .animation(.easeOut(duration: 0.10), value: isDragging)
+                }
+                .frame(width: w, height: h)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { val in
+                            guard !isDisabled else { return }
+                            isDragging = true
+                            let norm = min(max(Double(val.location.x / w), 0.0), 1.0)
+                            onScrubChanged(norm * safeDuration)
+                        }
+                        .onEnded { val in
+                            guard !isDisabled else { return }
+                            isDragging = false
+                            let norm = min(max(Double(val.location.x / w), 0.0), 1.0)
+                            onScrubEnded(norm * safeDuration)
+                        }
+                )
+            }
+            .frame(height: 30)
+
+            Text(VideoPreviewMetadata.formatDuration(safeDuration))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.white.opacity(0.42))
+                .frame(minWidth: 34, alignment: .trailing)
+
+            Button(action: onToggleMute) {
+                Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(isMuted ? .white.opacity(0.45) : .white.opacity(0.88))
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+// MARK: - 2. Samsung-Style Subject Selection Overlay (Auto Boxes + Tap/Drag Any Custom Object)
 
 public struct VideoMotionBoxOverlayLayer: View {
     public let subjects: [MotionDetectedSubject]
-    public let selectedSubjectID: String?
+    public let selectedSubject: MotionDetectedSubject?
+    public let selectedAspect: MotionTrackAspectRatio
     public let isScanning: Bool
     public let isCorrectionMode: Bool
     public let onSelectSubject: (MotionDetectedSubject) -> Void
+    public let onClearSelection: () -> Void
+    public let onCustomBoxPicked: (CGRect) -> Void
+
+    @State private var dragStartNorm: CGPoint? = nil
+    @State private var dragCurrentNorm: CGPoint? = nil
 
     public init(
         subjects: [MotionDetectedSubject],
-        selectedSubjectID: String?,
+        selectedSubject: MotionDetectedSubject?,
+        selectedAspect: MotionTrackAspectRatio,
         isScanning: Bool,
         isCorrectionMode: Bool,
-        onSelectSubject: @escaping (MotionDetectedSubject) -> Void
+        onSelectSubject: @escaping (MotionDetectedSubject) -> Void,
+        onClearSelection: @escaping () -> Void,
+        onCustomBoxPicked: @escaping (CGRect) -> Void
     ) {
         self.subjects = subjects
-        self.selectedSubjectID = selectedSubjectID
+        self.selectedSubject = selectedSubject
+        self.selectedAspect = selectedAspect
         self.isScanning = isScanning
         self.isCorrectionMode = isCorrectionMode
         self.onSelectSubject = onSelectSubject
+        self.onClearSelection = onClearSelection
+        self.onCustomBoxPicked = onCustomBoxPicked
     }
 
     public var body: some View {
         GeometryReader { geo in
             let stageSize = geo.size
-            let selectedSubject = subjects.first(where: { $0.id == selectedSubjectID })
+            let liveDragRect = currentDragRect(in: stageSize)
 
             ZStack(alignment: .top) {
-                // Subtle dimmed scrim outside the selected subject box (clean cutout, zero colored border)
-                if let sel = selectedSubject {
-                    let selRect = VideoUprightCoordinateMapper.uprightNormalizedToViewRect(
-                        sel.boundingBox,
-                        in: stageSize
+                // Full-stage tap / drag surface so user can tap OR drag around ANY object (even non-COCO objects!)
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard !isScanning else { return }
+                                let p0 = CGPoint(
+                                    x: min(max(value.startLocation.x / max(1, stageSize.width), 0), 1),
+                                    y: min(max(value.startLocation.y / max(1, stageSize.height), 0), 1)
+                                )
+                                let p1 = CGPoint(
+                                    x: min(max(value.location.x / max(1, stageSize.width), 0), 1),
+                                    y: min(max(value.location.y / max(1, stageSize.height), 0), 1)
+                                )
+                                if hypot(value.translation.width, value.translation.height) >= 14 {
+                                    dragStartNorm = p0
+                                    dragCurrentNorm = p1
+                                }
+                            }
+                            .onEnded { value in
+                                guard !isScanning else {
+                                    dragStartNorm = nil
+                                    dragCurrentNorm = nil
+                                    return
+                                }
+                                let dist = hypot(value.translation.width, value.translation.height)
+                                if dist >= 16, let start = dragStartNorm, let end = dragCurrentNorm {
+                                    let minX = min(start.x, end.x)
+                                    let maxX = max(start.x, end.x)
+                                    let minY = min(start.y, end.y)
+                                    let maxY = max(start.y, end.y)
+                                    let box = CGRect(
+                                        x: minX,
+                                        y: minY,
+                                        width: max(0.08, maxX - minX),
+                                        height: max(0.08, maxY - minY)
+                                    ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                                    dragStartNorm = nil
+                                    dragCurrentNorm = nil
+                                    onCustomBoxPicked(box)
+                                } else {
+                                    dragStartNorm = nil
+                                    dragCurrentNorm = nil
+                                    handleTap(at: value.location, in: stageSize)
+                                }
+                            }
                     )
-                    SubjectCutoutScrim(cutoutRect: selRect, cornerRadius: 10)
-                        .fill(Color.black.opacity(0.32), style: FillStyle(eoFill: true))
+
+                // Subtle dimmed scrim outside the selected subject framing preview (Samsung f_05 aesthetic)
+                if let sel = selectedSubject, liveDragRect == nil {
+                    let previewRect = framingPreviewRect(for: sel.boundingBox, in: stageSize)
+                    SubjectCutoutScrim(cutoutRect: previewRect, cornerRadius: 8)
+                        .fill(Color.black.opacity(0.36), style: FillStyle(eoFill: true))
                         .allowsHitTesting(false)
                         .animation(.easeOut(duration: 0.16), value: sel.id)
+
+                    SelectedSubjectFramingBox(size: previewRect.size)
+                        .position(x: previewRect.midX, y: previewRect.midY)
+                        .allowsHitTesting(false)
+                        .animation(.easeOut(duration: 0.16), value: previewRect)
                 }
 
-                // Detected subject boxes (up to 12 clean thin white outlines)
-                ForEach(subjects) { subject in
-                    let rect = VideoUprightCoordinateMapper.uprightNormalizedToViewRect(
-                        subject.boundingBox,
-                        in: stageSize
-                    )
-                    let isSelected = (subject.id == selectedSubjectID)
-                    let hitWidth = max(44, rect.width)
-                    let hitHeight = max(44, rect.height)
+                // Live custom drag rectangle preview
+                if let dragRect = liveDragRect {
+                    SelectedSubjectFramingBox(size: dragRect.size)
+                        .position(x: dragRect.midX, y: dragRect.midY)
+                        .allowsHitTesting(false)
+                }
 
-                    Button(action: {
-                        onSelectSubject(subject)
-                    }) {
-                        ZStack {
-                            if isSelected {
-                                SelectedSubjectFramingBox(size: rect.size)
-                            } else {
-                                UnselectedSubjectBox(size: rect.size)
-                            }
+                // Clean thin white boxes on unselected auto-detected subjects (hidden once one is selected, like Samsung f_05!)
+                if selectedSubject == nil && liveDragRect == nil && !isScanning {
+                    ForEach(subjects) { subject in
+                        let rect = VideoUprightCoordinateMapper.uprightNormalizedToViewRect(
+                            subject.boundingBox,
+                            in: stageSize
+                        )
+                        UnselectedSubjectBox(size: rect.size)
+                            .position(x: rect.midX, y: rect.midY)
+                            .allowsHitTesting(false)
+                    }
+                }
+
+                // Samsung-style borderless detecting overlay (f_02: soft dark veil + clean floating white text, ZERO modal card!)
+                if isScanning {
+                    ZStack {
+                        Color.black.opacity(0.38)
+                        VStack(spacing: 8) {
+                            Image(systemName: "viewfinder")
+                                .font(.system(size: 20, weight: .light))
+                                .foregroundColor(.white.opacity(0.90))
+                            Text("Đang nhận diện chủ thể...")
+                                .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                                .foregroundColor(.white)
+                                .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
                         }
-                        .frame(width: hitWidth, height: hitHeight)
-                        .contentShape(Rectangle())
+                    }
+                    .allowsHitTesting(false)
+                } else if selectedSubject != nil {
+                    // Samsung f_05 clean round Undo / Reset button at top of frame
+                    Button(action: onClearSelection) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(.black)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(Color.white.opacity(0.88)))
                     }
                     .buttonStyle(.plain)
-                    .position(x: rect.midX, y: rect.midY)
-                    .accessibilityLabel(isSelected ? "Đã chọn \(subject.label)" : "Chọn \(subject.label)")
+                    .padding(.top, 12)
+                    .accessibilityLabel("Chọn lại chủ thể khác")
+                } else {
+                    // Quiet top guidance pill (Samsung f_03)
+                    Text(isCorrectionMode ? "Chạm đúng chủ thể để sửa mốc" : "Chạm hoặc kéo chọn chủ thể")
+                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6.5)
+                        .background(Capsule().fill(Color.black.opacity(0.55)))
+                        .padding(.top, 12)
+                        .allowsHitTesting(false)
                 }
-
-                // Single quiet top guidance pill (never stacked, zero colored stroke)
-                guidancePill
-                    .padding(.top, 10)
-                    .allowsHitTesting(false)
             }
             .frame(width: stageSize.width, height: stageSize.height)
         }
     }
 
-    @ViewBuilder
-    private var guidancePill: some View {
-        HStack(spacing: 6) {
-            if isScanning {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                    .scaleEffect(0.72)
-                Text("Đang nhận diện chủ thể...")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-            } else if isCorrectionMode {
-                Text(selectedSubjectID == nil ? "Chạm đúng chủ thể để sửa mốc" : "Đã chọn mốc sửa")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-            } else if subjects.isEmpty {
-                Text("Tua sang khung hình rõ chủ thể hơn")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.86))
-            } else {
-                Text(selectedSubjectID == nil ? "Chạm vào chủ thể để theo dõi" : "Đã chọn chủ thể")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
+    private func handleTap(at location: CGPoint, in stageSize: CGSize) {
+        // 1. Check if tap landed inside (or within 44pt padded hit area of) an auto-detected subject
+        var bestSubject: MotionDetectedSubject? = nil
+        var bestDist = CGFloat.greatestFiniteMagnitude
+        for subject in subjects {
+            let rect = VideoUprightCoordinateMapper.uprightNormalizedToViewRect(
+                subject.boundingBox,
+                in: stageSize
+            )
+            let hitRect = rect.insetBy(
+                dx: -max(0, (44 - rect.width) * 0.5),
+                dy: -max(0, (44 - rect.height) * 0.5)
+            )
+            if hitRect.contains(location) {
+                let d = hypot(location.x - rect.midX, location.y - rect.midY)
+                if d < bestDist {
+                    bestDist = d
+                    bestSubject = subject
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            Capsule()
-                .fill(Color.black.opacity(0.58))
+        if let hit = bestSubject {
+            onSelectSubject(hit)
+            return
+        }
+
+        // 2. Otherwise create a clean custom tracking box right around the tapped point!
+        let nx = min(max(location.x / max(1, stageSize.width), 0.06), 0.94)
+        let ny = min(max(location.y / max(1, stageSize.height), 0.06), 0.94)
+        let defaultW: CGFloat = 0.24
+        let defaultH: CGFloat = 0.20
+        let customRect = CGRect(
+            x: max(0.0, min(1.0 - defaultW, nx - defaultW * 0.5)),
+            y: max(0.0, min(1.0 - defaultH, ny - defaultH * 0.5)),
+            width: defaultW,
+            height: defaultH
         )
+        onCustomBoxPicked(customRect)
+    }
+
+    private func currentDragRect(in stageSize: CGSize) -> CGRect? {
+        guard let a = dragStartNorm, let b = dragCurrentNorm else { return nil }
+        let minX = min(a.x, b.x) * stageSize.width
+        let minY = min(a.y, b.y) * stageSize.height
+        let w = abs(b.x - a.x) * stageSize.width
+        let h = abs(b.y - a.y) * stageSize.height
+        guard w >= 12, h >= 12 else { return nil }
+        return CGRect(x: minX, y: minY, width: w, height: h)
+    }
+
+    /// Previews the selected framing box cleanly respecting the chosen aspect ratio around the subject.
+    private func framingPreviewRect(for box: CGRect, in stageSize: CGSize) -> CGRect {
+        let base = VideoUprightCoordinateMapper.uprightNormalizedToViewRect(box, in: stageSize)
+        guard let ratio = selectedAspect.numericAspect else {
+            return base
+        }
+        let targetH = max(base.height * 1.45, min(stageSize.height * 0.58, base.height * 1.85))
+        var h = min(stageSize.height * 0.92, max(64, targetH))
+        var w = h * ratio
+        if w > stageSize.width * 0.92 {
+            w = stageSize.width * 0.92
+            h = w / max(0.1, ratio)
+        }
+        let cx = min(max(base.midX, w * 0.5), stageSize.width - w * 0.5)
+        let cy = min(max(base.midY, h * 0.5), stageSize.height - h * 0.5)
+        return CGRect(x: cx - w * 0.5, y: cy - h * 0.5, width: w, height: h)
     }
 }
 
@@ -117,17 +359,17 @@ private struct UnselectedSubjectBox: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.white.opacity(0.84), lineWidth: 1.2)
-                .frame(width: max(22, size.width), height: max(22, size.height))
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(Color.white.opacity(0.84), lineWidth: 1.15)
+                .frame(width: max(24, size.width), height: max(24, size.height))
 
-            if min(size.width, size.height) >= 28 {
+            if min(size.width, size.height) >= 32 {
                 ZStack {
                     Circle()
-                        .fill(Color.black.opacity(0.45))
-                        .frame(width: 24, height: 24)
+                        .fill(Color.black.opacity(0.42))
+                        .frame(width: 22, height: 22)
                     Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.white)
                 }
             }
@@ -142,7 +384,6 @@ private struct SelectedSubjectFramingBox: View {
         let w = max(24, size.width)
         let h = max(24, size.height)
         ZStack {
-            // Subtle internal Rule-of-Thirds 3x3 guide lines
             Path { path in
                 let x1 = w / 3.0
                 let x2 = (2.0 * w) / 3.0
@@ -157,12 +398,12 @@ private struct SelectedSubjectFramingBox: View {
                 path.move(to: CGPoint(x: 0, y: y2))
                 path.addLine(to: CGPoint(x: w, y: y2))
             }
-            .stroke(Color.white.opacity(0.32), lineWidth: 0.6)
+            .stroke(Color.white.opacity(0.35), lineWidth: 0.55)
             .frame(width: w, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.white, lineWidth: 1.6)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.white, lineWidth: 1.45)
                 .frame(width: w, height: h)
         }
     }
@@ -183,7 +424,7 @@ private struct SubjectCutoutScrim: Shape {
     }
 }
 
-// MARK: - 2. Compact Filmstrip Timeline Scrubber
+// MARK: - 3. Compact Filmstrip Timeline Scrubber (Samsung f_03)
 
 public struct VideoMotionFilmstripScrubber: View {
     public let thumbnails: [UIImage]
@@ -212,16 +453,14 @@ public struct VideoMotionFilmstripScrubber: View {
         let safeDuration = max(duration, 0.1)
         let fraction = min(max(currentTime / safeDuration, 0.0), 1.0)
 
-        VStack(spacing: 6) {
-            HStack {
-                Text(VideoPreviewMetadata.formatDuration(currentTime))
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-                Spacer()
-                Text(VideoPreviewMetadata.formatDuration(safeDuration))
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioInkTertiary)
-            }
+        VStack(spacing: 8) {
+            // Compact floating timestamp pill matching Samsung f_03
+            Text("\(VideoPreviewMetadata.formatDuration(currentTime)) / \(VideoPreviewMetadata.formatDuration(safeDuration))")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.white.opacity(0.86))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.white.opacity(0.10)))
 
             GeometryReader { geo in
                 let width = max(1.0, geo.size.width)
@@ -229,10 +468,9 @@ public struct VideoMotionFilmstripScrubber: View {
                 let playheadX = CGFloat(fraction) * width
 
                 ZStack(alignment: .leading) {
-                    // Filmstrip thumbnails strip
                     HStack(spacing: 0) {
                         if thumbnails.isEmpty {
-                            AlignTheme.studioSurface
+                            Color(white: 0.10)
                         } else {
                             ForEach(Array(thumbnails.enumerated()), id: \.offset) { _, image in
                                 Image(uiImage: image)
@@ -250,10 +488,9 @@ public struct VideoMotionFilmstripScrubber: View {
                             .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
                     )
 
-                    // Crisp white vertical playhead indicator
                     RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(Color.white)
-                        .frame(width: isDragging ? 3.5 : 3.0, height: isDragging ? height + 10 : height + 6)
+                        .frame(width: isDragging ? 3.5 : 2.8, height: isDragging ? height + 10 : height + 6)
                         .shadow(color: Color.black.opacity(0.65), radius: 2, y: 1)
                         .position(x: min(max(playheadX, 2), width - 2), y: height * 0.5)
                         .animation(.easeOut(duration: 0.12), value: isDragging)
@@ -278,7 +515,7 @@ public struct VideoMotionFilmstripScrubber: View {
     }
 }
 
-// MARK: - 3. Minimalist Subject Selection Bottom Bar (Stage 1)
+// MARK: - 4. Samsung-Style Selection Bottom Bar (f_03 Filmstrip -> f_05 Aspect + White "Theo dõi" Pill)
 
 public struct VideoMotionSelectionBottomBar: View {
     public let thumbnails: [UIImage]
@@ -286,6 +523,7 @@ public struct VideoMotionSelectionBottomBar: View {
     public let duration: Double
     public let hasSelectedSubject: Bool
     public let isCorrectionMode: Bool
+    @Binding public var aspectRatio: MotionTrackAspectRatio
     public let onScrubChanged: (Double) -> Void
     public let onScrubEnded: (Double) -> Void
     public let onCancel: () -> Void
@@ -297,6 +535,7 @@ public struct VideoMotionSelectionBottomBar: View {
         duration: Double,
         hasSelectedSubject: Bool,
         isCorrectionMode: Bool,
+        aspectRatio: Binding<MotionTrackAspectRatio>,
         onScrubChanged: @escaping (Double) -> Void,
         onScrubEnded: @escaping (Double) -> Void,
         onCancel: @escaping () -> Void,
@@ -307,6 +546,7 @@ public struct VideoMotionSelectionBottomBar: View {
         self.duration = duration
         self.hasSelectedSubject = hasSelectedSubject
         self.isCorrectionMode = isCorrectionMode
+        self._aspectRatio = aspectRatio
         self.onScrubChanged = onScrubChanged
         self.onScrubEnded = onScrubEnded
         self.onCancel = onCancel
@@ -315,114 +555,160 @@ public struct VideoMotionSelectionBottomBar: View {
 
     public var body: some View {
         VStack(spacing: 14) {
-            VideoMotionFilmstripScrubber(
-                thumbnails: thumbnails,
-                currentTime: currentTime,
-                duration: duration,
-                onScrubChanged: onScrubChanged,
-                onScrubEnded: onScrubEnded
-            )
-            .padding(.horizontal, 16)
+            if hasSelectedSubject {
+                // Samsung f_05: Aspect strip right above clean white primary CTA
+                if !isCorrectionMode {
+                    MonochromeAspectRatioStrip(selected: $aspectRatio)
+                }
 
-            HStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button(action: onCancel) {
+                        Text("Hủy")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white.opacity(0.86))
+                            .frame(width: 92, height: 44)
+                            .background(Capsule().fill(Color(white: 0.14)))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: onConfirm) {
+                        Text(isCorrectionMode ? "Cập nhật mốc" : "Theo dõi")
+                            .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                            .foregroundColor(.black)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(Capsule().fill(Color.white))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 10)
+            } else {
+                // Samsung f_03: Filmstrip scrubber to find a clear frame + quiet cancel
+                VideoMotionFilmstripScrubber(
+                    thumbnails: thumbnails,
+                    currentTime: currentTime,
+                    duration: duration,
+                    onScrubChanged: onScrubChanged,
+                    onScrubEnded: onScrubEnded
+                )
+                .padding(.horizontal, 18)
+
                 Button(action: onCancel) {
                     Text("Hủy")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(
-                            Capsule()
-                                .fill(AlignTheme.studioElevated)
-                        )
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .foregroundColor(.white.opacity(0.68))
+                        .frame(height: 36)
                 }
                 .buttonStyle(.plain)
-
-                Button(action: onConfirm) {
-                    Text(isCorrectionMode ? "Cập nhật mốc" : "Theo dõi")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(hasSelectedSubject ? .black : AlignTheme.studioInkTertiary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(
-                            Capsule()
-                                .fill(
-                                    hasSelectedSubject
-                                        ? StudioPrecisionTickSlider.applePhotosGold
-                                        : AlignTheme.studioSurface
-                                )
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(!hasSelectedSubject)
+                .padding(.bottom, 6)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
         }
         .padding(.top, 10)
-        .background(AlignTheme.studioCanvas)
+        .background(Color.black)
     }
 }
 
-// MARK: - 4. Single-Pass Analysis Progress Overlay (With Clean Cancel Button)
+// MARK: - 5. Samsung-Style Borderless Progress Overlay (f_06: NO Modal Box, NO Yellow, Pure White Typography)
 
-public struct VideoMotionAnalyzingOverlay: View {
+public struct VideoMotionBorderlessProgressOverlay: View {
     public let progress: Double
+    public let title: String
+    public let footnote: String?
     public let onCancel: () -> Void
 
-    public init(progress: Double, onCancel: @escaping () -> Void) {
+    public init(
+        progress: Double,
+        title: String,
+        footnote: String? = nil,
+        onCancel: @escaping () -> Void
+    ) {
         self.progress = progress
+        self.title = title
+        self.footnote = footnote
         self.onCancel = onCancel
     }
 
     public var body: some View {
+        let pct = Int(round(min(max(progress, 0.0), 1.0) * 100.0))
+
         ZStack {
-            Color.black.opacity(0.60)
+            Color.black.opacity(0.48)
 
-            VStack(spacing: 12) {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: StudioPrecisionTickSlider.applePhotosGold))
-                    .scaleEffect(1.0)
+            VStack(spacing: 6) {
+                Text("\(pct)%")
+                    .font(.system(size: 36, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.45), radius: 8, y: 2)
 
-                Text("Đang phân tích chuyển động...")
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
+                Text(title)
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.86))
+                    .multilineTextAlignment(.center)
+                    .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
+            }
+            .padding(.horizontal, 24)
 
-                VStack(spacing: 6) {
-                    ProgressView(value: min(max(progress, 0.02), 1.0))
-                        .tint(StudioPrecisionTickSlider.applePhotosGold)
-                        .frame(width: 176)
-
-                    Text("\(Int(round(min(max(progress, 0.0), 1.0) * 100)))%")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
+            VStack(spacing: 10) {
+                Spacer()
+                if let note = footnote {
+                    Text(note)
+                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
+                        .foregroundColor(.white.opacity(0.55))
+                        .multilineTextAlignment(.center)
                 }
-
                 Button(action: onCancel) {
                     Text("Hủy")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 22)
-                        .frame(height: 36)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.14))
-                        )
+                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 24)
+                        .frame(height: 38)
+                        .background(Capsule().fill(Color.white.opacity(0.16)))
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 2)
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 18)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(AlignTheme.studioSurface.opacity(0.94))
-            )
+            .padding(.horizontal, 20)
+            .padding(.bottom, 18)
         }
     }
 }
 
-// MARK: - 5. Instant Live Preview Control Bar (Zero Re-Decode Controls + Multi-Anchor Correction)
+// MARK: - 6. Monochrome Aspect Ratio Strip (Shared by Selection & Preview)
+
+public struct MonochromeAspectRatioStrip: View {
+    @Binding public var selected: MotionTrackAspectRatio
+
+    public init(selected: Binding<MotionTrackAspectRatio>) {
+        self._selected = selected
+    }
+
+    public var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(MotionTrackAspectRatio.allCases) { ratio in
+                    let isSelected = (selected == ratio)
+                    Button(action: {
+                        selected = ratio
+                    }) {
+                        Text(ratio.rawValue)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .regular, design: .rounded))
+                            .foregroundColor(isSelected ? .white : .white.opacity(0.48))
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
+                            .background(
+                                Capsule()
+                                    .fill(isSelected ? Color.white.opacity(0.15) : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18)
+        }
+    }
+}
+
+// MARK: - 7. Clean Monochrome Live Preview Bottom Bar (ZERO Yellow, Instant C++ Recompute)
 
 public struct VideoMotionPreviewBottomBar: View {
     @Binding public var config: MotionTrackConfig
@@ -471,44 +757,21 @@ public struct VideoMotionPreviewBottomBar: View {
         VStack(spacing: 10) {
             if let caption = quietCaption {
                 Text(caption)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
+                    .font(.system(size: 11, weight: .regular, design: .rounded))
+                    .foregroundColor(.white.opacity(0.48))
                     .lineLimit(1)
             }
 
-            // Row 1: Clean Text Aspect Ratio Strip (Single Focal Gold Underline on Active)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(MotionTrackAspectRatio.allCases) { ratio in
-                        let isSelected = (config.aspectRatio == ratio)
-                        Button(action: {
-                            config.aspectRatio = ratio
-                        }) {
-                            VStack(spacing: 4) {
-                                Text(ratio.rawValue)
-                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
-                                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+            // Row 1: Monochrome Aspect Ratio Strip
+            MonochromeAspectRatioStrip(selected: $config.aspectRatio)
 
-                                Capsule()
-                                    .fill(isSelected ? StudioPrecisionTickSlider.applePhotosGold : Color.clear)
-                                    .frame(width: 18, height: 2)
-                            }
-                            .frame(minWidth: 48, minHeight: 38)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-
-            // Row 2: 3 Monochrome Inline Controls (Framing · Smoothness · Multi-Anchor Correction)
+            // Row 2: 3 Quiet Monochrome Controls (Framing · Smoothness · Multi-Anchor)
             HStack(spacing: 8) {
                 inlineControlButton(
                     icon: "viewfinder",
                     label: "Cỡ: \(config.framingScale.rawValue)"
                 ) {
-                    cycleFramingScale()
+                    config.framingScale = config.framingScale.next
                 }
 
                 inlineControlButton(
@@ -527,39 +790,33 @@ public struct VideoMotionPreviewBottomBar: View {
             }
             .padding(.horizontal, 16)
 
-            // Row 3: Reselect & Primary Focal Done Action
+            // Row 3: Monochrome Neutral "Chọn lại" + Snow White "Xong"
             HStack(spacing: 12) {
                 Button(action: onReselectSubject) {
                     Text("Chọn lại")
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .foregroundColor(.white.opacity(0.88))
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(
-                            Capsule()
-                                .fill(AlignTheme.studioElevated)
-                        )
+                        .background(Capsule().fill(Color(white: 0.14)))
                 }
                 .buttonStyle(.plain)
 
                 Button(action: onDone) {
                     Text("Xong")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14.5, weight: .semibold, design: .rounded))
                         .foregroundColor(.black)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(
-                            Capsule()
-                                .fill(StudioPrecisionTickSlider.applePhotosGold)
-                        )
+                        .background(Capsule().fill(Color.white))
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
         }
-        .padding(.top, 8)
-        .background(AlignTheme.studioCanvas)
+        .padding(.top, 6)
+        .background(Color.black)
     }
 
     private func inlineControlButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -567,29 +824,20 @@ public struct VideoMotionPreviewBottomBar: View {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.88))
+                    .foregroundColor(.white.opacity(0.82))
                 Text(label)
                     .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .foregroundColor(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
+            .frame(height: 38)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(AlignTheme.studioSurface)
+                    .fill(Color(white: 0.12))
             )
         }
         .buttonStyle(.plain)
-    }
-
-    private func cycleFramingScale() {
-        let all = MotionTrackFramingScale.allCases
-        guard let idx = all.firstIndex(of: config.framingScale) else {
-            config.framingScale = .medium
-            return
-        }
-        config.framingScale = all[(idx + 1) % all.count]
     }
 }

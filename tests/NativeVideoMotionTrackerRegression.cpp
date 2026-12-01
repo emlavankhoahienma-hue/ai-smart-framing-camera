@@ -550,9 +550,155 @@ static void testUnifiedL1CameraPathPCHIPAndZoomCap() {
             assert(path[static_cast<size_t>(i)].cx - path[static_cast<size_t>(i)].cropW * 0.5f >= -1e-4f);
             assert(path[static_cast<size_t>(i)].cx + path[static_cast<size_t>(i)].cropW * 0.5f <= 1.0f + 1e-4f);
         }
-        assert(ms < 1500.0); // Generous CI headroom; typically ~8-25ms on Apple Silicon
+        assert(ms < 1500.0); // Generous CI headroom; typically ~8-35ms on Apple Silicon
         std::printf("[PASS] testUnifiedL1CameraPathPCHIPAndZoomCap (10,000-frame solve=%.2f ms)\n", ms);
     }
+}
+
+static void testRealMovingTargetFollowAccuracy() {
+    // Reproduces a 6-second 4K portrait clip with a small object oscillating rapidly in 2D
+    // (catches over-regularization / Huber bricking so the camera ALWAYS follows moving targets!)
+    const int32_t N = 90;
+    std::vector<NVMTTrackSample> track(static_cast<size_t>(N));
+    for (int32_t i = 0; i < N; ++i) {
+        const double t = static_cast<double>(i) / 15.0;
+        const float cx = 0.50f + 0.28f * static_cast<float>(std::sin(2.0 * 3.14159265 * 0.42 * t));
+        const float cy = 0.50f + 0.18f * static_cast<float>(std::cos(2.0 * 3.14159265 * 0.33 * t));
+        track[static_cast<size_t>(i)] = { t, cx, cy, 0.16f, 0.14f, -1.0f, 0.92f, NVMT_STATE_LOCKED, 0 };
+    }
+
+    for (int32_t mode = 0; mode <= 1; ++mode) {
+        NVMTPathConfig cfg{
+            2160.0f, 3840.0f,
+            2160.0f, 3840.0f,
+            0.36f, 691.2f, 0.0f, 0.03f,
+            mode, 0
+        };
+        std::vector<NVMTCameraSample> path(static_cast<size_t>(N));
+        int32_t hitCap = 0;
+        assert(nvmt_solve_l1_camera_path(N, track.data(), &cfg, path.data(), &hitCap));
+
+        float minCamX = 1.0f, maxCamX = 0.0f;
+        double sumErrX = 0.0;
+        double maxErrX = 0.0;
+        for (int32_t i = 0; i < N; ++i) {
+            const float camX = path[static_cast<size_t>(i)].cx;
+            const float camY = path[static_cast<size_t>(i)].cy;
+            const float cw = path[static_cast<size_t>(i)].cropW;
+            const float ch = path[static_cast<size_t>(i)].cropH;
+            minCamX = std::min(minCamX, camX);
+            maxCamX = std::max(maxCamX, camX);
+
+            // Must zoom cleanly into the 4K portrait subject (not stuck at 1.0 full-frame)
+            assert(cw <= 0.62f && ch <= 0.62f);
+
+            // Subject center must stay comfortably inside crop on EVERY frame
+            const float sx = track[static_cast<size_t>(i)].cx;
+            const float sy = track[static_cast<size_t>(i)].cy;
+            assert(sx >= camX - cw * 0.44f && sx <= camX + cw * 0.44f);
+            assert(sy >= camY - ch * 0.44f && sy <= camY + ch * 0.44f);
+
+            const double ex = std::fabs(static_cast<double>(camX - sx));
+            sumErrX += ex;
+            maxErrX = std::max(maxErrX, ex);
+        }
+        const double meanErrX = sumErrX / static_cast<double>(N);
+        assert((maxCamX - minCamX) >= 0.36f); // Camera genuinely pans back and forth!
+        assert(meanErrX < (mode == NVMT_SMOOTH_TIGHT ? 0.018 : 0.035));
+        assert(maxErrX < (mode == NVMT_SMOOTH_TIGHT ? 0.050 : 0.085));
+        std::printf(
+            "[PASS] testRealMovingTargetFollowAccuracy (mode=%d, spanX=%.3f, meanErr=%.4f, maxErr=%.4f)\n",
+            mode, maxCamX - minCamX, meanErrX, maxErrX
+        );
+    }
+}
+
+static void testBidirectionalVisualPatchZNCCOnArbitraryObject() {
+    // Reproduces an arbitrary non-COCO toy camera on a textured wood-grain table with ZERO YOLO detections!
+    const int32_t N = 45;
+    const int32_t W = 160;
+    const int32_t H = 240;
+    std::vector<uint8_t> frames(static_cast<size_t>(N * W * H), 0);
+    std::vector<float> trueCx(static_cast<size_t>(N), 0.5f);
+    std::vector<float> trueCy(static_cast<size_t>(N), 0.5f);
+    std::vector<float> zeroGmc(static_cast<size_t>(N), 0.0f);
+
+    const float objW = 30.0f;
+    const float objH = 26.0f;
+
+    for (int32_t f = 0; f < N; ++f) {
+        const float u = static_cast<float>(f) / static_cast<float>(N - 1);
+        const float ox = 42.0f + 74.0f * std::sin(u * 3.14159265f) + 12.0f * u;
+        const float oy = 68.0f + 98.0f * u;
+        trueCx[static_cast<size_t>(f)] = ox / static_cast<float>(W);
+        trueCy[static_cast<size_t>(f)] = oy / static_cast<float>(H);
+
+        uint8_t* img = frames.data() + static_cast<size_t>(f * W * H);
+        for (int32_t y = 0; y < H; ++y) {
+            for (int32_t x = 0; x < W; ++x) {
+                // Wood-grain striped desk background
+                const float grain = 115.0f + 18.0f * std::sin(static_cast<float>(x) * 0.45f + static_cast<float>(y) * 0.06f)
+                                           + 8.0f * std::cos(static_cast<float>(x) * 0.18f - static_cast<float>(y) * 0.11f);
+                float val = grain;
+
+                // Paint retro mini camera object (bright top strip, dark center lens ring, mid-green body)
+                const float dx = static_cast<float>(x) - ox;
+                const float dy = static_cast<float>(y) - oy;
+                if (std::fabs(dx) <= objW * 0.5f && std::fabs(dy) <= objH * 0.5f) {
+                    const float r = std::hypot(dx, dy - 2.0f);
+                    if (dy < -objH * 0.16f) {
+                        val = (dx > objW * 0.15f) ? 185.0f : 238.0f; // White top + shutter dot
+                    } else if (r < 6.0f) {
+                        val = 22.0f; // Dark circular lens
+                    } else if (r < 8.5f) {
+                        val = 215.0f; // Bright lens rim
+                    } else {
+                        val = 108.0f; // Olive body
+                    }
+                }
+                img[static_cast<size_t>(y * W + x)] = static_cast<uint8_t>(std::clamp(val, 0.0f, 255.0f));
+            }
+        }
+    }
+
+    // Anchor strictly at the MIDDLE frame (22) -> exercises BOTH backward (22->0) and forward (22->44) visual ZNCC!
+    const int32_t anchorIdx = 22;
+    std::vector<NVMTDetection> visualDets(static_cast<size_t>(N));
+    const bool ok = nvmt_track_visual_patch_bidirectional(
+        N, frames.data(), W, H,
+        zeroGmc.data(), zeroGmc.data(),
+        anchorIdx,
+        trueCx[static_cast<size_t>(anchorIdx)],
+        trueCy[static_cast<size_t>(anchorIdx)],
+        objW / static_cast<float>(W),
+        objH / static_cast<float>(H),
+        0,
+        visualDets.data()
+    );
+    assert(ok);
+
+    int32_t locked = 0;
+    double errSum = 0.0;
+    double errMax = 0.0;
+    for (int32_t f = 0; f < N; ++f) {
+        assert(visualDets[static_cast<size_t>(f)].confidence >= 0.40f);
+        ++locked;
+        const double err = std::hypot(
+            static_cast<double>(visualDets[static_cast<size_t>(f)].cx - trueCx[static_cast<size_t>(f)]),
+            static_cast<double>(visualDets[static_cast<size_t>(f)].cy - trueCy[static_cast<size_t>(f)])
+        );
+        errSum += err;
+        errMax = std::max(errMax, err);
+    }
+    const double errMean = errSum / static_cast<double>(N);
+    assert(locked == N);
+    assert(errMean < 0.015);
+    assert(errMax < 0.035);
+
+    std::printf(
+        "[PASS] testBidirectionalVisualPatchZNCCOnArbitraryObject (locked=%d/%d, meanErr=%.4f, maxErr=%.4f)\n",
+        locked, N, errMean, errMax
+    );
 }
 
 } // namespace
@@ -563,6 +709,8 @@ int main() {
     testPyramidalGMCWithOutlierRejection();
     testBidirectionalAssociationOcclusionAndMultiAnchor();
     testUnifiedL1CameraPathPCHIPAndZoomCap();
+    testRealMovingTargetFollowAccuracy();
+    testBidirectionalVisualPatchZNCCOnArbitraryObject();
     std::printf("ALL NativeVideoMotionTracker C++20 REGRESSIONS PASSED!\n");
     return 0;
 }

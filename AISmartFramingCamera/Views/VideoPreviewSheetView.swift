@@ -228,6 +228,7 @@ public struct VideoPreviewSheetView: View {
     @State private var isWindowedZoomAlreadyCropped: Bool = false
     @State private var hasAppliedColorGrade: Bool = false
     @State private var activeFrameStyle: VideoExportFrameStyle = .off
+    @State private var isShowingFrameDrawer: Bool = false
     @State private var isShowingInfoSheet: Bool = false
     @State private var isShowingShareSheet: Bool = false
     @State private var shareSheetURL: URL? = nil
@@ -236,7 +237,7 @@ public struct VideoPreviewSheetView: View {
     @State private var metadataLoadTask: Task<Void, Never>? = nil
     @State private var exportTask: Task<Void, Never>? = nil
 
-    // Video Motion Tracking Studio State (Stage 1)
+    // Video Motion Tracking Studio State
     @State private var motionMode: MotionTrackingMode = .idle
     @State private var motionConfig: MotionTrackConfig = MotionTrackConfig()
     @State private var motionThumbnails: [UIImage] = []
@@ -245,6 +246,7 @@ public struct VideoPreviewSheetView: View {
     @State private var selectedSubjectTimestamp: Double = 0.0
     @State private var isScanningSubjects: Bool = false
     @State private var motionAnalyzeProgress: Double = 0.0
+    @State private var motionAnalyzeStatus: String = "Đang theo dõi chủ thể..."
     @State private var cachedTrackGraph: CachedVideoTrackGraph? = nil
     @State private var activeMotionTrackResult: VideoMotionTrackResult? = nil
     @State private var activeMotionComposition: AVVideoComposition? = nil
@@ -304,7 +306,7 @@ public struct VideoPreviewSheetView: View {
     public var body: some View {
         NavigationStack {
             ZStack {
-                AlignTheme.studioCanvas.ignoresSafeArea()
+                Color.black.ignoresSafeArea()
 
                 VStack(spacing: 0) {
                     cleanTopHeaderBar
@@ -367,10 +369,13 @@ public struct VideoPreviewSheetView: View {
         }
     }
 
-    // MARK: - 1. Clean Top Header Bar (1:1 Parity with CapturedPhotoPreviewView)
+    // MARK: - 1. Clean Top Header Bar (Minimalist Pitch-Black Monochrome + Top-Right Snow White Save Pill)
     private var cleanTopHeaderBar: some View {
-        HStack {
-            if isInMotionWorkspace {
+        HStack(spacing: 10) {
+            if motionMode == .analyzing {
+                Color.clear
+                    .frame(width: 36, height: 36)
+            } else if isInMotionWorkspace {
                 Button(action: {
                     handleMotionTopLeftClose()
                 }) {
@@ -378,10 +383,9 @@ public struct VideoPreviewSheetView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white.opacity(0.90))
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.09)))
+                        .background(Circle().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
-                .disabled(motionMode == .analyzing)
                 .accessibilityLabel("Quay lại")
             } else {
                 Button(action: {
@@ -392,7 +396,7 @@ public struct VideoPreviewSheetView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white.opacity(0.90))
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.09)))
+                        .background(Circle().fill(Color.white.opacity(0.10)))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Đóng")
@@ -402,23 +406,25 @@ public struct VideoPreviewSheetView: View {
 
             VStack(spacing: 2) {
                 if isInMotionWorkspace {
-                    Text(motionHeaderTitle)
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
+                    if motionMode != .analyzing {
+                        Text(motionHeaderTitle)
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white)
 
-                    if let sub = motionHeaderSubtitle {
-                        Text(sub)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
+                        if let sub = motionHeaderSubtitle {
+                            Text(sub)
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.54))
+                        }
                     }
                 } else {
                     Text(activeMetadata.headerPrimaryLine)
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .foregroundColor(.white)
 
                     Text(activeMetadata.headerSecondaryLine)
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
+                        .foregroundColor(.white.opacity(0.52))
                 }
             }
 
@@ -429,8 +435,8 @@ public struct VideoPreviewSheetView: View {
                     clearMotionTrackingAndRestoreOriginal()
                 }) {
                     Text("Tắt")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
+                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                        .foregroundColor(.white.opacity(0.68))
                         .frame(minWidth: 36, minHeight: 36)
                 }
                 .buttonStyle(.plain)
@@ -439,26 +445,65 @@ public struct VideoPreviewSheetView: View {
                 Color.clear
                     .frame(width: 36, height: 36)
             } else {
-                Button(action: { isShowingInfoSheet = true }) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.white.opacity(0.90))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.09)))
+                HStack(spacing: 8) {
+                    Button(action: { isShowingInfoSheet = true }) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.white.opacity(0.84))
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Thông số video")
+
+                    // Single Clean Primary Save Pill (Snow White -> Calm Green when Saved)
+                    Button(action: {
+                        if needsMotionTrackExportBeforeSaveOrShare {
+                            processVideoExport(
+                                applyColorGrading: hasAppliedColorGrade,
+                                applyWindowCrop: false,
+                                frameStyle: activeFrameStyle,
+                                autoSave: true,
+                                autoShare: false
+                            )
+                        } else {
+                            saveVideoToPhotos()
+                        }
+                    }) {
+                        HStack(spacing: 5) {
+                            if isSavingToLibrary {
+                                ProgressView()
+                                    .progressViewStyle(CircularProgressViewStyle(tint: .black))
+                                    .scaleEffect(0.72)
+                            } else if hasSavedToPhotos {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11.5, weight: .bold))
+                            }
+                            Text(hasSavedToPhotos ? "Đã lưu" : "Lưu")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(
+                            Capsule()
+                                .fill(hasSavedToPhotos ? AlignTheme.studioPositive : Color.white)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isProcessingVideo || isSavingToLibrary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Thông số video")
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var motionHeaderTitle: String {
         switch motionMode {
         case .idle: return ""
         case .selectingSubject: return "Theo dõi chủ thể"
-        case .analyzing: return "Đang phân tích"
+        case .analyzing: return ""
         case .previewing: return "Xem trước theo dõi"
         case .correctingAnchor: return "Sửa mốc theo dõi"
         }
@@ -472,7 +517,7 @@ public struct VideoPreviewSheetView: View {
             }
             return nil
         case .selectingSubject, .correctingAnchor:
-            return "\(Int(originalVideoMetadata.displaySize.width))×\(Int(originalVideoMetadata.displaySize.height))"
+            return nil
         case .idle, .analyzing:
             return nil
         }
@@ -482,8 +527,8 @@ public struct VideoPreviewSheetView: View {
     private var videoStageViewport: some View {
         GeometryReader { geo in
             let insetSize = CGSize(
-                width: max(1, geo.size.width - 28),
-                height: max(1, geo.size.height - 12)
+                width: max(1, geo.size.width - 16),
+                height: max(1, geo.size.height - 8)
             )
             let fittedSize = VideoPreviewMetadata.fittedViewportSize(
                 videoSize: stageDisplaySize,
@@ -502,7 +547,7 @@ public struct VideoPreviewSheetView: View {
                             .frame(width: fittedSize.width, height: fittedSize.height)
                             .clipped()
                     } else {
-                        AlignTheme.studioSurface
+                        Color(white: 0.08)
                     }
 
                     // Pixel-Exact AVPlayerLayer Synced to Active Video Aspect
@@ -512,26 +557,47 @@ public struct VideoPreviewSheetView: View {
                             .frame(width: fittedSize.width, height: fittedSize.height)
                     }
 
-                    // Subject Selection / Correction Boxes Overlay (aligned 1:1 to fitted video frame)
+                    // Subject Selection / Correction Overlay (Auto Boxes + Tap/Drag Any Custom Object)
                     if (motionMode == .selectingSubject || motionMode == .correctingAnchor), !isProcessingVideo {
                         VideoMotionBoxOverlayLayer(
                             subjects: detectedSubjects,
-                            selectedSubjectID: selectedSubjectForTracking?.id,
+                            selectedSubject: selectedSubjectForTracking,
+                            selectedAspect: motionConfig.aspectRatio,
                             isScanning: isScanningSubjects,
                             isCorrectionMode: motionMode == .correctingAnchor,
                             onSelectSubject: { chosen in
                                 viewModel.haptics.triggerSelectionChange()
                                 selectedSubjectForTracking = chosen
                                 selectedSubjectTimestamp = playback.currentTime
+                            },
+                            onClearSelection: {
+                                viewModel.haptics.triggerSelectionChange()
+                                selectedSubjectForTracking = nil
+                            },
+                            onCustomBoxPicked: { customRect in
+                                viewModel.haptics.triggerSelectionChange()
+                                let customSubject = MotionDetectedSubject(
+                                    id: "custom_\(UUID().uuidString.prefix(6))",
+                                    boundingBox: customRect,
+                                    headY: nil,
+                                    category: .custom,
+                                    confidence: 0.95,
+                                    localIndex: -1,
+                                    label: "Vật thể"
+                                )
+                                selectedSubjectForTracking = customSubject
+                                selectedSubjectTimestamp = playback.currentTime
                             }
                         )
                         .frame(width: fittedSize.width, height: fittedSize.height)
                     }
 
-                    // Single-Pass NV12 Analysis Progress Overlay
+                    // Samsung-Style Borderless Tracking Progress Overlay (ZERO Modal Card, ZERO Yellow)
                     if motionMode == .analyzing {
-                        VideoMotionAnalyzingOverlay(
+                        VideoMotionBorderlessProgressOverlay(
                             progress: motionAnalyzeProgress,
+                            title: motionAnalyzeStatus,
+                            footnote: "Giữ màn hình mở để xử lý nhanh nhất",
                             onCancel: {
                                 cancelMotionAnalysis()
                             }
@@ -548,12 +614,9 @@ public struct VideoPreviewSheetView: View {
                         ZStack {
                             Circle()
                                 .fill(Color.black.opacity(0.46))
-                                .frame(width: 54, height: 54)
-                                .overlay(
-                                    Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.7)
-                                )
+                                .frame(width: 52, height: 52)
                             Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 20, weight: .semibold))
+                                .font(.system(size: 19, weight: .semibold))
                                 .foregroundColor(.white)
                                 .offset(x: playback.isPlaying ? 0 : 1.5)
                         }
@@ -561,56 +624,21 @@ public struct VideoPreviewSheetView: View {
                         .transition(.scale(scale: 0.88).combined(with: .opacity))
                     }
 
-                    // Export Progress Frosted Overlay (with Clean Cancel Button)
+                    // Samsung-Style Borderless Export Progress Overlay (ZERO Modal Card, ZERO Yellow/Blue Bar)
                     if isProcessingVideo {
-                        Color.black.opacity(0.58)
-
-                        VStack(spacing: 12) {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioAccent))
-                                .scaleEffect(1.05)
-
-                            Text(processingTitle)
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                .multilineTextAlignment(.center)
-
-                            if exportProgress > 0.01 {
-                                VStack(spacing: 6) {
-                                    ProgressView(value: min(max(exportProgress, 0), 1))
-                                        .tint(AlignTheme.studioAccent)
-                                        .frame(width: 170)
-
-                                    Text("\(Int(round(exportProgress * 100)))% · Giữ nguyên độ phân giải & âm thanh gốc")
-                                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                        .foregroundColor(AlignTheme.studioInkSecondary)
-                                }
+                        VideoMotionBorderlessProgressOverlay(
+                            progress: exportProgress,
+                            title: processingTitle,
+                            footnote: "Giữ nguyên độ phân giải & âm thanh gốc",
+                            onCancel: {
+                                cancelVideoExport()
                             }
-
-                            Button(action: { cancelVideoExport() }) {
-                                Text("Hủy")
-                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .padding(.horizontal, 20)
-                                    .frame(height: 34)
-                                    .background(Capsule().fill(Color.white.opacity(0.14)))
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.top, 2)
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 16)
-                        .background(StudioGlassRoundedSurface(cornerRadius: 16, tintOpacity: 0.76, borderOpacity: 0.16))
-                        .padding(.horizontal, 16)
+                        )
+                        .frame(width: fittedSize.width, height: fittedSize.height)
                     }
                 }
                 .frame(width: fittedSize.width, height: fittedSize.height)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                )
-                .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .offset(y: dismissDragOffsetY)
                 .animation(.spring(response: 0.30, dampingFraction: 0.86), value: stageDisplaySize)
                 .contentShape(Rectangle())
@@ -696,7 +724,7 @@ public struct VideoPreviewSheetView: View {
         }
     }
 
-    // MARK: - 3. Studio Bottom Panel (Switches Cleanly Between Standard Dock & Motion Tracking Workspace)
+    // MARK: - 3. Studio Bottom Panel (Minimalist Monochrome Dock & Samsung-Style Motion Workspace)
     @ViewBuilder
     private var studioBottomPanel: some View {
         switch motionMode {
@@ -707,6 +735,7 @@ public struct VideoPreviewSheetView: View {
                 duration: max(playback.duration, originalVideoMetadata.durationSeconds, 0.1),
                 hasSelectedSubject: selectedSubjectForTracking != nil,
                 isCorrectionMode: false,
+                aspectRatio: $motionConfig.aspectRatio,
                 onScrubChanged: { t in
                     playback.isScrubbing = true
                     playback.seek(to: t)
@@ -732,6 +761,7 @@ public struct VideoPreviewSheetView: View {
                 duration: max(playback.duration, originalVideoMetadata.durationSeconds, 0.1),
                 hasSelectedSubject: selectedSubjectForTracking != nil,
                 isCorrectionMode: true,
+                aspectRatio: $motionConfig.aspectRatio,
                 onScrubChanged: { t in
                     playback.isScrubbing = true
                     playback.seek(to: t)
@@ -751,15 +781,14 @@ public struct VideoPreviewSheetView: View {
             )
 
         case .analyzing:
-            Color.clear
-                .frame(height: 112)
-                .background(AlignTheme.studioCanvas)
+            Color.black
+                .frame(height: 16)
 
         case .previewing:
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 playbackTransportBar
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .padding(.top, 6)
 
                 VideoMotionPreviewBottomBar(
                     config: $motionConfig,
@@ -778,7 +807,7 @@ public struct VideoPreviewSheetView: View {
                     }
                 )
             }
-            .background(AlignTheme.studioCanvas)
+            .background(Color.black)
 
         case .idle:
             standardStudioBottomPanel
@@ -786,12 +815,12 @@ public struct VideoPreviewSheetView: View {
     }
 
     private var standardStudioBottomPanel: some View {
-        VStack(spacing: 12) {
-            // 3A. Minimalist Scrubber & Mute Transport Row
+        VStack(spacing: 10) {
+            // 3A. Sleek Monochrome Scrubber (ZERO Blue System Slider)
             playbackTransportBar
                 .padding(.horizontal, 16)
 
-            // 3B. Optional Windowed Zoom Quick Action
+            // 3B. Optional Windowed Zoom Quick Action (only shown when video has uncropped Windowed Zoom keyframes)
             if hasWindowedParams && !isWindowedZoomAlreadyCropped && activeMotionTrackResult == nil {
                 let focal = viewModel.lastRecordedVideoWindowedFocal ?? 24.0
                 Button(action: {
@@ -800,47 +829,27 @@ public struct VideoPreviewSheetView: View {
                     HStack(spacing: 7) {
                         Image(systemName: "viewfinder")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .foregroundColor(.white)
                         Text("Cắt khung Windowed Zoom (\(Int(focal))mm)")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .foregroundColor(.white)
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(AlignTheme.studioInkTertiary)
+                            .foregroundColor(.white.opacity(0.45))
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(AlignTheme.studioSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .padding(.vertical, 9)
+                    .background(Color(white: 0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(isProcessingVideo)
                 .padding(.horizontal, 16)
             }
 
-            // 3C. Compact Video Frame Style Strip
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Text("KHUNG VIDEO")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .tracking(0.8)
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-
-                    Spacer()
-
-                    if activeFrameStyle == .masterFrame {
-                        Text(viewModel.masterWatermarkTheme == .white ? "Trắng Leica" : "Đen Studio")
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                    } else if activeFrameStyle != .off {
-                        Text(activeFrameStyle.rawValue)
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                    }
-                }
-                .padding(.horizontal, 18)
-
+            // 3C. Collapsible Frame Style Strip (Hidden by Default -> Keeps Editor Clean & Spacious!)
+            if isShowingFrameDrawer {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(VideoExportFrameStyle.allCases) { style in
@@ -852,12 +861,12 @@ public struct VideoPreviewSheetView: View {
                                     Image(systemName: style.icon)
                                         .font(.system(size: 11, weight: .medium))
                                     Text(style.rawValue)
-                                        .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
+                                        .font(.system(size: 12, weight: isSelected ? .semibold : .regular, design: .rounded))
                                 }
                                 .padding(.horizontal, 12)
-                                .padding(.vertical, 7.5)
-                                .background(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                .frame(height: 32)
+                                .background(isSelected ? Color.white : Color(white: 0.14))
+                                .foregroundColor(isSelected ? .black : .white.opacity(0.75))
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
@@ -866,37 +875,28 @@ public struct VideoPreviewSheetView: View {
                     }
                     .padding(.horizontal, 16)
                 }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
-            // 3D. Unified Bottom Action Dock (Monochrome Neutral Icons + Single Snow White Save Pill)
-            HStack(spacing: 8) {
-                // 1. Motion Tracking Studio Entry
+            // 3D. Quiet, Evenly-Spaced 4-Icon Monochrome Toolbar (ZERO Yellow, ZERO Cluttered Wall)
+            HStack(spacing: 0) {
+                // 1. Motion Tracking
                 Button(action: {
+                    isShowingFrameDrawer = false
                     openMotionTrackingWorkspace()
                 }) {
-                    VStack(spacing: 3) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "person.crop.square")
-                                .font(.system(size: 16.5, weight: .medium))
-                            if activeMotionTrackResult != nil {
-                                Circle()
-                                    .fill(StudioPrecisionTickSlider.applePhotosGold)
-                                    .frame(width: 6, height: 6)
-                                    .offset(x: 4, y: -2)
-                            }
-                        }
-                        Text("Theo dõi")
-                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                            .lineLimit(1)
-                    }
-                    .foregroundColor(activeMotionTrackResult != nil ? AlignTheme.studioInkPrimary : .white.opacity(0.88))
-                    .frame(width: 60, height: 44)
+                    monochromeToolTab(
+                        icon: "viewfinder",
+                        label: "Theo dõi",
+                        isActive: activeMotionTrackResult != nil
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(isProcessingVideo)
 
-                // 2. Color Grade Action
+                // 2. Color Grade
                 Button(action: {
+                    isShowingFrameDrawer = false
                     processVideoExport(
                         applyColorGrading: true,
                         applyWindowCrop: hasWindowedParams && !isWindowedZoomAlreadyCropped && activeMotionTrackResult == nil,
@@ -905,60 +905,35 @@ public struct VideoPreviewSheetView: View {
                         autoShare: false
                     )
                 }) {
-                    VStack(spacing: 3) {
-                        Image(systemName: hasAppliedColorGrade ? "camera.filters" : "wand.and.stars")
-                            .font(.system(size: 16.5, weight: .medium))
-                        Text(hasAppliedColorGrade ? "Đã màu" : "Áp màu")
-                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                            .lineLimit(1)
-                    }
-                    .foregroundColor(hasAppliedColorGrade ? AlignTheme.studioInkPrimary : .white.opacity(0.88))
-                    .frame(width: 56, height: 44)
+                    monochromeToolTab(
+                        icon: hasAppliedColorGrade ? "camera.filters" : "wand.and.stars",
+                        label: "Áp màu",
+                        isActive: hasAppliedColorGrade
+                    )
                 }
                 .buttonStyle(.plain)
                 .disabled(isProcessingVideo)
 
-                // 3. Center: High-Contrast Snow White Save Pill (Exports Full-Res Tracked Video If Needed)
+                // 3. Collapsible Frame Drawer Toggle
                 Button(action: {
-                    if needsMotionTrackExportBeforeSaveOrShare {
-                        processVideoExport(
-                            applyColorGrading: hasAppliedColorGrade,
-                            applyWindowCrop: false,
-                            frameStyle: activeFrameStyle,
-                            autoSave: true,
-                            autoShare: false
-                        )
-                    } else {
-                        saveVideoToPhotos()
+                    viewModel.haptics.triggerSelectionChange()
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        isShowingFrameDrawer.toggle()
                     }
                 }) {
-                    HStack(spacing: 7) {
-                        if isSavingToLibrary {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .black))
-                                .scaleEffect(0.78)
-                        } else {
-                            Image(systemName: hasSavedToPhotos ? "checkmark" : "arrow.down")
-                                .font(.system(size: 13.5, weight: .bold))
-                        }
-                        Text(hasSavedToPhotos ? "Đã lưu" : "Lưu video")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .lineLimit(1)
-                    }
-                    .foregroundColor(.black)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(
-                        Capsule()
-                            .fill(hasSavedToPhotos ? AlignTheme.studioPositive : Color.white)
+                    monochromeToolTab(
+                        icon: "rectangle.inset.filled",
+                        label: "Khung",
+                        isActive: activeFrameStyle != .off || isShowingFrameDrawer
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(isProcessingVideo || isSavingToLibrary)
+                .disabled(isProcessingVideo)
 
-                // 4. Right: Share (exports full-res tracked video on demand if live preview wasn't exported yet)
+                // 4. Share (exports full-res tracked video first if not yet baked)
                 if needsMotionTrackExportBeforeSaveOrShare {
                     Button(action: {
+                        isShowingFrameDrawer = false
                         processVideoExport(
                             applyColorGrading: hasAppliedColorGrade,
                             applyWindowCrop: false,
@@ -967,98 +942,79 @@ public struct VideoPreviewSheetView: View {
                             autoShare: true
                         )
                     }) {
-                        VStack(spacing: 3) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 17, weight: .medium))
-                            Text("Chia sẻ")
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                                .lineLimit(1)
-                        }
-                        .foregroundColor(.white.opacity(0.88))
-                        .frame(width: 56, height: 44)
+                        monochromeToolTab(
+                            icon: "square.and.arrow.up",
+                            label: "Chia sẻ",
+                            isActive: false
+                        )
                     }
                     .buttonStyle(.plain)
                     .disabled(isProcessingVideo)
                 } else {
                     ShareLink(item: activeDisplayURL) {
-                        VStack(spacing: 3) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 17, weight: .medium))
-                            Text("Chia sẻ")
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                                .lineLimit(1)
-                        }
-                        .foregroundColor(.white.opacity(0.88))
-                        .frame(width: 56, height: 44)
+                        monochromeToolTab(
+                            icon: "square.and.arrow.up",
+                            label: "Chia sẻ",
+                            isActive: false
+                        )
                     }
                     .disabled(isProcessingVideo)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 2)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
         }
         .padding(.top, 8)
-        .background(AlignTheme.studioCanvas)
+        .background(Color.black)
     }
 
-    // MARK: - Playback Transport Scrubber Row
+    private func monochromeToolTab(icon: String, label: String, isActive: Bool) -> some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .regular))
+                if isActive {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 5, height: 5)
+                        .offset(x: 5, y: -2)
+                }
+            }
+            Text(label)
+                .font(.system(size: 11, weight: isActive ? .semibold : .regular, design: .rounded))
+                .lineLimit(1)
+        }
+        .foregroundColor(isActive ? .white : .white.opacity(0.68))
+        .frame(maxWidth: .infinity)
+        .frame(height: 46)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Monochrome Playback Scrubber Row
     private var playbackTransportBar: some View {
         let totalDuration = max(playback.duration, activeMetadata.durationSeconds, 0.1)
-        let currentClamped = min(max(playback.currentTime, 0), totalDuration)
-
-        return HStack(spacing: 10) {
-            Button(action: {
+        return VideoMonochromeScrubber(
+            currentTime: playback.currentTime,
+            duration: totalDuration,
+            isPlaying: playback.isPlaying,
+            isMuted: playback.isMuted,
+            isDisabled: isProcessingVideo,
+            onTogglePlayPause: {
                 guard !isProcessingVideo else { return }
                 playback.togglePlayPause()
-            }) {
-                Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(AlignTheme.studioSurface))
-                    .overlay(Circle().stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.6))
-            }
-            .buttonStyle(.plain)
-            .disabled(isProcessingVideo)
-
-            Text(VideoPreviewMetadata.formatDuration(currentClamped))
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundColor(AlignTheme.studioInkSecondary)
-                .frame(minWidth: 32, alignment: .leading)
-
-            Slider(
-                value: Binding(
-                    get: { currentClamped },
-                    set: { newSec in
-                        playback.seek(to: newSec)
-                    }
-                ),
-                in: 0...totalDuration,
-                onEditingChanged: { editing in
-                    playback.isScrubbing = editing
-                }
-            )
-            .tint(AlignTheme.studioAccent)
-            .disabled(isProcessingVideo)
-
-            Text(VideoPreviewMetadata.formatDuration(totalDuration))
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundColor(AlignTheme.studioInkTertiary)
-                .frame(minWidth: 32, alignment: .trailing)
-
-            Button(action: {
+            },
+            onToggleMute: {
                 playback.toggleMute()
-            }) {
-                Image(systemName: playback.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(playback.isMuted ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(AlignTheme.studioSurface))
-                    .overlay(Circle().stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.6))
+            },
+            onScrubChanged: { sec in
+                playback.isScrubbing = true
+                playback.seek(to: sec)
+            },
+            onScrubEnded: { sec in
+                playback.isScrubbing = false
+                playback.seek(to: sec)
             }
-            .buttonStyle(.plain)
-        }
+        )
     }
 
     // MARK: - 4. Video Info Inspector Sheet (Parity with CapturedPhotoPreviewView)
@@ -1625,9 +1581,10 @@ public struct VideoPreviewSheetView: View {
                     selectedSubject: chosen,
                     existingGraph: existingGraph,
                     config: currentConfig
-                ) { progress, _ in
+                ) { progress, status in
                     Task { @MainActor in
                         self.motionAnalyzeProgress = progress
+                        self.motionAnalyzeStatus = status
                     }
                 }
                 guard !Task.isCancelled else { return }
