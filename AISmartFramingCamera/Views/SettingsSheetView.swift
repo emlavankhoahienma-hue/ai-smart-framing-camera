@@ -542,7 +542,7 @@ public struct AIEngineSettingsView: View {
         }
         .confirmationDialog("Xóa khóa API?", isPresented: $showDeleteKeyConfirmation, titleVisibility: .visible) {
             Button("Xóa khóa API", role: .destructive) {
-                geminiService.clearAPIKey()
+                geminiService.apiKey = ""
                 geminiKeyInput = ""
                 testResult = nil
                 toastMessage = "Đã xóa khóa API"
