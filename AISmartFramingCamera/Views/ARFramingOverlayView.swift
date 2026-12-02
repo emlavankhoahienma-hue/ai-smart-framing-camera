@@ -1575,7 +1575,7 @@ private final class OpticalRangefinderAnalyzingHostView: UIView {
 
     private func startOpticalLockInAnimation() {
         let easeOut = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.30, 1.0)
-        let easeInOut = CAMediaTimingFunction(name: .easeInOut)
+        let easeInOut = CAMediaTimingFunction(name: .easeInEaseOut)
 
         // 1. Aperture settle-in for the 4 viewfinder corners (1.055 -> 1.0 in 0.28s)
         let cornerScale = CABasicAnimation(keyPath: "transform.scale")

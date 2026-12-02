@@ -500,425 +500,22 @@ public struct AIEngineSettingsView: View {
     }
 
     public var body: some View {
-        let provider = geminiService.selectedProvider
-
         ZStack {
             canvasColor.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                ZStack {
-                    Text("Động cơ AI")
-                        .font(.system(size: 16.5, weight: .semibold))
-                        .foregroundColor(.white)
-
-                    HStack {
-                        AlignCircularBackButton {
-                            dismiss()
-                        }
-                        Spacer()
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
+                headerBar
 
                 Divider()
                     .background(Color.white.opacity(0.08))
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
-                        // 1. Clean 2-Segment Mode Switcher
-                        HStack(spacing: 4) {
-                            modeSegment(title: "Trên máy", isSelected: !viewModel.useGeminiForAnalysis) {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
-                                    viewModel.useGeminiForAnalysis = false
-                                }
-                            }
-                            modeSegment(title: "Cloud AI", isSelected: viewModel.useGeminiForAnalysis) {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
-                                    viewModel.useGeminiForAnalysis = true
-                                }
-                            }
-                        }
-                        .padding(3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(surfaceColor)
-                        )
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 18)
+                        engineModeSwitcher
 
                         if viewModel.useGeminiForAnalysis {
-                            // 2. Nhà cung cấp
-                            VStack(alignment: .leading, spacing: 0) {
-                                hairline
-
-                                HStack(spacing: 12) {
-                                    Text("Nhà cung cấp")
-                                        .font(.system(size: 15.5, weight: .regular))
-                                        .foregroundColor(.white.opacity(0.92))
-
-                                    Spacer(minLength: 8)
-
-                                    Menu {
-                                        Section("Phổ biến") {
-                                            ForEach(primaryProviders) { prov in
-                                                providerMenuButton(prov)
-                                            }
-                                        }
-                                        Section("Khác") {
-                                            ForEach(commercialProviders) { prov in
-                                                providerMenuButton(prov)
-                                            }
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            if geminiService.hasAPIKey {
-                                                Circle()
-                                                    .fill(AlignTheme.studioPositive)
-                                                    .frame(width: 6, height: 6)
-                                            }
-                                            Text(provider.shortBadge)
-                                                .font(.system(size: 14, weight: .medium))
-                                                .foregroundColor(.white.opacity(0.88))
-                                            Image(systemName: "chevron.up.chevron.down")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundColor(.white.opacity(0.45))
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 34)
-                                        .background(
-                                            Capsule()
-                                                .fill(surfaceColor)
-                                        )
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                                .frame(minHeight: 54)
-
-                                if provider == .custom {
-                                    TextField(
-                                        "",
-                                        text: $customEndpointInput,
-                                        prompt: Text("https://api.example.com/v1/chat/completions").foregroundColor(Color.white.opacity(0.30))
-                                    )
-                                    .font(.system(size: 12.5, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.92))
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled(true)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 40)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .fill(surfaceColor)
-                                    )
-                                    .padding(.horizontal, 20)
-                                    .padding(.bottom, 12)
-                                    .onChangeCompatible(of: customEndpointInput) { newVal in
-                                        guard !isSyncingInputsFromProvider else { return }
-                                        geminiService.customEndpointURL = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    }
-                                }
-
-                                hairline
-
-                                // 3. Khóa API
-                                VStack(alignment: .leading, spacing: 10) {
-                                    HStack {
-                                        Text("Khóa API")
-                                            .font(.system(size: 15.5, weight: .regular))
-                                            .foregroundColor(.white.opacity(0.92))
-
-                                        Spacer()
-
-                                        if geminiService.hasAPIKey {
-                                            HStack(spacing: 5) {
-                                                Circle()
-                                                    .fill(AlignTheme.studioPositive)
-                                                    .frame(width: 5.5, height: 5.5)
-                                                Text("Đã lưu")
-                                                    .font(.system(size: 12, weight: .medium))
-                                                    .foregroundColor(AlignTheme.studioPositive)
-                                            }
-                                        }
-                                    }
-
-                                    HStack(spacing: 8) {
-                                        Group {
-                                            if isKeyVisible {
-                                                TextField(
-                                                    "",
-                                                    text: $geminiKeyInput,
-                                                    prompt: Text(provider.keyPlaceholder).foregroundColor(Color.white.opacity(0.30))
-                                                )
-                                            } else {
-                                                SecureField(
-                                                    "",
-                                                    text: $geminiKeyInput,
-                                                    prompt: Text(provider.keyPlaceholder).foregroundColor(Color.white.opacity(0.30))
-                                                )
-                                            }
-                                        }
-                                        .font(.system(size: 13, design: .monospaced))
-                                        .foregroundColor(.white.opacity(0.94))
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled(true)
-                                        .submitLabel(.done)
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 42)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .fill(surfaceColor)
-                                        )
-                                        .onChangeCompatible(of: geminiKeyInput) { newVal in
-                                            guard !isSyncingInputsFromProvider else { return }
-                                            applyEditedAPIKey(newVal, announceToast: false)
-                                        }
-
-                                        Button(action: pasteAPIKeyFromClipboard) {
-                                            Text("Dán")
-                                                .font(.system(size: 13, weight: .medium))
-                                                .foregroundColor(.white.opacity(0.90))
-                                                .padding(.horizontal, 12)
-                                                .frame(height: 42)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                        .fill(Color.white.opacity(0.09))
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        Button { isKeyVisible.toggle() } label: {
-                                            Image(systemName: isKeyVisible ? "eye.slash" : "eye")
-                                                .font(.system(size: 13.5))
-                                                .foregroundColor(.white.opacity(0.68))
-                                                .frame(width: 40, height: 42)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                        .fill(Color.white.opacity(0.07))
-                                                )
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        if geminiService.hasAPIKey {
-                                            Button { showDeleteKeyConfirmation = true } label: {
-                                                Image(systemName: "trash")
-                                                    .font(.system(size: 13.5))
-                                                    .foregroundColor(AlignTheme.studioRecordRed)
-                                                    .frame(width: 40, height: 42)
-                                                    .background(
-                                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                            .fill(AlignTheme.studioRecordRed.opacity(0.12))
-                                                    )
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 14)
-
-                                hairline
-
-                                // 4. Mô hình
-                                VStack(alignment: .leading, spacing: 0) {
-                                    let curatedModels = AIVisionModel.models(for: provider)
-                                    let apiModels = geminiService.discoveredModels
-
-                                    HStack(spacing: 12) {
-                                        Text("Mô hình")
-                                            .font(.system(size: 15.5, weight: .regular))
-                                            .foregroundColor(.white.opacity(0.92))
-
-                                        Spacer(minLength: 8)
-
-                                        Menu {
-                                            Section("Đề xuất") {
-                                                ForEach(curatedModels) { model in
-                                                    Button {
-                                                        UISelectionFeedbackGenerator().selectionChanged()
-                                                        selectedModel = model
-                                                        geminiService.selectedModel = model
-                                                        geminiService.customModelName = ""
-                                                        customModelInput = ""
-                                                        showCustomModelField = false
-                                                    } label: {
-                                                        HStack {
-                                                            Text(model.displayName)
-                                                            if selectedModel == model && geminiService.customModelName.isEmpty {
-                                                                Image(systemName: "checkmark")
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            if !apiModels.isEmpty {
-                                                Section("Từ API (\(apiModels.count))") {
-                                                    ForEach(apiModels.prefix(50), id: \.self) { modelID in
-                                                        Button {
-                                                            UISelectionFeedbackGenerator().selectionChanged()
-                                                            customModelInput = modelID
-                                                            geminiService.customModelName = modelID
-                                                            if let matched = AIVisionModel.allCases.first(where: { $0.rawValue == modelID }) {
-                                                                selectedModel = matched
-                                                                geminiService.selectedModel = matched
-                                                            }
-                                                        } label: {
-                                                            HStack {
-                                                                Text(modelID)
-                                                                if geminiService.activeModelID == modelID {
-                                                                    Image(systemName: "checkmark")
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            Section {
-                                                Button {
-                                                    Task {
-                                                        let (_, msg) = await geminiService.fetchAvailableModels()
-                                                        await MainActor.run { toastMessage = msg }
-                                                    }
-                                                } label: {
-                                                    Label("Đồng bộ danh sách từ API", systemImage: "arrow.triangle.2.circlepath")
-                                                }
-
-                                                Button {
-                                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                                        showCustomModelField.toggle()
-                                                    }
-                                                } label: {
-                                                    Label(showCustomModelField ? "Ẩn mã tùy chỉnh" : "Nhập mã tùy chỉnh...", systemImage: "character.cursor.ibeam")
-                                                }
-                                            }
-                                        } label: {
-                                            HStack(spacing: 6) {
-                                                if geminiService.isFetchingModels {
-                                                    ProgressView()
-                                                        .scaleEffect(0.65)
-                                                        .tint(.white)
-                                                }
-                                                Text(geminiService.customModelName.isEmpty ? selectedModel.shortName : geminiService.customModelName)
-                                                    .font(.system(size: 13.5, weight: .medium))
-                                                    .foregroundColor(.white.opacity(0.88))
-                                                    .lineLimit(1)
-                                                    .frame(maxWidth: 165, alignment: .trailing)
-                                                Image(systemName: "chevron.up.chevron.down")
-                                                    .font(.system(size: 10, weight: .semibold))
-                                                    .foregroundColor(.white.opacity(0.45))
-                                            }
-                                            .padding(.horizontal, 12)
-                                            .frame(height: 34)
-                                            .background(
-                                                Capsule()
-                                                    .fill(surfaceColor)
-                                            )
-                                        }
-                                    }
-                                    .padding(.horizontal, 20)
-                                    .frame(minHeight: 54)
-
-                                    if showCustomModelField || !geminiService.customModelName.isEmpty {
-                                        HStack(spacing: 6) {
-                                            TextField(
-                                                "",
-                                                text: $customModelInput,
-                                                prompt: Text("Nhập mã Model ID...").foregroundColor(Color.white.opacity(0.30))
-                                            )
-                                            .font(.system(size: 12.5, design: .monospaced))
-                                            .foregroundColor(.white.opacity(0.92))
-                                            .textInputAutocapitalization(.never)
-                                            .autocorrectionDisabled(true)
-                                            .padding(.horizontal, 12)
-                                            .frame(height: 40)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                                    .fill(surfaceColor)
-                                            )
-                                            .onChangeCompatible(of: customModelInput) { newVal in
-                                                guard !isSyncingInputsFromProvider else { return }
-                                                geminiService.customModelName = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
-                                            }
-
-                                            if !customModelInput.isEmpty {
-                                                Button {
-                                                    customModelInput = ""
-                                                    geminiService.customModelName = ""
-                                                    showCustomModelField = false
-                                                } label: {
-                                                    Image(systemName: "xmark.circle.fill")
-                                                        .font(.system(size: 15))
-                                                        .foregroundColor(.white.opacity(0.42))
-                                                        .frame(width: 34, height: 40)
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                        .padding(.horizontal, 20)
-                                        .padding(.bottom, 12)
-                                    }
-                                }
-
-                                hairline
-
-                                // 5. Kiểm tra kết nối
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Button(action: runConnectionDiagnostics) {
-                                        HStack(spacing: 8) {
-                                            if isTestingKey {
-                                                ProgressView()
-                                                    .scaleEffect(0.76)
-                                                    .tint(.black)
-                                            }
-                                            Text(isTestingKey ? "Đang kiểm tra..." : "Kiểm tra kết nối")
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .foregroundColor(.black)
-
-                                            if !isTestingKey && geminiService.lastLatencyMs > 0 {
-                                                Text("· \(geminiService.lastLatencyMs)ms")
-                                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                                    .foregroundColor(.black.opacity(0.65))
-                                            }
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 46)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(Color(red: 0.96, green: 0.95, blue: 0.80))
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(isTestingKey)
-
-                                    if let res = testResult {
-                                        let isSuccess = res.contains("thành công") || res.contains("✅")
-                                        Text(res.replacingOccurrences(of: "✅ ", with: "").replacingOccurrences(of: "❌ ", with: ""))
-                                            .font(.system(size: 12.5))
-                                            .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    } else if let cloudError = viewModel.geminiError, !cloudError.isEmpty {
-                                        HStack(spacing: 6) {
-                                            Text(cloudError)
-                                                .font(.system(size: 12.5))
-                                                .foregroundColor(AlignTheme.studioWarmNotice)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                            Spacer()
-                                            Button("Ẩn") { viewModel.geminiError = nil }
-                                                .font(.system(size: 12, weight: .medium))
-                                                .foregroundColor(.white.opacity(0.60))
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                                .padding(.top, 18)
-                                .padding(.bottom, 24)
-                            }
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            cloudConfigContent
+                                .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
                 }
@@ -961,6 +558,437 @@ public struct AIEngineSettingsView: View {
                 }
             }
         }
+    }
+
+    private var headerBar: some View {
+        ZStack {
+            Text("Động cơ AI")
+                .font(.system(size: 16.5, weight: .semibold))
+                .foregroundColor(.white)
+
+            HStack {
+                AlignCircularBackButton {
+                    dismiss()
+                }
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+    }
+
+    private var engineModeSwitcher: some View {
+        HStack(spacing: 4) {
+            modeSegment(title: "Trên máy", isSelected: !viewModel.useGeminiForAnalysis) {
+                UISelectionFeedbackGenerator().selectionChanged()
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                    viewModel.useGeminiForAnalysis = false
+                }
+            }
+            modeSegment(title: "Cloud AI", isSelected: viewModel.useGeminiForAnalysis) {
+                UISelectionFeedbackGenerator().selectionChanged()
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                    viewModel.useGeminiForAnalysis = true
+                }
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(surfaceColor)
+        )
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+    }
+
+    private var cloudConfigContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            hairline
+            providerSection
+            hairline
+            apiKeySection
+            hairline
+            modelSection
+            hairline
+            diagnosticsSection
+        }
+    }
+
+    private var providerSection: some View {
+        let provider = geminiService.selectedProvider
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Nhà cung cấp")
+                    .font(.system(size: 15.5, weight: .regular))
+                    .foregroundColor(.white.opacity(0.92))
+
+                Spacer(minLength: 8)
+
+                Menu {
+                    Section("Phổ biến") {
+                        ForEach(primaryProviders) { prov in
+                            providerMenuButton(prov)
+                        }
+                    }
+                    Section("Khác") {
+                        ForEach(commercialProviders) { prov in
+                            providerMenuButton(prov)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if geminiService.hasAPIKey {
+                            Circle()
+                                .fill(AlignTheme.studioPositive)
+                                .frame(width: 6, height: 6)
+                        }
+                        Text(provider.shortBadge)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.white.opacity(0.88))
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.45))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(
+                        Capsule()
+                            .fill(surfaceColor)
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: 54)
+
+            if provider == .custom {
+                TextField(
+                    "",
+                    text: $customEndpointInput,
+                    prompt: Text("https://api.example.com/v1/chat/completions").foregroundColor(Color.white.opacity(0.30))
+                )
+                .font(.system(size: 12.5, design: .monospaced))
+                .foregroundColor(.white.opacity(0.92))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(surfaceColor)
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+                .onChangeCompatible(of: customEndpointInput) { newVal in
+                    guard !isSyncingInputsFromProvider else { return }
+                    geminiService.customEndpointURL = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+    }
+
+    private var apiKeySection: some View {
+        let provider = geminiService.selectedProvider
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Khóa API")
+                    .font(.system(size: 15.5, weight: .regular))
+                    .foregroundColor(.white.opacity(0.92))
+
+                Spacer()
+
+                if geminiService.hasAPIKey {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(AlignTheme.studioPositive)
+                            .frame(width: 5.5, height: 5.5)
+                        Text("Đã lưu")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(AlignTheme.studioPositive)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Group {
+                    if isKeyVisible {
+                        TextField(
+                            "",
+                            text: $geminiKeyInput,
+                            prompt: Text(provider.keyPlaceholder).foregroundColor(Color.white.opacity(0.30))
+                        )
+                    } else {
+                        SecureField(
+                            "",
+                            text: $geminiKeyInput,
+                            prompt: Text(provider.keyPlaceholder).foregroundColor(Color.white.opacity(0.30))
+                        )
+                    }
+                }
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundColor(.white.opacity(0.94))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .submitLabel(.done)
+                .padding(.horizontal, 12)
+                .frame(height: 42)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(surfaceColor)
+                )
+                .onChangeCompatible(of: geminiKeyInput) { newVal in
+                    guard !isSyncingInputsFromProvider else { return }
+                    applyEditedAPIKey(newVal, announceToast: false)
+                }
+
+                Button(action: pasteAPIKeyFromClipboard) {
+                    Text("Dán")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.white.opacity(0.90))
+                        .padding(.horizontal, 12)
+                        .frame(height: 42)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.white.opacity(0.09))
+                        )
+                }
+                .buttonStyle(.plain)
+
+                Button { isKeyVisible.toggle() } label: {
+                    Image(systemName: isKeyVisible ? "eye.slash" : "eye")
+                        .font(.system(size: 13.5))
+                        .foregroundColor(.white.opacity(0.68))
+                        .frame(width: 40, height: 42)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.white.opacity(0.07))
+                        )
+                }
+                .buttonStyle(.plain)
+
+                if geminiService.hasAPIKey {
+                    Button { showDeleteKeyConfirmation = true } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 13.5))
+                            .foregroundColor(AlignTheme.studioRecordRed)
+                            .frame(width: 40, height: 42)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(AlignTheme.studioRecordRed.opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+
+    private var modelSection: some View {
+        let provider = geminiService.selectedProvider
+        let curatedModels = AIVisionModel.models(for: provider)
+        let apiModels = geminiService.discoveredModels
+        let activeLabel = geminiService.customModelName.isEmpty ? selectedModel.shortName : geminiService.customModelName
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Mô hình")
+                    .font(.system(size: 15.5, weight: .regular))
+                    .foregroundColor(.white.opacity(0.92))
+
+                Spacer(minLength: 8)
+
+                Menu {
+                    Section("Đề xuất") {
+                        ForEach(curatedModels) { model in
+                            curatedModelButton(model)
+                        }
+                    }
+
+                    if !apiModels.isEmpty {
+                        Section("Từ API (\(apiModels.count))") {
+                            ForEach(Array(apiModels.prefix(50)), id: \.self) { modelID in
+                                apiModelButton(modelID)
+                            }
+                        }
+                    }
+
+                    Section {
+                        Button {
+                            Task {
+                                let (_, msg) = await geminiService.fetchAvailableModels()
+                                await MainActor.run { toastMessage = msg }
+                            }
+                        } label: {
+                            Label("Đồng bộ danh sách từ API", systemImage: "arrow.triangle.2.circlepath")
+                        }
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showCustomModelField.toggle()
+                            }
+                        } label: {
+                            Label(showCustomModelField ? "Ẩn mã tùy chỉnh" : "Nhập mã tùy chỉnh...", systemImage: "character.cursor.ibeam")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if geminiService.isFetchingModels {
+                            ProgressView()
+                                .scaleEffect(0.65)
+                                .tint(.white)
+                        }
+                        Text(activeLabel)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(.white.opacity(0.88))
+                            .lineLimit(1)
+                            .frame(maxWidth: 165, alignment: .trailing)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.45))
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(
+                        Capsule()
+                            .fill(surfaceColor)
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(minHeight: 54)
+
+            if showCustomModelField || !geminiService.customModelName.isEmpty {
+                HStack(spacing: 6) {
+                    TextField(
+                        "",
+                        text: $customModelInput,
+                        prompt: Text("Nhập mã Model ID...").foregroundColor(Color.white.opacity(0.30))
+                    )
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.92))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(surfaceColor)
+                    )
+                    .onChangeCompatible(of: customModelInput) { newVal in
+                        guard !isSyncingInputsFromProvider else { return }
+                        geminiService.customModelName = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+
+                    if !customModelInput.isEmpty {
+                        Button {
+                            customModelInput = ""
+                            geminiService.customModelName = ""
+                            showCustomModelField = false
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundColor(.white.opacity(0.42))
+                                .frame(width: 34, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+            }
+        }
+    }
+
+    private func curatedModelButton(_ model: AIVisionModel) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            selectedModel = model
+            geminiService.selectedModel = model
+            geminiService.customModelName = ""
+            customModelInput = ""
+            showCustomModelField = false
+        } label: {
+            HStack {
+                Text(model.displayName)
+                if selectedModel == model && geminiService.customModelName.isEmpty {
+                    Image(systemName: "checkmark")
+                }
+            }
+        }
+    }
+
+    private func apiModelButton(_ modelID: String) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            customModelInput = modelID
+            geminiService.customModelName = modelID
+            if let matched = AIVisionModel.allCases.first(where: { $0.rawValue == modelID }) {
+                selectedModel = matched
+                geminiService.selectedModel = matched
+            }
+        } label: {
+            HStack {
+                Text(modelID)
+                if geminiService.activeModelID == modelID {
+                    Image(systemName: "checkmark")
+                }
+            }
+        }
+    }
+
+    private var diagnosticsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: runConnectionDiagnostics) {
+                HStack(spacing: 8) {
+                    if isTestingKey {
+                        ProgressView()
+                            .scaleEffect(0.76)
+                            .tint(.black)
+                    }
+                    Text(isTestingKey ? "Đang kiểm tra..." : "Kiểm tra kết nối")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.black)
+
+                    if !isTestingKey && geminiService.lastLatencyMs > 0 {
+                        Text("· \(geminiService.lastLatencyMs)ms")
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.black.opacity(0.65))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color(red: 0.96, green: 0.95, blue: 0.80))
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isTestingKey)
+
+            if let res = testResult {
+                let isSuccess = res.contains("thành công") || res.contains("✅")
+                Text(res.replacingOccurrences(of: "✅ ", with: "").replacingOccurrences(of: "❌ ", with: ""))
+                    .font(.system(size: 12.5))
+                    .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let cloudError = viewModel.geminiError, !cloudError.isEmpty {
+                HStack(spacing: 6) {
+                    Text(cloudError)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(AlignTheme.studioWarmNotice)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Ẩn") { viewModel.geminiError = nil }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.white.opacity(0.60))
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 24)
     }
 
     private var hairline: some View {
