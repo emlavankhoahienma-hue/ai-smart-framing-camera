@@ -519,6 +519,46 @@ static void testHandheldDisplayStabilizerSO3AndS2() {
     EXPECT_NEAR(bz, tz, 0.002);
 }
 
+static void testBorderExitSkipsExitedFeaturesWithoutEdgeDrag() {
+    const int32_t w = 160;
+    const int32_t h = 120;
+    std::vector<uint8_t> prevImg(static_cast<size_t>(w * h), 0);
+    std::vector<uint8_t> currImg(static_cast<size_t>(w * h), 0);
+
+    // Pan camera right by +10 px -> textured scene moves LEFT by -10 px so points near x=5..13 exit left edge.
+    const double shiftX = -10.0;
+    const double shiftY = 0.0;
+    renderTexturedScene(prevImg.data(), w, h, 0.0, 0.0);
+    renderTexturedScene(currImg.data(), w, h, shiftX, shiftY);
+
+    float pointsXY[32] = {0.0f};
+    const int32_t numPts = ntc_extract_roi_corners(
+        prevImg.data(), w, h,
+        6, 54, 24, 96,
+        pointsXY, 16
+    );
+    EXPECT_TRUE(numPts >= 10);
+
+    float survivingXY[32] = {0.0f};
+    const double anchorX = 30.0 / static_cast<double>(w);
+    const double anchorY = 60.0 / static_cast<double>(h);
+    const NTCPatchFlowResult res = ntc_evaluate_constellation_flow(
+        prevImg.data(), currImg.data(),
+        w, h,
+        pointsXY, numPts,
+        shiftX, shiftY,
+        0.30, 0.30,
+        0.0, 0.15, 0.35, 0.85,
+        anchorX, anchorY,
+        survivingXY, 16
+    );
+    EXPECT_TRUE(res.isReliable);
+    EXPECT_TRUE(res.inliers >= 6);
+    const double expectedNormX = (30.0 + shiftX) / static_cast<double>(w);
+    const double errPxX = std::fabs(res.anchorNormX - expectedNormX) * static_cast<double>(w);
+    EXPECT_TRUE(errPxX < 0.75);
+}
+
 } // namespace
 
 int main() {
@@ -529,6 +569,7 @@ int main() {
     testPhotometricsAndSharpness();
     testMultiFrameZeroDriftAndT0Anchoring();
     testHandheldDisplayStabilizerSO3AndS2();
+    testBorderExitSkipsExitedFeaturesWithoutEdgeDrag();
 
     if (gFailures == 0) {
         std::printf("NativeTrackingCoreRegression: ALL TESTS PASSED\n");

@@ -1011,9 +1011,15 @@ NTCPatchFlowResult ntc_evaluate_constellation_flow(
         if (!std::isfinite(targetX) || !std::isfinite(targetY)) {
             continue;
         }
+        // Skip features whose predicted position exited the valid patch border instead of
+        // clamping onto the frame rim and matching unrelated edge pixels (prevents inward edge drag).
+        if (targetX < 4.0 || targetX > static_cast<double>(width - 5) ||
+            targetY < 4.0 || targetY > static_cast<double>(height - 5)) {
+            continue;
+        }
 
-        const float clampedCenterX = static_cast<float>(std::max(4.0, std::min(static_cast<double>(width - 5), targetX)));
-        const float clampedCenterY = static_cast<float>(std::max(4.0, std::min(static_cast<double>(height - 5), targetY)));
+        const float clampedCenterX = static_cast<float>(targetX);
+        const float clampedCenterY = static_cast<float>(targetY);
 
         // Step 1: Run 3-Level Pyramidal IC-LK to handle large fast pans up to +/-36 px
         float lkX = clampedCenterX;

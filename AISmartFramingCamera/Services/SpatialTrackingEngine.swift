@@ -93,10 +93,12 @@ enum TrackingObservationGate {
                         evidence: TrackingOpticalEvidence) -> Bool {
         if evidence == .reidentified { return residual.isFinite }
         guard isInFront, residual.isFinite else { return false }
-        if residual > 0.30 { return false }
         if evidence == .confirmedContinuation {
-            return mahalanobisSq <= max(gateThreshold, 144.0)
+            // Multi-frame confirmed continuation is specifically responsible for resolving
+            // large parallax or post-blur bearing offsets without letting single-frame jumps in.
+            return residual <= 0.48 && (mahalanobisSq <= max(gateThreshold, 225.0) || residual <= 0.42)
         }
+        if residual > 0.30 { return false }
         let effectiveGate = evidence == .verifiedContinuation ? max(gateThreshold, 64.0) : gateThreshold
         return mahalanobisSq <= effectiveGate
     }
@@ -118,6 +120,8 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
     private var pOmegaOmega: Mat2
     private var smoothedInnovation: SIMD2<Double> = .zero
     private var smoothedInnovationMag: Double = 0.0
+    private var coherentRejectionCount: Int = 0
+    private var rejectedDirectionEMA: SIMD2<Double> = .zero
 
     private(set) var lastTimestamp: TimeInterval
     private var lastVerifiedRay: SIMD3<Double>?
@@ -169,8 +173,14 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
             smoothedInnovation = .zero
             smoothedInnovationMag = 0.0
             motionActivity = 0.0
-            pThetaTheta = pThetaTheta + Mat2.diagonal(0.004)
-            pOmegaOmega = Mat2.diagonal(0.16)
+            coherentRejectionCount = 0
+            rejectedDirectionEMA = .zero
+            // Scale post-absence angular uncertainty with how long the target was off-screen
+            // (0.006 rad^2 ~ 4.4 deg at 0.5s up to 0.025 rad^2 ~ 9.1 deg after 5s absence)
+            // so real close-range parallax on return unlocks smoothly on the first frame.
+            let absenceVar = min(0.025, 0.006 + 0.004 * min(4.0, rawDt - 0.5))
+            pThetaTheta = pThetaTheta + Mat2.diagonal(absenceVar)
+            pOmegaOmega = Mat2.diagonal(0.25)
             return
         }
 
@@ -257,6 +267,46 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         motionActivity *= 0.85
     }
 
+    func noteRejectedInnovation(
+        innovation y: SIMD2<Double>,
+        evidence: TrackingOpticalEvidence,
+        isFlowReliable: Bool
+    ) {
+        coherentRejectionCount += 1
+        let yNorm = hypot(y.x, y.y)
+        var dirConsistency = 0.0
+        if yNorm > 1e-6 {
+            let yUnit = y / yNorm
+            if coherentRejectionCount == 1 {
+                rejectedDirectionEMA = yUnit
+            } else {
+                let emaNorm = hypot(rejectedDirectionEMA.x, rejectedDirectionEMA.y)
+                if emaNorm > 1e-6 {
+                    dirConsistency = yUnit.x * (rejectedDirectionEMA.x / emaNorm) +
+                                     yUnit.y * (rejectedDirectionEMA.y / emaNorm)
+                }
+                rejectedDirectionEMA = rejectedDirectionEMA * 0.60 + yUnit * 0.40
+            }
+        }
+        // Keep 1-2 frame background glitches 100% locked out without inflating covariance.
+        guard coherentRejectionCount >= 3 else {
+            motionActivity *= 0.85
+            return
+        }
+        // 3+ mutually coherent rejections backed by appearance verification or reliable flow
+        // indicate genuine parallax/gyro offset -> smoothly inflate P to break Kalman deadlock.
+        let backedByAppearance = (evidence == .verifiedContinuation || evidence == .confirmedContinuation)
+        if dirConsistency >= 0.85 && (backedByAppearance || (isFlowReliable && coherentRejectionCount >= 4)) {
+            let stepVar = backedByAppearance ? 0.0040 : 0.0022
+            if pThetaTheta.m00 < 0.045 && pThetaTheta.m11 < 0.045 {
+                pThetaTheta = (pThetaTheta + Mat2.diagonal(stepVar)).symmetrized
+            }
+            motionActivity = max(motionActivity, 0.50)
+        } else {
+            motionActivity *= 0.85
+        }
+    }
+
     func evaluateInnovation(
         observedRay: SIMD3<Double>,
         confidence: Double,
@@ -333,6 +383,9 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         let measSigma = sqrt(safeMeasVar)
         let innovationNorm = hypot(y.x, y.y)
 
+        coherentRejectionCount = 0
+        rejectedDirectionEMA = .zero
+
         // 2D Directional Alignment Coherence motion detector:
         // Zero-mean 2D Rayleigh noise averages to ||smVec|| / smMag ~ 0.44, whereas genuine
         // subject motion or close-range tabletop parallax aligns near ~0.88-0.96. Driving Q_a
@@ -342,7 +395,11 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         smoothedInnovationMag = smoothedInnovationMag * 0.65 + innovationNorm * 0.35
         let smNorm = hypot(smoothedInnovation.x, smoothedInnovation.y)
         let dirAlign = smNorm / max(1e-6, smoothedInnovationMag)
-        let cohRatio = smNorm / max(1e-6, measSigma)
+        // Normalize coherence magnitude against capped base flow sigma so gyro blur inflation
+        // in R still attenuates single blurred frames without starving motionActivity during arm-arc pans.
+        let baseFlowSigma = (isFlowReliable ? 0.0050 : 0.0115) / safeFocal
+        let cohSigma = min(measSigma, baseFlowSigma * 1.35)
+        let cohRatio = smNorm / max(1e-6, cohSigma)
         let dirGate = max(0.0, min(1.0, (dirAlign - 0.58) / 0.32))
         let magGate = max(0.0, min(1.0, (cohRatio - 0.65) / 1.20))
         let targetAct = dirGate * magGate
@@ -424,6 +481,8 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         smoothedInnovation = .zero
         smoothedInnovationMag = 0.0
         motionActivity = 0.0
+        coherentRejectionCount = 0
+        rejectedDirectionEMA = .zero
 
         pThetaTheta = Mat2.diagonal(0.00016)
         pThetaOmega = Mat2.zero
@@ -814,7 +873,11 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                     gateThreshold: gateLimit,
                     evidence: evidence
                 ) else {
-                    filter.noteRejectedInnovation()
+                    filter.noteRejectedInnovation(
+                        innovation: eval.innovation,
+                        evidence: evidence,
+                        isFlowReliable: isFlowReliable
+                    )
                     publish(); return
                 }
                 let corrected: SIMD3<Double>
@@ -849,7 +912,7 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                 } else {
                     worldRay = corrected
                 }
-                if evidence == .reidentified {
+                if evidence == .reidentified || (evidence == .confirmedContinuation && residual > 0.20) {
                     presentationIsRecovering = true
                 } else {
                     if presentationIsRecovering && residual <= 0.12 {

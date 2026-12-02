@@ -3,11 +3,11 @@
   "protected": [
     {
       "path": "AISmartFramingCamera/Services/VisionFramingEngine.swift",
-      "sha256": "4ffe61f170e7dac89ed6c07093bb436f52f0407ee33267ad6f8b5eaca3231d74"
+      "sha256": "9bdcb78a88e39d8f561af4a20c39c003d20c418a4759a45b1c17d5d7cdbd95d4"
     },
     {
       "path": "AISmartFramingCamera/Services/SpatialTrackingEngine.swift",
-      "sha256": "86f4d3fe32b7cba282853ad34e742b9c6d65e3a330fb3bb337ecaaea51670920"
+      "sha256": "649477f161ecfabdfa95f8e885736418390b9789750ad33c224600b849605b66"
     },
     {
       "path": "AISmartFramingCamera/Services/StreetSpatialTrackingEngine.swift",
@@ -15,7 +15,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/TargetPatchFlow.swift",
-      "sha256": "965111ffadad6545fe1bd114bb8964899e32763c89bd1c4668958624aaec3655"
+      "sha256": "0cba378793609e986f375b08f75dc6d705ee312e41f8ab971bd52e819a641f15"
     },
     {
       "path": "AISmartFramingCamera/Services/TrackingGeometry.swift",
@@ -89,7 +89,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/NativeTrackingCore.cpp",
-      "sha256": "87abad291181ed7c62d1086c88ca74f0e45082d5f576d5a37e4ef8e7c512e885"
+      "sha256": "c411e8b790b54c4740dabb7bcc16a1a048da351d18da9bb23745ee051188eaa5"
     }
   ]
 }

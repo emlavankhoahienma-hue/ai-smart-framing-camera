@@ -440,6 +440,151 @@ enum HandheldTrackingRegression {
             try require(maxSlope <= 1.25, "Magnetic well amplifies tremor too much: maxSlope=\(maxSlope)")
         }
 
-        print("=== ALL 8 HANDHELD TRACKING SWIFT+C++ REGRESSIONS PASSED ===")
+        // =====================================================================
+        // T10: Coherent-Rejection Anti-Deadlock (14 deg & 18 deg Post-Blur Parallax)
+        // =====================================================================
+        do {
+            for deg in [14.0, 18.0] {
+                let initRay = simd_normalize(SIMD3<Double>(0.0, 0.0, -1.0))
+                let filter = SpatialTangentKalmanFilter(initialBearing: initRay, timestamp: 0.0)
+                // Converge steady covariance P tightly
+                for f in 1...60 {
+                    let t = Double(f) / 30.0
+                    filter.predict(to: t, isDynamicScene: false)
+                    if let eval = filter.evaluateInnovationWithVariance(
+                        observedRay: initRay, confidence: 0.90, focalScale: focalScale,
+                        gyroSpeed: 0.0, isFlowReliable: true
+                    ) {
+                        filter.update(innovation: eval.innovation, sInv: eval.sInv,
+                                      measVariance: eval.measVariance, focalScale: focalScale,
+                                      isFlowReliable: true)
+                    }
+                }
+                let rad = deg * Double.pi / 180.0
+                let shiftedRay = simd_normalize(SIMD3<Double>(sin(rad), 0.0, -cos(rad)))
+                var acceptedCount = 0
+                for f in 68...157 {
+                    let t = Double(f) / 30.0
+                    filter.predict(to: t, isDynamicScene: false)
+                    let pred = cam.project(deviceRay: filter.bearing)
+                    let obsPt = cam.project(deviceRay: shiftedRay).point
+                    let res = hypot(obsPt.x - pred.point.x, obsPt.y - pred.point.y)
+                    let evidence: TrackingOpticalEvidence = res > 0.30 ? .confirmedContinuation : .geometryContinuation
+                    if let eval = filter.evaluateInnovationWithVariance(
+                        observedRay: shiftedRay, confidence: 0.88, focalScale: focalScale,
+                        gyroSpeed: 0.05, isFlowReliable: true
+                    ) {
+                        let gateLimit = filter.motionActivity > 0.30 ? 25.0 : 16.0
+                        if TrackingObservationGate.accepts(
+                            isInFront: pred.isInFront, residual: res,
+                            mahalanobisSq: eval.mahalanobisSq, gateThreshold: gateLimit,
+                            evidence: evidence
+                        ) {
+                            acceptedCount += 1
+                            if evidence == .confirmedContinuation && res > 0.20 {
+                                filter.reidentify(observedRay: shiftedRay, timestamp: t)
+                            } else {
+                                filter.update(innovation: eval.innovation, sInv: eval.sInv,
+                                              measVariance: eval.measVariance, focalScale: focalScale,
+                                              isFlowReliable: true)
+                            }
+                        } else {
+                            filter.noteRejectedInnovation(
+                                innovation: eval.innovation,
+                                evidence: evidence,
+                                isFlowReliable: true
+                            )
+                        }
+                    }
+                }
+                let finalErrDeg = rayAngle(filter.bearing, shiftedRay) * 180.0 / Double.pi
+                print(String(format: "[T10] Anti-Deadlock %.0f-deg Parallax: accepted=%d/90 finalErr=%.3f deg", deg, acceptedCount, finalErrDeg))
+                try require(acceptedCount >= 70, "Kalman deadlocked on \(deg) deg parallax: accepted=\(acceptedCount)/90")
+                try require(finalErrDeg < 0.50, "Kalman failed to converge on \(deg) deg parallax: finalErr=\(finalErrDeg) deg")
+            }
+        }
+
+        // =====================================================================
+        // T11: Combined 1.0 rad/s Handheld Pan + 8-deg Arm-Arc Parallax
+        // =====================================================================
+        do {
+            let initRay = simd_normalize(SIMD3<Double>(0.0, 0.0, -1.0))
+            let filter = SpatialTangentKalmanFilter(initialBearing: initRay, timestamp: 0.0)
+            for f in 1...44 {
+                let t = Double(f) / 30.0
+                filter.predict(to: t, isDynamicScene: false)
+                if let eval = filter.evaluateInnovationWithVariance(
+                    observedRay: initRay, confidence: 0.90, focalScale: focalScale,
+                    gyroSpeed: 0.0, isFlowReliable: true
+                ) {
+                    filter.update(innovation: eval.innovation, sInv: eval.sInv,
+                                  measVariance: eval.measVariance, focalScale: focalScale,
+                                  isFlowReliable: true)
+                }
+            }
+            var errSq = 0.0
+            var peakAct = 0.0
+            var count = 0
+            for f in 45...74 {
+                let t = Double(f) / 30.0
+                let ang = (8.0 * Double.pi / 180.0) * min(1.0, Double(f - 45) / 24.0)
+                let trueRay = simd_normalize(SIMD3<Double>(sin(ang), 0.0, -cos(ang)))
+                filter.predict(to: t, isDynamicScene: false)
+                let pred = cam.project(deviceRay: filter.bearing)
+                let obsPt = cam.project(deviceRay: trueRay).point
+                let res = hypot(obsPt.x - pred.point.x, obsPt.y - pred.point.y)
+                if let eval = filter.evaluateInnovationWithVariance(
+                    observedRay: trueRay, confidence: 0.88, focalScale: focalScale,
+                    gyroSpeed: 1.0, isFlowReliable: true
+                ) {
+                    let gateLimit = filter.motionActivity > 0.30 ? 25.0 : 16.0
+                    if TrackingObservationGate.accepts(
+                        isInFront: pred.isInFront, residual: res,
+                        mahalanobisSq: eval.mahalanobisSq, gateThreshold: gateLimit,
+                        evidence: .geometryContinuation
+                    ) {
+                        filter.update(innovation: eval.innovation, sInv: eval.sInv,
+                                      measVariance: eval.measVariance, focalScale: focalScale,
+                                      isFlowReliable: true)
+                    } else {
+                        filter.noteRejectedInnovation(
+                            innovation: eval.innovation,
+                            evidence: .geometryContinuation,
+                            isFlowReliable: true
+                        )
+                    }
+                }
+                peakAct = max(peakAct, filter.motionActivity)
+                let errDeg = rayAngle(filter.bearing, trueRay) * 180.0 / Double.pi
+                errSq += errDeg * errDeg
+                count += 1
+            }
+            let rmsDeg = sqrt(errSq / Double(max(1, count)))
+            print(String(format: "[T11] Combined Pan + 8-deg Arm-Arc Parallax: rms=%.2f deg peakAct=%.2f", rmsDeg, peakAct))
+            try require(rmsDeg < 0.75, "Combined pan + parallax RMSE too high: \(rmsDeg) deg")
+            try require(peakAct > 0.10, "motionActivity stayed starved under gyro blur R: \(peakAct)")
+        }
+
+        // =====================================================================
+        // T12: ConfirmedContinuation Gate Accepts 0.36 Residual; Geometry Rejects
+        // =====================================================================
+        do {
+            let confirmedOk = TrackingObservationGate.accepts(
+                isInFront: true, residual: 0.36, mahalanobisSq: 500.0, gateThreshold: 16.0,
+                evidence: .confirmedContinuation
+            )
+            let geomBlocked = !TrackingObservationGate.accepts(
+                isInFront: true, residual: 0.36, mahalanobisSq: 5.0, gateThreshold: 16.0,
+                evidence: .geometryContinuation
+            )
+            let extremeBlocked = !TrackingObservationGate.accepts(
+                isInFront: true, residual: 0.55, mahalanobisSq: 5.0, gateThreshold: 16.0,
+                evidence: .confirmedContinuation
+            )
+            print("[T12] ObservationGate Separation: confirmed(0.36)=\(confirmedOk) geomBlocked=\(geomBlocked) extremeBlocked=\(extremeBlocked)")
+            try require(confirmedOk && geomBlocked && extremeBlocked, "TrackingObservationGate separation failed")
+        }
+
+        print("=== ALL 11 HANDHELD TRACKING SWIFT+C++ REGRESSIONS PASSED ===")
     }
 }

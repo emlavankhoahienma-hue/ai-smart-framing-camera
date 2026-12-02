@@ -407,6 +407,13 @@ final class TargetPatchFlow {
         framesSinceSeedCheck = 0
     }
 
+    /// Clears only transient frame-to-frame flow state while preserving the frozen T0 seed
+    /// constellation so re-entering after a brief pan/blur still anchors back to T0 pixels.
+    func resetWorkingState() {
+        previous = nil; points = []; anchor = nil; previousBox = nil
+        framesSinceSeedCheck = 0
+    }
+
     func seed(buffer: CVPixelBuffer, box: CGRect, point: CGPoint) {
         reset()
         guard let image = GrayImage(buffer: buffer) else { return }
@@ -420,6 +427,24 @@ final class TargetPatchFlow {
         seedAnchor = point
         seedBoxWidth = Double(box.width)
         framesSinceSeedCheck = 0
+    }
+
+    /// Re-seeds only the working frame/constellation after optical recovery without wiping
+    /// the original frozen T0 seed constellation from the initial user/AI pin.
+    func reseedWorking(buffer: CVPixelBuffer, box: CGRect, point: CGPoint) {
+        resetWorkingState()
+        guard let image = GrayImage(buffer: buffer) else { return }
+        let extracted = image.texturePoints(in: box)
+        previous = image
+        points = extracted
+        anchor = point
+        previousBox = box
+        if seedImage == nil {
+            seedImage = image
+            seedPoints = extracted
+            seedAnchor = point
+            seedBoxWidth = Double(box.width)
+        }
     }
 
     func evaluate(buffer: CVPixelBuffer, box: CGRect, fallback: CGPoint, gyroNormalizedShift: CGPoint = .zero) -> Evaluation? {
@@ -533,7 +558,7 @@ final class TargetPatchFlow {
                 framesSinceSeedCheck = 0
                 let totalCoarseX = Double(refinedPoint.x - seedAnc.x) * Double(image.width)
                 let totalCoarseY = Double(refinedPoint.y - seedAnc.y) * Double(image.height)
-                let maxSeedShift = Double(min(image.width, image.height)) * 0.45
+                let maxSeedShift = Double(max(image.width, image.height)) * 0.92
                 if totalCoarseX.isFinite, totalCoarseY.isFinite,
                    hypot(totalCoarseX, totalCoarseY) <= maxSeedShift {
                     var flatSeedPts = [Float](repeating: 0, count: seedPoints.count * 2)
@@ -615,12 +640,10 @@ final class TargetPatchFlow {
         for old in points {
             let targetX = Double(old.x) + coarseX
             let targetY = Double(old.y) + coarseY
-            guard targetX.isFinite, targetY.isFinite else { continue }
-            // Clamp search center within image bounds so the +/-10 search window
-            // never collapses at image margins or causes integer overflow/underflow.
-            let clampedCenterX = max(4.0, min(Double(image.width - 5), targetX))
-            let clampedCenterY = max(4.0, min(Double(image.height - 5), targetY))
-            let center = CGPoint(x: clampedCenterX, y: clampedCenterY)
+            guard targetX.isFinite, targetY.isFinite,
+                  targetX >= 4.0, targetX <= Double(image.width - 5),
+                  targetY >= 4.0, targetY <= Double(image.height - 5) else { continue }
+            let center = CGPoint(x: targetX, y: targetY)
             guard let (new, fwdScore) = matchWithScore(template: previous, at: old, in: image,
                                                        around: center, radius: 10, requireUnique: true),
                   let (reverse, _) = matchWithScore(template: image, at: new, in: previous,
@@ -711,6 +734,8 @@ final class TargetPatchFlow {
     }
 
     func accept(_ evaluation: Evaluation, box: CGRect, point: CGPoint) {
+        // Never overwrite a valid constellation or anchor from an unreliable/blurred fallback frame.
+        guard evaluation.isReliable else { return }
         let img = evaluation.image
         previous = img
 

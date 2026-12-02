@@ -202,6 +202,20 @@ class HandheldSpatialTrackingUpgradeTests(unittest.TestCase):
         self.assertIn("NTCHandheldDisplayStabilizer", hdr_src)
         self.assertIn("guard now - lastAdaptiveUpdateTime >= 0.40 else { return }", NEURAL_SRC)
         self.assertIn("let outerWellRadius: CGFloat = 34.0", OVERLAY_SRC)
+        vision_src = (ROOT / "AISmartFramingCamera/Services/VisionFramingEngine.swift").read_text(encoding="utf-8")
+        # Anti-hijack, edge-clip anti-drag, alternating Tier-1/Tier-2 Re-ID, and anti-deadlock contracts
+        self.assertIn("let reidSearchBounds = CGRect(x: -0.45, y: -0.45, width: 1.90, height: 1.90)", vision_src)
+        self.assertIn("let touchesImageEdge =", vision_src)
+        self.assertIn("let movingTowardClippedEdge =", vision_src)
+        self.assertIn("let runTier1ThisCycle = preferDetectorReIDNext", vision_src)
+        self.assertIn("pendingDetectorRecovery", vision_src)
+        self.assertIn("patchFlow.reseedWorking(", vision_src)
+        self.assertIn("patchFlow.resetWorkingState()", vision_src)
+        self.assertIn("func resetWorkingState()", PATCH_SRC)
+        self.assertIn("guard evaluation.isReliable else { return }", PATCH_SRC)
+        self.assertIn("coherentRejectionCount", SPATIAL_SRC)
+        self.assertIn("let cohSigma = min(measSigma, baseFlowSigma * 1.35)", SPATIAL_SRC)
+        self.assertIn("targetX < 4.0 || targetX > static_cast<double>(width - 5)", cpp_src)
 
 
 if __name__ == "__main__":
