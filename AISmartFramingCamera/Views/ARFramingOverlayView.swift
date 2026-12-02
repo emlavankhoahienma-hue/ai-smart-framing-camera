@@ -1244,10 +1244,14 @@ private struct PuraOpticalReticleOverlayView: View {
         let rawDist = hypot(targetScreen.x - screenCenter.x, targetScreen.y - screenCenter.y)
         let snapThreshold: CGFloat = 23.0
         let outerWellRadius: CGFloat = 36.0
-        let innerCoreRadius: CGFloat = 13.0
+        let innerCoreRadius: CGFloat = 11.0
         let isLocked = (targetState.isAligned || targetState.isSnapped || rawDist <= snapThreshold) && !isDocked
         let approachTighten: CGFloat = isDocked ? 0 : max(0.0, min(1.0, 1.0 - rawDist / 44.0))
 
+        // C1-continuous cushioned magnetic well:
+        // - Center gain = 0.35x (~3x tremor damping inside the bullseye)
+        // - Outer seam at 36pt = 1.00x (zero boundary step)
+        // - Peak slope = 1.22x (down from 2.30x tremor bounce near the ring lip)
         let effectiveScreen: CGPoint = {
             if isLocked && rawDist <= innerCoreRadius {
                 return screenCenter
@@ -1255,14 +1259,9 @@ private struct PuraOpticalReticleOverlayView: View {
             guard !isDocked, rawDist < outerWellRadius else {
                 return targetScreen
             }
-            let radialScale: CGFloat
-            if rawDist <= innerCoreRadius {
-                radialScale = 0.06 * (rawDist / innerCoreRadius)
-            } else {
-                let u = min(1.0, max(0.0, (rawDist - innerCoreRadius) / (outerWellRadius - innerCoreRadius)))
-                let smoothstep = u * u * (3.0 - 2.0 * u)
-                radialScale = 0.06 + 0.94 * smoothstep
-            }
+            let u = min(1.0, max(0.0, rawDist / outerWellRadius))
+            let oneMinusU = 1.0 - u
+            let radialScale = 1.0 - 0.65 * oneMinusU * oneMinusU
             return CGPoint(
                 x: screenCenter.x + (targetScreen.x - screenCenter.x) * radialScale,
                 y: screenCenter.y + (targetScreen.y - screenCenter.y) * radialScale

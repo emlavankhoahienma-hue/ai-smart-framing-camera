@@ -391,11 +391,16 @@ final class TargetPatchFlow {
     private var anchor: CGPoint?
     private var previousBox: CGRect?
     private var seedImage: GrayImage?
+    private var seedPoints: [CGPoint] = []
+    private var seedAnchor: CGPoint?
+    private var seedBoxWidth: Double = 0.0
+    private var framesSinceSeedCheck: Int = 0
     private var scratchScores: [Double] = [Double](repeating: -2.0, count: 32 * 32)
 
     func reset() {
         previous = nil; points = []; anchor = nil; previousBox = nil
-        seedImage = nil
+        seedImage = nil; seedPoints = []; seedAnchor = nil; seedBoxWidth = 0.0
+        framesSinceSeedCheck = 0
     }
 
     func seed(buffer: CVPixelBuffer, box: CGRect, point: CGPoint) {
@@ -407,6 +412,10 @@ final class TargetPatchFlow {
         anchor = point
         previousBox = box
         seedImage = image
+        seedPoints = extracted
+        seedAnchor = point
+        seedBoxWidth = Double(box.width)
+        framesSinceSeedCheck = 0
     }
 
     func evaluate(buffer: CVPixelBuffer, box: CGRect, fallback: CGPoint, gyroNormalizedShift: CGPoint = .zero) -> Evaluation? {
@@ -498,8 +507,89 @@ final class TargetPatchFlow {
             }
         }
         if ntcEval.isReliable {
-            if seedImage == nil { seedImage = previous }
-            let refinedPoint = CGPoint(x: ntcEval.anchorNormX, y: ntcEval.anchorNormY)
+            if seedImage == nil {
+                seedImage = previous
+                seedPoints = points
+                seedAnchor = anchor
+                seedBoxWidth = Double(previousBox.width)
+                framesSinceSeedCheck = 0
+            }
+            var refinedPoint = CGPoint(x: ntcEval.anchorNormX, y: ntcEval.anchorNormY)
+
+            // Periodic T0 Seed Constellation Anchoring (every 3rd optical frame):
+            // Eliminates cumulative frame-to-frame random-walk drift by matching the original
+            // T0 texture constellation directly against the current frame in C++ NEON.
+            framesSinceSeedCheck += 1
+            if framesSinceSeedCheck >= 3,
+               let seedImg = seedImage,
+               let seedAnc = seedAnchor,
+               seedImg.width == image.width,
+               seedImg.height == image.height,
+               seedPoints.count >= 6 {
+                framesSinceSeedCheck = 0
+                let totalCoarseX = Double(refinedPoint.x - seedAnc.x) * Double(image.width)
+                let totalCoarseY = Double(refinedPoint.y - seedAnc.y) * Double(image.height)
+                let maxSeedShift = Double(min(image.width, image.height)) * 0.45
+                if totalCoarseX.isFinite, totalCoarseY.isFinite,
+                   hypot(totalCoarseX, totalCoarseY) <= maxSeedShift {
+                    var flatSeedPts = [Float](repeating: 0, count: seedPoints.count * 2)
+                    for (idx, pt) in seedPoints.enumerated() {
+                        flatSeedPts[idx * 2] = Float(pt.x)
+                        flatSeedPts[idx * 2 + 1] = Float(pt.y)
+                    }
+                    let seedEval: NTCPatchFlowResult = seedImg.pixels.withUnsafeBufferPointer { seedBuf in
+                        image.pixels.withUnsafeBufferPointer { currBuf in
+                            flatSeedPts.withUnsafeBufferPointer { ptsBuf in
+                                guard let seedBase = seedBuf.baseAddress,
+                                      let currBase = currBuf.baseAddress,
+                                      let ptsBase = ptsBuf.baseAddress else {
+                                    return NTCPatchFlowResult(
+                                        anchorNormX: Double(refinedPoint.x),
+                                        anchorNormY: Double(refinedPoint.y),
+                                        inliers: 0,
+                                        survivingCount: 0,
+                                        isReliable: false
+                                    )
+                                }
+                                return ntc_evaluate_constellation_flow(
+                                    seedBase,
+                                    currBase,
+                                    Int32(image.width),
+                                    Int32(image.height),
+                                    ptsBase,
+                                    Int32(seedPoints.count),
+                                    totalCoarseX,
+                                    totalCoarseY,
+                                    seedBoxWidth > 0.001 ? seedBoxWidth : Double(box.width),
+                                    Double(box.width),
+                                    Double(box.minX),
+                                    Double(box.minY),
+                                    Double(box.maxX),
+                                    Double(box.maxY),
+                                    Double(seedAnc.x),
+                                    Double(seedAnc.y),
+                                    nil,
+                                    0
+                                )
+                            }
+                        }
+                    }
+                    if seedEval.isReliable && seedEval.inliers >= 6 {
+                        let drift = hypot(
+                            seedEval.anchorNormX - Double(refinedPoint.x),
+                            seedEval.anchorNormY - Double(refinedPoint.y)
+                        )
+                        if drift.isFinite && drift <= 0.06 {
+                            let alpha: Double = seedEval.inliers >= 8 ? 0.38 : 0.22
+                            refinedPoint = CGPoint(
+                                x: (1.0 - alpha) * Double(refinedPoint.x) + alpha * seedEval.anchorNormX,
+                                y: (1.0 - alpha) * Double(refinedPoint.y) + alpha * seedEval.anchorNormY
+                            )
+                        }
+                    }
+                }
+            }
+
             var survivors: [CGPoint] = []
             let survCount = Int(max(0, ntcEval.survivingCount))
             survivors.reserveCapacity(survCount)
@@ -617,8 +707,40 @@ final class TargetPatchFlow {
     }
 
     func accept(_ evaluation: Evaluation, box: CGRect, point: CGPoint) {
-        previous = evaluation.image
-        points = evaluation.image.texturePoints(in: box)
+        let img = evaluation.image
+        previous = img
+
+        // Retain sub-pixel surviving constellation points inside the current ROI to eliminate
+        // frame-to-frame integer corner-hopping jitter; only replenish sparsely when count < 10.
+        let left = CGFloat(max(4, Int(Double(box.minX + 0.08 * box.width) * Double(img.width))))
+        let right = CGFloat(min(img.width - 5, Int(Double(box.maxX - 0.08 * box.width) * Double(img.width))))
+        let top = CGFloat(max(4, Int(Double(1.0 - box.maxY + 0.08 * box.height) * Double(img.height))))
+        let bottom = CGFloat(min(img.height - 5, Int(Double(1.0 - box.minY - 0.08 * box.height) * Double(img.height))))
+
+        var retained: [CGPoint] = []
+        retained.reserveCapacity(16)
+        if evaluation.isReliable {
+            for pt in evaluation.survivingPoints {
+                if pt.x.isFinite && pt.y.isFinite &&
+                    pt.x >= left && pt.x <= right &&
+                    pt.y >= top && pt.y <= bottom {
+                    retained.append(pt)
+                    if retained.count >= 16 { break }
+                }
+            }
+        }
+        if retained.count < 10 {
+            let fresh = img.texturePoints(in: box)
+            for cand in fresh where retained.count < 16 {
+                let tooClose = retained.contains { existing in
+                    hypot(existing.x - cand.x, existing.y - cand.y) < 5.0
+                }
+                if !tooClose {
+                    retained.append(cand)
+                }
+            }
+        }
+        points = retained
         anchor = point
         previousBox = box
     }

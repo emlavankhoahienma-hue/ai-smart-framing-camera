@@ -6896,7 +6896,8 @@ public final class CameraViewModel: ObservableObject {
         // Only an observation accepted by fusion can unlock zoom or the shutter.
         SpatialTrackingEngine.shared.updateWithOpticalDetection(
             point: measurement.point, confidence: measurement.confidence,
-            frame: measurement.frame, evidence: measurement.evidence)
+            frame: measurement.frame, evidence: measurement.evidence,
+            isFlowReliable: measurement.isFlowReliable)
         guard SpatialTrackingEngine.shared.lastAcceptedOpticalTimestamp == measurement.frame.timestamp else { return }
         latestOpticalFrameTimestamp = measurement.frame.timestamp
         latestOpticalPoint = measurement.point

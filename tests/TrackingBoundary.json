@@ -1,13 +1,13 @@
 {
-  "base": "49f3ef3a2938bf5f36c2e8e47e9fdf5980875abf",
+  "base": "d6dd255ac2e55b6dadde7e55a6b16d91b18c2030",
   "protected": [
     {
       "path": "AISmartFramingCamera/Services/VisionFramingEngine.swift",
-      "sha256": "f4535a8eec0115ec3213833fefd0b135e6b894c4a1d3d39056779274469de04a"
+      "sha256": "065536fe55864c946ec254a83a4de43c0b1d14fd1f07f7551c84b97c1e4ec8e1"
     },
     {
       "path": "AISmartFramingCamera/Services/SpatialTrackingEngine.swift",
-      "sha256": "89e404ef8c62f0516d3c8a0566a25d01d223781ceb5b1a03e0dd939abe34c8ac"
+      "sha256": "1d17df483865b611fe53894138de6343a82ae085ea74a5681f026993ec82ef9e"
     },
     {
       "path": "AISmartFramingCamera/Services/StreetSpatialTrackingEngine.swift",
@@ -15,7 +15,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/TargetPatchFlow.swift",
-      "sha256": "4d8e5568f9a7fcdcb9c28438a292d173b301f07a2bf834169cd088df50c5a392"
+      "sha256": "d396932da53688aac50c0bbdb8f1167a60cf83633faa154578d68fb005dc0a62"
     },
     {
       "path": "AISmartFramingCamera/Services/TrackingGeometry.swift",
@@ -45,7 +45,7 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func pinTargetAndStartMotion(at target: CGPoint, subjectRect: CGRect?,",
       "end": "    private func evaluateAlignment(at point: CGPoint) {",
-      "sha256": "bfba557f82036a2f20de4fc3c77b1d9ab12b3d48a1751c4a4d13a89f1bc6570a"
+      "sha256": "6699df557ef84a6e2203088fb3ce15c937b276cc4b691f4f0e7fd96c3ee865c9"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
@@ -85,11 +85,11 @@
     },
     {
       "path": "AISmartFramingCamera/Services/NativeTrackingCore.h",
-      "sha256": "f67986b6df3f7cd78bfedc124c1982d4adcde5ade3cf1431c10ffcb26b9aaa0b"
+      "sha256": "65a505b486daaaca38783f0c03bcfde68ef413e3a6d37f6f0edbc08dc98eeff1"
     },
     {
       "path": "AISmartFramingCamera/Services/NativeTrackingCore.cpp",
-      "sha256": "7ae9c9229c63d4bcfccb2f1d9e17105765de853e583b382338aff6629d573f4d"
+      "sha256": "cca0275dfd860b3ac8f12f4e8fb44800d0fb9b79ad6384267534d57a7c149ba6"
     }
   ]
 }

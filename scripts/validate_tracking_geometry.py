@@ -277,7 +277,7 @@ class GeometryTests(unittest.TestCase):
         self.assertIn('worldRay = guideFromSubject.act(corrected)', spatial)
         self.assertIn('subjectWorldRay = corrected', spatial)
         self.assertIn('guard length.isFinite, length > 1e-9', spatial)
-        self.assertIn('return (confirmedPoint, min(recovered.1, Double(observation.confidence)), .reidentified)', vision)
+        self.assertIn('return (confirmedPoint, min(recovered.1, Double(observation.confidence)), .reidentified, true)', vision)
         self.assertIn('pendingTargetDelivery?.4 == .reidentified && evidence != .reidentified', vision)
         self.assertIn('evidence: measurement.evidence', vm)
 

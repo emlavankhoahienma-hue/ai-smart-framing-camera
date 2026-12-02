@@ -403,6 +403,50 @@ static void slerpQuat(
     }
 }
 
+static void slerpUnitVec3(
+    double prevX,
+    double prevY,
+    double prevZ,
+    double targetX,
+    double targetY,
+    double targetZ,
+    double gapAngle,
+    double stepAngle,
+    double* outX,
+    double* outY,
+    double* outZ
+) {
+    if (gapAngle <= stepAngle || gapAngle <= 1e-9) {
+        *outX = targetX;
+        *outY = targetY;
+        *outZ = targetZ;
+        return;
+    }
+    const double frac = std::max(0.0, std::min(1.0, stepAngle / gapAngle));
+    const double sinGap = std::sin(gapAngle);
+    if (sinGap <= 1e-9) {
+        *outX = targetX;
+        *outY = targetY;
+        *outZ = targetZ;
+        return;
+    }
+    const double w0 = std::sin((1.0 - frac) * gapAngle) / sinGap;
+    const double w1 = std::sin(frac * gapAngle) / sinGap;
+    const double rx = w0 * prevX + w1 * targetX;
+    const double ry = w0 * prevY + w1 * targetY;
+    const double rz = w0 * prevZ + w1 * targetZ;
+    const double norm = std::sqrt(rx * rx + ry * ry + rz * rz);
+    if (norm > 1e-12) {
+        *outX = rx / norm;
+        *outY = ry / norm;
+        *outZ = rz / norm;
+    } else {
+        *outX = targetX;
+        *outY = targetY;
+        *outZ = targetZ;
+    }
+}
+
 } // namespace
 
 // ============================================================================
@@ -1422,42 +1466,241 @@ void ntc_s2_1euro_slerp(
         return;
     }
 
-    const double normalizedGap = gapAngle * focalScale;
-    const double cutoffHz = 14.0 + std::min(85.0, normalizedGap * 120.0);
+    const double safeFocal = std::max(0.5, focalScale);
+    const double normalizedGap = gapAngle * safeFocal;
+    // Removed artificial 0.32 step floor so micro-jitter attenuates cleanly at 200Hz
+    // while genuine target motion ramps cutoff smoothly up to 82.5Hz.
+    const double cutoffHz = 7.5 + std::min(75.0, normalizedGap * 220.0);
     const double alpha = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * cutoffHz * dt);
-    const double smoothStep = std::max(1e-7, gapAngle * std::max(0.32, std::min(1.0, alpha)));
+    const double smoothStep = std::max(1e-7, gapAngle * std::max(0.0, std::min(1.0, alpha)));
+    slerpUnitVec3(prevX, prevY, prevZ, targetX, targetY, targetZ, gapAngle, smoothStep, outX, outY, outZ);
+}
 
-    if (gapAngle <= smoothStep) {
+void ntc_display_stabilizer_reset(NTCHandheldDisplayStabilizer* state) {
+    if (!state) return;
+    state->s2SpeedEma = 0.0;
+    state->dispQx = 0.0;
+    state->dispQy = 0.0;
+    state->dispQz = 0.0;
+    state->dispQw = 1.0;
+    state->prevRawQx = 0.0;
+    state->prevRawQy = 0.0;
+    state->prevRawQz = 0.0;
+    state->prevRawQw = 1.0;
+    state->omegaVecX = 0.0;
+    state->omegaVecY = 0.0;
+    state->omegaVecZ = 0.0;
+    state->lastPoseTimestamp = 0.0;
+    state->hasPoseState = false;
+}
+
+void ntc_display_stabilizer_s2_step(
+    NTCHandheldDisplayStabilizer* state,
+    double prevX,
+    double prevY,
+    double prevZ,
+    double targetX,
+    double targetY,
+    double targetZ,
+    double focalScale,
+    double dt,
+    double* outX,
+    double* outY,
+    double* outZ
+) {
+    if (!outX || !outY || !outZ) return;
+    if (!state) {
+        ntc_s2_1euro_slerp(prevX, prevY, prevZ, targetX, targetY, targetZ, focalScale, dt, outX, outY, outZ);
+        return;
+    }
+
+    const double crossX = prevY * targetZ - prevZ * targetY;
+    const double crossY = prevZ * targetX - prevX * targetZ;
+    const double crossZ = prevX * targetY - prevY * targetX;
+    const double crossLen = std::sqrt(crossX * crossX + crossY * crossY + crossZ * crossZ);
+    const double dot = prevX * targetX + prevY * targetY + prevZ * targetZ;
+    const double gapAngle = std::atan2(crossLen, dot);
+
+    if (!std::isfinite(gapAngle) || gapAngle <= 1e-9 || !std::isfinite(dt) || dt <= 1e-5) {
+        if (std::isfinite(dt) && dt > 1e-5) {
+            const double decay = std::exp(-2.0 * 3.14159265358979323846 * 2.5 * std::min(0.05, dt));
+            state->s2SpeedEma *= decay;
+        }
         *outX = targetX;
         *outY = targetY;
         *outZ = targetZ;
         return;
     }
 
-    const double frac = smoothStep / gapAngle;
-    const double sinGap = std::sin(gapAngle);
-    if (sinGap <= 1e-9) {
-        *outX = targetX;
-        *outY = targetY;
-        *outZ = targetZ;
+    const double clampedDt = std::min(0.05, dt);
+    const double safeFocal = std::max(0.5, std::isfinite(focalScale) ? focalScale : 1.0);
+    const double normGap = gapAngle * safeFocal;
+    const double instRate = normGap / std::max(clampedDt, 0.004);
+    const double alphaD = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * 2.5 * clampedDt);
+    state->s2SpeedEma = (1.0 - alphaD) * state->s2SpeedEma + alphaD * instRate;
+
+    const double cutoffHz = 2.8 + std::min(60.0, 28.0 * normGap + 1.8 * state->s2SpeedEma);
+    const double alpha = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * cutoffHz * clampedDt);
+    const double smoothStep = std::max(1e-8, gapAngle * std::max(0.0, std::min(1.0, alpha)));
+    slerpUnitVec3(prevX, prevY, prevZ, targetX, targetY, targetZ, gapAngle, smoothStep, outX, outY, outZ);
+}
+
+void ntc_display_stabilizer_filter_pose(
+    NTCHandheldDisplayStabilizer* state,
+    double rawQx,
+    double rawQy,
+    double rawQz,
+    double rawQw,
+    double timestamp,
+    double* outQx,
+    double* outQy,
+    double* outQz,
+    double* outQw
+) {
+    if (!outQx || !outQy || !outQz || !outQw) return;
+    const double norm = std::sqrt(rawQx * rawQx + rawQy * rawQy + rawQz * rawQz + rawQw * rawQw);
+    if (!std::isfinite(norm) || norm <= 1e-12 || !std::isfinite(timestamp)) {
+        *outQx = 0.0;
+        *outQy = 0.0;
+        *outQz = 0.0;
+        *outQw = 1.0;
+        return;
+    }
+    const double invN = 1.0 / norm;
+    double rx = rawQx * invN;
+    double ry = rawQy * invN;
+    double rz = rawQz * invN;
+    double rw = rawQw * invN;
+
+    if (!state || !state->hasPoseState) {
+        if (state) {
+            state->dispQx = rx;
+            state->dispQy = ry;
+            state->dispQz = rz;
+            state->dispQw = rw;
+            state->prevRawQx = rx;
+            state->prevRawQy = ry;
+            state->prevRawQz = rz;
+            state->prevRawQw = rw;
+            state->omegaVecX = 0.0;
+            state->omegaVecY = 0.0;
+            state->omegaVecZ = 0.0;
+            state->lastPoseTimestamp = timestamp;
+            state->hasPoseState = true;
+        }
+        *outQx = rx;
+        *outQy = ry;
+        *outQz = rz;
+        *outQw = rw;
         return;
     }
 
-    const double w0 = std::sin((1.0 - frac) * gapAngle) / sinGap;
-    const double w1 = std::sin(frac * gapAngle) / sinGap;
-    double rx = w0 * prevX + w1 * targetX;
-    double ry = w0 * prevY + w1 * targetY;
-    double rz = w0 * prevZ + w1 * targetZ;
-    const double norm = std::sqrt(rx * rx + ry * ry + rz * rz);
-    if (norm > 1e-12) {
-        *outX = rx / norm;
-        *outY = ry / norm;
-        *outZ = rz / norm;
-    } else {
-        *outX = targetX;
-        *outY = targetY;
-        *outZ = targetZ;
+    const double dt = timestamp - state->lastPoseTimestamp;
+    state->lastPoseTimestamp = timestamp;
+    if (dt <= 1e-5 || dt > 0.15) {
+        state->dispQx = rx;
+        state->dispQy = ry;
+        state->dispQz = rz;
+        state->dispQw = rw;
+        state->prevRawQx = rx;
+        state->prevRawQy = ry;
+        state->prevRawQz = rz;
+        state->prevRawQw = rw;
+        state->omegaVecX = 0.0;
+        state->omegaVecY = 0.0;
+        state->omegaVecZ = 0.0;
+        *outQx = rx;
+        *outQy = ry;
+        *outQz = rz;
+        *outQw = rw;
+        return;
     }
+
+    // Align raw quaternion hemisphere with previous raw sample to eliminate SO(3) double-cover (-q) jumps.
+    const double prevDot = state->prevRawQx * rx + state->prevRawQy * ry + state->prevRawQz * rz + state->prevRawQw * rw;
+    if (prevDot < 0.0) {
+        rx = -rx;
+        ry = -ry;
+        rz = -rz;
+        rw = -rw;
+    }
+
+    // Relative rotation delta_q = conj(prevRaw) * raw -> instantaneous 3D angular velocity vector.
+    const double px = -state->prevRawQx;
+    const double py = -state->prevRawQy;
+    const double pz = -state->prevRawQz;
+    const double pw = state->prevRawQw;
+
+    double dqx = pw * rx + px * rw + py * rz - pz * ry;
+    double dqy = pw * ry - px * rz + py * rw + pz * rx;
+    double dqz = pw * rz + px * ry - py * rx + pz * rw;
+    double dqw = pw * rw - px * rx - py * ry - pz * rz;
+    if (dqw < 0.0) {
+        dqx = -dqx;
+        dqy = -dqy;
+        dqz = -dqz;
+        dqw = -dqw;
+    }
+    const double vNorm = std::sqrt(dqx * dqx + dqy * dqy + dqz * dqz);
+    double instWx = 0.0;
+    double instWy = 0.0;
+    double instWz = 0.0;
+    if (vNorm > 1e-12) {
+        const double dAngle = 2.0 * std::atan2(vNorm, dqw);
+        const double scale = (dAngle / vNorm) / dt;
+        instWx = dqx * scale;
+        instWy = dqy * scale;
+        instWz = dqz * scale;
+    }
+
+    state->prevRawQx = rx;
+    state->prevRawQy = ry;
+    state->prevRawQz = rz;
+    state->prevRawQw = rw;
+
+    // Vector-averaged angular velocity LPF (~3.2Hz): bipolar 5-14Hz hand tremor cancels out toward 0,
+    // while intentional directional pan/tilt builds immediately into coherentSpeed.
+    const double alphaV = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * 3.2 * dt);
+    state->omegaVecX = (1.0 - alphaV) * state->omegaVecX + alphaV * instWx;
+    state->omegaVecY = (1.0 - alphaV) * state->omegaVecY + alphaV * instWy;
+    state->omegaVecZ = (1.0 - alphaV) * state->omegaVecZ + alphaV * instWz;
+    const double coherentSpeed = std::sqrt(
+        state->omegaVecX * state->omegaVecX +
+        state->omegaVecY * state->omegaVecY +
+        state->omegaVecZ * state->omegaVecZ
+    );
+
+    // Geodesic lag between smoothed display pose and live raw pose.
+    const double dispDot = std::min(1.0, std::abs(
+        state->dispQx * rx + state->dispQy * ry + state->dispQz * rz + state->dispQw * rw
+    ));
+    const double errAngle = 2.0 * std::acos(dispDot);
+
+    // OIS-matched adaptive cutoff on SO(3):
+    // - Holding steady / tremor (coherentSpeed < 0.055 rad/s, err < 0.49 deg): ~2.0Hz (-15 dB tremor rejection)
+    // - Deliberate pan/tilt: smoothly opens up to 90Hz (< 3ms lag, zero rubbery feel)
+    const double velExcess = std::max(0.0, coherentSpeed - 0.055);
+    const double errExcess = std::max(0.0, errAngle - 0.0085);
+    const double cutoffHz = std::min(
+        90.0,
+        2.0 + 95.0 * velExcess + 22000.0 * errExcess * errExcess + 380.0 * errExcess
+    );
+    const double alphaP = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * cutoffHz * dt);
+
+    ImuSamplePlain currDisp = {0.0, state->dispQx, state->dispQy, state->dispQz, state->dispQw};
+    ImuSamplePlain targetRaw = {0.0, rx, ry, rz, rw};
+    double nx = rx, ny = ry, nz = rz, nw = rw;
+    slerpQuat(currDisp, targetRaw, alphaP, &nx, &ny, &nz, &nw);
+
+    state->dispQx = nx;
+    state->dispQy = ny;
+    state->dispQz = nz;
+    state->dispQw = nw;
+
+    *outQx = nx;
+    *outQy = ny;
+    *outQz = nz;
+    *outQw = nw;
 }
 
 // ============================================================================

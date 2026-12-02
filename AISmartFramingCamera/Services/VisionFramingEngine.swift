@@ -66,6 +66,25 @@ struct TrackingOpticalMeasurement {
     let frame: TrackingFrameContext
     let evidence: TrackingOpticalEvidence
     let subjectBox: CGRect?
+    let isFlowReliable: Bool
+
+    init(
+        point: CGPoint,
+        confidence: Double,
+        pixelBuffer: CVPixelBuffer,
+        frame: TrackingFrameContext,
+        evidence: TrackingOpticalEvidence,
+        subjectBox: CGRect?,
+        isFlowReliable: Bool = true
+    ) {
+        self.point = point
+        self.confidence = confidence
+        self.pixelBuffer = pixelBuffer
+        self.frame = frame
+        self.evidence = evidence
+        self.subjectBox = subjectBox
+        self.isFlowReliable = isFlowReliable
+    }
 }
 
 private enum AppearanceResult {
@@ -101,7 +120,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
     private var captureCallback: ((CGImage) -> Void)?
     private var captureSourceCallback: ((CGImage, CVPixelBuffer?, TrackingFrameContext?) -> Void)?
     private var targetDeliveryScheduled = false
-    private var pendingTargetDelivery: (CGPoint?, Double, CVPixelBuffer, TrackingFrameContext?, TrackingOpticalEvidence?, CGRect?, UInt64)?
+    private var pendingTargetDelivery: (CGPoint?, Double, CVPixelBuffer, TrackingFrameContext?, TrackingOpticalEvidence?, CGRect?, Bool, UInt64)?
     private var detectionDeliveryScheduled = false
     private var pendingDetectionDelivery: (SubjectDetectionResult, CVPixelBuffer, TrackingFrameContext?, CGPoint, SmartFocusType, UInt64)?
 
@@ -412,12 +431,12 @@ public final class VisionFramingEngine: @unchecked Sendable {
             guard self.isCurrent(epoch) else { return }
             if tracking {
                 guard let frame else { self.deliver(nil, confidence: 0, buffer: buffer, frame: nil,
-                                                    evidence: nil, epoch: epoch); return }
+                                                    evidence: nil, isFlowReliable: false, epoch: epoch); return }
                 if self.pendingSeed { self.seed(in: buffer, orientation: orientation,
                                                 timestamp: frame.timestamp) }
                 let result = self.track(buffer, orientation: orientation, frame: frame)
                 self.deliver(result?.0, confidence: result?.1 ?? 0, buffer: buffer, frame: frame,
-                             evidence: result?.2, epoch: epoch)
+                             evidence: result?.2, isFlowReliable: result?.3 ?? false, epoch: epoch)
             } else {
                 self.detect(buffer, orientation: orientation, frame: frame, epoch: epoch)
             }
@@ -447,7 +466,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
     }
 
     private func track(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation,
-                       frame: TrackingFrameContext) -> (CGPoint, Double, TrackingOpticalEvidence)? {
+                       frame: TrackingFrameContext) -> (CGPoint, Double, TrackingOpticalEvidence, Bool)? {
         let prediction = SpatialTrackingEngine.shared.projection(at: frame.timestamp, calibration: frame.calibration)
         // A stale bearing cannot retire a live optical sequence. After a longer
         // miss, permit the bounded image sweep even if the bearing is offscreen.
@@ -662,7 +681,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
                         if orientation == .up {
                             NeuralTargetTracker.shared.updateAdaptiveTemplate(from: buffer, at: measuredPoint)
                         }
-                        return (measuredPoint, Double(observation.confidence), evidence)
+                        return (measuredPoint, Double(observation.confidence), evidence, flow?.isReliable == true)
                     }
                 }
             } catch { /* An invalid observation never updates the spatial anchor. */ }
@@ -738,7 +757,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
                         if orientation == .up {
                             NeuralTargetTracker.shared.updateAdaptiveTemplate(from: buffer, at: confirmedPoint)
                         }
-                        return (confirmedPoint, min(fastMatch.1, Double(observation.confidence)), .reidentified)
+                        return (confirmedPoint, min(fastMatch.1, Double(observation.confidence)), .reidentified, true)
                     }
                 }
             }
@@ -785,7 +804,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
                         if orientation == .up {
                             NeuralTargetTracker.shared.updateAdaptiveTemplate(from: buffer, at: confirmedPoint)
                         }
-                        return (confirmedPoint, min(recovered.1, Double(observation.confidence)), .reidentified)
+                        return (confirmedPoint, min(recovered.1, Double(observation.confidence)), .reidentified, true)
                     }
                 }
             }
@@ -1319,7 +1338,8 @@ public final class VisionFramingEngine: @unchecked Sendable {
     }
 
     private func deliver(_ point: CGPoint?, confidence: Double, buffer: CVPixelBuffer,
-                         frame: TrackingFrameContext?, evidence: TrackingOpticalEvidence?, epoch: UInt64) {
+                         frame: TrackingFrameContext?, evidence: TrackingOpticalEvidence?,
+                         isFlowReliable: Bool, epoch: UInt64) {
         let schedule = ingressLock.withLock { () -> Bool in
             guard generation == epoch else { return false }
             // The large, verified bearing correction must reach Spatial before
@@ -1331,7 +1351,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
                 CGRect(x: $0.minX, y: 1 - $0.maxY,
                        width: $0.width, height: $0.height)
             }
-            pendingTargetDelivery = (point, confidence, buffer, frame, evidence, box, epoch)
+            pendingTargetDelivery = (point, confidence, buffer, frame, evidence, box, isFlowReliable, epoch)
             guard !targetDeliveryScheduled else { return false }
             targetDeliveryScheduled = true
             return true
@@ -1340,18 +1360,18 @@ public final class VisionFramingEngine: @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let delivery = self.ingressLock.withLock { () -> (CGPoint?, Double, CVPixelBuffer,
-                TrackingFrameContext?, TrackingOpticalEvidence?, CGRect?, UInt64)? in
+                TrackingFrameContext?, TrackingOpticalEvidence?, CGRect?, Bool, UInt64)? in
                 let delivery = self.pendingTargetDelivery
                 self.pendingTargetDelivery = nil; self.targetDeliveryScheduled = false
                 return delivery
             }
-            guard let (point, confidence, buffer, frame, evidence, box, epoch) = delivery,
+            guard let (point, confidence, buffer, frame, evidence, box, isFlowReliable, epoch) = delivery,
                   self.isCurrent(epoch) else { return }
             if let measured = self.onTargetMeasurement {
                 if let point, let frame, let evidence {
                     measured(TrackingOpticalMeasurement(point: point, confidence: confidence,
                         pixelBuffer: buffer, frame: frame, evidence: evidence,
-                        subjectBox: box))
+                        subjectBox: box, isFlowReliable: isFlowReliable))
                 }
             }
             if let timed = self.onTargetTrackedWithTimestamp {

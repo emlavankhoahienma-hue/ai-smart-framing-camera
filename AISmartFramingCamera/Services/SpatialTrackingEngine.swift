@@ -104,20 +104,27 @@ enum TrackingObservationGate {
 
 /// Local tangent plane Error-State Kalman Filter (ESKF) on S^2 sphere.
 /// Represents target world bearing r (||r|| = 1) and angular velocity omega (rad/s).
-/// Uses NSA Kalman covariance scaling and unified Mahalanobis innovation gating.
+/// Uses handheld-calibrated Adaptive-NIS process noise, gyro motion-blur + evidence-quality
+/// measurement noise R, Huber robust weighting, and numerically exact 4x4 Joseph covariance update.
 final class SpatialTangentKalmanFilter: @unchecked Sendable {
     private(set) var bearing: SIMD3<Double>
     private(set) var tangentE1: SIMD3<Double>
     private(set) var tangentE2: SIMD3<Double>
     private(set) var angularVelocity: SIMD2<Double>
+    private(set) var motionActivity: Double = 0.0
 
     private var pThetaTheta: Mat2
     private var pThetaOmega: Mat2
     private var pOmegaOmega: Mat2
+    private var smoothedInnovation: SIMD2<Double> = .zero
 
     private(set) var lastTimestamp: TimeInterval
     private var lastVerifiedRay: SIMD3<Double>?
     private var lastVerifiedTimestamp: TimeInterval = -Double.infinity
+
+    var covarianceDiagnostics: (pTT00: Double, pTT11: Double, pTTDet: Double, pOO00: Double, pOO11: Double, pOODet: Double) {
+        (pThetaTheta.m00, pThetaTheta.m11, pThetaTheta.determinant, pOmegaOmega.m00, pOmegaOmega.m11, pOmegaOmega.determinant)
+    }
 
     init(initialBearing: SIMD3<Double>, timestamp: TimeInterval) {
         let len = simd_length(initialBearing)
@@ -128,10 +135,12 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         self.tangentE1 = basis.0
         self.tangentE2 = basis.1
         self.angularVelocity = .zero
+        self.motionActivity = 0.0
+        self.smoothedInnovation = .zero
 
-        self.pThetaTheta = Mat2.diagonal(0.0004)
+        self.pThetaTheta = Mat2.diagonal(0.00016)
         self.pThetaOmega = Mat2.zero
-        self.pOmegaOmega = Mat2.diagonal(0.25)
+        self.pOmegaOmega = Mat2.diagonal(0.06)
         self.lastTimestamp = timestamp.isFinite ? timestamp : 0
         self.lastVerifiedRay = normalized
         self.lastVerifiedTimestamp = self.lastTimestamp
@@ -155,15 +164,17 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
 
         if rawDt > 0.5 {
             angularVelocity = .zero
-            pThetaTheta = pThetaTheta + Mat2.diagonal(0.01)
-            pOmegaOmega = Mat2.diagonal(1.0)
+            smoothedInnovation = .zero
+            motionActivity = 0.0
+            pThetaTheta = pThetaTheta + Mat2.diagonal(0.004)
+            pOmegaOmega = Mat2.diagonal(0.16)
             return
         }
 
-        // Handheld iPhone damping: decay residual world-space angular velocity quickly
-        // when the subject slows down or when the user finishes a camera pan, preventing
-        // reticle overshoot while preserving responsive velocity tracking in dynamic scenes.
-        let dampingRate = isDynamicScene ? 1.65 : 2.85
+        // Handheld damping: fast angular-velocity decay while steady so noise never wobbles,
+        // relaxing smoothly when coherent subject motion is active.
+        let baseDamping = isDynamicScene ? 2.0 : 5.0
+        let dampingRate = baseDamping * (1.0 - 0.70 * motionActivity)
         let damping = exp(-dampingRate * dt)
         angularVelocity *= damping
 
@@ -175,10 +186,18 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
             updateTangentFrame(newBearing: newBearing)
         }
 
-        let qa = isDynamicScene ? 2.4 : 0.85
+        // Adaptive Innovation-Scaled Q:
+        // - Steady handheld target (motionActivity ~ 0): tight Q yields K_theta ~ 0.18-0.31,
+        //   crushing Vision box breathing & sub-pixel noise instead of passing it through.
+        // - Moving subject / lateral parallax (motionActivity -> 1): Q opens smoothly up to 180x
+        //   so tracking locks onto real target motion within ~2 frames.
+        let actSq = motionActivity * motionActivity
+        let qaBase = isDynamicScene ? 0.04 : 0.0045
+        let qa = qaBase * (1.0 + 180.0 * actSq)
         let dt2 = dt * dt
         let dt3 = dt2 * dt
-        let qTrans = (isDynamicScene ? 0.0035 : 0.0018) * dt
+        let qTransBase = isDynamicScene ? 0.000045 : 0.000010
+        let qTrans = qTransBase * (1.0 + 90.0 * actSq) * dt
         let qThetaTheta = Mat2.diagonal(dt3 / 3.0 * qa + qTrans)
         let qThetaOmega = Mat2.diagonal(dt2 / 2.0 * qa)
         let qOmegaOmega = Mat2.diagonal(dt * qa)
@@ -193,21 +212,19 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
     }
 
     /// Read-only short-horizon bearing lead compensation from `lastTimestamp` to `targetTimestamp`.
-    /// Never mutates `lastTimestamp` or filter state, keeping the EKF strictly on the monotonic camera frame timeline.
+    /// Only activates during confirmed coherent subject motion (never extrapolates stationary noise).
     func predictedBearing(at targetTimestamp: TimeInterval, isDynamicScene: Bool) -> SIMD3<Double> {
         guard targetTimestamp.isFinite, lastTimestamp.isFinite else { return bearing }
-        let rawDt = targetTimestamp - lastTimestamp
-        guard rawDt > 1e-4, rawDt <= 0.12 else { return bearing }
+        let rawDt = min(0.055, targetTimestamp - lastTimestamp)
+        guard rawDt > 1e-4 else { return bearing }
         let speed = hypot(angularVelocity.x, angularVelocity.y)
-        // Suppress lead extrapolation for tiny micro-jitter velocities (< 0.035 rad/s)
-        guard speed > 0.035 else { return bearing }
-        let leadGain = min(1.0, (speed - 0.035) / 0.12)
-        let dampingRate = isDynamicScene ? 1.65 : 2.85
-        let effectiveDt = rawDt * exp(-dampingRate * rawDt) * leadGain
-        let deltaTheta = angularVelocity * effectiveDt
+        let minActivity = isDynamicScene ? 0.28 : 0.35
+        guard motionActivity > minActivity, speed > 0.06 else { return bearing }
+        let leadGain = min(1.0, (motionActivity - minActivity) / 0.45) * 0.65
+        let deltaTheta = angularVelocity * (rawDt * leadGain)
         let angle = hypot(deltaTheta.x, deltaTheta.y)
         guard angle > 1e-9 else { return bearing }
-        let clampedAngle = min(angle, 0.018)
+        let clampedAngle = min(angle, 0.014)
         let uTangent = (tangentE1 * deltaTheta.x + tangentE2 * deltaTheta.y) / angle
         return simd_normalize(bearing * cos(clampedAngle) + uTangent * sin(clampedAngle))
     }
@@ -226,12 +243,40 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         let omega3D = tangentE1 * angularVelocity.x + tangentE2 * angularVelocity.y
         angularVelocity = SIMD2<Double>(simd_dot(omega3D, newE1), simd_dot(omega3D, newE2))
 
+        let smooth3D = tangentE1 * smoothedInnovation.x + tangentE2 * smoothedInnovation.y
+        smoothedInnovation = SIMD2<Double>(simd_dot(smooth3D, newE1), simd_dot(smooth3D, newE2))
+
         bearing = newBearing
         tangentE1 = newE1
         tangentE2 = newE2
     }
 
-    func evaluateInnovation(observedRay: SIMD3<Double>, confidence: Double, focalScale: Double) -> (Double, SIMD2<Double>, Mat2)? {
+    func noteRejectedInnovation() {
+        motionActivity *= 0.85
+    }
+
+    func evaluateInnovation(
+        observedRay: SIMD3<Double>,
+        confidence: Double,
+        focalScale: Double
+    ) -> (Double, SIMD2<Double>, Mat2)? {
+        guard let eval = evaluateInnovationWithVariance(
+            observedRay: observedRay,
+            confidence: confidence,
+            focalScale: focalScale,
+            gyroSpeed: 0.0,
+            isFlowReliable: true
+        ) else { return nil }
+        return (eval.mahalanobisSq, eval.innovation, eval.sInv)
+    }
+
+    func evaluateInnovationWithVariance(
+        observedRay: SIMD3<Double>,
+        confidence: Double,
+        focalScale: Double,
+        gyroSpeed: Double,
+        isFlowReliable: Bool
+    ) -> (mahalanobisSq: Double, innovation: SIMD2<Double>, sInv: Mat2, measVariance: Double)? {
         let len = simd_length(observedRay)
         guard observedRay.x.isFinite, observedRay.y.isFinite, observedRay.z.isFinite, len.isFinite, len > 1e-6 else { return nil }
         let obsNorm = simd_normalize(observedRay)
@@ -246,13 +291,19 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
 
         let y = SIMD2<Double>(simd_dot(innovation3D, tangentE1), simd_dot(innovation3D, tangentE2))
 
+        // Handheld measurement noise model R:
+        // 1. Sub-pixel constellation PatchFlow (0.0052 rad/f) vs noisy raw Vision box fallback (0.0115 rad/f).
+        // 2. Rolling-shutter & motion-blur variance inflation proportional to live gyroscope speed so
+        //    blurred camera frames during fast shake cannot pull the 3D anchor off the subject.
         let safeConf = min(1.0, max(0.20, confidence))
-        let baseSigma = 0.0042 / max(0.5, focalScale)
-        // Trọng số làm mượt động theo Độ tin cậy AI & Bước nhảy góc: Khi độ tin cậy thấp hoặc có bước nhảy góc lớn,
-        // tự động tăng phương sai nhiễu đo lường R để bộ lọc EKF hấp thụ chuyển động êm ái qua nhiều frame
-        let jumpFactor = min(2.0, max(1.0, angle / 0.045))
-        let nsaSigma = baseSigma * (1.0 + 1.2 * (1.0 - safeConf)) * jumpFactor
-        let rMat = Mat2.diagonal(nsaSigma * nsaSigma)
+        let safeFocal = max(0.5, focalScale.isFinite ? focalScale : 1.0)
+        let safeGyro = max(0.0, gyroSpeed.isFinite ? gyroSpeed : 0.0)
+        let baseSigma = (isFlowReliable ? 0.0052 : 0.0115) / safeFocal
+        let blurSigma = (0.0105 * safeGyro) / safeFocal
+        let confScale = 1.0 + 1.15 * (1.0 - safeConf)
+        let measSigma = hypot(baseSigma * confScale, blurSigma)
+        let measVar = measSigma * measSigma
+        let rMat = Mat2.diagonal(measVar)
 
         let sMat = (pThetaTheta + rMat).symmetrized
         guard let sInv = sMat.inverse else { return nil }
@@ -260,21 +311,64 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         let sInvY = sInv * y
         let mahalanobisSq = y.x * sInvY.x + y.y * sInvY.y
         guard mahalanobisSq.isFinite, mahalanobisSq >= 0 else { return nil }
-        return (mahalanobisSq, y, sInv)
+        return (mahalanobisSq, y, sInv, measVar)
     }
 
     func update(innovation y: SIMD2<Double>, sInv: Mat2) {
-        let kTheta = pThetaTheta * sInv
-        let kOmega = pThetaOmega.transposed * sInv
+        let approxR = max(1e-6, 0.0052 * 0.0052)
+        update(innovation: y, sInv: sInv, measVariance: approxR, focalScale: 1.0, isFlowReliable: true)
+    }
+
+    func update(
+        innovation y: SIMD2<Double>,
+        sInv: Mat2,
+        measVariance: Double,
+        focalScale: Double,
+        isFlowReliable: Bool
+    ) {
+        let safeFocal = max(0.5, focalScale.isFinite ? focalScale : 1.0)
+        let safeMeasVar = max(1e-8, measVariance.isFinite ? measVariance : (0.0052 * 0.0052))
+        let measSigma = sqrt(safeMeasVar)
+
+        // Directional coherence motion detector:
+        // Zero-mean box jitter cancels in smoothedInnovation; genuine subject motion / parallax adds up coherently.
+        smoothedInnovation = smoothedInnovation * 0.62 + y * 0.38
+        let cohRatio = hypot(smoothedInnovation.x, smoothedInnovation.y) / max(1e-6, measSigma)
+        let targetAct = max(0.0, min(1.0, (cohRatio - 0.95) / 1.8))
+        if targetAct > motionActivity {
+            motionActivity = 0.40 * motionActivity + 0.60 * targetAct
+        } else {
+            motionActivity = 0.84 * motionActivity + 0.16 * targetAct
+        }
+
+        // Immediate gentle P wake-up when consistent flow confirms true subject motion
+        if cohRatio > 1.8 && isFlowReliable {
+            let boost = min(0.0005, (cohRatio - 1.6) * 0.00018) / (safeFocal * safeFocal)
+            pThetaTheta = (pThetaTheta + Mat2.diagonal(boost)).symmetrized
+        }
+
+        // Huber robust weighting: smoothly attenuates 2.4-4 sigma glitches without breaking covariance P
+        let rBase = Mat2.diagonal(safeMeasVar)
+        let sCheck = (pThetaTheta + rBase).symmetrized
+        let sCheckInv = sCheck.inverse ?? sInv
+        let sCheckY = sCheckInv * y
+        let mSq = max(0.0, y.x * sCheckY.x + y.y * sCheckY.y)
+        let mDist = sqrt(mSq)
+        let huberC = 2.4
+        let rInfl = mDist > huberC ? (mDist / huberC) : 1.0
+        let rEff = Mat2.diagonal(safeMeasVar * rInfl * rInfl)
+        let sEff = (pThetaTheta + rEff).symmetrized
+        guard let sInvEff = sEff.inverse else { return }
+
+        let kTheta = pThetaTheta * sInvEff
+        let kOmega = pThetaOmega.transposed * sInvEff
 
         let deltaThetaCorr = kTheta * y
         let deltaOmegaCorr = kOmega * y
 
         let corrAngle = hypot(deltaThetaCorr.x, deltaThetaCorr.y)
         if corrAngle > 1e-12 {
-            // Slew-Rate Limiter trên sai số cập nhật Vision: Giới hạn bước hiệu chỉnh tối đa mỗi frame AI
-            // để triệt tiêu hiện tượng giật cục / nhảy cóc khi AI đổi anchor hoặc box, tuyệt đối không kẹp Gyro 100Hz
-            let maxCorrAngle = 0.040
+            let maxCorrAngle = 0.036
             let effectiveCorr = min(corrAngle, maxCorrAngle)
             let ratio = effectiveCorr / corrAngle
             let effectiveDelta = deltaThetaCorr * ratio
@@ -283,22 +377,25 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
             updateTangentFrame(newBearing: newBearing)
         }
 
-        // Handheld iPhone velocity deadband & Huber weighting:
-        // Sub-pixel / 1-pixel bounding-box breathing (< 0.0022 rad) refines bearing position
-        // without injecting false angular velocity into the tangent state.
+        // Velocity update gated by directional coherence & deadband so stationary jitter injects ~0 angular velocity
         let innovationNorm = hypot(y.x, y.y)
-        let velocityHuberWeight = min(1.0, (innovationNorm / 0.0022) * (innovationNorm / 0.0022))
-        angularVelocity += deltaOmegaCorr * velocityHuberWeight
+        let deadband = max(1e-5, 0.0035 / safeFocal)
+        let normRatio = innovationNorm / deadband
+        let velocityWeight = min(1.0, normRatio * normRatio) * (0.10 + 0.90 * motionActivity)
+        angularVelocity += deltaOmegaCorr * velocityWeight
         let speed = hypot(angularVelocity.x, angularVelocity.y)
         let maxHandheldAngularSpeed = 2.2
         if speed > maxHandheldAngularSpeed {
             angularVelocity *= (maxHandheldAngularSpeed / speed)
         }
 
-        let i2 = Mat2.identity
-        let pTT = (i2 - kTheta) * pThetaTheta
-        let pTO = (i2 - kTheta) * pThetaOmega
-        let pOO = pOmegaOmega - kOmega * pThetaOmega
+        // Numerically exact 4x4 Joseph covariance update: P+ = (I - KH) P- (I - KH)^T + K R_eff K^T
+        // Guarantees symmetric positive-definiteness across thousands of frames even under Huber inflation.
+        let aMat = Mat2.identity - kTheta
+        let pTT = aMat * pThetaTheta * aMat.transposed + kTheta * rEff * kTheta.transposed
+        let pTO = aMat * pThetaOmega - aMat * pThetaTheta * kOmega.transposed + kTheta * rEff * kOmega.transposed
+        let pOO = pOmegaOmega - kOmega * pThetaOmega - pThetaOmega.transposed * kOmega.transposed
+            + kOmega * (pThetaTheta + rEff) * kOmega.transposed
 
         pThetaTheta = pTT.symmetrized
         pThetaOmega = pTO
@@ -320,8 +417,10 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         tangentE1 = basis.0
         tangentE2 = basis.1
         angularVelocity = .zero
+        smoothedInnovation = .zero
+        motionActivity = 0.0
 
-        pThetaTheta = Mat2.diagonal(0.0004)
+        pThetaTheta = Mat2.diagonal(0.00016)
         pThetaOmega = Mat2.zero
         pOmegaOmega = Mat2.diagonal(0.04)
 
@@ -359,6 +458,7 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
     private var displayWorldRay: SIMD3<Double>?
     private var lastDisplayTime = -Double.infinity
     private var presentationIsRecovering = false
+    private var displayStabilizer = NTCHandheldDisplayStabilizer()
     private var kalmanFilter: SpatialTangentKalmanFilter?
     private var subjectWorldRay: SIMD3<Double>?
     private var guideFromSubject: simd_quatd?
@@ -385,7 +485,9 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
     private var pendingOutput: (CGPoint, Double, TrackingQuality, UInt64)?
     private var deliveryScheduled = false
 
-    public init() {}
+    public init() {
+        ntc_display_stabilizer_reset(&displayStabilizer)
+    }
     deinit {
         watchdog?.cancel()
         if let subscription { DeviceMotionService.shared.unsubscribe(subscription) }
@@ -494,6 +596,7 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
             displayWorldRay = subjectWorldRay ?? worldRay
             lastDisplayTime = -.infinity
             presentationIsRecovering = false
+            ntc_display_stabilizer_reset(&displayStabilizer)
             lastAccepted = -Double.infinity; lastVerified = -.infinity
             lastProcessed = -Double.infinity
             confidence = 0; estimated = screenPoint; pendingOutput = nil
@@ -660,7 +763,8 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
     }
 
     func updateWithOpticalDetection(point: CGPoint?, confidence value: Double,
-                                    frame: TrackingFrameContext, evidence: TrackingOpticalEvidence) {
+                                    frame: TrackingFrameContext, evidence: TrackingOpticalEvidence,
+                                    isFlowReliable: Bool = true) {
         lock.withLock {
             let age = CACurrentMediaTime() - frame.timestamp
             guard active, frame.timestamp.isFinite, (-0.05...0.75).contains(age),
@@ -681,25 +785,33 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                     kalmanFilter = kf
                     return kf
                 }()
-                filter.predict(to: frame.timestamp, isDynamicScene: street || scene.isDeformableNature)
+                let isDynamic = street || scene.isDeformableNature
+                let focalScale = max(frame.calibration.fx, frame.calibration.fy)
+                let gyroSpeed = currentDeviceAngularSpeed()
+                filter.predict(to: frame.timestamp, isDynamicScene: isDynamic)
                 let predictedRay = filter.bearing
                 let predicted = frame.calibration.project(deviceRay: pose.inverse.act(predictedRay))
                 let residual = hypot(point.x - predicted.point.x, point.y - predicted.point.y)
                 // Only a separately confirmed re-ID may move the bearing beyond
                 // the ordinary continuation gate after parallax or a long absence.
-                guard let (mahalanobisSq, innovation, sInv) = filter.evaluateInnovation(
+                guard let eval = filter.evaluateInnovationWithVariance(
                     observedRay: observed,
                     confidence: value,
-                    focalScale: max(frame.calibration.fx, frame.calibration.fy)
+                    focalScale: focalScale,
+                    gyroSpeed: gyroSpeed,
+                    isFlowReliable: isFlowReliable
                 ) else { publish(); return }
-                let gateLimit = (street || scene.isDeformableNature) ? 25.0 : 16.0
+                let gateLimit = (isDynamic || filter.motionActivity > 0.30) ? 25.0 : 16.0
                 guard TrackingObservationGate.accepts(
                     isInFront: predicted.isInFront,
                     residual: residual,
-                    mahalanobisSq: mahalanobisSq,
+                    mahalanobisSq: eval.mahalanobisSq,
                     gateThreshold: gateLimit,
                     evidence: evidence
-                ) else { publish(); return }
+                ) else {
+                    filter.noteRejectedInnovation()
+                    publish(); return
+                }
                 let corrected: SIMD3<Double>
                 if evidence == .reidentified {
                     corrected = observed
@@ -708,11 +820,17 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                     corrected = observed
                     filter.reidentify(observedRay: observed, timestamp: frame.timestamp)
                 } else {
-                    filter.update(innovation: innovation, sInv: sInv)
+                    filter.update(
+                        innovation: eval.innovation,
+                        sInv: eval.sInv,
+                        measVariance: eval.measVariance,
+                        focalScale: focalScale,
+                        isFlowReliable: isFlowReliable
+                    )
                     let now = CACurrentMediaTime()
                     let blended = filter.predictedBearing(
                         at: now,
-                        isDynamicScene: street || scene.isDeformableNature
+                        isDynamicScene: isDynamic
                     )
                     let length = simd_length(blended)
                     guard length.isFinite, length > 1e-9 else { publish(); return }
@@ -765,13 +883,14 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                         maxAngle: 0.90 * dt / focalScale)
                 } ?? reticleRay
             } else if let prevDisplay = displayWorldRay, dt > 1e-5 {
-                // Velocity-adaptive 1-Euro spherical S^2 interpolation across 200Hz IMU ticks:
-                // Executed via C++ native geodesic SLERP (ntc_s2_1euro_slerp) to convert 30Hz
-                // optical updates into a continuous 200Hz trajectory on S^2 with 0.0ms rotational lag.
+                // Stateful 1-Euro geodesic S^2 interpolation across 200Hz IMU ticks via C++
+                // (ntc_display_stabilizer_s2_step): converts 30Hz optical corrections into a
+                // continuous jitter-free 200Hz world-bearing trajectory without artificial step floors.
                 var cOutX: Double = reticleRay.x
                 var cOutY: Double = reticleRay.y
                 var cOutZ: Double = reticleRay.z
-                ntc_s2_1euro_slerp(
+                ntc_display_stabilizer_s2_step(
+                    &displayStabilizer,
                     prevDisplay.x, prevDisplay.y, prevDisplay.z,
                     reticleRay.x, reticleRay.y, reticleRay.z,
                     focalScale, dt,
@@ -784,9 +903,9 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                     let gapAngle = atan2(simd_length(simd_cross(prevDisplay, reticleRay)),
                                          simd_dot(prevDisplay, reticleRay))
                     let normalizedGap = gapAngle * focalScale
-                    let cutoffHz = 14.0 + min(85.0, normalizedGap * 120.0)
+                    let cutoffHz = 2.8 + min(60.0, normalizedGap * 120.0)
                     let alpha = 1.0 - exp(-2.0 * .pi * cutoffHz * dt)
-                    let smoothStep = max(1e-7, gapAngle * max(0.32, min(1.0, alpha)))
+                    let smoothStep = max(1e-8, gapAngle * max(0.0, min(1.0, alpha)))
                     slewed = TrackingBearingSlew.advance(from: prevDisplay, to: reticleRay, maxAngle: smoothStep)
                 }
             } else {
@@ -799,11 +918,22 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
             let settled = settlingAngle * focalScale < 0.008
             if settled { presentationIsRecovering = false }
             let rendered = guideFromSubject?.act(slewed) ?? (worldRay ?? slewed)
-            // Project at 200Hz using the live IMU pose synchronized to display preview
-            // (-8ms display latency) rather than freezing at the 30Hz lastFrameTime,
-            // eliminating the 30Hz camera-frame staircase during handheld pans.
-            let livePreviewTime = sample.timestamp - 0.008
-            let imagePose = self.poseUnlocked(at: livePreviewTime) ?? sample.deviceToWorld
+            // Project at 200Hz aligned to AVCaptureVideoPreviewLayer display latency (-16ms)
+            // through the OIS-matched vector-coherent SO(3) tremor stabilizer (DISPLAY POSE ONLY;
+            // raw IMU ring buffer remains 100% unfiltered for exact Vision unprojection).
+            let livePreviewTime = sample.timestamp - 0.016
+            let rawDisplayPose = self.poseUnlocked(at: livePreviewTime) ?? sample.deviceToWorld
+            let rq = rawDisplayPose.vector
+            var fqx: Double = rq.x, fqy: Double = rq.y, fqz: Double = rq.z, fqw: Double = rq.w
+            ntc_display_stabilizer_filter_pose(
+                &displayStabilizer,
+                rq.x, rq.y, rq.z, rq.w,
+                sample.timestamp,
+                &fqx, &fqy, &fqz, &fqw
+            )
+            let imagePose = (fqx.isFinite && fqy.isFinite && fqz.isFinite && fqw.isFinite)
+                ? simd_quatd(ix: fqx, iy: fqy, iz: fqz, r: fqw)
+                : rawDisplayPose
             if CompositionTuning.isExperimentLoggingEnabled, lastFrameTime.isFinite {
                 let delta = sample.timestamp - lastFrameTime
                 if abs(delta) > CompositionTuning.maxFrameToMotionLatency, now - lastSyncWarningTime > 2.0 {
@@ -849,6 +979,7 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
             guideFromSubject = nil
             displayWorldRay = nil; lastDisplayTime = -.infinity
             presentationIsRecovering = false
+            ntc_display_stabilizer_reset(&displayStabilizer)
             kalmanFilter = nil
             pendingPin = nil; pendingOutput = nil
         }

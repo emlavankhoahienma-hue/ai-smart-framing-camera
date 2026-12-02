@@ -431,6 +431,76 @@ static void testMultiFrameZeroDriftAndT0Anchoring() {
     EXPECT_TRUE(std::hypot(slowPanErrPxX, slowPanErrPxY) < 1.5);
 }
 
+static void testHandheldDisplayStabilizerSO3AndS2() {
+    NTCHandheldDisplayStabilizer st;
+    ntc_display_stabilizer_reset(&st);
+
+    // 1. Handheld physiological tremor (7.5Hz + 11.2Hz, +/-0.40 deg) -> must attenuate RMS by > 72%
+    const double dt = 0.005; // 200Hz IMU
+    const double ampRad = 0.40 * (3.14159265358979323846 / 180.0);
+    double rawSqSum = 0.0;
+    double filtSqSum = 0.0;
+    int32_t sampleCount = 0;
+
+    for (int32_t i = 0; i < 600; ++i) {
+        const double t = static_cast<double>(i) * dt;
+        const double yaw = ampRad * (0.60 * std::sin(2.0 * 3.14159265358979323846 * 7.5 * t) +
+                                     0.40 * std::sin(2.0 * 3.14159265358979323846 * 11.2 * t));
+        const double halfY = 0.5 * yaw;
+        const double rQx = 0.0, rQy = std::sin(halfY), rQz = 0.0, rQw = std::cos(halfY);
+        double fQx = 0.0, fQy = 0.0, fQz = 0.0, fQw = 1.0;
+        ntc_display_stabilizer_filter_pose(&st, rQx, rQy, rQz, rQw, t, &fQx, &fQy, &fQz, &fQw);
+        if (i >= 100) {
+            const double rawAng = 2.0 * std::acos(std::min(1.0, std::abs(rQw)));
+            const double filtAng = 2.0 * std::acos(std::min(1.0, std::abs(fQw)));
+            rawSqSum += rawAng * rawAng;
+            filtSqSum += filtAng * filtAng;
+            ++sampleCount;
+        }
+    }
+    const double rawRms = std::sqrt(rawSqSum / static_cast<double>(sampleCount));
+    const double filtRms = std::sqrt(filtSqSum / static_cast<double>(sampleCount));
+    EXPECT_TRUE(rawRms > 0.002);
+    EXPECT_TRUE(filtRms < rawRms * 0.30); // > 70% tremor RMS suppression
+
+    // 2. Full 360-degree fast pan (180 deg/s) with adversarial alternating -q double-cover sign flips
+    ntc_display_stabilizer_reset(&st);
+    const double panSpeed = 3.14159265358979323846; // 180 deg/s
+    double maxPanLagRad = 0.0;
+    for (int32_t i = 0; i < 400; ++i) {
+        const double t = static_cast<double>(i) * dt;
+        const double halfY = 0.5 * panSpeed * t;
+        const double sign = ((i & 1) == 0) ? 1.0 : -1.0;
+        const double rQx = 0.0;
+        const double rQy = sign * std::sin(halfY);
+        const double rQz = 0.0;
+        const double rQw = sign * std::cos(halfY);
+        double fQx = 0.0, fQy = 0.0, fQz = 0.0, fQw = 1.0;
+        ntc_display_stabilizer_filter_pose(&st, rQx, rQy, rQz, rQw, t, &fQx, &fQy, &fQz, &fQw);
+        if (i >= 25) {
+            const double dot = std::min(1.0, std::abs(fQx * rQx + fQy * rQy + fQz * rQz + fQw * rQw));
+            const double lag = 2.0 * std::acos(dot);
+            if (lag > maxPanLagRad) maxPanLagRad = lag;
+        }
+    }
+    EXPECT_TRUE(maxPanLagRad < 0.012); // < 0.7 deg (< 4ms lag) during 180 deg/s pan
+
+    // 3. Stateful S^2 1-Euro bearing smoother attenuates small jitter yet converges smoothly on real motion
+    ntc_display_stabilizer_reset(&st);
+    double bx = 0.0, by = 0.0, bz = -1.0;
+    const double targetAng = 0.04;
+    const double tx = std::sin(targetAng), ty = 0.0, tz = -std::cos(targetAng);
+    for (int32_t step = 0; step < 60; ++step) {
+        double nx = 0.0, ny = 0.0, nz = -1.0;
+        ntc_display_stabilizer_s2_step(&st, bx, by, bz, tx, ty, tz, 1.0, dt, &nx, &ny, &nz);
+        bx = nx;
+        by = ny;
+        bz = nz;
+    }
+    EXPECT_NEAR(bx, tx, 0.002);
+    EXPECT_NEAR(bz, tz, 0.002);
+}
+
 } // namespace
 
 int main() {
@@ -440,6 +510,7 @@ int main() {
     testWaitFreeImuRingAndS2Geodesic();
     testPhotometricsAndSharpness();
     testMultiFrameZeroDriftAndT0Anchoring();
+    testHandheldDisplayStabilizerSO3AndS2();
 
     if (gFailures == 0) {
         std::printf("NativeTrackingCoreRegression: ALL TESTS PASSED\n");

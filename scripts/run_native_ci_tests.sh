@@ -15,6 +15,7 @@ mkdir -p "$LOG_DIR" "$BIN_CACHE_DIR"
 SUITES=(
   "tracking-boundary"
   "cpp-tracking"
+  "handheld-tracking"
   "cpp-optics"
   "cpp-video-motion"
   "video-motion-tracking"
@@ -46,6 +47,24 @@ run_suite() {
           tests/NativeTrackingCoreRegression.cpp \
           -o "${RUNNER_TEMP}/native-tracking-core-regressions"
         "${RUNNER_TEMP}/native-tracking-core-regressions"
+        ;;
+
+      handheld-tracking)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeTrackingCore.cpp \
+          -o "${RUNNER_TEMP}/NativeTrackingCore_ht.o"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -import-objc-header AISmartFramingCamera/Services/NativeTrackingCore.h \
+          "${RUNNER_TEMP}/NativeTrackingCore_ht.o" \
+          -lc++ \
+          AISmartFramingCamera/Services/CameraLogger.swift \
+          AISmartFramingCamera/Services/CompositionTuning.swift \
+          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+          AISmartFramingCamera/Services/TrackingGeometry.swift \
+          AISmartFramingCamera/Services/SpatialTrackingEngine.swift \
+          tests/HandheldTrackingRegression.swift \
+          -o "${RUNNER_TEMP}/handheld-tracking-regressions"
+        "${RUNNER_TEMP}/handheld-tracking-regressions"
         ;;
 
       cpp-optics)

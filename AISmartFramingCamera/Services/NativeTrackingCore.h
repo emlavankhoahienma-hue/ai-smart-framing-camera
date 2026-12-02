@@ -155,6 +155,55 @@ void ntc_s2_1euro_slerp(
     double* outZ
 );
 
+// Stateful handheld display stabilizer (SO(3) vector-coherent tremor filter + S^2 1-Euro bearing filter).
+// Strictly for display projection only; raw IMU ring buffer remains 100% unfiltered for Vision unprojection.
+typedef struct NTCHandheldDisplayStabilizer {
+    double s2SpeedEma;
+    double dispQx;
+    double dispQy;
+    double dispQz;
+    double dispQw;
+    double prevRawQx;
+    double prevRawQy;
+    double prevRawQz;
+    double prevRawQw;
+    double omegaVecX;
+    double omegaVecY;
+    double omegaVecZ;
+    double lastPoseTimestamp;
+    bool hasPoseState;
+} NTCHandheldDisplayStabilizer;
+
+void ntc_display_stabilizer_reset(NTCHandheldDisplayStabilizer* state);
+
+void ntc_display_stabilizer_s2_step(
+    NTCHandheldDisplayStabilizer* state,
+    double prevX,
+    double prevY,
+    double prevZ,
+    double targetX,
+    double targetY,
+    double targetZ,
+    double focalScale,
+    double dt,
+    double* outX,
+    double* outY,
+    double* outZ
+);
+
+void ntc_display_stabilizer_filter_pose(
+    NTCHandheldDisplayStabilizer* state,
+    double rawQx,
+    double rawQy,
+    double rawQz,
+    double rawQw,
+    double timestamp,
+    double* outQx,
+    double* outQy,
+    double* outQz,
+    double* outQw
+);
+
 // 7. Zero-copy YUV420 / BGRA photometrics and Tenengrad/Laplacian ROI sharpness in C++ NEON
 float ntc_measure_roi_sharpness(
     const uint8_t* lumaBase,
