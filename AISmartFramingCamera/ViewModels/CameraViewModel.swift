@@ -849,7 +849,13 @@ public final class CameraViewModel: ObservableObject {
     private var cloudTrackingSource: AITrackingSource?
     private var localTrackingSource: AITrackingSource?
     @Published private(set) var localCompositionChoices: [LocalCompositionChoice] = []
-    @Published var compositionPreviewPresentation: CompositionPreviewPresentation?
+    @Published var compositionPreviewPresentation: CompositionPreviewPresentation? {
+        didSet {
+            if (oldValue == nil) != (compositionPreviewPresentation == nil) {
+                updateCameraHibernationState()
+            }
+        }
+    }
     private var activeCompositionPreviewID: UUID?
     private var selectedCompositionPreviewID: UUID?
     @Published private(set) var localCompositionExplanation = ""
@@ -942,6 +948,9 @@ public final class CameraViewModel: ObservableObject {
                 }
             }
             updateFrameProcessingConfiguration()
+            if (oldValue == .capturing) != (aiSessionState == .capturing) {
+                updateCameraHibernationState()
+            }
         }
     }
 
@@ -949,7 +958,13 @@ public final class CameraViewModel: ObservableObject {
     @Published public var isCameraReady: Bool = false
     @Published public var hasCameraPermission: Bool = false
     @Published public private(set) var permissionSnapshot: AppPermissionSnapshot = AppPermissionSnapshot()
-    @Published public var isShowingPermissionGate: Bool = false
+    @Published public var isShowingPermissionGate: Bool = false {
+        didSet {
+            if oldValue != isShowingPermissionGate {
+                updateCameraHibernationState()
+            }
+        }
+    }
     @Published public private(set) var isManualPermissionReview: Bool = false
     @Published public private(set) var isSteppingPermissionsSequentially: Bool = false
     private var permissionFlowTask: Task<Void, Never>? = nil
@@ -2059,8 +2074,20 @@ public final class CameraViewModel: ObservableObject {
             aperture: apVal
         )
     }
-    @Published public private(set) var recordingState: CameraRecordingState = .idle
-    private var wantsVideoRecording = false
+    @Published public private(set) var recordingState: CameraRecordingState = .idle {
+        didSet {
+            if (oldValue == .idle) != (recordingState == .idle) {
+                updateCameraHibernationState()
+            }
+        }
+    }
+    private var wantsVideoRecording = false {
+        didSet {
+            if oldValue != wantsVideoRecording {
+                updateCameraHibernationState()
+            }
+        }
+    }
     @Published public private(set) var pendingCaptureMode: CameraCaptureMode?
     @Published public private(set) var pendingProPhotoAfterModeSwitch = false
     private var modeTransitionGeneration: UInt64 = 0
@@ -2443,7 +2470,13 @@ public final class CameraViewModel: ObservableObject {
         didSet { UserDefaults.standard.set(masterWatermarkLogoStyle.rawValue, forKey: "masterWatermarkLogoStyle") }
     }
     @Published public var masterWatermarkCustomLogoImage: UIImage? = nil
-    @Published public var isShowingMasterWatermarkConfig: Bool = false
+    @Published public var isShowingMasterWatermarkConfig: Bool = false {
+        didSet {
+            if oldValue != isShowingMasterWatermarkConfig {
+                updateCameraHibernationState()
+            }
+        }
+    }
 
     public func setMasterWatermarkCustomLogo(_ image: UIImage) {
         self.masterWatermarkCustomLogoImage = image
@@ -2497,8 +2530,20 @@ public final class CameraViewModel: ObservableObject {
     }
     @Published public private(set) var detectedQRCodes: [DetectedQRCode] = []
     @Published public private(set) var detectedQRCode: DetectedQRCode? = nil
-    @Published public var isShowingQRMultiListSheet: Bool = false
-    @Published public var qrDetailSheetTarget: DetectedQRCode? = nil
+    @Published public var isShowingQRMultiListSheet: Bool = false {
+        didSet {
+            if oldValue != isShowingQRMultiListSheet {
+                updateCameraHibernationState()
+            }
+        }
+    }
+    @Published public var qrDetailSheetTarget: DetectedQRCode? = nil {
+        didSet {
+            if (oldValue == nil) != (qrDetailSheetTarget == nil) {
+                updateCameraHibernationState()
+            }
+        }
+    }
     private var qrMultiSelector = QRCodeMultiSelector()
     private var suppressedQRPayload: String? = nil
     private var suppressedQRUntil: CFTimeInterval = 0
@@ -2731,7 +2776,13 @@ public final class CameraViewModel: ObservableObject {
             UserDefaults.standard.set(ultraSharpBurstCount, forKey: "ultraSharpBurstCount")
         }
     }
-    @Published public var ultraSharpProgressString: String? = nil
+    @Published public var ultraSharpProgressString: String? = nil {
+        didSet {
+            if (oldValue == nil) != (ultraSharpProgressString == nil) {
+                updateCameraHibernationState()
+            }
+        }
+    }
     @Published public var ultraSharpProgressPercentage: Float = 0.0
 
     public var zoomRevealRect: CGRect {
@@ -3574,68 +3625,245 @@ public final class CameraViewModel: ObservableObject {
     @Published public var lastRecordedVideoWindowedCenter: CGPoint = CGPoint(x: 0.5, y: 0.5)
 
     @Published public var showAlignmentSuccessFlash: Bool = false
-    @Published public var isShutterPressing: Bool = false
+    @Published public var isShutterPressing: Bool = false {
+        didSet {
+            if oldValue != isShutterPressing {
+                updateCameraHibernationState()
+            }
+        }
+    }
     private var hasTriggeredInstantShutterForCurrentCapture: Bool = false
     @Published public var activeFlashMode2: Bool = false
     @Published public var currentAIColorParams: AIColorParameters? = nil
 
-    // MARK: - Smart Camera Hibernation (Ngủ đông thông minh tiết kiệm CPU/GPU/RAM)
+    // MARK: - 3-Tier Deterministic Camera Freeze Coordinator (Active / SoftFreeze / DeepFreeze)
     @Published public var isCameraHibernating: Bool = false
+    @Published public private(set) var cameraFreezeTier: CameraFreezeTier = .active
+    @Published public private(set) var isFrozenVeilVisible: Bool = false
+    @Published public private(set) var frozenBackdropImage: UIImage? = nil
     @Published public var isAppInBackground: Bool = false
+    @Published public var isSceneInactive: Bool = false
+
+    private var freezeStateMachine = CameraFreezeStateMachine()
+    private var freezeEscalationTask: Task<Void, Never>? = nil
+    private var frozenVeilFailsafeTask: Task<Void, Never>? = nil
+    private var isApplyingFreezeDecision: Bool = false
+    private var needsFreezeReevaluation: Bool = false
+    private var lastHardwareResumeEpoch: UInt64 = UInt64.max
+    private lazy var frozenSnapshotContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+
+    private func currentFreezeReasons() -> CameraFreezeReason {
+        var r: CameraFreezeReason = []
+        if isAppInBackground { r.insert(.appBackground) }
+        if isSceneInactive { r.insert(.sceneInactive) }
+        if isShowingPermissionGate { r.insert(.permissionGate) }
+        if isShowingGallerySheet { r.insert(.gallery) }
+        if isShowingPhotoDetail { r.insert(.photoDetail) }
+        if isShowingVideoPreview { r.insert(.videoPreview) }
+        if isShowingPhotoboothEditor { r.insert(.photoboothEditor) }
+        if isShowingSettings { r.insert(.settings) }
+        if isShowingCrashDiagnosticsSheet { r.insert(.crashDiagnostics) }
+        if isShowingGyroCalibration { r.insert(.gyroCalibration) }
+        if qrDetailSheetTarget != nil { r.insert(.qrDetail) }
+        if isShowingQRMultiListSheet { r.insert(.qrMultiList) }
+        if compositionPreviewPresentation != nil { r.insert(.compositionPreview) }
+        if isCompositionRuleSheetPresented { r.insert(.compositionRule) }
+        if isShowingMasterWatermarkConfig { r.insert(.masterWatermarkConfig) }
+        return r
+    }
+
+    private func currentFreezeActiveWork() -> CameraFreezeActiveWork {
+        var w: CameraFreezeActiveWork = []
+        if wantsVideoRecording || recordingState != .idle {
+            w.insert(.recordingVideo)
+        }
+        if isShutterPressing || aiSessionState == .capturing || ultraSharpProgressString != nil {
+            w.insert(.capturingPhoto)
+        }
+        return w
+    }
 
     public func updateCameraHibernationState() {
-        let shouldHibernate = isShowingSettings
-            || isShowingGyroCalibration
-            || isShowingCrashDiagnosticsSheet
-            || isCompositionRuleSheetPresented
-            || isShowingPhotoDetail
-            || isShowingGallerySheet
-            || isShowingVideoPreview
-            || isShowingPhotoboothEditor
-            || isAppInBackground
+        if isApplyingFreezeDecision {
+            needsFreezeReevaluation = true
+            return
+        }
+        isApplyingFreezeDecision = true
+        defer { isApplyingFreezeDecision = false }
 
-        guard shouldHibernate != isCameraHibernating else { return }
-        isCameraHibernating = shouldHibernate
+        repeat {
+            needsFreezeReevaluation = false
+            let now = CACurrentMediaTime()
+            let reasons = currentFreezeReasons()
+            let activeWork = currentFreezeActiveWork()
+            _ = freezeStateMachine.setActiveWork(activeWork, now: now)
+            let decision = freezeStateMachine.setReasons(reasons, now: now)
+            applyFreezeDecision(decision)
+        } while needsFreezeReevaluation
+    }
 
-        if shouldHibernate {
-            if wantsVideoRecording || recordingState != .idle {
+    private func scheduleFreezeEscalationIfNeeded(delay: TimeInterval?, expectedEpoch: UInt64) {
+        freezeEscalationTask?.cancel()
+        freezeEscalationTask = nil
+        guard let delay, delay.isFinite, delay > 0 else { return }
+        let ns = UInt64(max(0.015, delay) * 1_000_000_000)
+        freezeEscalationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: ns)
+            guard let self, !Task.isCancelled else { return }
+            guard self.freezeStateMachine.epoch == expectedEpoch else { return }
+            if self.isApplyingFreezeDecision {
+                self.needsFreezeReevaluation = true
+                return
+            }
+            self.isApplyingFreezeDecision = true
+            defer { self.isApplyingFreezeDecision = false }
+            let decision = self.freezeStateMachine.handleEscalationTimerFired(now: CACurrentMediaTime())
+            self.applyFreezeDecision(decision)
+        }
+    }
+
+    private func applyFreezeDecision(_ decision: CameraFreezeDecision) {
+        scheduleFreezeEscalationIfNeeded(delay: decision.nextEscalationDelay, expectedEpoch: decision.epoch)
+
+        let nextHibernating = (decision.currentTier != .active)
+        if cameraFreezeTier != decision.currentTier {
+            cameraFreezeTier = decision.currentTier
+        }
+        if isCameraHibernating != nextHibernating {
+            isCameraHibernating = nextHibernating
+        }
+
+        // Capture a lightweight (<=320px, <0.4MB) frozen last frame BEFORE flushing camera buffers
+        if decision.shouldShowFrozenVeil {
+            frozenVeilFailsafeTask?.cancel()
+            frozenVeilFailsafeTask = nil
+            if frozenBackdropImage == nil {
+                frozenBackdropImage = captureLightweightFrozenBackdrop()
+            }
+            if !isFrozenVeilVisible {
+                isFrozenVeilVisible = true
+            }
+        } else if decision.currentTier == .softFreeze && isFrozenVeilVisible {
+            // Active recording during brief `.sceneInactive`: do not obscure recording preview with veil
+            isFrozenVeilVisible = false
+            frozenBackdropImage = nil
+        }
+
+        // Always sync low-cost Tier 1 gates
+        cameraService.setTelemetrySuppressed(decision.shouldSuppressCameraTelemetry)
+
+        if decision.currentTier != .active {
+            photographicStyleSwipeAnimator.cancel()
+            proPhotoService.setPollingPaused(true)
+
+            if decision.mustStopRecording && (wantsVideoRecording || recordingState != .idle) {
                 wantsVideoRecording = false
                 cameraService.stopRecordingVideo()
             }
-            // 1. Khi mở màn hình che khuất camera, hủy phiên tracking hiện tại theo yêu cầu
-            if aiSessionState != .capturing && (isAISessionActive || currentTargetPoint != nil) {
-                cancelAISession()
+
+            if decision.shouldCancelAISession {
+                if aiSessionState != .capturing && (isAISessionActive || currentTargetPoint != nil) {
+                    cancelAISession()
+                }
+                liveZoomVisualState.cancel(clearHighlight: true)
             }
-            if ultraSharpProgressString != nil {
+
+            if decision.currentTier == .deepFreeze && ultraSharpProgressString != nil {
                 cancelUltraSharpCapture()
             }
-            // 2. Giải phóng toàn bộ buffer camera pool, texture Metal và cache model CoreML đang giữ
-            proPhotoService.setPollingPaused(true)
-            horizonLevelerService.stop()
-            frameProcessor.clearMemoryCaches()
-            visionEngine.clearHeldBuffers()
-            previewContainerView?.setHibernating(true)
-            FilmFilterEngine.shared.clearCache()
-            PhotoDarkroomRenderEngine.shared.clearCaches()
-            PhotoboothAssetManager.shared.clearCaches()
-            UltraWideWarpEngine.shared.clearCaches()
-            DualCameraAssetRecorder.shared.clearCaches()
-            EffectVideoAssetRecorder.shared.clearCaches()
-            YOLODetectionEngine.shared.releaseTransientCaches()
-            CameraFramingDirector.resetTemporalState()
-            zoomDebugSnapshot = nil
-            NeuralSubjectIntelligenceEngine.shared.scheduleReleaseAllModelCaches()
+
+            // Pause MTKView preview during Soft/Deep Freeze (active video recording encodes directly off
+            // CameraService.captureOutput, independent of MTKView, saving GPU power even during Control Center peeks)
+            previewContainerView?.setHibernating(decision.shouldPauseMetalAndAnalyzers)
+
+            if !decision.keepHorizonGyroRunning {
+                horizonLevelerService.stop()
+            }
+
+            if decision.shouldSuspendMotionAndTracking {
+                suspendSpatialTracking()
+                DeviceMotionService.shared.setHorizonTrackingActive(false)
+                MechanicalShutterEngine.shared.suspendForCameraFreeze()
+            }
+
+            if decision.shouldSuspendHardwareSession {
+                if decision.activeReasons.contains(.appBackground) {
+                    deactivateScreenFlash()
+                }
+                isCameraReady = false
+                let shouldDeactivateAudio = decision.activeReasons.contains(.appBackground)
+                    || decision.activeReasons.contains(.videoPreview)
+                    || decision.activeReasons.contains(.gallery)
+                    || decision.activeReasons.contains(.photoDetail)
+                    || decision.activeReasons.contains(.photoboothEditor)
+                cameraService.suspendForDeepFreeze(
+                    epoch: decision.epoch,
+                    deactivateAudioSession: shouldDeactivateAudio
+                )
+            }
+
+            flushCachesForFreeze(scope: decision.cacheFlushScope)
             updateFrameProcessingConfiguration()
-            CameraLogger.lifecycle("CAMERA_HIBERNATE_ENTER", detail: "Standby buffers & models flushed", category: .general)
+
+            if decision.tierChanged || decision.shouldSuspendHardwareSession {
+                CameraLogger.lifecycle(
+                    "CAMERA_FREEZE_\(decision.currentTier.label.uppercased())",
+                    detail: "epoch=\(decision.epoch) reasons=\(decision.activeReasons.debugSummary) hwStop=\(decision.shouldSuspendHardwareSession ? 1 : 0) flush=\(decision.cacheFlushScope)",
+                    category: .general
+                )
+            }
         } else {
-            // Waking up
-            previewContainerView?.setHibernating(false)
+            // Returning to Tier 0 (Active live viewfinder)
             if isProPhotoModeEnabled {
                 proPhotoService.setPollingPaused(false)
             }
+            DeviceMotionService.shared.setHorizonTrackingActive(isHorizonLockEnabled)
             syncHorizonLevelerLifecycle()
+            SpatialTrackingEngine.shared.prepare()
+            previewContainerView?.setHibernating(false)
             updateFrameProcessingConfiguration()
-            CameraLogger.lifecycle("CAMERA_HIBERNATE_EXIT", detail: "Viewfinder resumed", category: .general)
+
+            if decision.shouldResumeHardwareSession {
+                guard hasCameraPermission && !isShowingPermissionGate else { return }
+                let resumeEpoch = decision.epoch
+                lastHardwareResumeEpoch = resumeEpoch
+                armFrozenVeilFailsafeDismiss(expectedEpoch: resumeEpoch)
+                cameraService.resumeFromDeepFreeze(epoch: resumeEpoch) { [weak self] running in
+                    guard let self else { return }
+                    guard self.freezeStateMachine.epoch == resumeEpoch,
+                          self.cameraFreezeTier == .active else { return }
+                    self.isCameraReady = running
+                    if running {
+                        self.applyPendingCaptureModeIfPossible()
+                    } else if self.hasCameraPermission && !self.isShowingPermissionGate {
+                        // Safety retry if AVFoundation was momentarily interrupted during rapid foreground return
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                            guard let self,
+                                  self.cameraFreezeTier == .active,
+                                  !self.isCameraReady,
+                                  self.hasCameraPermission,
+                                  !self.isShowingPermissionGate else { return }
+                            self.cameraService.resumeFromDeepFreeze(epoch: self.freezeStateMachine.epoch) { [weak self] retryRunning in
+                                guard let self, self.cameraFreezeTier == .active else { return }
+                                self.isCameraReady = retryRunning
+                                if retryRunning { self.applyPendingCaptureModeIfPossible() }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Waking from Tier 1 SoftFreeze: AVCaptureSession stayed warm -> 0ms instant dissolve
+                dissolveFrozenVeilImmediately()
+            }
+
+            if decision.tierChanged {
+                CameraLogger.lifecycle(
+                    "CAMERA_FREEZE_ACTIVE",
+                    detail: "epoch=\(decision.epoch) hwResume=\(decision.shouldResumeHardwareSession ? 1 : 0)",
+                    category: .general
+                )
+            }
+
             Task { @MainActor [weak self] in
                 await Task.yield()
                 self?.presentPendingMediaPreviewIfPossible()
@@ -3643,8 +3871,101 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    private func flushCachesForFreeze(scope: CameraFreezeCacheFlushScope) {
+        switch scope {
+        case .none:
+            return
+        case .cameraOnly:
+            frameProcessor.clearMemoryCaches()
+            visionEngine.clearHeldBuffers()
+            UltraWideWarpEngine.shared.clearCaches()
+            DualCameraAssetRecorder.shared.clearCaches()
+            EffectVideoAssetRecorder.shared.clearCaches()
+            YOLODetectionEngine.shared.releaseTransientCaches()
+            CameraFramingDirector.resetTemporalState()
+            zoomDebugSnapshot = nil
+            NeuralSubjectIntelligenceEngine.shared.scheduleReleaseAllModelCaches()
+        case .cameraAndPhotoEditor:
+            frameProcessor.clearMemoryCaches()
+            visionEngine.clearHeldBuffers()
+            PhotoDarkroomRenderEngine.shared.clearCaches()
+            StillPhotoTextRecognitionEngine.shared.clearCaches()
+            UltraWideWarpEngine.shared.clearCaches()
+            DualCameraAssetRecorder.shared.clearCaches()
+            EffectVideoAssetRecorder.shared.clearCaches()
+            YOLODetectionEngine.shared.releaseTransientCaches()
+            CameraFramingDirector.resetTemporalState()
+            zoomDebugSnapshot = nil
+            NeuralSubjectIntelligenceEngine.shared.scheduleReleaseAllModelCaches()
+        case .allIncludingEditors:
+            frameProcessor.clearMemoryCaches()
+            visionEngine.clearHeldBuffers()
+            FilmFilterEngine.shared.clearCache()
+            PhotoDarkroomRenderEngine.shared.clearCaches()
+            StillPhotoTextRecognitionEngine.shared.clearCaches()
+            UnifiedMetalColorEngine.shared.flushCaches()
+            PhotoboothAssetManager.shared.clearCaches()
+            UltraWideWarpEngine.shared.clearCaches()
+            DualCameraAssetRecorder.shared.clearCaches()
+            EffectVideoAssetRecorder.shared.clearCaches()
+            GalleryThumbnailMemoryCache.clearAll()
+            YOLODetectionEngine.shared.releaseTransientCaches()
+            CameraFramingDirector.resetTemporalState()
+            zoomDebugSnapshot = nil
+            NeuralSubjectIntelligenceEngine.shared.scheduleReleaseAllModelCaches()
+        }
+    }
+
+    private func captureLightweightFrozenBackdrop() -> UIImage? {
+        guard let pb = cameraService.currentMultiCamPixelBuffer() ?? frameProcessor.latestPixelBufferSnapshot() else {
+            return nil
+        }
+        let ciImage = CIImage(cvPixelBuffer: pb)
+        let extent = ciImage.extent
+        guard extent.width > 16, extent.height > 16 else { return nil }
+        let maxDim: CGFloat = 320.0
+        let scale = min(1.0, maxDim / max(extent.width, extent.height))
+        let scaled = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let cg = frozenSnapshotContext.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    private func armFrozenVeilFailsafeDismiss(expectedEpoch: UInt64) {
+        frozenVeilFailsafeTask?.cancel()
+        frozenVeilFailsafeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard let self, !Task.isCancelled else { return }
+            guard self.cameraFreezeTier == .active, self.freezeStateMachine.epoch == expectedEpoch else { return }
+            self.dissolveFrozenVeilImmediately()
+        }
+    }
+
+    private func handleFirstFreshCameraFrameAfterResume() {
+        guard cameraFreezeTier == .active else { return }
+        if !isCameraReady {
+            isCameraReady = true
+        }
+        dissolveFrozenVeilImmediately()
+    }
+
+    private func dissolveFrozenVeilImmediately() {
+        frozenVeilFailsafeTask?.cancel()
+        frozenVeilFailsafeTask = nil
+        if isFrozenVeilVisible {
+            withAnimation(.easeOut(duration: 0.16)) {
+                isFrozenVeilVisible = false
+            }
+        }
+        if frozenBackdropImage != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                guard let self, !self.isFrozenVeilVisible else { return }
+                self.frozenBackdropImage = nil
+            }
+        }
+    }
+
     private func presentPendingMediaPreviewIfPossible() {
-        guard !isCameraHibernating, !isAppInBackground,
+        guard !isCameraHibernating, !isAppInBackground, !isSceneInactive,
               recordingState == .idle, !wantsVideoRecording,
               !isShutterPressing,
               !isModeTransitionInFlight else { return }
@@ -3669,63 +3990,42 @@ public final class CameraViewModel: ObservableObject {
             }
         }()
         CameraLogger.lifecycle("SCENE_PHASE", detail: phaseLabel, category: .general)
-        if phase == .background {
+        switch phase {
+        case .background:
+            isSceneInactive = false
             isAppInBackground = true
             updateCameraHibernationState()
-            if isDualCameraActive {
-                toggleDualCamera()
-            }
-            deactivateScreenFlash()
-            isCameraReady = false
-            if wantsVideoRecording || recordingState != .idle {
-                wantsVideoRecording = false
-                cameraService.stopRecordingVideo()
-            }
-            suspendSpatialTracking()
-            frameProcessor.clearMemoryCaches()
-            visionEngine.clearHeldBuffers()
-            FilmFilterEngine.shared.clearCache()
-            PhotoDarkroomRenderEngine.shared.clearCaches()
-            StillPhotoTextRecognitionEngine.clearCaches()
-            UnifiedMetalColorEngine.shared.flushCaches()
-            PhotoboothAssetManager.shared.clearCaches()
-            UltraWideWarpEngine.shared.clearCaches()
-            DualCameraAssetRecorder.shared.clearCaches()
-            EffectVideoAssetRecorder.shared.clearCaches()
-            GalleryThumbnailMemoryCache.clearAll()
-            YOLODetectionEngine.shared.releaseTransientCaches()
-            NeuralSubjectIntelligenceEngine.shared.scheduleReleaseAllModelCaches()
-            cameraService.stop()
-        } else if phase == .active {
-            // Only clear background hibernation once the scene is genuinely `.active`
-            // (avoids premature wakeups during Control Center / App Switcher `.inactive` peeks).
-            isAppInBackground = false
+
+        case .inactive:
+            // Control Center / Notification Center / App Switcher / Siri / System alert:
+            // Enter SoftFreeze at 0ms (protects active recording & photo capture), auto-escalating to
+            // DeepFreeze after 2.2s only when idle.
+            isSceneInactive = true
             updateCameraHibernationState()
-            SpatialTrackingEngine.shared.prepare()
-            syncHorizonLevelerLifecycle()
+
+        case .active:
+            isAppInBackground = false
+            isSceneInactive = false
             refreshPermissionStatuses(autoEnterIfReady: isShowingPermissionGate && !isManualPermissionReview)
-            guard hasCameraPermission && !isShowingPermissionGate else { return }
-            // Always enqueue `start` unconditionally onto serial `sessionQueue` so it is guaranteed
-            // FIFO-ordered AFTER any in-flight `stop()` from a rapid <400ms background/foreground bounce!
-            // Gating on stale main-thread `if !cameraService.isSessionRunning` previously skipped restart
-            // while `stopRunning()` was still finishing, leaving the viewfinder stuck black.
-            cameraService.start { [weak self] running in
-                guard let self else { return }
-                self.isCameraReady = running
-                if running {
-                    self.applyPendingCaptureModeIfPossible()
-                } else if !self.isAppInBackground && self.hasCameraPermission && !self.isShowingPermissionGate {
-                    // Safety recovery if AVFoundation briefly stayed interrupted during rapid foreground resume
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                        guard let self, !self.isAppInBackground, !self.isCameraReady,
-                              self.hasCameraPermission, !self.isShowingPermissionGate else { return }
-                        self.cameraService.start { [weak self] retryRunning in
-                            self?.isCameraReady = retryRunning
-                            if retryRunning { self?.applyPendingCaptureModeIfPossible() }
-                        }
-                    }
+            updateCameraHibernationState()
+            // Only start session if freeze coordinator actually returned to `.active` and did not already
+            // enqueue a resume for this epoch (never wakes hardware behind Gallery / Video Editor / Settings!).
+            if cameraFreezeTier == .active,
+               lastHardwareResumeEpoch != freezeStateMachine.epoch,
+               hasCameraPermission,
+               !isShowingPermissionGate,
+               !cameraService.isAnySessionRunning {
+                let fallbackEpoch = freezeStateMachine.epoch
+                lastHardwareResumeEpoch = fallbackEpoch
+                cameraService.resumeFromDeepFreeze(epoch: fallbackEpoch) { [weak self] running in
+                    guard let self, self.cameraFreezeTier == .active else { return }
+                    self.isCameraReady = running
+                    if running { self.applyPendingCaptureModeIfPossible() }
                 }
             }
+
+        @unknown default:
+            break
         }
     }
 
@@ -4063,6 +4363,11 @@ public final class CameraViewModel: ObservableObject {
 
         setupCallbacks()
         setupMotionCallbacks()
+        self.cameraService.onFirstFreshFrameAfterResume = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleFirstFreshCameraFrameAfterResume()
+            }
+        }
         syncHorizonLevelerLifecycle()
         let memObs = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
@@ -4097,15 +4402,17 @@ public final class CameraViewModel: ObservableObject {
             && !(aiSessionState == .analyzing && isOneShotCaptured && !localAnalysisFinished)
             && !isShowingPhotographicStylePad
             && !isPhotoboothModeActive
-        if !qrActive && (detectedQRCode != nil || !detectedQRCodes.isEmpty) {
+        if !qrActive && !isShowingQRMultiListSheet && qrDetailSheetTarget == nil && (detectedQRCode != nil || !detectedQRCodes.isEmpty) {
             qrMultiSelector.reset()
             detectedQRCodes = []
             detectedQRCode = nil
             isShowingQRMultiListSheet = false
         }
+        // Keep pixelBuffer flowing during `.sceneInactive` while actively recording video (AI/Vision/QR already bypassed by `isRecordingVideo`).
+        let frameProcessorHibernating = isCameraHibernating && !(isRecordingVideo && cameraFreezeTier == .softFreeze)
         frameProcessor.updateConfiguration(
             CameraFrameProcessingConfiguration(
-                isHibernating: isCameraHibernating,
+                isHibernating: frameProcessorHibernating,
                 isSettingsVisible: isShowingSettings,
                 tracksSuggestions: aiSessionState == .analyzing && localAnalysisFinished && !localEvidenceCandidates.isEmpty,
                 isAnalyzingLocalAI: aiSessionState == .analyzing && isOneShotCaptured && !localAnalysisFinished,
@@ -4632,7 +4939,7 @@ public final class CameraViewModel: ObservableObject {
             self.currentZoom = self.cameraService.currentZoom
             SpatialTrackingEngine.shared.updateCameraFieldOfView(self.cameraService.effectiveVideoFieldOfView)
             SpatialTrackingEngine.shared.updateZoomFactor(self.displayZoom)
-            guard !self.isAppInBackground else { return }
+            guard !self.isAppInBackground && self.cameraFreezeTier != .deepFreeze else { return }
             self.cameraService.start { [weak self] running in
                 self?.isCameraReady = running
                 if running { self?.applyPendingCaptureModeIfPossible() }

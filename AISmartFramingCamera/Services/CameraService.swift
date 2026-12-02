@@ -135,6 +135,14 @@ public final class CameraService: NSObject {
     private let sharedPhotoContext = CIContext(options: [.useSoftwareRenderer: false])
     private var lastAudioMeterUpdateTime: CFTimeInterval = 0
 
+    // Freeze / Telemetry Gate State (thread-safe across main, sessionQueue & videoDataQueue)
+    private let freezeStateLock = NSLock()
+    private var isTelemetrySuppressedFlag: Bool = false
+    private var awaitingFirstFrameAfterResumeFlag: Bool = false
+    private var latestFreezeCommandEpoch: UInt64 = 0
+    private var wasMultiCamSuspendedForFreeze: Bool = false
+    public var onFirstFreshFrameAfterResume: (() -> Void)?
+
     // State
     public private(set) var isSessionRunning = false
     public var isAnySessionRunning: Bool {
@@ -1106,7 +1114,7 @@ public final class CameraService: NSObject {
                         if self.wantsSessionRunning && !self.captureSession.isRunning {
                             self.captureSession.startRunning()
                         }
-                        if self.currentCaptureMode.isVideo {
+                        if self.wantsSessionRunning && self.currentCaptureMode.isVideo {
                             self.addAudioInputAndOutputInternal()
                             self.configureAudioSessionForStereoCaptureAsync(cameraPosition: self.currentCameraPosition, force: true)
                         }
@@ -1131,7 +1139,7 @@ public final class CameraService: NSObject {
                         } else if type == .ended {
                             CameraLogger.info("CameraService: Cuoc goi ket thuc, phuc hoi san sang cho audio capture", category: .capture)
                             self.isAudioInputDisabledForCall = false
-                            if self.currentCaptureMode.isVideo {
+                            if self.wantsSessionRunning && self.currentCaptureMode.isVideo {
                                 self.addAudioInputAndOutputInternal()
                                 self.configureAudioSessionForStereoCaptureAsync(cameraPosition: self.currentCameraPosition, force: true)
                             }
@@ -1197,6 +1205,7 @@ public final class CameraService: NSObject {
                 return
             }
             self.wantsSessionRunning = true
+            self.setTelemetrySuppressed(false)
             if self.currentCaptureMode.isVideo {
                 self.configureAudioSessionForStereoCapture()
             }
@@ -1235,6 +1244,130 @@ public final class CameraService: NSObject {
             }
             UnifiedMetalColorEngine.shared.flushCaches()
             self.publishSessionRunning(false)
+        }
+    }
+
+    // MARK: - 3-Tier Freeze Controls (Telemetry Gate & Epoch-Safe Deep Freeze)
+
+    /// Suppresses non-recording 4Hz camera telemetry & 25Hz audio VU meter dispatches to the main thread
+    /// during Tier 1 (Soft Freeze) and Tier 2 (Deep Freeze) without disrupting active video recording.
+    public func setTelemetrySuppressed(_ suppressed: Bool) {
+        freezeStateLock.lock()
+        isTelemetrySuppressedFlag = suppressed
+        freezeStateLock.unlock()
+    }
+
+    /// Arms a one-shot callback fired on the main queue as soon as the first fresh live camera frame arrives
+    /// after resuming from freeze (lets UI dissolve the frozen-frame blur veil with 0 black frames).
+    public func armFirstFreshFrameNotification() {
+        freezeStateLock.lock()
+        awaitingFirstFrameAfterResumeFlag = true
+        freezeStateLock.unlock()
+    }
+
+    /// Epoch-safe Tier 2 Deep Freeze: stops single-cam or MultiCam hardware cleanly on serial `sessionQueue`
+    /// without destroying Dual Camera configuration, and optionally deactivates the capture audio route
+    /// so gallery/video-editor playback gets clean stereo speaker output.
+    public func suspendForDeepFreeze(epoch: UInt64, deactivateAudioSession: Bool) {
+        setTelemetrySuppressed(true)
+        zoomStateLock.withLock {
+            zoomController.cancelActiveTransition(at: CACurrentMediaTime(), reason: "CameraService.suspendForDeepFreeze")
+            pendingSmoothZoomCompletion = nil
+        }
+        stopSmoothZoomDisplayLink()
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if epoch < self.latestFreezeCommandEpoch {
+                CameraLogger.lifecycle("FREEZE_SUSPEND_STALE", detail: "epoch=\(epoch) latest=\(self.latestFreezeCommandEpoch)", category: .capture)
+                return
+            }
+            self.latestFreezeCommandEpoch = epoch
+            self.wantsSessionRunning = false
+
+            if self.recordingState != .idle {
+                self.stopRecordingInternal()
+            }
+
+            if self.isDualCameraActive, let multiSession = self.multiCamSession {
+                if multiSession.isRunning {
+                    CameraLogger.lifecycle("MULTICAM_FREEZE_STOP", detail: "epoch=\(epoch)", category: .capture)
+                    multiSession.stopRunning()
+                }
+                self.wasMultiCamSuspendedForFreeze = true
+                self.multiCamFrameLock.lock()
+                self.latestMultiCamPixelBuffer = nil
+                self.latestFrontMultiCamPixelBuffer = nil
+                self.multiCamFrameLock.unlock()
+            } else if self.captureSession.isRunning {
+                CameraLogger.lifecycle("SESSION_FREEZE_STOP", detail: "epoch=\(epoch)", category: .capture)
+                self.captureSession.stopRunning()
+            }
+
+            if deactivateAudioSession {
+                self.audioSessionQueue.async { [weak self] in
+                    self?.isAudioSessionPreparedForVideo = false
+                    // Only deactivate if our capture session is holding .playAndRecord so we never disrupt
+                    // active media playback in PhotoGallery / VideoPreview!
+                    let session = AVAudioSession.sharedInstance()
+                    if session.category == .playAndRecord {
+                        try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+                    }
+                }
+            }
+
+            UnifiedMetalColorEngine.shared.flushCaches()
+            self.publishSessionRunning(false)
+        }
+    }
+
+    /// Epoch-safe wakeup from Tier 2 Deep Freeze: FIFO-ordered on `sessionQueue`, restoring either MultiCam
+    /// or single-cam capture seamlessly and ignoring superseded epochs from rapid open/close bounces.
+    public func resumeFromDeepFreeze(epoch: UInt64, completion: ((Bool) -> Void)? = nil) {
+        armFirstFreshFrameNotification()
+        sessionQueue.async { [weak self] in
+            guard let self else {
+                if let completion { DispatchQueue.main.async { completion(false) } }
+                return
+            }
+            if epoch < self.latestFreezeCommandEpoch {
+                CameraLogger.lifecycle("FREEZE_RESUME_STALE", detail: "epoch=\(epoch) latest=\(self.latestFreezeCommandEpoch)", category: .capture)
+                if let completion { DispatchQueue.main.async { completion(false) } }
+                return
+            }
+            self.latestFreezeCommandEpoch = epoch
+            self.wantsSessionRunning = true
+
+            if self.isDualCameraActive, let multiSession = self.multiCamSession {
+                if self.currentCaptureMode.isVideo {
+                    self.configureAudioSessionForStereoCapture()
+                }
+                if !multiSession.isRunning && !multiSession.isInterrupted {
+                    CameraLogger.lifecycle("MULTICAM_FREEZE_START", detail: "epoch=\(epoch)", category: .capture)
+                    multiSession.startRunning()
+                }
+                self.wasMultiCamSuspendedForFreeze = false
+                let running = multiSession.isRunning && !multiSession.isInterrupted
+                self.setTelemetrySuppressed(false)
+                self.publishSessionRunning(running, force: true)
+                if let completion { DispatchQueue.main.async { completion(running) } }
+                return
+            }
+
+            if self.currentCaptureMode.isVideo {
+                self.configureAudioSessionForStereoCapture()
+            }
+            if self.captureSession.isInterrupted, self.audioDeviceInput != nil {
+                self.removeAudioInputAndOutputInternal()
+            }
+            if self.videoDeviceInput != nil && !self.captureSession.isRunning && !self.captureSession.isInterrupted {
+                CameraLogger.lifecycle("SESSION_FREEZE_START", detail: "epoch=\(epoch) pos=\(self.currentCameraPosition == .front ? "front" : "back")", category: .capture)
+                self.captureSession.startRunning()
+            }
+            let running = self.captureSession.isRunning && !self.captureSession.isInterrupted
+            self.setTelemetrySuppressed(false)
+            self.publishSessionRunning(running, force: true)
+            if let completion { DispatchQueue.main.async { completion(running) } }
         }
     }
 
@@ -4144,13 +4277,19 @@ public final class CameraService: NSObject {
 // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate & AVCaptureAudioDataOutputSampleBufferDelegate
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        freezeStateLock.lock()
+        let telemetrySuppressed = isTelemetrySuppressedFlag
+        freezeStateLock.unlock()
+
         if output == self.audioDataOutput {
             if isDualCameraActive && DualCameraAssetRecorder.shared.isRecording {
                 DualCameraAssetRecorder.shared.appendAudioSampleBuffer(sampleBuffer)
             } else if EffectVideoAssetRecorder.shared.isRecording {
                 EffectVideoAssetRecorder.shared.appendAudioSampleBuffer(sampleBuffer)
             }
-            handleAudioSampleBuffer(sampleBuffer, from: connection)
+            if !telemetrySuppressed {
+                handleAudioSampleBuffer(sampleBuffer, from: connection)
+            }
             return
         }
 
@@ -4159,6 +4298,21 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
             latestFrontMultiCamPixelBuffer = pb
             multiCamFrameLock.unlock()
             return
+        }
+
+        var notifyFreshFrame = false
+        if output === self.multiCamVideoDataOutput || output === self.videoDataOutput {
+            freezeStateLock.lock()
+            if awaitingFirstFrameAfterResumeFlag {
+                awaitingFirstFrameAfterResumeFlag = false
+                notifyFreshFrame = true
+            }
+            freezeStateLock.unlock()
+        }
+        if notifyFreshFrame {
+            DispatchQueue.main.async { [weak self] in
+                self?.onFirstFreshFrameAfterResume?()
+            }
         }
 
         if output === self.multiCamVideoDataOutput, let pb = CMSampleBufferGetImageBuffer(sampleBuffer) {
@@ -4182,42 +4336,44 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCapture
         }
 
         // Đọc trực tiếp thông số phần cứng atomic trên videoDataQueue (tối đa 4Hz, kèm lọc deadband)
-        // Tuyệt đối KHÔNG gọi sessionQueue.async tại đây để tránh nghẽn hàng đợi điều khiển camera khi zoom/quay video!
-        let now = CACurrentMediaTime()
-        if now - lastStatsUpdateTime >= 0.25 {
-            lastStatsUpdateTime = now
-            if let camera = self.activeCamera {
-                let rawISO = camera.iso
-                let iso = rawISO.isFinite ? rawISO : 100
-                let duration = camera.exposureDuration
-                let rawSeconds = CMTimeGetSeconds(duration)
-                let seconds = rawSeconds.isFinite && rawSeconds > 0 ? rawSeconds : 0
-                let shutterString: String
-                if seconds > 0 {
-                    if seconds >= 1.0 {
-                        shutterString = String(format: "%.1f s", seconds)
+        // Tuyệt đối KHÔNG gọi sessionQueue.async tại đây; tắt hoàn toàn khi camera đang Soft/Deep Freeze.
+        if !telemetrySuppressed {
+            let now = CACurrentMediaTime()
+            if now - lastStatsUpdateTime >= 0.25 {
+                lastStatsUpdateTime = now
+                if let camera = self.activeCamera {
+                    let rawISO = camera.iso
+                    let iso = rawISO.isFinite ? rawISO : 100
+                    let duration = camera.exposureDuration
+                    let rawSeconds = CMTimeGetSeconds(duration)
+                    let seconds = rawSeconds.isFinite && rawSeconds > 0 ? rawSeconds : 0
+                    let shutterString: String
+                    if seconds > 0 {
+                        if seconds >= 1.0 {
+                            shutterString = String(format: "%.1f s", seconds)
+                        } else {
+                            let denom = max(1, Int(round(1.0 / seconds)))
+                            shutterString = "1/\(denom) s"
+                        }
                     } else {
-                        let denom = max(1, Int(round(1.0 / seconds)))
-                        shutterString = "1/\(denom) s"
+                        shutterString = "1/125 s"
                     }
-                } else {
-                    shutterString = "1/125 s"
-                }
-                let lensPos = camera.lensPosition.isFinite ? camera.lensPosition : 0.5
-                if abs(iso - self.lastPublishedISO) >= 2.0 ||
-                   shutterString != self.lastPublishedShutterString ||
-                   abs(lensPos - self.lastPublishedLensPosition) >= 0.015 {
-                    self.lastPublishedISO = iso
-                    self.lastPublishedShutterString = shutterString
-                    self.lastPublishedLensPosition = lensPos
-                    let stats = LiveCameraStats(
-                        iso: iso,
-                        shutterSpeedString: shutterString,
-                        exposureDurationSeconds: seconds,
-                        lensPosition: lensPos
-                    )
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onLiveCameraStatsUpdated?(stats)
+                    let lensPos = camera.lensPosition.isFinite ? camera.lensPosition : 0.5
+                    if abs(iso - self.lastPublishedISO) >= 2.0 ||
+                       shutterString != self.lastPublishedShutterString ||
+                       abs(lensPos - self.lastPublishedLensPosition) >= 0.015 {
+                        self.lastPublishedISO = iso
+                        self.lastPublishedShutterString = shutterString
+                        self.lastPublishedLensPosition = lensPos
+                        let stats = LiveCameraStats(
+                            iso: iso,
+                            shutterSpeedString: shutterString,
+                            exposureDurationSeconds: seconds,
+                            lensPosition: lensPos
+                        )
+                        DispatchQueue.main.async { [weak self] in
+                            self?.onLiveCameraStatsUpdated?(stats)
+                        }
                     }
                 }
             }

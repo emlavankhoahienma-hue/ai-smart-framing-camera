@@ -95,8 +95,10 @@ public struct ARFramingOverlayView: View {
                 }
 
                 if case .analyzing = viewModel.aiSessionState {
-                    ScanRadarWaveSweepView(size: size, topInset: topChromeInset, bottomInset: 120)
-                        .allowsHitTesting(false)
+                    if viewModel.localSuggestionRects.isEmpty {
+                        OpticalAnalyzingCornersView(size: size, topInset: topChromeInset, bottomInset: 108)
+                            .allowsHitTesting(false)
+                    }
 
                     ForEach(0..<viewModel.localSuggestionRects.count, id: \.self) { index in
                         let sourceRect = viewModel.localSuggestionRects[index]
@@ -331,16 +333,13 @@ public struct ARFramingOverlayView: View {
             .onChangeCompatible(of: size) { newSize in viewModel.viewfinderSize = newSize }
             .onAppear {
                 viewModel.viewfinderSize = size
-                SpatialTrackingEngine.shared.prepare()
+                if !viewModel.isCameraHibernating {
+                    SpatialTrackingEngine.shared.prepare()
+                }
             }
-            // The overlay can be temporarily removed by SwiftUI or a sheet.
-            // It does not own the tracking session's lifetime.
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                viewModel.suspendSpatialTracking()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                SpatialTrackingEngine.shared.prepare()
-            }
+            // Note: Background / Inactive / Active SpatialTrackingEngine lifecycle is owned exclusively
+            // by CameraViewModel's 3-tier CameraFreezeCoordinator so returning from background while
+            // Gallery / Video Editor / Settings is open never wakes 200Hz CoreMotion in the background.
         }
     }
 
@@ -1513,78 +1512,36 @@ struct ViewfinderGridOverlayView: View {
     }
 }
 
-// MARK: - AI Radar Scan Wave Sweep View (Hieu ung quet laser radar bo cuc AI - Phong cach SenseTime & Doka)
-struct ScanRadarWaveSweepView: View {
+// MARK: - Quiet Optical Analyzing Corners (Zero Neon Laser, Zero Glow, ~0% CPU/GPU CoreAnimation Breath)
+private struct OpticalAnalyzingCornersView: View {
     let size: CGSize
     let topInset: CGFloat
     let bottomInset: CGFloat
 
-    @State private var sweepProgress: CGFloat = 0.0
-
-    private var scanHeight: CGFloat {
-        max(100, size.height - topInset - bottomInset)
-    }
+    @State private var isBreathingOut: Bool = false
 
     var body: some View {
-        let currentY = topInset + scanHeight * sweepProgress
+        let insetX: CGFloat = 20.0
+        let topY = max(20.0, topInset + 10.0)
+        let botY = max(topY + 80.0, size.height - max(24.0, bottomInset))
+        let w = max(80.0, size.width - insetX * 2.0)
+        let h = max(80.0, botY - topY)
 
-        ZStack(alignment: .top) {
-            // Luong sang toa mem gradient theo duong quet (Doka & Kapi radar tail)
-            LinearGradient(
-                gradient: Gradient(colors: [
-                    Color(red: 0.91, green: 0.82, blue: 0.96).opacity(0.0),
-                    Color(red: 0.50, green: 0.93, blue: 1.00).opacity(0.04),
-                    Color(red: 0.06, green: 0.91, blue: 1.00).opacity(0.12),
-                    Color(red: 1.00, green: 0.85, blue: 0.40).opacity(0.22)
-                ]),
-                startPoint: .top,
-                endPoint: .bottom
+        CornerBracketsShape(bracketLength: 14)
+            .stroke(
+                Color.white.opacity(isBreathingOut ? 0.42 : 0.18),
+                style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round)
             )
-            .frame(width: size.width, height: 64)
-            .offset(y: currentY - 64)
-            .mask(
-                LinearGradient(
-                    gradient: Gradient(stops: [
-                        .init(color: .clear, location: 0.0),
-                        .init(color: .white, location: 0.15),
-                        .init(color: .white, location: 0.85),
-                        .init(color: .clear, location: 1.0)
-                    ]),
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-
-            // Tia laser sang ruc tam quet
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        gradient: Gradient(stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: Color(red: 0.06, green: 0.91, blue: 1.0).opacity(0.5), location: 0.12),
-                            .init(color: Color(red: 1.0, green: 0.92, blue: 0.75), location: 0.5),
-                            .init(color: Color(red: 0.06, green: 0.91, blue: 1.0).opacity(0.5), location: 0.88),
-                            .init(color: .clear, location: 1.0)
-                        ]),
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(width: size.width, height: 1.6)
-                .shadow(color: Color(red: 0.06, green: 0.91, blue: 1.0).opacity(0.8), radius: 5, x: 0, y: 0)
-                .shadow(color: Color.white.opacity(0.9), radius: 1.5, x: 0, y: 0)
-                .offset(y: currentY)
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .clipped()
-        .allowsHitTesting(false)
-        .onAppear {
-            withAnimation(
-                .easeInOut(duration: 1.9)
-                .repeatForever(autoreverses: false)
-            ) {
-                sweepProgress = 1.0
+            .frame(width: w, height: h)
+            .position(x: size.width * 0.5, y: topY + h * 0.5)
+            .allowsHitTesting(false)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.45).repeatForever(autoreverses: true)) {
+                    isBreathingOut = true
+                }
             }
-        }
+            .onDisappear {
+                isBreathingOut = false
+            }
     }
 }

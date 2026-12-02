@@ -22,6 +22,7 @@ SUITES=(
   "composition"
   "zoom-transition"
   "capture-transition"
+  "camera-freeze-lifecycle"
   "photo-darkroom"
   "real-photo-benchmark-build"
 )
@@ -141,6 +142,14 @@ run_suite() {
           tests/CaptureTransitionRegression.swift \
           -o "${RUNNER_TEMP}/capture-transition-regressions"
         "${RUNNER_TEMP}/capture-transition-regressions"
+        ;;
+
+      camera-freeze-lifecycle)
+        xcrun swiftc -Onone -warnings-as-errors \
+          AISmartFramingCamera/Services/CameraFreezeCoordinator.swift \
+          tests/CameraFreezeLifecycleRegression.swift \
+          -o "${RUNNER_TEMP}/camera-freeze-lifecycle-regressions"
+        "${RUNNER_TEMP}/camera-freeze-lifecycle-regressions"
         ;;
 
       photo-darkroom)

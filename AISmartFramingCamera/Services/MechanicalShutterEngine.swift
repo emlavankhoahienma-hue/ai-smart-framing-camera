@@ -358,6 +358,14 @@ public final class MechanicalShutterEngine: @unchecked Sendable {
         }
     }
 
+    /// Releases the idle AVAudioEngine during Camera Deep Freeze so zero audio daemon wakeups occur
+    /// while browsing Gallery / Video Editor; lazily re-created on the next shutter sound.
+    public func suspendForCameraFreeze() {
+        audioQueue.async { [weak self] in
+            self?.teardownAudioEngine()
+        }
+    }
+
     private func teardownAudioEngine() {
         players.forEach { $0.stop() }
         players.removeAll()
