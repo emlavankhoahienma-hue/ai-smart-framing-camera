@@ -172,9 +172,9 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         }
 
         // Handheld damping: fast angular-velocity decay while steady so noise never wobbles,
-        // relaxing smoothly when coherent subject motion is active.
-        let baseDamping = isDynamicScene ? 2.0 : 5.0
-        let dampingRate = baseDamping * (1.0 - 0.70 * motionActivity)
+        // relaxing smoothly when coherent subject motion or close-range parallax is active.
+        let baseDamping = isDynamicScene ? 2.0 : 4.8
+        let dampingRate = baseDamping * (1.0 - 0.72 * motionActivity)
         let damping = exp(-dampingRate * dt)
         angularVelocity *= damping
 
@@ -187,17 +187,16 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         }
 
         // Adaptive Innovation-Scaled Q:
-        // - Steady handheld target (motionActivity ~ 0): tight Q yields K_theta ~ 0.18-0.31,
-        //   crushing Vision box breathing & sub-pixel noise instead of passing it through.
-        // - Moving subject / lateral parallax (motionActivity -> 1): Q opens smoothly up to 180x
-        //   so tracking locks onto real target motion within ~2 frames.
+        // - Steady handheld target (motionActivity ~ 0): tight Q crushes Vision box breathing & noise
+        // - Moving subject / tabletop lateral parallax (motionActivity -> 1): Q opens within 1-2 frames
+        //   so the reticle stays tightly glued to the physical object without rubbery lag.
         let actSq = motionActivity * motionActivity
-        let qaBase = isDynamicScene ? 0.04 : 0.0045
-        let qa = qaBase * (1.0 + 180.0 * actSq)
+        let qaBase = isDynamicScene ? 0.045 : 0.0052
+        let qa = qaBase * (1.0 + 200.0 * actSq)
         let dt2 = dt * dt
         let dt3 = dt2 * dt
-        let qTransBase = isDynamicScene ? 0.000045 : 0.000010
-        let qTrans = qTransBase * (1.0 + 90.0 * actSq) * dt
+        let qTransBase = isDynamicScene ? 0.000050 : 0.000013
+        let qTrans = qTransBase * (1.0 + 110.0 * actSq) * dt
         let qThetaTheta = Mat2.diagonal(dt3 / 3.0 * qa + qTrans)
         let qThetaOmega = Mat2.diagonal(dt2 / 2.0 * qa)
         let qOmegaOmega = Mat2.diagonal(dt * qa)
@@ -292,13 +291,13 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         let y = SIMD2<Double>(simd_dot(innovation3D, tangentE1), simd_dot(innovation3D, tangentE2))
 
         // Handheld measurement noise model R:
-        // 1. Sub-pixel constellation PatchFlow (0.0052 rad/f) vs noisy raw Vision box fallback (0.0115 rad/f).
+        // 1. Sub-pixel constellation PatchFlow (0.0046 rad/f) vs noisy raw Vision box fallback (0.0115 rad/f).
         // 2. Rolling-shutter & motion-blur variance inflation proportional to live gyroscope speed so
         //    blurred camera frames during fast shake cannot pull the 3D anchor off the subject.
         let safeConf = min(1.0, max(0.20, confidence))
         let safeFocal = max(0.5, focalScale.isFinite ? focalScale : 1.0)
         let safeGyro = max(0.0, gyroSpeed.isFinite ? gyroSpeed : 0.0)
-        let baseSigma = (isFlowReliable ? 0.0052 : 0.0115) / safeFocal
+        let baseSigma = (isFlowReliable ? 0.0046 : 0.0115) / safeFocal
         let blurSigma = (0.0105 * safeGyro) / safeFocal
         let confScale = 1.0 + 1.15 * (1.0 - safeConf)
         let measSigma = hypot(baseSigma * confScale, blurSigma)
@@ -332,18 +331,18 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
 
         // Directional coherence motion detector:
         // Zero-mean box jitter cancels in smoothedInnovation; genuine subject motion / parallax adds up coherently.
-        smoothedInnovation = smoothedInnovation * 0.62 + y * 0.38
+        smoothedInnovation = smoothedInnovation * 0.60 + y * 0.40
         let cohRatio = hypot(smoothedInnovation.x, smoothedInnovation.y) / max(1e-6, measSigma)
-        let targetAct = max(0.0, min(1.0, (cohRatio - 0.95) / 1.8))
+        let targetAct = max(0.0, min(1.0, (cohRatio - 0.72) / 1.35))
         if targetAct > motionActivity {
-            motionActivity = 0.40 * motionActivity + 0.60 * targetAct
+            motionActivity = 0.35 * motionActivity + 0.65 * targetAct
         } else {
-            motionActivity = 0.84 * motionActivity + 0.16 * targetAct
+            motionActivity = 0.82 * motionActivity + 0.18 * targetAct
         }
 
-        // Immediate gentle P wake-up when consistent flow confirms true subject motion
-        if cohRatio > 1.8 && isFlowReliable {
-            let boost = min(0.0005, (cohRatio - 1.6) * 0.00018) / (safeFocal * safeFocal)
+        // Immediate gentle P wake-up when consistent flow confirms true subject motion or close-range parallax
+        if cohRatio > 1.35 && isFlowReliable {
+            let boost = min(0.0006, (cohRatio - 1.25) * 0.00022) / (safeFocal * safeFocal)
             pThetaTheta = (pThetaTheta + Mat2.diagonal(boost)).symmetrized
         }
 
@@ -368,7 +367,7 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
 
         let corrAngle = hypot(deltaThetaCorr.x, deltaThetaCorr.y)
         if corrAngle > 1e-12 {
-            let maxCorrAngle = 0.036
+            let maxCorrAngle = 0.045
             let effectiveCorr = min(corrAngle, maxCorrAngle)
             let ratio = effectiveCorr / corrAngle
             let effectiveDelta = deltaThetaCorr * ratio
@@ -379,9 +378,9 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
 
         // Velocity update gated by directional coherence & deadband so stationary jitter injects ~0 angular velocity
         let innovationNorm = hypot(y.x, y.y)
-        let deadband = max(1e-5, 0.0035 / safeFocal)
+        let deadband = max(1e-5, 0.0030 / safeFocal)
         let normRatio = innovationNorm / deadband
-        let velocityWeight = min(1.0, normRatio * normRatio) * (0.10 + 0.90 * motionActivity)
+        let velocityWeight = min(1.0, normRatio * normRatio) * (0.12 + 0.88 * motionActivity)
         angularVelocity += deltaOmegaCorr * velocityWeight
         let speed = hypot(angularVelocity.x, angularVelocity.y)
         let maxHandheldAngularSpeed = 2.2
@@ -903,7 +902,7 @@ public final class SpatialTrackingEngine: @unchecked Sendable {
                     let gapAngle = atan2(simd_length(simd_cross(prevDisplay, reticleRay)),
                                          simd_dot(prevDisplay, reticleRay))
                     let normalizedGap = gapAngle * focalScale
-                    let cutoffHz = 2.8 + min(60.0, normalizedGap * 120.0)
+                    let cutoffHz = 4.8 + min(65.0, normalizedGap * 220.0)
                     let alpha = 1.0 - exp(-2.0 * .pi * cutoffHz * dt)
                     let smoothStep = max(1e-8, gapAngle * max(0.0, min(1.0, alpha)))
                     slewed = TrackingBearingSlew.advance(from: prevDisplay, to: reticleRay, maxAngle: smoothStep)

@@ -3,11 +3,11 @@
   "protected": [
     {
       "path": "AISmartFramingCamera/Services/VisionFramingEngine.swift",
-      "sha256": "065536fe55864c946ec254a83a4de43c0b1d14fd1f07f7551c84b97c1e4ec8e1"
+      "sha256": "4ffe61f170e7dac89ed6c07093bb436f52f0407ee33267ad6f8b5eaca3231d74"
     },
     {
       "path": "AISmartFramingCamera/Services/SpatialTrackingEngine.swift",
-      "sha256": "1d17df483865b611fe53894138de6343a82ae085ea74a5681f026993ec82ef9e"
+      "sha256": "daf7fa0aa9fea3ceb2d5edba33dac2dda4b0afa6af3d5067c78878824a75e59b"
     },
     {
       "path": "AISmartFramingCamera/Services/StreetSpatialTrackingEngine.swift",
@@ -15,7 +15,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/TargetPatchFlow.swift",
-      "sha256": "d396932da53688aac50c0bbdb8f1167a60cf83633faa154578d68fb005dc0a62"
+      "sha256": "965111ffadad6545fe1bd114bb8964899e32763c89bd1c4668958624aaec3655"
     },
     {
       "path": "AISmartFramingCamera/Services/TrackingGeometry.swift",
@@ -39,7 +39,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/CameraService.swift",
-      "sha256": "2ebf938a9a42a60b4fa0ea97818c9614d052b70c1f3fc1361ae6df69987a350e"
+      "sha256": "8f8465721b45244ff867f622d9b2eab98d96f0d6b0534219a6b1345a2f752981"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
@@ -57,7 +57,7 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func verifyAndCaptureWhenReady()",
       "end": null,
-      "sha256": "f1e87b993ebfc7eed5b6671a5c6c4fc0925683324a1bcb44fb8b7eb5fd5519c3"
+      "sha256": "962f6a45c84d8e668860caa33ecc4e41e4d227898e70c369eca3348081dc9b6c"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
@@ -89,7 +89,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/NativeTrackingCore.cpp",
-      "sha256": "6a28ae0e28d6edfedb7bf9c4dc2f9e9fc4eed45411ca83c226e236b1a30f07c0"
+      "sha256": "87abad291181ed7c62d1086c88ca74f0e45082d5f576d5a37e4ef8e7c512e885"
     }
   ]
 }

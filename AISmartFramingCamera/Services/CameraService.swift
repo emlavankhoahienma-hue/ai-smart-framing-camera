@@ -127,6 +127,7 @@ public final class CameraService: NSObject {
     private var videoDeviceInput: AVCaptureDeviceInput?
     private var audioDeviceInput: AVCaptureDeviceInput?
     private var isAudioInputDisabledForCall = false
+    private var isVideoDataOutputInFullResEffectMode = false
     private let videoDataOutput = AVCaptureVideoDataOutput()
     private let audioDataOutput = AVCaptureAudioDataOutput()
     private let photoOutput = AVCapturePhotoOutput()
@@ -2790,7 +2791,13 @@ public final class CameraService: NSObject {
             configureVideoFormatInternal(option: selectedVideoFormatOption)
         }
 
-        let isEffectRecording = isHorizonLockActive || isSimulatedUltraWideActive || (activeFilmPreset != nil && activeFilmPreset != .standard)
+        let hasUserColorGrade = !FilmFilterEngine.shared.activeSoftwareWhiteBalance.isIdentity
+            || !FilmFilterEngine.shared.activeFilmTuning.isIdentity
+            || !FilmFilterEngine.shared.activePhotographicStyle.isIdentity
+            || !FilmFilterEngine.shared.activeLightLeak.isIdentity
+        let isEffectRecording = isHorizonLockActive || isSimulatedUltraWideActive
+            || (activeFilmPreset != nil && activeFilmPreset != .standard)
+            || hasUserColorGrade
         if isEffectRecording {
             let outputURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("AlignAI_Video_\(UUID().uuidString).mp4")
@@ -2800,12 +2807,12 @@ public final class CameraService: NSObject {
             publishRecordingState(.starting)
 
             let effectiveOption = appliedVideoFormatOption ?? selectedVideoFormatOption
-            // videoDataOutput chi giao buffer cỡ preview => gioi han 1080x1920 de khop va giam tai CoreImage
+            // Giu nguyen do phan giai goc (VD: 2160x3840 4K60) va bat buffer full-resolution 420f tren videoDataOutput
+            // cho UnifiedMetalColorEngine xu ly Single-Pass GPU + VideoToolbox 420v khong giam ve 1080p30.
             let rawPortraitWidth = min(effectiveOption.width, effectiveOption.height)
             let rawPortraitHeight = max(effectiveOption.width, effectiveOption.height)
-            let capScale = min(1.0, 1080.0 / Double(max(1, rawPortraitWidth)), 1920.0 / Double(max(1, rawPortraitHeight)))
-            let portraitWidth = max(2, (Int(Double(rawPortraitWidth) * capScale)) & ~1)
-            let portraitHeight = max(2, (Int(Double(rawPortraitHeight) * capScale)) & ~1)
+            let portraitWidth = max(2, rawPortraitWidth & ~1)
+            let portraitHeight = max(2, rawPortraitHeight & ~1)
             let dims = CMVideoDimensions(width: Int32(portraitWidth), height: Int32(portraitHeight))
             let fps = effectiveOption.fps
 
@@ -2816,9 +2823,12 @@ public final class CameraService: NSObject {
             EffectVideoAssetRecorder.shared.filmIntensity = activeFilmIntensity
             EffectVideoAssetRecorder.shared.aiColorParams = activeAIColorParams
 
+            configureVideoDataOutputForEffectRecording(useBiPlanarYUV: UnifiedMetalColorEngine.shared.isReady)
+
             if let camera = self.activeCamera {
                 do {
                     try camera.lockForConfiguration()
+                    defer { camera.unlockForConfiguration() }
                     if camera.isLowLightBoostSupported {
                         camera.automaticallyEnablesLowLightBoostWhenAvailable = false
                     }
@@ -2826,17 +2836,10 @@ public final class CameraService: NSObject {
                         camera.automaticallyAdjustsVideoHDREnabled = false
                         camera.isVideoHDREnabled = true
                     }
+                    // Khoa lai min/max frame duration SAU commitConfiguration & HDR de sensor khong tut 60fps -> 30fps
+                    self.lockCameraFrameRate(for: camera, targetFPS: fps)
                     camera.setExposureTargetBias(0.0, completionHandler: nil)
-                    camera.unlockForConfiguration()
                 } catch {}
-            }
-            if let connection = videoDataOutput.connection(with: .video) {
-                connection.isEnabled = true
-                if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
-                if connection.isVideoStabilizationSupported {
-                    // Tuyệt đối tắt stabilization trên videoDataOutput để preview Metal 60FPS không bị trễ frame
-                    connection.preferredVideoStabilizationMode = .off
-                }
             }
             audioDataOutput.connection(with: .audio)?.isEnabled = true
 
@@ -2851,6 +2854,7 @@ public final class CameraService: NSObject {
                     if success {
                         self.publishRecordingState(.recording)
                     } else {
+                        self.restoreVideoDataOutputFromEffectRecordingIfNeeded()
                         self.wantsRecording = false
                         self.publishRecordingState(.idle, force: true)
                         self.reportRecordingFailure(CameraServiceError.recordingUnavailable)
@@ -2982,6 +2986,7 @@ public final class CameraService: NSObject {
             EffectVideoAssetRecorder.shared.stopRecording { [weak self] (outputURL: URL?, error: Error?) in
                 guard let self else { return }
                 self.sessionQueue.async {
+                    self.restoreVideoDataOutputFromEffectRecordingIfNeeded()
                     self.publishRecordingState(.idle, force: true)
                     let finishedURL = outputURL ?? self.recordingURL
                     self.recordingURL = nil
@@ -3005,12 +3010,14 @@ public final class CameraService: NSObject {
 
         switch recordingState {
         case .idle:
-            break
+            restoreVideoDataOutputFromEffectRecordingIfNeeded()
         case .starting:
             publishRecordingState(.stopping)
             if movieFileOutput.isRecording {
                 recordingStopCommandIssued = true
                 movieFileOutput.stopRecording()
+            } else {
+                restoreVideoDataOutputFromEffectRecordingIfNeeded()
             }
         case .recording:
             publishRecordingState(.stopping)
@@ -3449,6 +3456,62 @@ public final class CameraService: NSObject {
         } catch {
             CameraLogger.error("CameraService: Loi cau hinh video format \(effectiveOption.rawValue)", error: error, category: .capture)
             return nil
+        }
+    }
+
+    private func configureVideoDataOutputForEffectRecording(useBiPlanarYUV: Bool) {
+        let desiredFormat: OSType = useBiPlanarYUV
+            ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            : kCVPixelFormatType_32BGRA
+        captureSession.beginConfiguration()
+        videoDataOutput.alwaysDiscardsLateVideoFrames = true
+        videoDataOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(desiredFormat)
+        ]
+        // Dat SAU videoSettings de yeu cau AVFoundation xuat full-resolution native sensor buffer (VD: 2160x3840 4K60)
+        videoDataOutput.automaticallyConfiguresOutputBufferDimensions = false
+        videoDataOutput.deliversPreviewSizedOutputBuffers = false
+        if let connection = videoDataOutput.connection(with: .video) {
+            connection.isEnabled = true
+            if connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+            if connection.isVideoStabilizationSupported {
+                // Tuyệt đối tắt stabilization trên videoDataOutput để pipeline Metal 4K 60FPS không bị trễ frame
+                connection.preferredVideoStabilizationMode = .off
+            }
+        }
+        captureSession.commitConfiguration()
+        isVideoDataOutputInFullResEffectMode = true
+    }
+
+    private func restoreVideoDataOutputFromEffectRecordingIfNeeded() {
+        guard isVideoDataOutputInFullResEffectMode else { return }
+        isVideoDataOutputInFullResEffectMode = false
+        captureSession.beginConfiguration()
+        videoDataOutput.alwaysDiscardsLateVideoFrames = true
+        videoDataOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)
+        ]
+        // Dat SAU videoSettings de giam lai ve buffer preview nhe khi dung quay
+        videoDataOutput.automaticallyConfiguresOutputBufferDimensions = false
+        videoDataOutput.deliversPreviewSizedOutputBuffers = true
+        if let connection = videoDataOutput.connection(with: .video) {
+            connection.isEnabled = true
+            configureTrackingConnection(connection)
+            if connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+        }
+        captureSession.commitConfiguration()
+
+        if currentCaptureMode.isVideo, let camera = activeCamera {
+            let targetFPS = (appliedVideoFormatOption ?? selectedVideoFormatOption).fps
+            do {
+                try camera.lockForConfiguration()
+                defer { camera.unlockForConfiguration() }
+                lockCameraFrameRate(for: camera, targetFPS: targetFPS)
+            } catch {}
         }
     }
 

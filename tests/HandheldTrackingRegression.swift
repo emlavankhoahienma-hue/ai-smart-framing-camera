@@ -341,6 +341,77 @@ enum HandheldTrackingRegression {
             }
             print(String(format: "[T7] C++ SO(3) 360-deg Fast Pan (180 deg/s + -q flips): maxLag=%.3f deg", maxPanLagDeg))
             try require(maxPanLagDeg < 0.70, "Fast pan lag too high: \(maxPanLagDeg) deg")
+
+            // T7b: Careful slow aiming (4 deg/s) must stay tightly glued (< 1.1pt lag)
+            ntc_display_stabilizer_reset(&stab)
+            var maxSlowAimLagPt = 0.0
+            let slowAimSpeed = 4.0 * Double.pi / 180.0
+            for i in 0..<400 {
+                let t = Double(i) * dt
+                let q = simd_quatd(angle: slowAimSpeed * t, axis: SIMD3<Double>(0, 1, 0))
+                let v = q.vector
+                var fx = 0.0, fy = 0.0, fz = 0.0, fw = 1.0
+                ntc_display_stabilizer_filter_pose(&stab, v.x, v.y, v.z, v.w, t, &fx, &fy, &fz, &fw)
+                if i >= 60 {
+                    let dot = min(1.0, abs(fx * v.x + fy * v.y + fz * v.z + fw * v.w))
+                    let lagPt = (2.0 * acos(dot)) * cam.fx * screenW
+                    maxSlowAimLagPt = max(maxSlowAimLagPt, lagPt)
+                }
+            }
+            print(String(format: "[T7b] C++ SO(3) Careful Aiming (4 deg/s): maxLag=%.2fpt (limit < 1.10pt)", maxSlowAimLagPt))
+            try require(maxSlowAimLagPt < 1.10, "Slow aiming lag too loose: \(maxSlowAimLagPt)pt")
+        }
+
+        // =====================================================================
+        // T9: Close-Range Tabletop Lateral Parallax (3.4 deg over 0.5s, 0 gyro)
+        // =====================================================================
+        do {
+            let initRay = simd_normalize(SIMD3<Double>(0.0, 0.0, -1.0))
+            let filter = SpatialTangentKalmanFilter(initialBearing: initRay, timestamp: 0.0)
+            var rng = DeterministicRNG(seed: 4242)
+            var stab = NTCHandheldDisplayStabilizer()
+            ntc_display_stabilizer_reset(&stab)
+            var dispRay = initRay
+            var errSq = 0.0
+            var peakErr = 0.0
+            var cnt = 0
+            for f in 1...100 {
+                let t = Double(f) / 30.0
+                let ang = f < 30 ? 0.0 : (3.4 * Double.pi / 180.0) * min(1.0, Double(f - 30) / 15.0)
+                let trueRay = simd_normalize(SIMD3<Double>(sin(ang), 0.0, -cos(ang)))
+                let truePt = cam.project(deviceRay: trueRay).point
+                let measPt = CGPoint(
+                    x: truePt.x + CGFloat(rng.nextNormal() * (1.5 / screenW)),
+                    y: truePt.y + CGFloat(rng.nextNormal() * (1.5 / screenW))
+                )
+                let obsRay = cam.deviceRay(at: measPt)
+                filter.predict(to: t, isDynamicScene: false)
+                if let eval = filter.evaluateInnovationWithVariance(
+                    observedRay: obsRay, confidence: 0.90, focalScale: focalScale,
+                    gyroSpeed: 0.0, isFlowReliable: true
+                ), eval.mahalanobisSq <= (filter.motionActivity > 0.30 ? 25.0 : 16.0) {
+                    filter.update(innovation: eval.innovation, sInv: eval.sInv,
+                                  measVariance: eval.measVariance, focalScale: focalScale,
+                                  isFlowReliable: true)
+                }
+                for _ in 0..<6 {
+                    var nx = filter.bearing.x, ny = filter.bearing.y, nz = filter.bearing.z
+                    ntc_display_stabilizer_s2_step(&stab, dispRay.x, dispRay.y, dispRay.z,
+                                                   filter.bearing.x, filter.bearing.y, filter.bearing.z,
+                                                   focalScale, 0.005, &nx, &ny, &nz)
+                    dispRay = SIMD3<Double>(nx, ny, nz)
+                }
+                if f >= 30 && f <= 55 {
+                    let ePt = rayAngle(dispRay, trueRay) * cam.fx * screenW
+                    errSq += ePt * ePt
+                    peakErr = max(peakErr, ePt)
+                    cnt += 1
+                }
+            }
+            let parRms = sqrt(errSq / Double(max(1, cnt)))
+            print(String(format: "[T9] Tabletop Lateral Parallax (3.4 deg): rms=%.2fpt peak=%.2fpt", parRms, peakErr))
+            try require(parRms < 2.2, "Tabletop lateral parallax tracking too loose: rms=\(parRms)pt")
+            try require(peakErr < 4.0, "Tabletop lateral parallax peak lag too high: \(peakErr)pt")
         }
 
         // =====================================================================

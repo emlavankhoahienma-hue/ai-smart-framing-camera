@@ -49,10 +49,23 @@ static void testRectilinearMeshStraightnessAndConformal() {
                            mesh[(static_cast<size_t>((mid - 1) * W + mid)) * 4 + 1];
     assert(std::fabs(duCenter - dvCenter) < 1e-5f);
 
-    // 5. Genuine optical wide-angle pullback at center (slope > 1.12)
+    // 5. Genuine optical wide-angle pullback at center (true ultra-wide center scale ~0.64x, slope ~1.57)
     const float gridStep = 2.0f / static_cast<float>(W - 1);
     const float centerSlope = duCenter / gridStep;
-    assert(centerSlope > 1.12f && centerSlope < 1.35f);
+    assert(centerSlope > 1.48f && centerSlope < 1.68f);
+
+    // 5b. Progressive pinch zoom check: 0.5x must pull back dramatically more than 0.75x and 1.0x
+    float k05 = 0.0f, inv05 = 1.0f, p05 = 0.0f;
+    float k075 = 0.0f, inv075 = 1.0f, p075 = 0.0f;
+    float k10 = 0.0f, inv10 = 1.0f, p10 = 0.0f;
+    noc_uw_resolve_params_out(0.5f, 0.35f, &k05, &inv05, &p05);
+    noc_uw_resolve_params_out(0.75f, 0.35f, &k075, &inv075, &p075);
+    noc_uw_resolve_params_out(1.0f, 0.35f, &k10, &inv10, &p10);
+    assert(k05 > 1.35f && k05 < 1.48f && p05 > 0.99f && inv05 > 1.0f);
+    assert(k075 > 0.65f && k075 < 0.76f && p075 > 0.49f && p075 < 0.51f && inv075 > 1.0f);
+    assert(k10 == 0.0f && p10 == 0.0f && std::fabs(inv10 - 1.0f) < 1e-5f);
+    const float centerScale05 = std::tanh(k05) / k05;
+    assert(centerScale05 < 0.66f && centerScale05 > 0.58f);
 
     // 6. Jacobian sharpen boost must be stronger at borders than at center
     const float centerBoost = mesh[(static_cast<size_t>(mid * W + mid)) * 4 + 2];
@@ -203,7 +216,7 @@ static void testExposureMatchAndShadowSafeClarity() {
     float k = 0.0f, invTanhK = 0.0f, progress = 0.0f;
     noc_uw_resolve_params_out(0.5f, 0.45f, &k, &invTanhK, &progress);
     assert(progress > 0.99f);
-    assert(k > 0.70f && k < 0.86f);
+    assert(k > 1.32f && k < 1.48f);
     assert(std::fabs(std::tanh(k) * invTanhK - 1.0f) < 1e-5f);
 
     // 2. Verify photometric exposure matching recovers ~1.10x darkened secondary frame accurately

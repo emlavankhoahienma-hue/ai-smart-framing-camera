@@ -30,11 +30,11 @@ inline uint8_t floatToU8(float v) noexcept {
     return static_cast<uint8_t>(c);
 }
 
-// Compute the isotropic hyperbolic rectilinear parameter k in [0.0, 0.88]
+// Compute the isotropic hyperbolic rectilinear parameter k in [0.0, 1.48]
 // from zoomFactor in [0.5, 1.0] and scene architectural rigidity in [0.0, 1.0].
 // Using phi_k(t) = tanh(k * t) / tanh(k):
 //   - phi_k(0) = 0, phi_k(+-1) = +-1 (exact full-frame bounds, zero corner clipping)
-//   - phi_k'(0) = k / tanh(k) > 1 (genuine wide pullback in center)
+//   - phi_k'(0) = k / tanh(k) ~= 1.59 at 0.5x (true wide pullback ~0.63x center scale, ~40% subject area)
 //   - Same k on X and Y => exact 1:1 aspect ratio at center (no face distortion)
 //   - Separable in u and v => 100% straight vertical AND horizontal lines (zero fisheye curve!)
 inline float resolveRectilinearK(float zoomFactor, float architecturalRigidity) noexcept {
@@ -43,8 +43,9 @@ inline float resolveRectilinearK(float zoomFactor, float architecturalRigidity) 
         return 0.0f;
     }
     const float rigidity = clampf(architecturalRigidity, 0.0f, 1.0f);
-    // Slightly gentler compression when strong architectural lines sit near edges
-    const float maxK = 0.86f - 0.14f * rigidity;
+    // True ultra-wide rectilinear pullback (~0.62x-0.66x center scale at 0.5x, k in [1.28, 1.48]);
+    // slightly gentler compression when strong architectural walls sit near the frame borders.
+    const float maxK = 1.48f - 0.20f * rigidity;
     return maxK * progress;
 }
 

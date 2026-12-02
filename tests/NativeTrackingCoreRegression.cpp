@@ -485,6 +485,24 @@ static void testHandheldDisplayStabilizerSO3AndS2() {
     }
     EXPECT_TRUE(maxPanLagRad < 0.012); // < 0.7 deg (< 4ms lag) during 180 deg/s pan
 
+    // 2b. Slow careful aiming (4 deg/s) must keep tight reticle lock (< 0.0030 rad ~= 1.0pt)
+    ntc_display_stabilizer_reset(&st);
+    const double slowAimRadPerSec = 4.0 * (3.14159265358979323846 / 180.0);
+    double maxSlowAimLagRad = 0.0;
+    for (int32_t i = 0; i < 400; ++i) {
+        const double t = static_cast<double>(i) * dt;
+        const double halfY = 0.5 * slowAimRadPerSec * t;
+        const double rQx = 0.0, rQy = std::sin(halfY), rQz = 0.0, rQw = std::cos(halfY);
+        double fQx = 0.0, fQy = 0.0, fQz = 0.0, fQw = 1.0;
+        ntc_display_stabilizer_filter_pose(&st, rQx, rQy, rQz, rQw, t, &fQx, &fQy, &fQz, &fQw);
+        if (i >= 60) {
+            const double dot = std::min(1.0, std::abs(fQx * rQx + fQy * rQy + fQz * rQz + fQw * rQw));
+            const double lag = 2.0 * std::acos(dot);
+            if (lag > maxSlowAimLagRad) maxSlowAimLagRad = lag;
+        }
+    }
+    EXPECT_TRUE(maxSlowAimLagRad < 0.0028); // < 0.16 deg (< 1.0pt tight lock)
+
     // 3. Stateful S^2 1-Euro bearing smoother attenuates small jitter yet converges smoothly on real motion
     ntc_display_stabilizer_reset(&st);
     double bx = 0.0, by = 0.0, bz = -1.0;

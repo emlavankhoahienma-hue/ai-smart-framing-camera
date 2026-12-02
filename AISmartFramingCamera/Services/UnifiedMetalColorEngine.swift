@@ -18,8 +18,9 @@ public struct UnifiedColorRenderParams: Equatable, Sendable {
     /// (exposureEV, contrastCurve, saturationBoost, warmthKelvinShift) when AI Full Color is active
     public var aiGradeVector: SIMD4<Float>? = nil
 
-    // Viewport & Horizon Lock Geometry (Live Preview only; still capture sets isStillMode = true)
+    // Viewport, Simulated 0.5x Ultra-Wide & Horizon Lock Geometry (Live Preview + Video; still capture sets isStillMode = true)
     public var isVideoAspectFit: Bool = false
+    public var simulatedUltraWideFactor: Float = 1.0
     public var isHorizonLock: Bool = false
     public var horizonRoll: Float = 0.0
     public var horizonZoom: Float = 1.0
@@ -107,6 +108,7 @@ private struct UnifiedColorUniforms {
     var tuningB: SIMD4<Float>           // (shadows, grain, vignette, fade)
     var tuningC: SIMD4<Float>           // (halation, leakIntensity, leakPattern, hasAI)
     var aiParams: SIMD4<Float>          // (exposureEV, contrast, saturation, tempShift)
+    var uwParams: SIMD4<Float>          // (k, invTanhK, progress, 0)
 
     init(
         srcW: Float,
@@ -226,6 +228,13 @@ private struct UnifiedColorUniforms {
         } else {
             self.aiParams = SIMD4(0, 1, 1, 0)
         }
+
+        if !params.isStillMode && params.simulatedUltraWideFactor.isFinite && params.simulatedUltraWideFactor < 0.999 {
+            let uw = UltraWideWarpEngine.resolvedOpticalParams(for: CGFloat(params.simulatedUltraWideFactor))
+            self.uwParams = SIMD4(uw.k, uw.invTanhK, uw.progress, 0.0)
+        } else {
+            self.uwParams = SIMD4(0.0, 1.0, 0.0, 0.0)
+        }
     }
 }
 
@@ -263,10 +272,12 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
     public let commandQueue: MTLCommandQueue?
     private let yuvPipeline: MTLComputePipelineState?
     private let bgraPipeline: MTLComputePipelineState?
+    private let yuv420OutPipeline: MTLComputePipelineState?
     private let cpm35BlurPipeline: MTLComputePipelineState?
     private let cpm35CompositePipeline: MTLComputePipelineState?
     private let identityLUTTexture: MTLTexture?
     private var textureCache: CVMetalTextureCache?
+    private var videoTextureCache: CVMetalTextureCache?
 
     private let lutLock = NSLock()
     private var lutTextureCache: [String: MTLTexture] = [:]
@@ -287,10 +298,12 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             self.commandQueue = nil
             self.yuvPipeline = nil
             self.bgraPipeline = nil
+            self.yuv420OutPipeline = nil
             self.cpm35BlurPipeline = nil
             self.cpm35CompositePipeline = nil
             self.identityLUTTexture = nil
             self.textureCache = nil
+            self.videoTextureCache = nil
             return
         }
 
@@ -301,8 +314,13 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &cache)
         self.textureCache = cache
 
+        var videoCache: CVMetalTextureCache?
+        CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, dev, nil, &videoCache)
+        self.videoTextureCache = videoCache
+
         var yuvState: MTLComputePipelineState?
         var bgraState: MTLComputePipelineState?
+        var yuv420OutState: MTLComputePipelineState?
         var blurState: MTLComputePipelineState?
         var compState: MTLComputePipelineState?
         do {
@@ -313,6 +331,9 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             if let bgraFn = library.makeFunction(name: "unifiedCameraGradeBGRA") {
                 bgraState = try dev.makeComputePipelineState(function: bgraFn)
             }
+            if let yuv420Fn = library.makeFunction(name: "bgraToBiPlanarYUV420VideoRange") {
+                yuv420OutState = try dev.makeComputePipelineState(function: yuv420Fn)
+            }
             if let blurFn = library.makeFunction(name: "cpm35SeparableGaussian1D") {
                 blurState = try dev.makeComputePipelineState(function: blurFn)
             }
@@ -322,19 +343,31 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         } catch {
             yuvState = nil
             bgraState = nil
+            yuv420OutState = nil
             blurState = nil
             compState = nil
         }
 
         self.yuvPipeline = yuvState
         self.bgraPipeline = bgraState
+        self.yuv420OutPipeline = yuv420OutState
         self.cpm35BlurPipeline = blurState
         self.cpm35CompositePipeline = compState
         self.identityLUTTexture = Self.makeIdentity3DLUTTexture(device: dev)
     }
 
+    public var isVideoYUVOutputReady: Bool {
+        isReady && yuv420OutPipeline != nil && videoTextureCache != nil
+    }
+
     public func flushCaches() {
         if let cache = textureCache {
+            CVMetalTextureCacheFlush(cache, 0)
+        }
+    }
+
+    public func flushVideoCaches() {
+        if let cache = videoTextureCache {
             CVMetalTextureCacheFlush(cache, 0)
         }
     }
@@ -462,8 +495,129 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         commandBuffer: MTLCommandBuffer,
         params: UnifiedColorRenderParams
     ) -> Bool {
-        guard let cache = textureCache,
-              let yuvState = yuvPipeline,
+        guard let cache = textureCache else { return false }
+        return encodeFrameToTexture(
+            pixelBuffer: pixelBuffer,
+            outputTexture: outputTexture,
+            commandBuffer: commandBuffer,
+            params: params,
+            cache: cache
+        )
+    }
+
+    // MARK: - Zero-Copy 4K 60fps Effect Video Recording Dispatch (Direct CVPixelBuffer -> Graded 420v / BGRA CVPixelBuffer)
+    @discardableResult
+    public func encodeVideoFrame(
+        inputPixelBuffer: CVPixelBuffer,
+        outputPixelBuffer: CVPixelBuffer,
+        commandBuffer: MTLCommandBuffer,
+        params: UnifiedColorRenderParams,
+        scratchBGRATexture: inout MTLTexture?
+    ) -> Bool {
+        guard let dev = device, let cache = videoTextureCache else { return false }
+        let outW = CVPixelBufferGetWidth(outputPixelBuffer)
+        let outH = CVPixelBufferGetHeight(outputPixelBuffer)
+        guard outW > 1, outH > 1 else { return false }
+
+        let writeAttrs: [CFString: Any] = [
+            kCVMetalTextureUsage: MTLTextureUsage.shaderWrite.rawValue | MTLTextureUsage.shaderRead.rawValue
+        ]
+        let outFormat = CVPixelBufferGetPixelFormatType(outputPixelBuffer)
+
+        if outFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+           let yuv420OutState = yuv420OutPipeline {
+            let scratch: MTLTexture
+            if let existing = scratchBGRATexture, existing.width == outW, existing.height == outH {
+                scratch = existing
+            } else {
+                let desc = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: .bgra8Unorm,
+                    width: outW,
+                    height: outH,
+                    mipmapped: false
+                )
+                desc.usage = [.shaderRead, .shaderWrite]
+                desc.storageMode = .private
+                guard let created = dev.makeTexture(descriptor: desc) else { return false }
+                scratchBGRATexture = created
+                scratch = created
+            }
+
+            guard encodeFrameToTexture(
+                pixelBuffer: inputPixelBuffer,
+                outputTexture: scratch,
+                commandBuffer: commandBuffer,
+                params: params,
+                cache: cache
+            ) else {
+                return false
+            }
+
+            var outYRef: CVMetalTexture?
+            var outUVRef: CVMetalTexture?
+            let yW = CVPixelBufferGetWidthOfPlane(outputPixelBuffer, 0)
+            let yH = CVPixelBufferGetHeightOfPlane(outputPixelBuffer, 0)
+            let uvW = CVPixelBufferGetWidthOfPlane(outputPixelBuffer, 1)
+            let uvH = CVPixelBufferGetHeightOfPlane(outputPixelBuffer, 1)
+
+            let sY = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault, cache, outputPixelBuffer, writeAttrs as CFDictionary,
+                .r8Unorm, yW, yH, 0, &outYRef
+            )
+            let sUV = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault, cache, outputPixelBuffer, writeAttrs as CFDictionary,
+                .rg8Unorm, uvW, uvH, 1, &outUVRef
+            )
+            guard sY == kCVReturnSuccess, sUV == kCVReturnSuccess,
+                  let yRef = outYRef, let uvRef = outUVRef,
+                  let texOutY = CVMetalTextureGetTexture(yRef),
+                  let texOutUV = CVMetalTextureGetTexture(uvRef),
+                  let encoder = commandBuffer.makeComputeCommandEncoder() else {
+                return false
+            }
+
+            encoder.setComputePipelineState(yuv420OutState)
+            encoder.setTexture(scratch, index: 0)
+            encoder.setTexture(texOutY, index: 1)
+            encoder.setTexture(texOutUV, index: 2)
+            let tgW = max(1, min(yuv420OutState.threadExecutionWidth, 16))
+            let tgH = max(1, min(yuv420OutState.maxTotalThreadsPerThreadgroup / tgW, 16))
+            encoder.dispatchThreadgroups(
+                MTLSize(width: (uvW + tgW - 1) / tgW, height: (uvH + tgH - 1) / tgH, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1)
+            )
+            encoder.endEncoding()
+            return true
+        } else if outFormat == kCVPixelFormatType_32BGRA {
+            var outBGRARef: CVMetalTexture?
+            let status = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault, cache, outputPixelBuffer, writeAttrs as CFDictionary,
+                .bgra8Unorm, outW, outH, 0, &outBGRARef
+            )
+            guard status == kCVReturnSuccess,
+                  let ref = outBGRARef,
+                  let outTex = CVMetalTextureGetTexture(ref) else {
+                return false
+            }
+            return encodeFrameToTexture(
+                pixelBuffer: inputPixelBuffer,
+                outputTexture: outTex,
+                commandBuffer: commandBuffer,
+                params: params,
+                cache: cache
+            )
+        }
+        return false
+    }
+
+    private func encodeFrameToTexture(
+        pixelBuffer: CVPixelBuffer,
+        outputTexture: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        params: UnifiedColorRenderParams,
+        cache: CVMetalTextureCache
+    ) -> Bool {
+        guard let yuvState = yuvPipeline,
               let bgraState = bgraPipeline else {
             return false
         }
@@ -854,6 +1008,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         float4 tuningB;
         float4 tuningC;
         float4 aiParams;
+        float4 uwParams;
     };
 
     inline float signedCbrt(float x) {
@@ -1743,6 +1898,16 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             return;
         }
 
+        // Analytical C-infinity Hyperbolic-Rectilinear 0.5x Ultra-Wide projection (100% straight lines, zero black corners)
+        float uwVignette = 1.0f;
+        if (u.uwParams.x > 1e-4f) {
+            float2 pUW = srcUV * 2.0f - 1.0f;
+            float2 warpedUW = tanh(u.uwParams.x * pUW) * u.uwParams.y;
+            srcUV = clamp(warpedUW * 0.5f + 0.5f, 0.0f, 1.0f);
+            float r2UW = min(2.0f, dot(pUW, pUW));
+            uwVignette = clamp(1.0f - (0.022f * u.uwParams.z * r2UW), 0.90f, 1.0f);
+        }
+
         constexpr sampler linSampler(coord::normalized, filter::linear, address::clamp_to_edge);
         float isVideoRange = u.transformB.z;
 
@@ -1811,6 +1976,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
 
         float2 dstUV = (float2(gid) + 0.5f) / float2(float(outW), float(outH));
         float3 outSRGB = runUnifiedColorScience(srcSRGB, haloSum, diffSum, softSkin, dstUV, gid, lutTex, u);
+        outSRGB = clamp(outSRGB * uwVignette, 0.0f, 1.0f);
         outTex.write(float4(outSRGB, 1.0f), gid);
     }
 
@@ -1830,6 +1996,16 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         if (srcUV.x < 0.0f || srcUV.x > 1.0f || srcUV.y < 0.0f || srcUV.y > 1.0f) {
             outTex.write(float4(0.0f, 0.0f, 0.0f, 1.0f), gid);
             return;
+        }
+
+        // Analytical C-infinity Hyperbolic-Rectilinear 0.5x Ultra-Wide projection (100% straight lines, zero black corners)
+        float uwVignette = 1.0f;
+        if (u.uwParams.x > 1e-4f) {
+            float2 pUW = srcUV * 2.0f - 1.0f;
+            float2 warpedUW = tanh(u.uwParams.x * pUW) * u.uwParams.y;
+            srcUV = clamp(warpedUW * 0.5f + 0.5f, 0.0f, 1.0f);
+            float r2UW = min(2.0f, dot(pUW, pUW));
+            uwVignette = clamp(1.0f - (0.022f * u.uwParams.z * r2UW), 0.90f, 1.0f);
         }
 
         constexpr sampler linSampler(coord::normalized, filter::linear, address::clamp_to_edge);
@@ -1894,6 +2070,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
 
         float2 dstUV = (float2(gid) + 0.5f) / float2(float(outW), float(outH));
         float3 outSRGB = runUnifiedColorScience(srcSRGB, haloSum, diffSum, softSkin, dstUV, gid, lutTex, u);
+        outSRGB = clamp(outSRGB * uwVignette, 0.0f, 1.0f);
         outTex.write(float4(outSRGB, 1.0f), gid);
     }
 
@@ -1954,6 +2131,49 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         float3 bloom = clamp(b2 * hi * clamp(params.z, 0.0f, 0.60f), 0.0f, 0.55f);
         opt = 1.0f - (1.0f - opt) * (1.0f - bloom);
         outTex.write(float4(clamp(opt, 0.0f, 1.0f), 1.0f), gid);
+    }
+
+    // Kernel 5: Zero-Copy BGRA -> ITU-R BT.709 Video-Range Bi-Planar YUV420 (420v) for Sustained 4K 60fps VideoToolbox Encoding
+    kernel void bgraToBiPlanarYUV420VideoRange(
+        texture2d<float, access::read>  inBGRA [[texture(0)]],
+        texture2d<float, access::write> outY   [[texture(1)]],
+        texture2d<float, access::write> outUV  [[texture(2)]],
+        uint2                           gid    [[thread_position_in_grid]]
+    ) {
+        uint uvW = outUV.get_width();
+        uint uvH = outUV.get_height();
+        if (gid.x >= uvW || gid.y >= uvH) return;
+
+        uint yW = outY.get_width();
+        uint yH = outY.get_height();
+        uint x0 = gid.x * 2u;
+        uint y0 = gid.y * 2u;
+        uint x1 = min(x0 + 1u, yW - 1u);
+        uint y1 = min(y0 + 1u, yH - 1u);
+
+        float3 c00 = clamp(inBGRA.read(uint2(x0, y0)).rgb, 0.0f, 1.0f);
+        float3 c10 = clamp(inBGRA.read(uint2(x1, y0)).rgb, 0.0f, 1.0f);
+        float3 c01 = clamp(inBGRA.read(uint2(x0, y1)).rgb, 0.0f, 1.0f);
+        float3 c11 = clamp(inBGRA.read(uint2(x1, y1)).rgb, 0.0f, 1.0f);
+
+        constexpr float3 lumaW = float3(0.2126f, 0.7152f, 0.0722f);
+        float y00 = (16.0f + 219.0f * dot(c00, lumaW)) / 255.0f;
+        float y10 = (16.0f + 219.0f * dot(c10, lumaW)) / 255.0f;
+        float y01 = (16.0f + 219.0f * dot(c01, lumaW)) / 255.0f;
+        float y11 = (16.0f + 219.0f * dot(c11, lumaW)) / 255.0f;
+
+        outY.write(float4(y00, 0.0f, 0.0f, 1.0f), uint2(x0, y0));
+        if (x0 + 1u < yW) outY.write(float4(y10, 0.0f, 0.0f, 1.0f), uint2(x0 + 1u, y0));
+        if (y0 + 1u < yH) outY.write(float4(y01, 0.0f, 0.0f, 1.0f), uint2(x0, y0 + 1u));
+        if (x0 + 1u < yW && y0 + 1u < yH) outY.write(float4(y11, 0.0f, 0.0f, 1.0f), uint2(x0 + 1u, y0 + 1u));
+
+        float3 avgRGB = 0.25f * (c00 + c10 + c01 + c11);
+        float avgY = dot(avgRGB, lumaW);
+        float cb = clamp((avgRGB.b - avgY) * 0.538909f, -0.5f, 0.5f);
+        float cr = clamp((avgRGB.r - avgY) * 0.635001f, -0.5f, 0.5f);
+        float uVal = (128.0f + 224.0f * cb) / 255.0f;
+        float vVal = (128.0f + 224.0f * cr) / 255.0f;
+        outUV.write(float4(uVal, vVal, 0.0f, 1.0f), gid);
     }
     """
 }

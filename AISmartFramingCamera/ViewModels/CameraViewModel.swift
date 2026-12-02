@@ -7676,7 +7676,15 @@ public final class CameraViewModel: ObservableObject {
         cameraService.isHorizonLockActive = self.isHorizonLockEnabled
         cameraService.isSimulatedUltraWideActive = self.isSimulatedUltraWideActive
         cameraService.simulatedUltraWideFactor = self.simulatedUltraWideFactor
-        cameraService.activeFilmPreset = (self.isFilmSimulationActive && self.selectedFilmPreset != .standard) ? self.selectedFilmPreset : nil
+        let resolvedRecordingPreset: FilmPreset?
+        if self.isFilmSimulationActive && self.selectedFilmPreset != .standard {
+            resolvedRecordingPreset = self.selectedFilmPreset.isAIFullAuto
+                ? (self.aiRecommendedPreset ?? self.detectedScene.recommendedFilter)
+                : self.selectedFilmPreset
+        } else {
+            resolvedRecordingPreset = nil
+        }
+        cameraService.activeFilmPreset = resolvedRecordingPreset
         cameraService.activeFilmIntensity = Float(self.filmSimulationIntensity)
         cameraService.activeAIColorParams = self.currentAIColorParams
         cameraService.startRecordingVideo(codec: self.selectedVideoCodec)

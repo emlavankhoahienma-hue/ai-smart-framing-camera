@@ -197,8 +197,11 @@ public final class VisionFramingEngine: @unchecked Sendable {
     private let patchFlow = TargetPatchFlow()
     private var referencePrint: VNFeaturePrintObservation?
     private var referenceHistogram: [Float]?
+    private var referenceCoreSignature: (chroma: [Float], luma: [Float])?
     private var adaptivePrint: VNFeaturePrintObservation?
     private var adaptiveHistogram: [Float]?
+    private var adaptiveCoreSignature: (chroma: [Float], luma: [Float])?
+    private var consecutiveAppearanceMismatches = 0
     private var lastAdaptiveUpdate = -Double.infinity
     var pinnedCategory: NeuralSubjectCategory = .foregroundObject
     var lastDetectorReIDTime = -Double.infinity
@@ -333,8 +336,10 @@ public final class VisionFramingEngine: @unchecked Sendable {
         NeuralTargetTracker.shared.clearAnchor()
         tracker = nil; continuity = VisionContinuityPolicy()
         patchFlow.reset()
-        referencePrint = nil; referenceHistogram = nil; lastBox = nil
-        adaptivePrint = nil; adaptiveHistogram = nil; lastAdaptiveUpdate = -.infinity
+        referencePrint = nil; referenceHistogram = nil; referenceCoreSignature = nil; lastBox = nil
+        adaptivePrint = nil; adaptiveHistogram = nil; adaptiveCoreSignature = nil
+        consecutiveAppearanceMismatches = 0
+        lastAdaptiveUpdate = -.infinity
         lastBoxPose = nil; lastBoxTimestamp = -.infinity
         misses = 0; lastAppearanceCheck = -.infinity
         lastSearch = -.infinity
@@ -372,8 +377,11 @@ public final class VisionFramingEngine: @unchecked Sendable {
             lastAppearanceCheck = timestamp
         }
         referenceHistogram = histogram(source, box: box, orientation: sourceOrientation)
+        referenceCoreSignature = colorLumaSignature(source, box: innerCoreBox(of: box), orientation: sourceOrientation)
         adaptivePrint = referencePrint
         adaptiveHistogram = referenceHistogram
+        adaptiveCoreSignature = referenceCoreSignature
+        consecutiveAppearanceMismatches = 0
         lastAdaptiveUpdate = timestamp
         pinnedCategory = classifyPinnedCategory(in: source, box: box, point: seedPoint, orientation: sourceOrientation)
         lastDetectorReIDTime = -.infinity
@@ -555,17 +563,31 @@ public final class VisionFramingEngine: @unchecked Sendable {
                         inertialRecovery = nil
                         confirmedInertialRecovery = true
                     }
-                    // Run the expensive fingerprint only when continuity looks
-                    // doubtful. A healthy Vision sequence should not hitch the
-                    // viewfinder with a recurring neural request.
+                    // Fast (< 0.05ms) per-frame inner-core color+luma guard against gradual distractor hijacking:
+                    // compares the foreground 62% interior centered on anchorUV against frozen T0.
+                    let liveCoreSim: (sim0: Float, effective: Float)? = {
+                        guard let refCore = referenceCoreSignature,
+                              let currCore = colorLumaSignature(buffer, box: innerCoreBox(of: rawBox), orientation: orientation) else {
+                            return nil
+                        }
+                        let s0 = Self.coreSignatureSimilarity(refCore, currCore)
+                        let sAdapt = adaptiveCoreSignature.map { Self.coreSignatureSimilarity($0, currCore) } ?? s0
+                        return (s0, max(s0, sAdapt))
+                    }()
+                    let coreColorAlarm = liveCoreSim.map { $0.sim0 < 0.48 || $0.effective < 0.55 } ?? false
+                    let periodicAuditDue = (frame.timestamp - lastAppearanceCheck) >= 0.55
+
+                    // Trigger FeaturePrint verification on: (1) core color/luma alarm (immediate strict audit),
+                    // (2) periodic 0.55s anti-creep audit (~1.8Hz, zero viewfinder hitch), or (3) misses / large residual.
                     let needsIdentity = !confirmedInertialRecovery && referencePrint != nil &&
-                        (misses > 0 || (residual > 0.24 && flow?.isReliable != true)) &&
-                        frame.timestamp - lastAppearanceCheck >= 0.35
+                        (coreColorAlarm || periodicAuditDue ||
+                         ((misses > 0 || (residual > 0.24 && flow?.isReliable != true)) &&
+                          frame.timestamp - lastAppearanceCheck >= 0.35))
                     let appearance: AppearanceResult
                     if needsIdentity {
                         lastAppearanceCheck = frame.timestamp
                         appearance = verify(buffer, box: rawBox,
-                                            orientation: orientation, strict: false)
+                                            orientation: orientation, strict: coreColorAlarm)
                     } else {
                         appearance = .unavailable
                     }
@@ -573,8 +595,19 @@ public final class VisionFramingEngine: @unchecked Sendable {
                     let ordinaryLimit = max(0.30, SpatialTrackingEngine.shared.maxObservationJump * 2)
                     let frameJump = lastBox.map { hypot(rawBox.midX - $0.midX, rawBox.midY - $0.midY) } ?? 0
                     switch appearance {
-                    case .match: evidence = .verifiedContinuation
+                    case .match:
+                        consecutiveAppearanceMismatches = 0
+                        evidence = .verifiedContinuation
                     case .unavailable:
+                        // If inner-core color+luma diverges sharply from frozen T0 and FeaturePrint is unavailable,
+                        // reject instead of letting VNTrackObjectRequest slide onto an adjacent distractor.
+                        if coreColorAlarm {
+                            misses += 1; pendingRecovery = nil; pendingLargeInnovation = nil
+                            if shouldRetireSequence(afterFailureAt: frame.timestamp) {
+                                self.tracker = nil; patchFlow.reset(); consecutiveAppearanceMismatches = 0
+                            }
+                            return nil
+                        }
                         // Follow the live VN sequence with patch-flow support;
                         // a very confident nearby VN point can bridge weak texture.
                         let supported = (flow?.isReliable == true && observation.confidence >= 0.55) ||
@@ -582,20 +615,25 @@ public final class VisionFramingEngine: @unchecked Sendable {
                         guard supported else {
                             misses += 1; pendingRecovery = nil; pendingLargeInnovation = nil
                             if shouldRetireSequence(afterFailureAt: frame.timestamp) {
-                                self.tracker = nil; patchFlow.reset()
+                                self.tracker = nil; patchFlow.reset(); consecutiveAppearanceMismatches = 0
                             }
                             return nil
                         }
                         evidence = .geometryContinuation
                     case .mismatch:
-                        // Lighting can change the frozen appearance template.
-                        // Keep a nearby, independently consistent flow track.
-                        guard flow?.isReliable == true, (flow?.inliers ?? 0) >= 5,
-                              observation.confidence >= 0.65,
-                              (residual <= max(0.22, SpatialTrackingEngine.shared.maxObservationJump * 1.5) || frameJump <= 0.08) else {
+                        // Anti-hijack guard: allow at most 1 brief shadow/lighting flicker ONLY if foreground core
+                        // color+luma still agrees with T0 and sub-pixel flow is rock-solid. Two consecutive mismatches
+                        // or a core color/luma divergence immediately retires the hijacked VN sequence so Re-ID recovers T0.
+                        consecutiveAppearanceMismatches += 1
+                        let coreStillCompatible = (liveCoreSim?.sim0 ?? 0.55) >= 0.52
+                        guard consecutiveAppearanceMismatches < 2,
+                              coreStillCompatible,
+                              flow?.isReliable == true, (flow?.inliers ?? 0) >= 6,
+                              observation.confidence >= 0.70,
+                              (residual <= max(0.18, SpatialTrackingEngine.shared.maxObservationJump * 1.25) || frameJump <= 0.06) else {
                             misses += 1; pendingRecovery = nil; pendingLargeInnovation = nil
-                            if shouldRetireSequence(afterFailureAt: frame.timestamp) {
-                                self.tracker = nil; patchFlow.reset()
+                            if consecutiveAppearanceMismatches >= 2 || coreColorAlarm || shouldRetireSequence(afterFailureAt: frame.timestamp) {
+                                self.tracker = nil; patchFlow.reset(); consecutiveAppearanceMismatches = 0
                             }
                             return nil
                         }
@@ -658,14 +696,20 @@ public final class VisionFramingEngine: @unchecked Sendable {
                         lastBoxTimestamp = frame.timestamp
                         lastBoxPose = currentPose
                         // Rebase the box fallback to the point actually followed by
-                        // texture. Otherwise a flow dropout jumps to the old box UV.
+                        // texture, bounded around seedAnchorUV so outer distractors cannot
+                        // pull the anchor point off the subject onto a neighbor.
                         let rawUV = CGPoint(x: (measuredPoint.x - rawBox.minX) / rawBox.width,
                             y: (1 - measuredPoint.y - rawBox.minY) / rawBox.height)
                         if flow?.isReliable == true,
                            (0...1).contains(rawUV.x), (0...1).contains(rawUV.y) {
+                            let maxDrift: CGFloat = 0.22
+                            let loX = max(0.14, seedAnchorUV.x - maxDrift)
+                            let hiX = min(0.86, seedAnchorUV.x + maxDrift)
+                            let loY = max(0.14, seedAnchorUV.y - maxDrift)
+                            let hiY = min(0.86, seedAnchorUV.y + maxDrift)
                             let selectedUV = CGPoint(
-                                x: min(0.95, max(0.05, rawUV.x)),
-                                y: min(0.95, max(0.05, rawUV.y))
+                                x: min(hiX, max(loX, rawUV.x)),
+                                y: min(hiY, max(loY, rawUV.y))
                             )
                             anchorUV = selectedUV
                         }
@@ -929,6 +973,143 @@ public final class VisionFramingEngine: @unchecked Sendable {
         return bins.map { $0 / count }
     }
 
+    /// Extracts the inner 62% foreground core centered on `anchorUV` (clamped inside `box`)
+    /// so background walls or neighboring objects near the box rim never pollute subject color/luma.
+    private func innerCoreBox(of box: CGRect) -> CGRect {
+        let w = max(0.02, box.width * 0.62)
+        let h = max(0.02, box.height * 0.62)
+        let cx = box.minX + anchorUV.x * box.width
+        let cy = box.minY + anchorUV.y * box.height
+        let minX = max(box.minX, min(box.maxX - w, cx - w * 0.5))
+        let minY = max(box.minY, min(box.maxY - h, cy - h * 0.5))
+        return CGRect(x: minX, y: minY, width: min(w, box.width), height: min(h, box.height))
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    /// Joint 64-bin chromaticity + 16-bin luma histogram (< 0.05ms zero-copy) so dark/bright
+    /// achromatic objects (e.g. black mouse vs white box or brown desk vs yellow bottle) never collide.
+    private func colorLumaSignature(
+        _ buffer: CVPixelBuffer,
+        box: CGRect,
+        orientation: CGImagePropertyOrientation
+    ) -> (chroma: [Float], luma: [Float])? {
+        guard !box.isNull, box.width > 0.005, box.height > 0.005 else { return nil }
+        let format = CVPixelBufferGetPixelFormatType(buffer)
+        var chromaBins = [Float](repeating: 0, count: 64)
+        var lumaBins = [Float](repeating: 0, count: 16)
+        var chromaCount: Float = 0
+        var lumaCount: Float = 0
+
+        if orientation == .up, format == kCVPixelFormatType_32BGRA {
+            guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+            let bytes = base.assumingMemoryBound(to: UInt8.self)
+            let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+            let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+            guard width > 0, height > 0 else { return nil }
+            for y in 0..<20 {
+                let imageY = min(height - 1, max(0, Int((Double(1 - box.maxY) +
+                    (Double(y) + 0.5) * Double(box.height) / 20.0) * Double(height))))
+                for x in 0..<20 {
+                    let imageX = min(width - 1, max(0, Int((Double(box.minX) +
+                        (Double(x) + 0.5) * Double(box.width) / 20.0) * Double(width))))
+                    let offset = imageY * rowBytes + imageX * 4
+                    let b = Float(bytes[offset]), g = Float(bytes[offset + 1]), r = Float(bytes[offset + 2])
+                    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    lumaBins[min(15, max(0, Int(lum * (16.0 / 256.0))))] += 1
+                    lumaCount += 1
+                    let total = r + g + b
+                    if total > 24 {
+                        chromaBins[min(7, Int(8 * r / total)) * 8 + min(7, Int(8 * g / total))] += 1
+                        chromaCount += 1
+                    }
+                }
+            }
+        } else if orientation == .up,
+                  (format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+                   format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+                  CVPixelBufferGetPlaneCount(buffer) >= 2 {
+            guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            guard let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+                  let uvBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+            let yBytes = yBase.assumingMemoryBound(to: UInt8.self)
+            let uvBytes = uvBase.assumingMemoryBound(to: UInt8.self)
+            let width = CVPixelBufferGetWidthOfPlane(buffer, 0)
+            let height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+            let yStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+            let uvWidth = CVPixelBufferGetWidthOfPlane(buffer, 1)
+            let uvHeight = CVPixelBufferGetHeightOfPlane(buffer, 1)
+            let uvStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+            guard width > 0, height > 0, uvWidth > 0, uvHeight > 0 else { return nil }
+            for y in 0..<20 {
+                let imageY = min(height - 1, max(0, Int((Double(1 - box.maxY) +
+                    (Double(y) + 0.5) * Double(box.height) / 20.0) * Double(height))))
+                let uvY = min(uvHeight - 1, max(0, imageY / 2))
+                for x in 0..<20 {
+                    let imageX = min(width - 1, max(0, Int((Double(box.minX) +
+                        (Double(x) + 0.5) * Double(box.width) / 20.0) * Double(width))))
+                    let uvX = min(uvWidth - 1, max(0, imageX / 2))
+                    let luma = Float(yBytes[imageY * yStride + imageX])
+                    lumaBins[min(15, max(0, Int(luma * (16.0 / 256.0))))] += 1
+                    lumaCount += 1
+                    let cb = Float(uvBytes[uvY * uvStride + uvX * 2]) - 128.0
+                    let cr = Float(uvBytes[uvY * uvStride + uvX * 2 + 1]) - 128.0
+                    let r = max(0, min(255, luma + 1.402 * cr))
+                    let g = max(0, min(255, luma - 0.344136 * cb - 0.714136 * cr))
+                    let b = max(0, min(255, luma + 1.772 * cb))
+                    let total = r + g + b
+                    if total > 24 {
+                        chromaBins[min(7, Int(8 * r / total)) * 8 + min(7, Int(8 * g / total))] += 1
+                        chromaCount += 1
+                    }
+                }
+            }
+        } else {
+            guard let image = crop(buffer, box: box, orientation: orientation) else { return nil }
+            var rgba = [UInt8](repeating: 0, count: 20 * 20 * 4)
+            let drawn = rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx = CGContext(data: bytes.baseAddress, width: 20, height: 20,
+                                          bitsPerComponent: 8, bytesPerRow: 80,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                ctx.draw(image, in: CGRect(x: 0, y: 0, width: 20, height: 20)); return true
+            }
+            guard drawn else { return nil }
+            for i in stride(from: 0, to: rgba.count, by: 4) {
+                let r = Float(rgba[i]), g = Float(rgba[i + 1]), b = Float(rgba[i + 2])
+                let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                lumaBins[min(15, max(0, Int(lum * (16.0 / 256.0))))] += 1
+                lumaCount += 1
+                let total = r + g + b
+                if total > 24 {
+                    chromaBins[min(7, Int(8 * r / total)) * 8 + min(7, Int(8 * g / total))] += 1
+                    chromaCount += 1
+                }
+            }
+        }
+
+        guard lumaCount > 0 else { return nil }
+        let normLuma = lumaBins.map { $0 / lumaCount }
+        let normChroma = chromaCount > 0 ? chromaBins.map { $0 / chromaCount } : chromaBins
+        return (normChroma, normLuma)
+    }
+
+    private static func coreSignatureSimilarity(
+        _ a: (chroma: [Float], luma: [Float]),
+        _ b: (chroma: [Float], luma: [Float])
+    ) -> Float {
+        let lumaSim = zip(a.luma, b.luma).reduce(Float(0)) { $0 + sqrt(max(0, $1.0 * $1.1)) }
+        let hasChromaA = a.chroma.contains { $0 > 0 }
+        let hasChromaB = b.chroma.contains { $0 > 0 }
+        guard hasChromaA && hasChromaB else { return lumaSim }
+        let chromaSim = zip(a.chroma, b.chroma).reduce(Float(0)) { $0 + sqrt(max(0, $1.0 * $1.1)) }
+        let geo = sqrt(max(0, chromaSim * lumaSim))
+        let lin = 0.60 * chromaSim + 0.40 * lumaSim
+        return 0.55 * geo + 0.45 * lin
+    }
+
     private func updateAdaptiveTemplate(buffer: CVPixelBuffer, box: CGRect,
                                         orientation: CGImagePropertyOrientation,
                                         timestamp: TimeInterval,
@@ -946,7 +1127,34 @@ public final class VisionFramingEngine: @unchecked Sendable {
         guard let currentPrint = featurePrint(buffer, box: box, orientation: orientation) else { return }
         var distanceToAnchor: Float = 0
         guard (try? referencePrint.computeDistance(&distanceToAnchor, to: currentPrint)) != nil,
-              distanceToAnchor.isFinite, distanceToAnchor <= 0.45 else { return }
+              distanceToAnchor.isFinite, distanceToAnchor <= 0.38 else { return }
+
+        if let refCore = referenceCoreSignature {
+            guard let currCore = colorLumaSignature(buffer, box: innerCoreBox(of: box), orientation: orientation),
+                  Self.coreSignatureSimilarity(refCore, currCore) >= 0.65 else { return }
+            if let prevCore = adaptiveCoreSignature {
+                let alpha: Float = 0.14
+                var updChroma = [Float](repeating: 0, count: prevCore.chroma.count)
+                var updLuma = [Float](repeating: 0, count: prevCore.luma.count)
+                var sumC: Float = 0
+                var sumL: Float = 0
+                for i in 0..<updChroma.count {
+                    let v = (1.0 - alpha) * prevCore.chroma[i] + alpha * currCore.chroma[i]
+                    updChroma[i] = v
+                    sumC += v
+                }
+                for i in 0..<updLuma.count {
+                    let v = (1.0 - alpha) * prevCore.luma[i] + alpha * currCore.luma[i]
+                    updLuma[i] = v
+                    sumL += v
+                }
+                let finalC = sumC > 1e-6 ? updChroma.map { $0 / sumC } : currCore.chroma
+                let finalL = sumL > 1e-6 ? updLuma.map { $0 / sumL } : currCore.luma
+                adaptiveCoreSignature = (finalC, finalL)
+            } else {
+                adaptiveCoreSignature = currCore
+            }
+        }
 
         if let currentHistogram = histogram(buffer, box: box, orientation: orientation) {
             if let currentAdaptiveHist = adaptiveHistogram {
@@ -1015,11 +1223,25 @@ public final class VisionFramingEngine: @unchecked Sendable {
             let effectiveSim = max(sim0, simAdapt)
             guard effectiveSim >= (strict ? 0.72 : 0.45) else { return .mismatch }
         }
+        if let refCore = referenceCoreSignature,
+           let currCore = colorLumaSignature(buffer, box: innerCoreBox(of: box), orientation: orientation) {
+            let coreSim0 = Self.coreSignatureSimilarity(refCore, currCore)
+            let coreSimAdapt = adaptiveCoreSignature.map { Self.coreSignatureSimilarity($0, currCore) } ?? coreSim0
+            guard coreSim0 >= (strict ? 0.54 : 0.44) else { return .mismatch }
+            guard max(coreSim0, coreSimAdapt) >= (strict ? 0.66 : 0.52) else { return .mismatch }
+        }
         return .match(Double(effectiveDistance))
     }
 
     private func matchesReferenceColor(_ buffer: CVPixelBuffer, box: CGRect,
                                         orientation: CGImagePropertyOrientation) -> Bool {
+        if let refCore = referenceCoreSignature {
+            guard let currCore = colorLumaSignature(buffer, box: innerCoreBox(of: box), orientation: orientation) else { return false }
+            let c0 = Self.coreSignatureSimilarity(refCore, currCore)
+            let cAdapt = adaptiveCoreSignature.map { Self.coreSignatureSimilarity($0, currCore) } ?? c0
+            guard c0 >= (referencePrint == nil ? 0.64 : 0.68),
+                  max(c0, cAdapt) >= (referencePrint == nil ? 0.74 : 0.78) else { return false }
+        }
         guard let referenceHistogram else { return true }
         guard let current = histogram(buffer, box: box, orientation: orientation) else { return false }
         let sim0 = zip(referenceHistogram, current).reduce(Float(0)) { $0 + sqrt($1.0 * $1.1) }
@@ -1281,28 +1503,47 @@ public final class VisionFramingEngine: @unchecked Sendable {
             let b = cand.visionBox
             let candArea = b.width * b.height
             let areaRatio = candArea / pinnedArea
-            guard areaRatio >= 0.15, areaRatio <= 6.0 else { continue }
+            guard areaRatio >= 0.30, areaRatio <= 3.2 else { continue }
+
+            // Strict semantic category guard: a pinned face/human/animal cannot be hijacked by
+            // an unrelated background saliency blob or different semantic class.
+            switch pinnedCategory {
+            case .face:
+                guard cand.category == .face else { continue }
+            case .animal:
+                guard cand.category == .animal else { continue }
+            case .human:
+                guard cand.category == .human || cand.category == .face else { continue }
+            case .foregroundObject, .general:
+                break
+            }
 
             if pinnedCategory == .face || pinnedCategory == .foregroundObject {
                 let candAspect = b.width / b.height
                 let pinnedAspect = boxSize.width / boxSize.height
                 let aspectDeviation = max(candAspect / pinnedAspect, pinnedAspect / candAspect)
-                guard aspectDeviation <= 2.8 else { continue }
+                guard aspectDeviation <= 2.4 else { continue }
             }
 
-            // Quick color histogram pre-filter
+            // Quick color + luma core signature pre-filter
             var colorScore: Double = 0.5
-            if let referenceHistogram, let candHist = histogram(buffer, box: b, orientation: orientation) {
+            if let refCore = referenceCoreSignature,
+               let candCore = colorLumaSignature(buffer, box: innerCoreBox(of: b), orientation: orientation) {
+                let sim0 = Self.coreSignatureSimilarity(refCore, candCore)
+                let simAdapt = adaptiveCoreSignature.map { Self.coreSignatureSimilarity($0, candCore) } ?? sim0
+                guard max(sim0, simAdapt) >= 0.62, sim0 >= 0.46 else { continue }
+                colorScore = 1.0 - Double(max(sim0, simAdapt))
+            } else if let referenceHistogram, let candHist = histogram(buffer, box: b, orientation: orientation) {
                 let sim0 = zip(referenceHistogram, candHist).reduce(Float(0)) { $0 + sqrt($1.0 * $1.1) }
                 let simAdapt = adaptiveHistogram.map { zip($0, candHist).reduce(Float(0)) { $0 + sqrt($1.0 * $1.1) } } ?? sim0
-                guard max(sim0, simAdapt) >= 0.58, sim0 >= 0.40 else { continue }
+                guard max(sim0, simAdapt) >= 0.62, sim0 >= 0.46 else { continue }
                 colorScore = 1.0 - Double(max(sim0, simAdapt))
             }
 
             let candPoint = point(in: b)
             let distToCenter = hypot(candPoint.x - searchCenter.x, candPoint.y - searchCenter.y)
-            let categoryBonus = (cand.category == pinnedCategory) ? 0.0 : 0.08
-            let preScore = colorScore + Double(distToCenter) * 0.25 + categoryBonus
+            let categoryBonus = (cand.category == pinnedCategory) ? 0.0 : 0.12
+            let preScore = colorScore + Double(distToCenter) * 0.42 + categoryBonus
             candidatePool.append(PreCandidate(visionBox: b, category: cand.category, point: candPoint, preScore: preScore))
         }
 
@@ -1318,8 +1559,8 @@ public final class VisionFramingEngine: @unchecked Sendable {
             guard case let .match(featureDistance) = verifyResult else { continue }
 
             let distToCenter = hypot(cand.point.x - searchCenter.x, cand.point.y - searchCenter.y)
-            let categoryBonus = (cand.category == pinnedCategory) ? 0.0 : 0.08
-            let combinedScore = featureDistance + Double(distToCenter) * 0.25 + categoryBonus
+            let categoryBonus = (cand.category == pinnedCategory) ? 0.0 : 0.12
+            let combinedScore = featureDistance + Double(distToCenter) * 0.42 + categoryBonus
             validMatches.append((cand.point, combinedScore, cand.visionBox))
         }
 
@@ -1329,7 +1570,7 @@ public final class VisionFramingEngine: @unchecked Sendable {
 
         if let rival = validMatches.dropFirst().first {
             if hypot(rival.point.x - best.point.x, rival.point.y - best.point.y) > 0.08,
-               rival.score - best.score < 0.02 {
+               rival.score - best.score < 0.05 {
                 return nil
             }
         }

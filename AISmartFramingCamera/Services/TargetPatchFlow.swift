@@ -280,10 +280,14 @@ final class TargetPatchFlow {
         }
 
         func texturePoints(in box: CGRect) -> [CGPoint] {
-            let left = max(4, Int(Double(box.minX + 0.12 * box.width) * Double(width)))
-            let right = min(width - 5, Int(Double(box.maxX - 0.12 * box.width) * Double(width)))
-            let top = max(4, Int(Double(1 - box.maxY + 0.12 * box.height) * Double(height)))
-            let bottom = min(height - 5, Int(Double(1 - box.minY - 0.12 * box.height) * Double(height)))
+            // Tighten corner extraction margin on medium/large boxes so outer background/adjacent-object edges
+            // cannot infiltrate the foreground constellation and pull the target anchor off the subject.
+            let insetX: CGFloat = box.width >= 0.14 ? 0.15 : 0.12
+            let insetY: CGFloat = box.height >= 0.14 ? 0.15 : 0.12
+            let left = max(4, Int(Double(box.minX + insetX * box.width) * Double(width)))
+            let right = min(width - 5, Int(Double(box.maxX - insetX * box.width) * Double(width)))
+            let top = max(4, Int(Double(1 - box.maxY + insetY * box.height) * Double(height)))
+            let bottom = min(height - 5, Int(Double(1 - box.minY - insetY * box.height) * Double(height)))
             guard right > left + 8, bottom > top + 8 else { return [] }
             var cppCoords = [Float](repeating: 0, count: 32)
             let cppCount: Int32 = pixels.withUnsafeBufferPointer { pixBuf in

@@ -378,7 +378,8 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         params.splitTransition = splitTransition
         params.lightLeak = lightLeak
         params.setAIParameters(preset.isAIFullAuto ? vm.currentAIColorParams : nil)
-        params.isVideoAspectFit = videoAspectFit && !simUW
+        params.isVideoAspectFit = videoAspectFit
+        params.simulatedUltraWideFactor = simUW ? Float(simFactor) : 1.0
         params.isHorizonLock = isHL
         if isHL {
             let motion = DeviceMotionService.shared.currentHorizonParams()
@@ -431,7 +432,7 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
 
         let pbBox = MetalFrameDispatchBox(value: pixelBuffer)
         let drawableBox = MetalFrameDispatchBox(value: currentDrawable)
-        let useDirectUnifiedMetal = !simUW && UnifiedMetalColorEngine.shared.isReady
+        let useDirectUnifiedMetal = UnifiedMetalColorEngine.shared.isReady
 
         renderQueue.async { [weak self] in
             guard let self else { return }

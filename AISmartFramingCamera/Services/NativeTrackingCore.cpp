@@ -1099,10 +1099,11 @@ NTCPatchFlowResult ntc_evaluate_constellation_flow(
         }
         const double orbFactor = std::max(0.75, 1.0 - 0.25 * (static_cast<double>(hamming) / 128.0));
 
-        // Step 5: Foreground centrality weight (suppresses background parallax near box borders)
+        // Step 5: Gaussian foreground centrality weight (strongly suppresses adjacent-object & background parallax near box borders)
         const double distFromAnchor = std::hypot(static_cast<double>(oldX) - anchorPxX,
                                                  static_cast<double>(oldY) - anchorPxY);
-        const double centrality = 1.0 / (1.0 + 0.35 * (distFromAnchor / boxSpanPx));
+        const double normDist = distFromAnchor / std::max(8.0, 0.5 * boxSpanPx);
+        const double centrality = std::exp(-1.35 * normDist * normDist);
 
         const double qualityWeight =
             std::max(0.25, std::min(1.0, (fwdScore - 0.75) / 0.25)) *
@@ -1542,7 +1543,7 @@ void ntc_display_stabilizer_s2_step(
     const double alphaD = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * 2.5 * clampedDt);
     state->s2SpeedEma = (1.0 - alphaD) * state->s2SpeedEma + alphaD * instRate;
 
-    const double cutoffHz = 2.8 + std::min(60.0, 28.0 * normGap + 1.8 * state->s2SpeedEma);
+    const double cutoffHz = 4.8 + std::min(65.0, 48.0 * normGap + 2.4 * state->s2SpeedEma);
     const double alpha = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * cutoffHz * clampedDt);
     const double smoothStep = std::max(1e-8, gapAngle * std::max(0.0, std::min(1.0, alpha)));
     slerpUnitVec3(prevX, prevY, prevZ, targetX, targetY, targetZ, gapAngle, smoothStep, outX, outY, outZ);
@@ -1690,13 +1691,14 @@ void ntc_display_stabilizer_filter_pose(
     const double errAngle = 2.0 * std::acos(dispDot);
 
     // OIS-matched adaptive cutoff on SO(3):
-    // - Holding steady / tremor (coherentSpeed < 0.055 rad/s, err < 0.54 deg): 1.6Hz (~81% tremor suppression)
+    // - Holding steady / tremor (coherentSpeed < 0.032 rad/s, err < 0.31 deg): 1.9Hz (~75% tremor suppression)
+    // - Careful aiming (4-8 deg/s): opens promptly (< 0.75pt lag, 3.8x tighter lock onto subject)
     // - Deliberate pan/tilt: smoothly opens up to 90Hz (< 0.06 deg / < 2.5ms lag, zero rubbery feel)
-    const double velExcess = std::max(0.0, coherentSpeed - 0.055);
-    const double errExcess = std::max(0.0, errAngle - 0.0095);
+    const double velExcess = std::max(0.0, coherentSpeed - 0.032);
+    const double errExcess = std::max(0.0, errAngle - 0.0055);
     const double cutoffHz = std::min(
         90.0,
-        1.6 + 110.0 * velExcess + 24000.0 * errExcess * errExcess + 420.0 * errExcess
+        1.9 + 180.0 * velExcess + 48000.0 * errExcess * errExcess + 700.0 * errExcess
     );
     const double alphaP = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * cutoffHz * dt);
 

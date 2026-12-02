@@ -104,13 +104,21 @@ public final class UltraWideWarpEngine: @unchecked Sendable {
         ciContext.clearCaches()
     }
 
-    /// Hiệu chuẩn hệ số giãn biên an toàn cho ống kính 0.5x giả lập trên máy không có camera góc siêu rộng vật lý:
-    /// Giảm độ giãn biên từ +78.2% (k=0.797 gây méo rõ bàn phím/kiến trúc) xuống +18.2% (k≈0.415 tự nhiên, giữ thẳng 100% đường dọc/ngang),
-    /// áp dụng đồng nhất cho cả Liveview/Video lẫn Ảnh chụp tĩnh để hiển thị và ảnh xuất khớp 1:1.
-    private static func calibratedAntiDistortionZoom(for rawFactor: CGFloat) -> Float {
+    /// Chuẩn hóa hệ số zoom góc siêu rộng giả lập [0.5 ... 1.0] truyền thẳng vào nhân C++20 NativeOpticsCore
+    /// (KHÔNG nén 0.5x lên 0.72x gây cảm giác ~0.95x), áp dụng đồng nhất cho Liveview, Video 4K60 và Ảnh tĩnh 1:1.
+    public static let standardPreviewRigidity: Float = 0.35
+
+    private static func normalizedSimulatedZoom(for rawFactor: CGFloat) -> Float {
+        guard rawFactor.isFinite else { return 1.0 }
         let clamped = Float(max(0.5, min(1.0, rawFactor)))
-        guard clamped < 0.999 else { return 1.0 }
-        return 0.72 + (clamped - 0.5) * 0.56
+        return clamped < 0.999 ? clamped : 1.0
+    }
+
+    /// Trả về bộ tham số quang học giải tích (k, invTanhK, progress) dùng chung giữa Liveview Metal, Video 4K60 và Ảnh chụp tĩnh.
+    public static func resolvedOpticalParams(for rawFactor: CGFloat, rigidity: Float = standardPreviewRigidity) -> (k: Float, invTanhK: Float, progress: Float) {
+        let fZoom = normalizedSimulatedZoom(for: rawFactor)
+        guard fZoom < 0.999 else { return (0.0, 1.0, 0.0) }
+        return noc_uw_resolve_params(zoomFactor: fZoom, architecturalRigidity: rigidity)
     }
 
     // MARK: - Liveview & Video Pipeline (C++20 Rectilinear Mesh + Metal 16-Tap Catmull-Rom Bicubic)
@@ -155,9 +163,7 @@ public final class UltraWideWarpEngine: @unchecked Sendable {
         textureLock.lock()
         defer { textureLock.unlock() }
 
-        let fZoom = Self.calibratedAntiDistortionZoom(for: factor)
-        let defaultRigidity: Float = 0.85
-        let resolved = noc_uw_resolve_params(zoomFactor: fZoom, architecturalRigidity: defaultRigidity)
+        let resolved = Self.resolvedOpticalParams(for: factor, rigidity: Self.standardPreviewRigidity)
 
         let inTex: MTLTexture
         let outTex: MTLTexture
@@ -287,7 +293,8 @@ public final class UltraWideWarpEngine: @unchecked Sendable {
             return noc_uw_analyze_scene_bgra(ptr, Int32(width), Int32(height), Int32(rowBytes))
         }
 
-        let rigidity = max(0.85, sceneMetrics.architecturalLineStrength)
+        // Keep still-photo rigidity tightly centered around standardPreviewRigidity (0.35) so Liveview <-> Still Photo framing matches 1:1
+        let rigidity = min(0.45, max(0.30, Self.standardPreviewRigidity + (sceneMetrics.architecturalLineStrength - 0.5) * 0.20))
         let horizon = NOCHorizonTransformParams(
             rollRadians: horizonRollAngle,
             zoomScale: max(1.0, horizonZoomScale),
@@ -299,7 +306,7 @@ public final class UltraWideWarpEngine: @unchecked Sendable {
         var finalPixels = [UInt8](repeating: 0, count: totalBytes)
         let bandCount = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
         let rowsPerBand = (height + bandCount - 1) / bandCount
-        let fZoom = Self.calibratedAntiDistortionZoom(for: factor)
+        let fZoom = Self.normalizedSimulatedZoom(for: factor)
 
         // 2. Chiếu quang học tuyến tính 0.5x + Cân bằng chân trời bằng 6x6 Lanczos-3 C++20 NEON đa luồng
         srcPixels.withUnsafeBytes { srcBuf in
