@@ -718,8 +718,15 @@ public final class LiveZoomVisualState: ObservableObject {
         targetDisplayZoom = safeTarget
         liveDisplayZoom = safeStart
         isManualRamping = false
+        isAIZoomActiveHighlight = false
         phaseStartTime = now
         phase = .previewFrame
+    }
+
+    public func setAIZoomHighlightActive(_ active: Bool) {
+        if isAIZoomActiveHighlight != active {
+            isAIZoomActiveHighlight = active
+        }
     }
 
     public func beginAIZoomExpansion(targetZoom: CGFloat, expectedDuration: TimeInterval, now: TimeInterval) {
@@ -812,8 +819,8 @@ public final class LiveZoomVisualState: ObservableObject {
     private func scheduleArrivalDismiss() {
         arrivalDismissTask?.cancel()
         arrivalDismissTask = Task { @MainActor [weak self] in
-            // 0.45s serene arrival rim + 0.65s smooth cubic dissolve -> clean unmount
-            try? await Task.sleep(nanoseconds: 1_120_000_000)
+            // 1.05s serene arrival rim + 0.67s smooth cubic dissolve -> clean unmount
+            try? await Task.sleep(nanoseconds: 1_760_000_000)
             guard let self, !Task.isCancelled else { return }
             if self.phase == .arrivalRim {
                 self.phase = .idle
@@ -3024,7 +3031,6 @@ public final class CameraViewModel: ObservableObject {
         zoomStartFrameTimestamp = frameProcessor.latestTrackingFrameSnapshot()?.1.timestamp ?? CACurrentMediaTime()
         postZoomFaceMinimumTimestamp = -Double.infinity
         pendingTargetZoomForReveal = cameraService.convertDeviceZoomToDisplayZoom(targetDeviceZoom)
-        selectedZoomPreset = resolveClosestZoomPreset(for: safeTargetZoom)
         presentZoomChangeHUD(displayZoom: safeTargetZoom)
         alignmentGate.reset()
         zoomRevealStartDisplayZoom = max(0.5, displayZoom)
@@ -3035,17 +3041,27 @@ public final class CameraViewModel: ObservableObject {
         zoomExpansionProgress = 0.0
         isRevealingZoomTarget = true
         let pinGeneration = targetPinGeneration
-        let smoothDuration = max(0.36, cameraService.estimatedSmoothZoomDuration(from: displayZoom, to: safeTargetZoom))
+        let smoothDuration = max(0.42, cameraService.estimatedSmoothZoomDuration(from: displayZoom, to: safeTargetZoom))
+        let previewWaveHoldDuration: TimeInterval = 0.62
 
-        // Giai đoạn 2: Khóa mục tiêu & Phát sáng viền Cầu Vồng (Hard Lock & Iridescent Glow: 0.24s)
-        withAnimation(.easeOut(duration: 0.24)) {
+        // Giai đoạn 1 (0.00s -> 0.62s): Khung cắt đích + sóng chấm 2 tầng (1x mịn -> để lại lưới neo 2x) lan tự nhiên ra 4 góc
+        withAnimation(.easeOut(duration: 0.28)) {
             lockOnProgress = 1.0
         }
 
-        // Giai đoạn 3: Chuyển Zoom mượt chuẩn thang logarit ease-in-out qua SINGLE owner (`CameraService.applyUnifiedDisplayZoom`)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
+        // Giai đoạn 1b (0.46s): Vòng ánh sáng cam-vàng kích hoạt nhẹ trên nút zoom hiện tại ngay trước khi trượt ống kính
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) { [weak self] in
+            guard let self = self, self.targetPinGeneration == pinGeneration,
+                  self.zoomAwaitingVerification, !self.isPinchingZoom,
+                  self.isRevealingZoomTarget else { return }
+            self.liveZoomVisualState.setAIZoomHighlightActive(true)
+        }
+
+        // Giai đoạn 2 (0.62s): Khởi chạy zoom quang học mượt đồng bộ 1:1 với khung mở rộng & nút zoom trượt sang tiêu cự đích
+        DispatchQueue.main.asyncAfter(deadline: .now() + previewWaveHoldDuration) { [weak self] in
             guard let self = self, self.targetPinGeneration == pinGeneration,
                   self.zoomAwaitingVerification, !self.isPinchingZoom else { return }
+            self.selectedZoomPreset = self.resolveClosestZoomPreset(for: safeTargetZoom)
             self.isZoomRampPhase = true
             self.isSimulatedUltraWideActive = false
             self.simulatedUltraWideFactor = 1.0
@@ -3063,7 +3079,10 @@ public final class CameraViewModel: ObservableObject {
         }
         zoomVerificationTask?.cancel()
         zoomVerificationTask = Task { [weak self] in
-            await self?.verifyZoomAfterRamp(pinGeneration: pinGeneration, expectedDuration: smoothDuration)
+            await self?.verifyZoomAfterRamp(
+                pinGeneration: pinGeneration,
+                expectedDuration: smoothDuration + previewWaveHoldDuration
+            )
         }
     }
 

@@ -69,7 +69,7 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    public func applyAISuggestedZoom(",
       "end": "    // AI Framing & Composition",
-      "sha256": "051bd355a3157b606d2c42d47bf549d100c5207537b86b467608b97a9e99a18b"
+      "sha256": "c34e178b021d89e83c68aa1071a02637c5de604746f662d62541420742c4b03e"
     },
     {
       "path": "AISmartFramingCamera/Views/ARFramingOverlayView.swift",

@@ -1278,31 +1278,44 @@ private struct PuraOpticalReticleOverlayView: View {
     }
 }
 
-// MARK: - Huawei Pura 80 Ultra 60/120fps 3-Phase AI Zoom Choreography Overlay
+// MARK: - Huawei Pura 80 Ultra 60/120fps 3-Phase AI Zoom GPU Shader Overlay
 
 private struct PuraAIZoomChoreographyOverlay: View {
     @ObservedObject var zoomState: LiveZoomVisualState
     let size: CGSize
     let viewfinderCornerRadius: CGFloat
 
-    /// Continuous 7-stop pastel-iridescent spectrum sampled directly from Huawei Pura 80 Ultra XMAGE frames.
-    private static let pastelStops: [(u: Double, r: Double, g: Double, b: Double)] = [
-        (0.00, 1.000, 0.878, 0.494), // Top: Warm Champagne Gold
-        (0.16, 0.973, 0.682, 0.612), // Top-Right: Soft Rose Peach
-        (0.32, 0.933, 0.580, 0.878), // Right: Delicate Orchid Rose
-        (0.48, 0.722, 0.651, 0.973), // Bottom-Right: Soft Periwinkle Lavender
-        (0.62, 0.478, 0.863, 0.965), // Bottom: Misty Aqua Cyan
-        (0.80, 0.973, 0.651, 0.494), // Left: Warm Apricot Coral
-        (1.00, 1.000, 0.878, 0.494)  // Wrap cleanly to Warm Gold
-    ]
-
-    private static let silkGradientStopCount: Int = 64
+    private struct ShaderFrameParams {
+        let isVisible: Bool
+        let cx: Float
+        let cy: Float
+        let hw: Float
+        let hh: Float
+        let totalAge: Float
+        let logProg: Float
+        let arrivalFade: Float
+        let cornerRadius: Float
+        let dotPitchPt: Float
+        let borderHalfW: Float
+        let borderHaloSigma: Float
+    }
 
     var body: some View {
         if zoomState.phase != .idle && size.width > 8 && size.height > 8 {
             TimelineView(.animation) { _ in
-                Canvas { context, canvasSize in
-                    drawChoreography(in: &context, size: canvasSize, now: CACurrentMediaTime())
+                let params = computeShaderParams(now: CACurrentMediaTime())
+                if params.isVisible {
+                    Rectangle()
+                        .fill(Color.white)
+                        .colorEffect(
+                            ShaderLibrary.default.puraAIZoomOverlay(
+                                .float4(params.cx, params.cy, params.hw, params.hh),
+                                .float4(params.totalAge, params.logProg, params.arrivalFade, params.cornerRadius),
+                                .float4(params.dotPitchPt, params.borderHalfW, params.borderHaloSigma, Float(0.0))
+                            )
+                        )
+                        .frame(width: size.width, height: size.height)
+                        .allowsHitTesting(false)
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -1310,7 +1323,7 @@ private struct PuraAIZoomChoreographyOverlay: View {
         }
     }
 
-    private func drawChoreography(in context: inout GraphicsContext, size: CGSize, now: TimeInterval) {
+    private func computeShaderParams(now: TimeInterval) -> ShaderFrameParams {
         let totalAge = max(0.0, now - zoomState.phaseStartTime)
         let previewFrac = ZoomOpticalChoreographyMath.previewBoxFraction(
             startZoom: zoomState.startDisplayZoom,
@@ -1324,10 +1337,15 @@ private struct PuraAIZoomChoreographyOverlay: View {
 
         switch zoomState.phase {
         case .idle:
-            return
+            return ShaderFrameParams(
+                isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
+                totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
+                dotPitchPt: 4.45, borderHalfW: 0.78, borderHaloSigma: 2.10
+            )
 
         case .previewFrame:
-            let settleScale = 1.0 + 0.032 * (1.0 - appear)
+            // Delicate optical settle into exact destination composition crop
+            let settleScale = 1.0 + 0.024 * (1.0 - appear)
             boxFrac = min(0.98, previewFrac * CGFloat(settleScale))
             logProg = 0.0
             arrivalFade = 1.0
@@ -1349,231 +1367,54 @@ private struct PuraAIZoomChoreographyOverlay: View {
             let arrivalAge = max(0.0, now - zoomState.arrivalStartTime)
             boxFrac = 1.0
             logProg = 1.0
-            arrivalFade = arrivalAge <= 0.45
+            // Calm 1.05s luxury arrival hold + silky 0.67s dissolve (cancels immediately on shutter/gesture)
+            arrivalFade = arrivalAge <= 1.05
                 ? 1.0
-                : (1.0 - Self.smoothstep(0.45, 1.10, arrivalAge))
+                : (1.0 - Self.smoothstep(1.05, 1.72, arrivalAge))
         }
 
         let masterAlpha = appear * arrivalFade
-        guard masterAlpha > 0.005 else { return }
+        guard masterAlpha > 0.004 else {
+            return ShaderFrameParams(
+                isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
+                totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
+                dotPitchPt: 4.45, borderHalfW: 0.78, borderHaloSigma: 2.10
+            )
+        }
 
         let cornerProg = Self.smoothstep(0.15, 1.0, logProg)
         let boxCorner = 14.0 + (viewfinderCornerRadius - 14.0) * CGFloat(cornerProg)
 
-        let inset: CGFloat = 1.4
+        let inset: CGFloat = 1.2
         let maxW = max(16.0, size.width - inset * 2.0)
         let maxH = max(16.0, size.height - inset * 2.0)
         let w = maxW * boxFrac
         let h = maxH * boxFrac
-        let boxRect = CGRect(
-            x: (size.width - w) * 0.5,
-            y: (size.height - h) * 0.5,
-            width: w,
-            height: h
-        )
         let safeCorner = max(2.0, min(boxCorner, min(w, h) * 0.45))
 
-        // 1. Outward Circular Pinpoint Micro-Dot Shockwave (t = 0.08s -> 0.52s)
-        //    0.00-0.08s: 4 silk corners appear first; 0.08-0.52s: center -> hollow ring -> corners -> dissolve
-        let waveT = (totalAge - 0.08) / 0.44
-        if waveT > 0.0 && waveT < 1.05 && arrivalFade > 0.05 {
-            drawShockwaveDotMatrix(
-                in: &context,
-                rect: boxRect,
-                cornerRadius: safeCorner,
-                time: totalAge,
-                waveT: waveT,
-                logProg: logProg
-            )
-        }
+        // Measured 1:1 lattice scale from 60fps 1440x2560 reference (7.4px / 646px vfWidth = 0.01145 -> ~4.45pt on 390pt)
+        let dotPitchPt = Float(max(3.8, min(5.2, size.width * 0.01145)))
 
-        // 2. Single Continuous GPU Silk-Feathered Iridescent Perimeter Wave
-        //    Zero hard-capped trimmedPath sticks: 64-stop conicGradient modulated by smooth C-infinity 4-lobe cosine wave.
-        let roundedPath = Path(roundedRect: boxRect, cornerRadius: safeCorner, style: .continuous)
-        let centerPt = CGPoint(x: boxRect.midX, y: boxRect.midY)
-
-        let orbitPhase = (Double.pi * 0.25)
-            + totalAge * (2.0 * Double.pi * 0.34)
-            + Self.smoothstep(0.05, 0.85, logProg) * (Double.pi * 0.35)
-        let lobePower = 2.4 + 0.9 * Self.smoothstep(0.05, 0.55, logProg)
-        let rimMerge = Self.smoothstep(0.76, 1.0, logProg)
-        let baseFloor = 0.04 * (1.0 - Self.smoothstep(0.05, 0.35, logProg))
-        let hueRot = totalAge * (2.0 * Double.pi * 0.14)
-
-        var auraStops: [Gradient.Stop] = []
-        var coreStops: [Gradient.Stop] = []
-        auraStops.reserveCapacity(Self.silkGradientStopCount + 1)
-        coreStops.reserveCapacity(Self.silkGradientStopCount + 1)
-
-        let invCount = 1.0 / Double(Self.silkGradientStopCount)
-        for i in 0...Self.silkGradientStopCount {
-            let loc = Double(i) * invCount
-            // SwiftUI conicGradient angle=0 starts at +X and sweeps clockwise (matching Y-down atan2)
-            let theta = loc * 2.0 * Double.pi
-            let rawLobe = 0.5 + 0.5 * cos(4.0 * (theta - orbitPhase))
-            let silkWave = pow(max(0.0, rawLobe), lobePower)
-            let angularMask = (baseFloor + (1.0 - baseFloor) * silkWave) * (1.0 - rimMerge) + rimMerge
-
-            let rawU = (theta - hueRot + Double.pi * 0.5) / (2.0 * Double.pi)
-            let uAngle = rawU - floor(rawU)
-            let rgb = Self.samplePastelRGB(u: uAngle)
-
-            let auraAlpha = min(1.0, max(0.0, angularMask * 0.19 * masterAlpha))
-            let coreAlpha = min(1.0, max(0.0, angularMask * 0.90 * masterAlpha))
-            let specMix = min(0.32, pow(max(0.0, angularMask), 1.8) * 0.24)
-
-            let coreR = rgb.r * (1.0 - specMix) + specMix
-            let coreG = rgb.g * (1.0 - specMix) + specMix
-            let coreB = rgb.b * (1.0 - specMix) + specMix
-
-            let cgLoc = CGFloat(loc)
-            auraStops.append(
-                Gradient.Stop(
-                    color: Color(red: rgb.r, green: rgb.g, blue: rgb.b).opacity(auraAlpha),
-                    location: cgLoc
-                )
-            )
-            coreStops.append(
-                Gradient.Stop(
-                    color: Color(red: coreR, green: coreG, blue: coreB).opacity(coreAlpha),
-                    location: cgLoc
-                )
-            )
-        }
-
-        let auraShading = GraphicsContext.Shading.conicGradient(
-            Gradient(stops: auraStops),
-            center: centerPt,
-            angle: .zero
+        return ShaderFrameParams(
+            isVisible: true,
+            cx: Float(size.width * 0.5),
+            cy: Float(size.height * 0.5),
+            hw: Float(w * 0.5),
+            hh: Float(h * 0.5),
+            totalAge: Float(totalAge),
+            logProg: Float(logProg),
+            arrivalFade: Float(arrivalFade),
+            cornerRadius: Float(safeCorner),
+            dotPitchPt: dotPitchPt,
+            borderHalfW: 0.78,
+            borderHaloSigma: 2.10
         )
-        let coreShading = GraphicsContext.Shading.conicGradient(
-            Gradient(stops: coreStops),
-            center: centerPt,
-            angle: .zero
-        )
-
-        // Pass 1: Airy whisper glow (subtle feathered halo, zero neon bloom)
-        let auraWidth: CGFloat = 2.8 + 0.8 * CGFloat(rimMerge)
-        context.stroke(
-            roundedPath,
-            with: auraShading,
-            style: StrokeStyle(lineWidth: auraWidth, lineCap: .round, lineJoin: .round)
-        )
-
-        // Pass 2: Razor-thin continuous liquid-silk perimeter core
-        let coreWidth: CGFloat = 1.25 + 0.30 * CGFloat(rimMerge)
-        context.stroke(
-            roundedPath,
-            with: coreShading,
-            style: StrokeStyle(lineWidth: coreWidth, lineCap: .round, lineJoin: .round)
-        )
-    }
-
-    private func drawShockwaveDotMatrix(
-        in context: inout GraphicsContext,
-        rect: CGRect,
-        cornerRadius: CGFloat,
-        time: TimeInterval,
-        waveT: Double,
-        logProg: Double
-    ) {
-        let hw = Double(rect.width * 0.5)
-        let hh = Double(rect.height * 0.5)
-        guard hw > 10.0 && hh > 10.0 else { return }
-
-        let cx = rect.midX
-        let cy = rect.midY
-        let cr = Double(cornerRadius)
-
-        let clampedT = min(1.0, max(0.0, waveT))
-        let rProgress = 1.0 - pow(1.0 - clampedT, 1.40)
-        let rWave = hypot(hw, hh) * 1.12 * rProgress
-        let bandSigma = max(1.0, min(hw, hh) * (0.16 + 0.12 * rProgress))
-
-        let waveEnv = Self.smoothstep(0.0, 0.14, waveT)
-            * (1.0 - Self.smoothstep(0.74, 1.03, waveT))
-            * (1.0 - Self.smoothstep(0.18, 0.48, logProg))
-        guard waveEnv > 0.015 else { return }
-
-        let spacing = 4.6
-        let margin = 3.5
-        let halfCols = Int(ceil(hw / spacing))
-        let halfRows = Int(ceil(hh / spacing))
-
-        for row in -halfRows...halfRows {
-            let dy = Double(row) * spacing
-            if abs(dy) > hh - margin { continue }
-            for col in -halfCols...halfCols {
-                let dx = Double(col) * spacing
-                if abs(dx) > hw - margin { continue }
-
-                // Clip cleanly inside rounded box corners
-                let qx = max(0.0, abs(dx) - (hw - margin - cr))
-                let qy = max(0.0, abs(dy) - (hh - margin - cr))
-                if qx > 0.0 && qy > 0.0 && hypot(qx, qy) > cr { continue }
-
-                let dist = hypot(dx, dy)
-                let delta = (dist - rWave) / bandSigma
-                let ringVal = exp(-0.5 * delta * delta)
-                if ringVal < 0.04 { continue }
-
-                // Deterministic per-dot organic twinkle
-                let rawHash = sin(Double(col) * 12.9898 + Double(row) * 78.233) * 43758.5453
-                let seed = rawHash - floor(rawHash)
-                let twinkle = 0.62 + 0.38 * (0.5 + 0.5 * sin(time * 11.0 - dist * 0.045 + seed * 6.283185))
-
-                let alpha = waveEnv * pow(ringVal, 1.15) * twinkle * 0.72
-                if alpha < 0.025 { continue }
-
-                // Blend ~62% luminous pearl white + ~38% angular pastel tint matching perimeter light
-                let angle = atan2(dy, dx)
-                let rawU = (angle + Double.pi * 0.5) / (2.0 * Double.pi)
-                let pastel = Self.samplePastelRGB(u: rawU - floor(rawU))
-                let mixP = 0.32 + 0.22 * seed
-                let dotColor = Color(
-                    red: 1.0 * (1.0 - mixP) + pastel.r * mixP,
-                    green: 1.0 * (1.0 - mixP) + pastel.g * mixP,
-                    blue: 1.0 * (1.0 - mixP) + pastel.b * mixP
-                )
-
-                let dotR = CGFloat(0.38 + 0.42 * ringVal * twinkle)
-                let px = cx + CGFloat(dx)
-                let py = cy + CGFloat(dy)
-
-                // Soft optical halo behind pinpoint dot
-                let haloR = dotR * 1.85
-                let haloRect = CGRect(x: px - haloR, y: py - haloR, width: haloR * 2.0, height: haloR * 2.0)
-                context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(alpha * 0.22)))
-
-                // Crisp pinpoint core
-                let coreRect = CGRect(x: px - dotR, y: py - dotR, width: dotR * 2.0, height: dotR * 2.0)
-                context.fill(Path(ellipseIn: coreRect), with: .color(dotColor.opacity(alpha)))
-            }
-        }
     }
 
     private static func smoothstep(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
         let denom = max(1e-6, e1 - e0)
         let t = min(1.0, max(0.0, (x - e0) / denom))
         return t * t * (3.0 - 2.0 * t)
-    }
-
-    private static func samplePastelRGB(u: Double) -> (r: Double, g: Double, b: Double) {
-        let clampedU = min(1.0, max(0.0, u))
-        for idx in 0..<(pastelStops.count - 1) {
-            let s0 = pastelStops[idx]
-            let s1 = pastelStops[idx + 1]
-            if clampedU <= s1.u {
-                let f = smoothstep(s0.u, s1.u, clampedU)
-                return (
-                    r: s0.r + (s1.r - s0.r) * f,
-                    g: s0.g + (s1.g - s0.g) * f,
-                    b: s0.b + (s1.b - s0.b) * f
-                )
-            }
-        }
-        let first = pastelStops[0]
-        return (first.r, first.g, first.b)
     }
 }
 

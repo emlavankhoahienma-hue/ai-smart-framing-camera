@@ -1148,13 +1148,14 @@ private struct PuraZoomSelectorItemView: View {
     @ObservedObject var zoomState: LiveZoomVisualState
     let namespace: Namespace.ID
 
+    /// Measured Huawei Pura 80 Ultra zoom pill ring palette: Sunset Amber-Coral -> Blush Rose -> Cool Periwinkle-Pearl
     private static let aiRingColors: [Color] = [
-        Color(red: 1.00, green: 0.80, blue: 0.34),
-        Color(red: 0.98, green: 0.56, blue: 0.42),
-        Color(red: 0.90, green: 0.52, blue: 0.86),
-        Color(red: 0.66, green: 0.64, blue: 0.96),
-        Color(red: 0.44, green: 0.84, blue: 0.96),
-        Color(red: 1.00, green: 0.80, blue: 0.34)
+        Color(red: 1.000, green: 0.690, blue: 0.260),
+        Color(red: 0.985, green: 0.480, blue: 0.360),
+        Color(red: 0.945, green: 0.555, blue: 0.740),
+        Color(red: 0.720, green: 0.790, blue: 0.990),
+        Color(red: 0.905, green: 0.935, blue: 1.000),
+        Color(red: 1.000, green: 0.690, blue: 0.260)
     ]
 
     private var labelText: String {
@@ -1178,19 +1179,19 @@ private struct PuraZoomSelectorItemView: View {
                         Group {
                             if zoomState.phase != .idle {
                                 TimelineView(.animation) { timeline in
-                                    let deg = (timeline.date.timeIntervalSinceReferenceDate * 96.0)
+                                    let deg = (timeline.date.timeIntervalSinceReferenceDate * 28.0)
                                         .truncatingRemainder(dividingBy: 360.0)
                                     Circle()
                                         .stroke(
                                             AngularGradient(
                                                 colors: Self.aiRingColors,
                                                 center: .center,
-                                                angle: .degrees(deg)
+                                                angle: .degrees(135.0 + deg)
                                             ),
-                                            lineWidth: 2.8
+                                            lineWidth: 2.5
                                         )
                                         .frame(width: 33.5, height: 33.5)
-                                        .shadow(color: Color(red: 0.96, green: 0.64, blue: 0.72).opacity(0.42), radius: 4.5)
+                                        .shadow(color: Color(red: 0.98, green: 0.62, blue: 0.52).opacity(0.28), radius: 3.0)
                                 }
                             } else {
                                 Circle()
@@ -1198,12 +1199,12 @@ private struct PuraZoomSelectorItemView: View {
                                         AngularGradient(
                                             colors: Self.aiRingColors,
                                             center: .center,
-                                            angle: .degrees(-45.0)
+                                            angle: .degrees(135.0)
                                         ),
-                                        lineWidth: 2.6
+                                        lineWidth: 2.4
                                     )
                                     .frame(width: 33.5, height: 33.5)
-                                    .shadow(color: Color(red: 0.96, green: 0.64, blue: 0.72).opacity(0.32), radius: 3.5)
+                                    .shadow(color: Color(red: 0.98, green: 0.62, blue: 0.52).opacity(0.22), radius: 2.5)
                             }
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.88)))

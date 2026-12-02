@@ -64,6 +64,7 @@
 		B20000000000000000000099 /* FocusPeakingShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000099 /* FocusPeakingShaders.metal */; };
 		B200000000000000000000A1 /* UltraSharpProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A1 /* UltraSharpProtocols.swift */; };
 		B200000000000000000000A2 /* UltraSharpMetalShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A2 /* UltraSharpMetalShaders.metal */; };
+		B200000000000000000000A7 /* PuraAIZoomShader.metal in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A7 /* PuraAIZoomShader.metal */; };
 		B200000000000000000000A3 /* UltraSharpMetalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A3 /* UltraSharpMetalEngine.swift */; };
 		B200000000000000000000A4 /* UltraSharpFrameSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A4 /* UltraSharpFrameSelector.swift */; };
 		B200000000000000000000A5 /* UltraSharpCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A5 /* UltraSharpCaptureController.swift */; };
@@ -196,6 +197,7 @@
 		B100000000000000000000099 /* FocusPeakingShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = FocusPeakingShaders.metal; sourceTree = "<group>"; };
 		B1000000000000000000000A1 /* UltraSharpProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraSharpProtocols.swift; sourceTree = "<group>"; };
 		B1000000000000000000000A2 /* UltraSharpMetalShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = UltraSharpMetalShaders.metal; sourceTree = "<group>"; };
+		B1000000000000000000000A7 /* PuraAIZoomShader.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = PuraAIZoomShader.metal; sourceTree = "<group>"; };
 		B1000000000000000000000A3 /* UltraSharpMetalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraSharpMetalEngine.swift; sourceTree = "<group>"; };
 		B1000000000000000000000A4 /* UltraSharpFrameSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraSharpFrameSelector.swift; sourceTree = "<group>"; };
 		B1000000000000000000000A5 /* UltraSharpCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraSharpCaptureController.swift; sourceTree = "<group>"; };
@@ -368,6 +370,7 @@
 				B100000000000000000000099 /* FocusPeakingShaders.metal */,
 				B1000000000000000000000A1 /* UltraSharpProtocols.swift */,
 				B1000000000000000000000A2 /* UltraSharpMetalShaders.metal */,
+				B1000000000000000000000A7 /* PuraAIZoomShader.metal */,
 				B1000000000000000000000A3 /* UltraSharpMetalEngine.swift */,
 				B1000000000000000000000A4 /* UltraSharpFrameSelector.swift */,
 				B1000000000000000000000A5 /* UltraSharpCaptureController.swift */,
@@ -621,6 +624,7 @@
 				B20000000000000000000099 /* FocusPeakingShaders.metal in Sources */,
 				B200000000000000000000A1 /* UltraSharpProtocols.swift in Sources */,
 				B200000000000000000000A2 /* UltraSharpMetalShaders.metal in Sources */,
+				B200000000000000000000A7 /* PuraAIZoomShader.metal in Sources */,
 				B200000000000000000000A3 /* UltraSharpMetalEngine.swift in Sources */,
 				B200000000000000000000A4 /* UltraSharpFrameSelector.swift in Sources */,
 				B200000000000000000000A5 /* UltraSharpCaptureController.swift in Sources */,
