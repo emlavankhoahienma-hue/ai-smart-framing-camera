@@ -171,14 +171,6 @@ jobs:
           python scripts/export_adaptive_3dlut_coreml.py --parity-dir validation/photos
           xcrun coremlc compile Adaptive3DLUTClassifier.mlpackage .
 
-          # 7. Optional trained RobustTargetEmbedder (activates NeuralTargetTracker.swift automatically when staged)
-          if [ -f "models/target-embedder/embedder_export.pt" ] || [ -d "models/target-embedder/RobustTargetEmbedder.mlpackage" ]; then
-            python scripts/export_target_embedder_coreml.py \
-              --input-dir models/target-embedder \
-              --output-dir . \
-              --compile
-          fi
-
           # Stage verified compiled models into cache directory
           CACHE_DIR="${RUNNER_TEMP}/compiled-models"
           rm -rf "$CACHE_DIR"
@@ -196,9 +188,6 @@ jobs:
             Adaptive3DLUTClassifier.mlmodelc Adaptive3DLUTBasis.bin Adaptive3DLUTManifest.json; do
             cp -R "$item" "$CACHE_DIR/"
           done
-          if [ -d "RobustTargetEmbedder.mlmodelc" ]; then
-            cp -R RobustTargetEmbedder.mlmodelc TargetEmbedderManifest.json "$CACHE_DIR/"
-          fi
           echo "Compiled CoreML model bundle staged to cache ($(du -sh "$CACHE_DIR" | cut -f1))."
 
       - name: Stage & verify compiled CoreML models in workspace
@@ -218,11 +207,6 @@ jobs:
             if [ ! -e "$item" ]; then
               test -e "${CACHE_DIR}/${item}"
               cp -cR "${CACHE_DIR}/${item}" "./${item}" 2>/dev/null || cp -R "${CACHE_DIR}/${item}" "./${item}"
-            fi
-          done
-          for opt_item in RobustTargetEmbedder.mlmodelc TargetEmbedderManifest.json; do
-            if [ ! -e "$opt_item" ] && [ -e "${CACHE_DIR}/${opt_item}" ]; then
-              cp -cR "${CACHE_DIR}/${opt_item}" "./${opt_item}" 2>/dev/null || cp -R "${CACHE_DIR}/${opt_item}" "./${opt_item}"
             fi
           done
           test -d yolov26_ane.mlmodelc
@@ -337,11 +321,6 @@ jobs:
           test -d yolo12s.mlmodelc
           cp -r yolo12n.mlmodelc Payload/AISmartFramingCamera.app/
           cp -r yolo12s.mlmodelc Payload/AISmartFramingCamera.app/
-          if [ -d "RobustTargetEmbedder.mlmodelc" ]; then
-            cp -r RobustTargetEmbedder.mlmodelc Payload/AISmartFramingCamera.app/
-            cp TargetEmbedderManifest.json Payload/AISmartFramingCamera.app/
-            echo " Bundled verified RobustTargetEmbedder.mlmodelc into App Bundle!"
-          fi
           if [ -f "AISmartFramingCamera/Services/RobustTargetEmbedder.bin" ]; then
             cp AISmartFramingCamera/Services/RobustTargetEmbedder.bin Payload/AISmartFramingCamera.app/
             echo " Đã tích hợp thành công RobustTargetEmbedder.bin vào App Bundle!"

@@ -167,22 +167,6 @@ def main() -> None:
     print(f"VietOCREncoder compiled SHA256: {vietocr_compiled}")
     print(f"Adaptive3DLUTClassifier compiled SHA256: {lut_compiled}")
 
-    embedder_dir = bundle / "RobustTargetEmbedder.mlmodelc"
-    if embedder_dir.is_dir():
-        emb_manifest_path = bundle / "TargetEmbedderManifest.json"
-        if not emb_manifest_path.is_file():
-            raise RuntimeError("RobustTargetEmbedder.mlmodelc bundled without TargetEmbedderManifest.json")
-        emb_manifest = json.loads(emb_manifest_path.read_text(encoding="utf-8"))
-        if emb_manifest.get("trackingSchema") != "rgb128_imagenet_in_graph_l2_128_v1":
-            raise RuntimeError(f"Invalid RobustTargetEmbedder trackingSchema: {emb_manifest.get('trackingSchema')}")
-        emb_parity = emb_manifest.get("parity") or {}
-        if not emb_parity.get("checked") or emb_parity.get("min_cosine", 0) < 0.995:
-            raise RuntimeError(f"RobustTargetEmbedder failed macOS CoreML parity gate: {emb_parity}")
-        emb_compiled = tree_hash(embedder_dir)
-        emb_manifest["compiledSHA256"] = emb_compiled
-        emb_manifest_path.write_text(json.dumps(emb_manifest, indent=2), encoding="utf-8")
-        print(f"RobustTargetEmbedder compiled SHA256: {emb_compiled}")
-
 
 if __name__ == "__main__":
     main()
