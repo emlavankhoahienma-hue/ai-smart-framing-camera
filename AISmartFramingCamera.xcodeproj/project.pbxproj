@@ -48,6 +48,7 @@
 		B20000000000000000000017 /* YOLODetectionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000020 /* YOLODetectionEngine.swift */; };
 		B20000000000000000000018 /* VisualOdometryEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000021 /* VisualOdometryEngine.swift */; };
 		B20000000000000000000019 /* FeedbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000022 /* FeedbackView.swift */; };
+		B200000000000000000000A9 /* AlignStudioIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000A9 /* AlignStudioIcons.swift */; };
 		B20000000000000000000020 /* RealtimeHistogramEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000023 /* RealtimeHistogramEngine.swift */; };
 		B20000000000000000000021 /* LiveColorHistogramHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000024 /* LiveColorHistogramHUDView.swift */; };
 		B20000000000000000000023 /* StreetSpatialTrackingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000026 /* StreetSpatialTrackingEngine.swift */; };
@@ -180,6 +181,7 @@
 		B100000000000000000000020 /* YOLODetectionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLODetectionEngine.swift; sourceTree = "<group>"; };
 		B100000000000000000000021 /* VisualOdometryEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualOdometryEngine.swift; sourceTree = "<group>"; };
 		B100000000000000000000022 /* FeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackView.swift; sourceTree = "<group>"; };
+		B1000000000000000000000A9 /* AlignStudioIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlignStudioIcons.swift; sourceTree = "<group>"; };
 		B100000000000000000000023 /* RealtimeHistogramEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeHistogramEngine.swift; sourceTree = "<group>"; };
 		B100000000000000000000024 /* LiveColorHistogramHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveColorHistogramHUDView.swift; sourceTree = "<group>"; };
 		B100000000000000000000026 /* StreetSpatialTrackingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetSpatialTrackingEngine.swift; sourceTree = "<group>"; };
@@ -468,6 +470,7 @@
 				B100000000000000000000016 /* VideoPreviewSheetView.swift */,
 				C1000000000000000000009A /* VideoMotionTrackingOverlayView.swift */,
 				B100000000000000000000022 /* FeedbackView.swift */,
+				B1000000000000000000000A9 /* AlignStudioIcons.swift */,
 				B100000000000000000000024 /* LiveColorHistogramHUDView.swift */,
 				C10000000000000000000080 /* ProPhotoControlsOverlayView.swift */,
 				C10000000000000000000084 /* PhotographicStylesPadView.swift */,
@@ -603,6 +606,7 @@
 				B20000000000000000000017 /* YOLODetectionEngine.swift in Sources */,
 				B20000000000000000000018 /* VisualOdometryEngine.swift in Sources */,
 				B20000000000000000000019 /* FeedbackView.swift in Sources */,
+				B200000000000000000000A9 /* AlignStudioIcons.swift in Sources */,
 				B20000000000000000000020 /* RealtimeHistogramEngine.swift in Sources */,
 				B20000000000000000000021 /* LiveColorHistogramHUDView.swift in Sources */,
 				B20000000000000000000023 /* StreetSpatialTrackingEngine.swift in Sources */,

@@ -548,136 +548,11 @@ public struct CameraMainView: View {
                     CameraFunctionDrawerView(viewModel: viewModel)
                         .zIndex(601)
                 }
-
-                // Abnormal Exit Crash Forensics Bar (Compact Monochrome Frosted Glass, 0 yellow)
-                if viewModel.showAbnormalExitBanner && !Self.isUISnapshotMode {
-                    VStack {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "exclamationmark.circle")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(.white.opacity(0.86))
-                                    .padding(.top, 1)
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("Phiên trước bị đóng đột ngột")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                        .foregroundColor(.white)
-                                    Text(CameraLogger.lastCrashHeadlineSummary())
-                                        .font(.system(size: 10.5, weight: .regular, design: .monospaced))
-                                        .foregroundColor(Color.white.opacity(0.74))
-                                        .lineLimit(2)
-                                }
-
-                                Spacer(minLength: 4)
-
-                                Button {
-                                    withAnimation(.easeOut(duration: 0.2)) {
-                                        viewModel.showAbnormalExitBanner = false
-                                    }
-                                    CameraLogger.acknowledgeAbnormalExitBanner()
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.white.opacity(0.76))
-                                        .frame(width: 24, height: 24)
-                                        .background(Circle().fill(Color.white.opacity(0.12)))
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            HStack(spacing: 8) {
-                                Button {
-                                    viewModel.showAbnormalExitBanner = false
-                                    viewModel.isShowingCrashDiagnosticsSheet = true
-                                } label: {
-                                    Text("Xem log")
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                        .foregroundColor(.black)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Color.white)
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    UIPasteboard.general.string = CameraLogger.readPreviousSessionQuickCopy(maxLines: 90)
-                                    viewModel.showHUDNotice("Đã copy log gần nhất")
-                                } label: {
-                                    Text("Copy log")
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Color.white.opacity(0.14))
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(.ultraThinMaterial)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(Color.black.opacity(0.68))
-                                )
-                        )
-                        .padding(.horizontal, 14)
-                        .padding(.top, max(54, geometry.safeAreaInsets.top + 8))
-
-                        Spacer()
-                    }
-                    .zIndex(750)
-                }
-
-                // Live Stress Test HUD Pill (>= 30 cycles memory telemetry, Borderless Monochrome)
-                if viewModel.isRunningStressTest {
-                    VStack {
-                        HStack(spacing: 9) {
-                            ProgressView()
-                                .tint(.white)
-                                .scaleEffect(0.76)
-                            Text(viewModel.stressTestStatusText)
-                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                            Button("Dừng") {
-                                viewModel.cancelLifecycleStressTest()
-                            }
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.white.opacity(0.16)))
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.leading, 13)
-                        .padding(.trailing, 8)
-                        .padding(.vertical, 6.5)
-                        .background(
-                            Capsule()
-                                .fill(.ultraThinMaterial)
-                                .overlay(Capsule().fill(Color.black.opacity(0.56)))
-                        )
-                        .padding(.horizontal, 14)
-                        .padding(.top, max(8, geometry.safeAreaInsets.top + 6))
-
-                        Spacer()
-                    }
-                    .zIndex(760)
-                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .sheet(isPresented: $viewModel.isShowingSettings) {
-            SettingsSheetView(viewModel: viewModel, initialTab: Self.snapshotSettingsTab)
-        }
-        .sheet(isPresented: $viewModel.isShowingCrashDiagnosticsSheet) {
-            PreviousSessionLogSheetView(viewModel: viewModel)
+            SettingsSheetView(viewModel: viewModel)
         }
         .sheet(isPresented: $viewModel.isShowingMasterWatermarkConfig) {
             MasterWatermarkConfigSheet(viewModel: viewModel)
@@ -1386,27 +1261,7 @@ struct CameraPermissionOnboardingView: View {
                 Color.black.ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    // Optional top-right close button when manually reopened from Settings
-                    HStack {
-                        Spacer()
-                        if viewModel.isManualPermissionReview && viewModel.hasCameraPermission {
-                            Button(action: {
-                                viewModel.completePermissionOnboardingAndEnterCamera()
-                            }) {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundColor(.white.opacity(0.88))
-                                    .frame(width: 34, height: 34)
-                                    .background(Circle().fill(Color.white.opacity(0.14)))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Quay lại máy ảnh")
-                        }
-                    }
-                    .frame(height: 36)
-                    .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
-
-                    Spacer(minLength: isCompact ? 10 : 24)
+                    Spacer(minLength: max(geo.safeAreaInsets.top + 28, isCompact ? 34 : 52))
 
                     // Centered Real App Icon + Concise Human Title
                     VStack(spacing: isCompact ? 12 : 16) {
@@ -2002,263 +1857,248 @@ private struct DrawerHeroCard: View {
     }
 }
 
-// MARK: - Camera Function Drawer (Bảng Điều Khiển Obsidian Pro - Menu 6 Chấm)
+// MARK: - Circular Monoline Drawer Tile (Clean Minimalist Studio Camera Grid)
+private struct AlignDrawerCircleTile<IconContent: View>: View {
+    let title: String
+    let isActive: Bool
+    var availability: FeatureAvailability = .available
+    var onBlocked: ((String) -> Void)? = nil
+    let action: () -> Void
+    @ViewBuilder let iconContent: (Color) -> IconContent
+
+    private let activeIvory = Color(red: 0.96, green: 0.95, blue: 0.80)
+
+    var body: some View {
+        let isEnabled = availability.isAvailable
+        let effectiveActive = isActive && isEnabled
+        let iconColor: Color = !isEnabled
+            ? Color.white.opacity(0.32)
+            : (effectiveActive ? activeIvory : Color.white.opacity(0.92))
+
+        Button(action: {
+            if !isEnabled {
+                onBlocked?(availability.detailReason ?? "Tính năng tạm khóa ở chế độ hiện tại")
+                return
+            }
+            let generator = UISelectionFeedbackGenerator()
+            generator.prepare()
+            generator.selectionChanged()
+            action()
+        }) {
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(effectiveActive ? Color.white.opacity(0.15) : Color.white.opacity(0.075))
+                        .frame(width: 56, height: 56)
+
+                    iconContent(iconColor)
+                }
+
+                Text(title)
+                    .font(.system(size: 12, weight: effectiveActive ? .medium : .regular))
+                    .foregroundColor(!isEnabled ? Color.white.opacity(0.28) : (effectiveActive ? Color.white.opacity(0.94) : Color.white.opacity(0.56)))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 80)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+// MARK: - Camera Function Drawer (Clean 4-Column Circular Monoline Sheet)
 struct CameraFunctionDrawerView: View {
     @ObservedObject var viewModel: CameraViewModel
 
-    private let accentGold = AlignTheme.studioAccent
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
 
-    private var videoQualityBadge: String {
+    private var shortVideoQualityBadge: String {
         let w = viewModel.selectedVideoFormatOption.width
         let fps = Int(round(viewModel.selectedVideoFormatOption.fps))
-        return w >= 3840 ? "4K · \(fps)fps" : "1080P · \(fps)fps"
+        return w >= 3840 ? "4K\(fps)" : "1080"
     }
 
-    private var photoFormatBadge: String {
+    private var shortPhotoFormatBadge: String {
         switch viewModel.selectedPhotoFormat {
-        case .dng: return "RAW DNG"
-        case .heif, .heic: return "HEIF 10-bit"
+        case .dng: return "DNG"
+        case .heif, .heic: return "HEIF"
         case .jpeg: return "JPEG"
         }
+    }
+
+    private var gridTitle: String {
+        viewModel.viewfinderGridStyle.isVisible ? viewModel.viewfinderGridStyle.shortLabel : "Lưới"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
 
-            VStack(spacing: 14) {
-                // 1. Drag Handle + Header Bar
-                VStack(spacing: 10) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.22))
-                        .frame(width: 38, height: 4)
-                        .padding(.top, 10)
-
-                    HStack(spacing: 8) {
-                        HStack(spacing: 7) {
-                            Text("Bảng điều khiển")
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                .foregroundColor(.white)
-
-                            Text(viewModel.captureMode.isVideo ? "VIDEO" : "ẢNH")
-                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(
-                                    Capsule()
-                                        .fill(AlignTheme.studioElevated)
-                                )
-                        }
-
-                        Spacer()
-
-                        // Quick Settings Pill
-                        Button(action: {
-                            let generator = UIImpactFeedbackGenerator(style: .light)
-                            generator.prepare()
-                            generator.impactOccurred()
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                viewModel.isFunctionDrawerOpen = false
-                            }
-                            viewModel.isShowingSettings = true
-                        }) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "gearshape.fill")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                Text("Cài đặt")
-                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            }
-                            .foregroundColor(.white.opacity(0.88))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(Color.white.opacity(0.10))
-                            )
-                        }
-                        .buttonStyle(PlainButtonStyle())
-
-                        // Close Button
-                        Button(action: {
-                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                viewModel.isFunctionDrawerOpen = false
-                            }
-                        }) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(.white.opacity(0.75))
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    Circle()
-                                        .fill(Color.white.opacity(0.08))
-                                )
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .accessibilityLabel("Đóng bảng điều khiển")
-                    }
-                    .padding(.horizontal, 18)
-                }
-
-                // 2. Hero Featured Strip (2 Cards ở chế độ Ảnh · 3 Cards ở chế độ Video)
-                HStack(spacing: 9) {
+            VStack(spacing: 0) {
+                // Clean 2×4 symmetric circular icon grid (no header clutter, no card borders)
+                LazyVGrid(columns: columns, spacing: 18) {
                     if viewModel.captureMode.isVideo {
-                        DrawerHeroCard(
-                            icon: "video.fill",
+                        // Video Mode — Row 1: Chất lượng · Mã hóa · Lưới · Màu phim
+                        AlignDrawerCircleTile(
                             title: "Chất lượng",
-                            valueText: videoQualityBadge,
                             isActive: viewModel.selectedVideoFormatOption.width >= 3840,
                             availability: viewModel.featureAvailability(.videoQualityAndCodec),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
+                            onBlocked: handleBlocked,
                             action: { viewModel.toggleVideoFormat() }
-                        )
-                    }
-
-                    DrawerHeroCard(
-                        icon: "camera.filters",
-                        title: "Màu phim",
-                        valueText: viewModel.isFilmSimulationActive ? viewModel.selectedFilmPreset.displayName : "Tự nhiên",
-                        isActive: viewModel.isFilmSimulationActive,
-                        availability: viewModel.featureAvailability(.filmColor),
-                        onBlocked: { reason in
-                            viewModel.haptics.triggerError()
-                            viewModel.showHUDNotice(reason)
-                        },
-                        action: {
-                            if viewModel.isFilmSimulationActive {
-                                viewModel.disableFilmSimulation()
-                            } else {
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                    viewModel.isFunctionDrawerOpen = false
-                                    viewModel.isShowingFilmDrawer = true
-                                }
-                            }
+                        ) { color in
+                            AlignFormatBadgeIcon(label: shortVideoQualityBadge, color: color)
                         }
-                    )
 
-                    if viewModel.captureMode.isVideo {
-                        DrawerHeroCard(
-                            icon: "film",
+                        AlignDrawerCircleTile(
                             title: "Mã hóa",
-                            valueText: viewModel.selectedVideoCodec == .hevc ? "HEVC" : "H.264",
                             isActive: viewModel.selectedVideoCodec == .hevc,
                             availability: viewModel.featureAvailability(.videoQualityAndCodec),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
+                            onBlocked: handleBlocked,
                             action: { viewModel.toggleVideoCodec() }
-                        )
-                    } else {
-                        DrawerHeroCard(
-                            icon: "doc.plaintext",
-                            title: "Định dạng",
-                            valueText: photoFormatBadge,
-                            isActive: viewModel.selectedPhotoFormat == .dng,
-                            availability: viewModel.featureAvailability(.photoFormat),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: { viewModel.togglePhotoFormat() }
-                        )
-                    }
-                }
-                .padding(.horizontal, 16)
+                        ) { color in
+                            AlignFormatBadgeIcon(label: viewModel.selectedVideoCodec == .hevc ? "HEVC" : "H264", color: color)
+                        }
 
-                Rectangle()
-                    .fill(Color.white.opacity(0.065))
-                    .frame(height: 0.7)
-                    .padding(.horizontal, 18)
-
-                // 3. Khung Ngắm & Công Cụ (5 nút cân đối 3 + 2, không hàng hổng cột)
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("KHUNG NGẮM & CÔNG CỤ")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .tracking(0.8)
-                        .foregroundColor(.white.opacity(0.42))
-                        .padding(.horizontal, 2)
-
-                    HStack(spacing: 9) {
-                        DrawerFunctionButton(
-                            icon: "aspectratio",
-                            title: "Tỷ lệ",
-                            subtitle: viewModel.windowedZoomAspectRatio.rawValue,
-                            isActive: viewModel.isWindowedZoomActive,
-                            availability: viewModel.featureAvailability(.aspectRatio),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: { viewModel.cycleAspectRatio() }
-                        )
-
-                        DrawerFunctionButton(
-                            icon: "timer",
-                            title: "Hẹn giờ",
-                            subtitle: viewModel.captureTimerSeconds == 0 ? "Tắt" : "\(viewModel.captureTimerSeconds)s",
-                            isActive: viewModel.captureTimerSeconds > 0,
-                            availability: viewModel.featureAvailability(.captureTimer),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: { viewModel.cycleCaptureTimer() }
-                        )
-
-                        DrawerFunctionButton(
-                            icon: "grid",
-                            customIcon: AnyView(AnimatedGridStyleIcon(style: viewModel.viewfinderGridStyle, accentColor: accentGold)),
-                            title: "Lưới",
-                            subtitle: viewModel.viewfinderGridStyle.shortLabel,
+                        AlignDrawerCircleTile(
+                            title: gridTitle,
                             isActive: viewModel.viewfinderGridStyle.isVisible,
                             action: { viewModel.cycleViewfinderGridStyle() }
-                        )
-                    }
+                        ) { color in
+                            AlignGridIcon(isOn: viewModel.viewfinderGridStyle.isVisible, color: color)
+                        }
 
-                    HStack(spacing: 9) {
-                        DrawerFunctionButton(
-                            icon: viewModel.isHorizonLockEnabled ? "level.fill" : "level",
+                        AlignDrawerCircleTile(
+                            title: "Màu phim",
+                            isActive: viewModel.isFilmSimulationActive,
+                            availability: viewModel.featureAvailability(.filmColor),
+                            onBlocked: handleBlocked,
+                            action: handleFilmTap
+                        ) { color in
+                            AlignFilmLookIcon(isOn: viewModel.isFilmSimulationActive, color: color)
+                        }
+
+                        // Video Mode — Row 2: Tỷ lệ · Chân trời · Dual Cam · Cài đặt
+                        AlignDrawerCircleTile(
+                            title: "Tỷ lệ",
+                            isActive: viewModel.isWindowedZoomActive,
+                            availability: viewModel.featureAvailability(.aspectRatio),
+                            onBlocked: handleBlocked,
+                            action: { viewModel.cycleAspectRatio() }
+                        ) { color in
+                            AlignRatioIcon(label: viewModel.windowedZoomAspectRatio.rawValue, color: color)
+                        }
+
+                        AlignDrawerCircleTile(
                             title: "Chân trời",
-                            subtitle: viewModel.isHorizonLockEnabled ? "360° Khóa" : "Tắt",
                             isActive: viewModel.isHorizonLockEnabled,
                             availability: viewModel.featureAvailability(.horizonLock),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
+                            onBlocked: handleBlocked,
                             action: { viewModel.toggleHorizonLock() }
-                        )
+                        ) { color in
+                            AlignHorizonLockIcon(isOn: viewModel.isHorizonLockEnabled, color: color)
+                        }
 
-                        DrawerFunctionButton(
-                            icon: viewModel.isDualCameraActive ? "rectangle.inset.filled.and.person.filled" : "rectangle.on.rectangle",
+                        AlignDrawerCircleTile(
                             title: "Dual Cam",
-                            subtitle: viewModel.isDualCameraActive ? "Bật" : "Tắt",
                             isActive: viewModel.isDualCameraActive,
                             availability: viewModel.featureAvailability(.dualCamera),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
+                            onBlocked: handleBlocked,
                             action: { viewModel.toggleDualCamera() }
-                        )
+                        ) { color in
+                            AlignDualCamIcon(isOn: viewModel.isDualCameraActive, color: color)
+                        }
+
+                        settingsTile
+                    } else {
+                        // Photo Mode — Row 1: Tỷ lệ · Hẹn giờ · Lưới · Màu phim
+                        AlignDrawerCircleTile(
+                            title: "Tỷ lệ",
+                            isActive: viewModel.isWindowedZoomActive,
+                            availability: viewModel.featureAvailability(.aspectRatio),
+                            onBlocked: handleBlocked,
+                            action: { viewModel.cycleAspectRatio() }
+                        ) { color in
+                            AlignRatioIcon(label: viewModel.windowedZoomAspectRatio.rawValue, color: color)
+                        }
+
+                        AlignDrawerCircleTile(
+                            title: viewModel.captureTimerSeconds == 0 ? "Hẹn giờ" : "\(viewModel.captureTimerSeconds)s",
+                            isActive: viewModel.captureTimerSeconds > 0,
+                            availability: viewModel.featureAvailability(.captureTimer),
+                            onBlocked: handleBlocked,
+                            action: { viewModel.cycleCaptureTimer() }
+                        ) { color in
+                            AlignTimerIcon(seconds: viewModel.captureTimerSeconds, color: color)
+                        }
+
+                        AlignDrawerCircleTile(
+                            title: gridTitle,
+                            isActive: viewModel.viewfinderGridStyle.isVisible,
+                            action: { viewModel.cycleViewfinderGridStyle() }
+                        ) { color in
+                            AlignGridIcon(isOn: viewModel.viewfinderGridStyle.isVisible, color: color)
+                        }
+
+                        AlignDrawerCircleTile(
+                            title: "Màu phim",
+                            isActive: viewModel.isFilmSimulationActive,
+                            availability: viewModel.featureAvailability(.filmColor),
+                            onBlocked: handleBlocked,
+                            action: handleFilmTap
+                        ) { color in
+                            AlignFilmLookIcon(isOn: viewModel.isFilmSimulationActive, color: color)
+                        }
+
+                        // Photo Mode — Row 2: Định dạng · Chân trời · Dual Cam · Cài đặt
+                        AlignDrawerCircleTile(
+                            title: shortPhotoFormatBadge,
+                            isActive: viewModel.selectedPhotoFormat == .dng,
+                            availability: viewModel.featureAvailability(.photoFormat),
+                            onBlocked: handleBlocked,
+                            action: { viewModel.togglePhotoFormat() }
+                        ) { color in
+                            AlignFormatBadgeIcon(label: shortPhotoFormatBadge, color: color)
+                        }
+
+                        AlignDrawerCircleTile(
+                            title: "Chân trời",
+                            isActive: viewModel.isHorizonLockEnabled,
+                            availability: viewModel.featureAvailability(.horizonLock),
+                            onBlocked: handleBlocked,
+                            action: { viewModel.toggleHorizonLock() }
+                        ) { color in
+                            AlignHorizonLockIcon(isOn: viewModel.isHorizonLockEnabled, color: color)
+                        }
+
+                        AlignDrawerCircleTile(
+                            title: "Dual Cam",
+                            isActive: viewModel.isDualCameraActive,
+                            availability: viewModel.featureAvailability(.dualCamera),
+                            onBlocked: handleBlocked,
+                            action: { viewModel.toggleDualCamera() }
+                        ) { color in
+                            AlignDualCamIcon(isOn: viewModel.isDualCameraActive, color: color)
+                        }
+
+                        settingsTile
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 30)
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+                .padding(.bottom, 36)
             }
             .background(
-                StudioGlassRoundedSurface(cornerRadius: 28, tintOpacity: 0.78, borderOpacity: 0.16)
-                    .shadow(color: Color.black.opacity(0.65), radius: 28, y: -8)
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color(red: 0.085, green: 0.085, blue: 0.095))
+                    .shadow(color: Color.black.opacity(0.60), radius: 26, y: -6)
             )
             .gesture(
                 DragGesture(minimumDistance: 15)
                     .onEnded { value in
-                        if value.translation.height > 40 {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        if value.translation.height > 36 {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                                 viewModel.isFunctionDrawerOpen = false
                             }
                         }
@@ -2267,6 +2107,37 @@ struct CameraFunctionDrawerView: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private var settingsTile: some View {
+        AlignDrawerCircleTile(
+            title: "Cài đặt",
+            isActive: false,
+            action: {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    viewModel.isFunctionDrawerOpen = false
+                }
+                viewModel.isShowingSettings = true
+            }
+        ) { color in
+            AlignSettingsHexIcon(color: color)
+        }
+    }
+
+    private func handleBlocked(_ reason: String) {
+        viewModel.haptics.triggerError()
+        viewModel.showHUDNotice(reason)
+    }
+
+    private func handleFilmTap() {
+        if viewModel.isFilmSimulationActive {
+            viewModel.disableFilmSimulation()
+        } else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                viewModel.isFunctionDrawerOpen = false
+                viewModel.isShowingFilmDrawer = true
+            }
+        }
     }
 }
 

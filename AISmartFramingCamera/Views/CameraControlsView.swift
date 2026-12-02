@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 import UIKit
 
 // MARK: - Camera Controls View (Minimalist Obsidian Pro Edition)
@@ -562,13 +563,14 @@ struct CameraFlipButton: View {
     }
 }
 
-// MARK: - AI Viewfinder Button (Photo-Only Capability Gated — Đã gỡ Đạo diễn AI Video)
+// MARK: - AI Viewfinder Button (Optical Tactile Press + Pure CoreAnimation Focus Arc while Analyzing)
 struct AIViewfinderButton: View {
     @ObservedObject var viewModel: CameraViewModel
 
     var body: some View {
         let availability = viewModel.featureAvailability(.aiComposition)
         let activeHighlight = availability.isAvailable && isPulsing
+        let isAnalyzing = availability.isAvailable && viewModel.aiSessionState == .analyzing
 
         Button(action: {
             viewModel.attemptFeature(.aiComposition) {
@@ -587,6 +589,13 @@ struct AIViewfinderButton: View {
                     Circle()
                         .fill(activeHighlight ? AlignTheme.studioElevated : AlignTheme.studioSurface)
                         .frame(width: 38, height: 38)
+
+                    if isAnalyzing {
+                        OpticalFocusButtonRingView(diameter: 38)
+                            .frame(width: 38, height: 38)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                    }
 
                     if let uiImage = UIImage(named: "nutAI") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nutAI", ofType: "png") ?? "") {
                         Image(uiImage: uiImage)
@@ -609,7 +618,7 @@ struct AIViewfinderButton: View {
                     }
                 }
 
-                if activeHighlight {
+                if activeHighlight && !isAnalyzing {
                     Circle()
                         .fill(Color.white)
                         .frame(width: 6, height: 6)
@@ -619,11 +628,9 @@ struct AIViewfinderButton: View {
             }
             .frame(width: 44, height: 44)
             .opacity(availability.isAvailable ? 1.0 : 0.34)
-            .scaleEffect(activeHighlight ? 1.04 : 1.0)
-            .animation(.spring(response: 0.30, dampingFraction: 0.72), value: activeHighlight)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(OpticalTactilePressStyle())
         .accessibilityLabel(availability.isAvailable ? "Nút AI Bố cục" : (availability.detailReason ?? "AI Bố cục đang khóa"))
     }
 
@@ -633,6 +640,70 @@ struct AIViewfinderButton: View {
             return true
         default:
             return false
+        }
+    }
+}
+
+private struct OpticalTactilePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// Razor-thin monochrome optical focus ring spinning on CoreAnimation Render Server (~0% CPU) while AI analyzes.
+private struct OpticalFocusButtonRingView: UIViewRepresentable {
+    let diameter: CGFloat
+
+    func makeUIView(context: Context) -> OpticalFocusButtonRingHostView {
+        OpticalFocusButtonRingHostView(diameter: diameter)
+    }
+
+    func updateUIView(_ uiView: OpticalFocusButtonRingHostView, context: Context) {}
+}
+
+@MainActor
+private final class OpticalFocusButtonRingHostView: UIView {
+    private let arcLayer = CAShapeLayer()
+    private let diameter: CGFloat
+
+    init(diameter: CGFloat) {
+        self.diameter = diameter
+        super.init(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+
+        let inset: CGFloat = 1.0
+        let arcRect = CGRect(x: inset, y: inset, width: diameter - inset * 2, height: diameter - inset * 2)
+        arcLayer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        arcLayer.position = CGPoint(x: diameter * 0.5, y: diameter * 0.5)
+        arcLayer.path = UIBezierPath(ovalIn: arcRect).cgPath
+        arcLayer.fillColor = UIColor.clear.cgColor
+        arcLayer.strokeColor = UIColor.white.withAlphaComponent(0.86).cgColor
+        arcLayer.lineWidth = 1.4
+        arcLayer.lineCap = .round
+        arcLayer.strokeStart = 0.0
+        arcLayer.strokeEnd = 0.34
+        layer.addSublayer(arcLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0.0
+            spin.toValue = Double.pi * 2.0
+            spin.duration = 0.95
+            spin.repeatCount = .infinity
+            spin.isRemovedOnCompletion = false
+            arcLayer.add(spin, forKey: "opticalFocusSpin")
+        } else {
+            arcLayer.removeAllAnimations()
         }
     }
 }
@@ -678,9 +749,11 @@ public struct SelectedCameraBadgeButton: View {
                             .aspectRatio(contentMode: .fit)
                             .frame(width: 26, height: 24)
                     } else {
-                        Image(systemName: "camera.filters")
-                            .font(.system(size: 15.5, weight: .medium))
-                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.80))
+                        AlignFilmLookIcon(
+                            isOn: activeHighlight,
+                            color: activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.84)
+                        )
+                        .scaleEffect(0.82)
                     }
                 }
 

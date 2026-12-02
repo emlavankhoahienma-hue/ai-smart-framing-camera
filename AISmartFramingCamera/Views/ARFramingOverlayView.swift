@@ -1,5 +1,6 @@
 import SwiftUI
 import QuartzCore
+import UIKit
 
 public struct ARFramingOverlayView: View {
     @ObservedObject var viewModel: CameraViewModel
@@ -115,26 +116,6 @@ public struct ARFramingOverlayView: View {
                         }
                     }
                 }
-                if case .analyzing = viewModel.aiSessionState,
-                   let message = viewModel.localSelectionMessage,
-                   viewModel.localSuggestionRects.isEmpty {
-                    VStack {
-                        Text(message)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 6.5)
-                            .background(
-                                Capsule()
-                                    .fill(.ultraThinMaterial)
-                                    .overlay(Capsule().fill(Color.black.opacity(0.42)))
-                            )
-                            .padding(.top, topChromeInset)
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
-                }
 
                 // 4. Huawei Pura 80 Ultra Optical Reticle System (Fixed Hollow Ring + Moving Solid Target Dot -> Yellow Bullseye -> Dissolve into AI Zoom)
                 // Isolated subview observing ONLY `LiveTargetOverlayState` & `LiveZoomVisualState` (ZERO CameraMainView redraws at 60–120Hz)
@@ -163,11 +144,6 @@ public struct ARFramingOverlayView: View {
                         .stroke(Color.white.opacity(0.36), lineWidth: 1.4)
                         .padding(6)
                         .transition(.opacity)
-                }
-
-                // 8. Gemini analyzing toast
-                if viewModel.isGeminiAnalyzing {
-                    GeminiAnalyzingBadge(topInset: topChromeInset)
                 }
 
                 // 8c. Save error toast — gọn, đơn sắc, không khung đỏ rực
@@ -726,35 +702,6 @@ struct GuidanceRayLine: View {
             .opacity(fadeOpacity)
             .allowsHitTesting(false)
         }
-    }
-}
-
-// MARK: - Gemini Analyzing Badge
-
-struct GeminiAnalyzingBadge: View {
-    let topInset: CGFloat
-    var body: some View {
-        VStack {
-            HStack(spacing: 7) {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                    .scaleEffect(0.74)
-                Text("Đang phân tích")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white)
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 6.5)
-            .background(
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().fill(Color.black.opacity(0.42)))
-            )
-            Spacer()
-        }
-        .padding(.top, topInset)
-        .allowsHitTesting(false)
-        .transition(.opacity)
     }
 }
 
@@ -1512,36 +1459,226 @@ struct ViewfinderGridOverlayView: View {
     }
 }
 
-// MARK: - Quiet Optical Analyzing Corners (Zero Neon Laser, Zero Glow, ~0% CPU/GPU CoreAnimation Breath)
-private struct OpticalAnalyzingCornersView: View {
+// MARK: - Refined Optical Rangefinder Analyzing Overlay (Pure CoreAnimation 120Hz · Zero Neon · ~0% CPU/GPU)
+private struct OpticalAnalyzingCornersView: UIViewRepresentable {
     let size: CGSize
     let topInset: CGFloat
     let bottomInset: CGFloat
 
-    @State private var isBreathingOut: Bool = false
+    func makeUIView(context: Context) -> OpticalRangefinderAnalyzingHostView {
+        let view = OpticalRangefinderAnalyzingHostView()
+        view.updateGeometry(size: size, topInset: topInset, bottomInset: bottomInset)
+        return view
+    }
 
-    var body: some View {
-        let insetX: CGFloat = 20.0
-        let topY = max(20.0, topInset + 10.0)
-        let botY = max(topY + 80.0, size.height - max(24.0, bottomInset))
-        let w = max(80.0, size.width - insetX * 2.0)
-        let h = max(80.0, botY - topY)
+    func updateUIView(_ uiView: OpticalRangefinderAnalyzingHostView, context: Context) {
+        uiView.updateGeometry(size: size, topInset: topInset, bottomInset: bottomInset)
+    }
+}
 
-        CornerBracketsShape(bracketLength: 14)
-            .stroke(
-                Color.white.opacity(isBreathingOut ? 0.42 : 0.18),
-                style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round)
-            )
-            .frame(width: w, height: h)
-            .position(x: size.width * 0.5, y: topY + h * 0.5)
-            .allowsHitTesting(false)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.45).repeatForever(autoreverses: true)) {
-                    isBreathingOut = true
-                }
-            }
-            .onDisappear {
-                isBreathingOut = false
-            }
+@MainActor
+private final class OpticalRangefinderAnalyzingHostView: UIView {
+    private let cornersLayer = CAShapeLayer()
+    private let crosshairLayer = CAShapeLayer()
+    private let apertureRingLayer = CAShapeLayer()
+    private var lastLayoutKey: CGRect = .zero
+    private var hasStartedEntrance = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+
+        // 4 optical L-brackets (Leica/Hasselblad hairline precision, crisp shadow for bright backgrounds)
+        cornersLayer.fillColor = UIColor.clear.cgColor
+        cornersLayer.strokeColor = UIColor.white.withAlphaComponent(0.88).cgColor
+        cornersLayer.lineWidth = 1.6
+        cornersLayer.lineCap = .round
+        cornersLayer.lineJoin = .round
+        cornersLayer.shadowColor = UIColor.black.cgColor
+        cornersLayer.shadowOpacity = 0.35
+        cornersLayer.shadowRadius = 2.0
+        cornersLayer.shadowOffset = .zero
+        layer.addSublayer(cornersLayer)
+
+        // Subtle center optical crosshair (4 clean tick arms with open center)
+        crosshairLayer.fillColor = UIColor.clear.cgColor
+        crosshairLayer.strokeColor = UIColor.white.withAlphaComponent(0.76).cgColor
+        crosshairLayer.lineWidth = 1.25
+        crosshairLayer.lineCap = .round
+        crosshairLayer.shadowColor = UIColor.black.cgColor
+        crosshairLayer.shadowOpacity = 0.32
+        crosshairLayer.shadowRadius = 1.5
+        crosshairLayer.shadowOffset = .zero
+        layer.addSublayer(crosshairLayer)
+
+        // Whisper-thin optical aperture ring at center (gently contracts on AI press, calm breath while measuring)
+        apertureRingLayer.fillColor = UIColor.clear.cgColor
+        apertureRingLayer.strokeColor = UIColor.white.withAlphaComponent(0.46).cgColor
+        apertureRingLayer.lineWidth = 1.0
+        layer.addSublayer(apertureRingLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateGeometry(size: CGSize, topInset: CGFloat, bottomInset: CGFloat) {
+        let insetX: CGFloat = 22.0
+        let topY = max(22.0, topInset + 10.0)
+        let botY = max(topY + 90.0, size.height - max(28.0, bottomInset))
+        let w = max(90.0, size.width - insetX * 2.0)
+        let h = max(90.0, botY - topY)
+        let rect = CGRect(x: insetX, y: topY, width: w, height: h)
+
+        guard rect != lastLayoutKey else { return }
+        lastLayoutKey = rect
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        cornersLayer.bounds = CGRect(origin: .zero, size: rect.size)
+        cornersLayer.position = center
+        cornersLayer.path = Self.makeCornerBracketsPath(in: CGRect(origin: .zero, size: rect.size), leg: 18.0, radius: 5.5)
+
+        let crossBox: CGFloat = 24.0
+        crosshairLayer.bounds = CGRect(x: 0, y: 0, width: crossBox, height: crossBox)
+        crosshairLayer.position = center
+        crosshairLayer.path = Self.makeOpenCrosshairPath(size: crossBox, gap: 4.5)
+
+        let ringD: CGFloat = 38.0
+        apertureRingLayer.bounds = CGRect(x: 0, y: 0, width: ringD, height: ringD)
+        apertureRingLayer.position = center
+        apertureRingLayer.path = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: ringD, height: ringD)).cgPath
+
+        CATransaction.commit()
+
+        if !hasStartedEntrance {
+            hasStartedEntrance = true
+            startOpticalLockInAnimation()
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            cornersLayer.removeAllAnimations()
+            crosshairLayer.removeAllAnimations()
+            apertureRingLayer.removeAllAnimations()
+            hasStartedEntrance = false
+        } else if lastLayoutKey != .zero && !hasStartedEntrance {
+            hasStartedEntrance = true
+            startOpticalLockInAnimation()
+        }
+    }
+
+    private func startOpticalLockInAnimation() {
+        let easeOut = CAMediaTimingFunction(controlPoints: 0.16, 1.0, 0.30, 1.0)
+        let easeInOut = CAMediaTimingFunction(name: .easeInOut)
+
+        // 1. Aperture settle-in for the 4 viewfinder corners (1.055 -> 1.0 in 0.28s)
+        let cornerScale = CABasicAnimation(keyPath: "transform.scale")
+        cornerScale.fromValue = 1.055
+        cornerScale.toValue = 1.0
+        cornerScale.duration = 0.28
+        cornerScale.timingFunction = easeOut
+        cornersLayer.add(cornerScale, forKey: "opticalSettleScale")
+
+        let cornerFadeIn = CABasicAnimation(keyPath: "opacity")
+        cornerFadeIn.fromValue = 0.0
+        cornerFadeIn.toValue = 0.90
+        cornerFadeIn.duration = 0.22
+        cornerFadeIn.timingFunction = easeOut
+        cornersLayer.add(cornerFadeIn, forKey: "opticalFadeIn")
+
+        // Calm continuous optical breath (runs entirely on Render Server)
+        let cornerBreath = CABasicAnimation(keyPath: "opacity")
+        cornerBreath.fromValue = 0.90
+        cornerBreath.toValue = 0.46
+        cornerBreath.duration = 1.15
+        cornerBreath.beginTime = CACurrentMediaTime() + 0.28
+        cornerBreath.autoreverses = true
+        cornerBreath.repeatCount = .infinity
+        cornerBreath.timingFunction = easeInOut
+        cornersLayer.add(cornerBreath, forKey: "opticalBreath")
+
+        // 2. Center rangefinder crosshair crisp lock-in (1.28 -> 1.0)
+        let crossScale = CABasicAnimation(keyPath: "transform.scale")
+        crossScale.fromValue = 1.28
+        crossScale.toValue = 1.0
+        crossScale.duration = 0.26
+        crossScale.timingFunction = easeOut
+        crosshairLayer.add(crossScale, forKey: "crossSettle")
+
+        let crossOpacity = CABasicAnimation(keyPath: "opacity")
+        crossOpacity.fromValue = 0.0
+        crossOpacity.toValue = 0.85
+        crossOpacity.duration = 0.20
+        crosshairLayer.add(crossOpacity, forKey: "crossFade")
+
+        // 3. Center hairline aperture ring contraction + calm optical breath
+        let ringSettle = CABasicAnimation(keyPath: "transform.scale")
+        ringSettle.fromValue = 1.42
+        ringSettle.toValue = 1.0
+        ringSettle.duration = 0.30
+        ringSettle.timingFunction = easeOut
+        apertureRingLayer.add(ringSettle, forKey: "ringSettle")
+
+        let ringBreath = CABasicAnimation(keyPath: "transform.scale")
+        ringBreath.fromValue = 0.95
+        ringBreath.toValue = 1.06
+        ringBreath.duration = 1.15
+        ringBreath.beginTime = CACurrentMediaTime() + 0.30
+        ringBreath.autoreverses = true
+        ringBreath.repeatCount = .infinity
+        ringBreath.timingFunction = easeInOut
+        apertureRingLayer.add(ringBreath, forKey: "ringBreath")
+
+        let ringFade = CABasicAnimation(keyPath: "opacity")
+        ringFade.fromValue = 0.65
+        ringFade.toValue = 0.22
+        ringFade.duration = 1.15
+        ringFade.beginTime = CACurrentMediaTime() + 0.30
+        ringFade.autoreverses = true
+        ringFade.repeatCount = .infinity
+        ringFade.timingFunction = easeInOut
+        apertureRingLayer.add(ringFade, forKey: "ringFade")
+    }
+
+    private static func makeCornerBracketsPath(in rect: CGRect, leg: CGFloat, radius: CGFloat) -> CGPath {
+        let p = UIBezierPath()
+        let r = min(radius, leg * 0.45)
+        // Top-Left
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY + leg))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + r, y: rect.minY), controlPoint: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX + leg, y: rect.minY))
+        // Top-Right
+        p.move(to: CGPoint(x: rect.maxX - leg, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + r), controlPoint: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + leg))
+        // Bottom-Right
+        p.move(to: CGPoint(x: rect.maxX, y: rect.maxY - leg))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY), controlPoint: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - leg, y: rect.maxY))
+        // Bottom-Left
+        p.move(to: CGPoint(x: rect.minX + leg, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - r), controlPoint: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - leg))
+        return p.cgPath
+    }
+
+    private static func makeOpenCrosshairPath(size: CGFloat, gap: CGFloat) -> CGPath {
+        let c = size * 0.5
+        let p = UIBezierPath()
+        p.move(to: CGPoint(x: 0, y: c)); p.addLine(to: CGPoint(x: c - gap, y: c))
+        p.move(to: CGPoint(x: c + gap, y: c)); p.addLine(to: CGPoint(x: size, y: c))
+        p.move(to: CGPoint(x: c, y: 0)); p.addLine(to: CGPoint(x: c, y: c - gap))
+        p.move(to: CGPoint(x: c, y: c + gap)); p.addLine(to: CGPoint(x: c, y: size))
+        return p.cgPath
     }
 }

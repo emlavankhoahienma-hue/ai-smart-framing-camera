@@ -962,7 +962,6 @@ public final class CameraViewModel: ObservableObject {
             }
         }
     }
-    @Published public private(set) var isManualPermissionReview: Bool = false
     @Published public private(set) var isSteppingPermissionsSequentially: Bool = false
     private var permissionFlowTask: Task<Void, Never>? = nil
     private static let permissionOnboardingDoneKey = "hasCompletedPermissionOnboarding_v2"
@@ -2036,12 +2035,8 @@ public final class CameraViewModel: ObservableObject {
         didSet { UserDefaults.standard.set(isSuperResolutionRAWEnabled, forKey: "isSuperResolutionRAWEnabled") }
     }
     @Published public private(set) var photoCapturePhase: PhotoCapturePhase = .preparing
-    @Published public var isStreetTrackingModeEnabled: Bool = false {
-        didSet {
-            UserDefaults.standard.set(isStreetTrackingModeEnabled, forKey: "isStreetTrackingModeEnabled")
-            SpatialTrackingEngine.shared.isStreetMode = isStreetTrackingModeEnabled
-        }
-    }
+    // Chế độ đi đường đã gỡ bỏ hoàn toàn khỏi UI & cấu hình (giữ hằng số false tương thích compile cho vùng khóa tracking)
+    public let isStreetTrackingModeEnabled: Bool = false
     @Published public var liveISO: String = "ISO 32"
     @Published public var liveShutterSpeed: String = "1/400 s"
     @Published public var histogramTelemetry: HistogramTelemetry = .neutral
@@ -3987,7 +3982,7 @@ public final class CameraViewModel: ObservableObject {
         case .active:
             isAppInBackground = false
             isSceneInactive = false
-            refreshPermissionStatuses(autoEnterIfReady: isShowingPermissionGate && !isManualPermissionReview)
+            refreshPermissionStatuses(autoEnterIfReady: isShowingPermissionGate)
             updateCameraHibernationState()
             // Only start session if freeze coordinator actually returned to `.active` and did not already
             // enqueue a resume for this epoch (never wakes hardware behind Gallery / Video Editor / Settings!).
@@ -4215,10 +4210,7 @@ public final class CameraViewModel: ObservableObject {
                 }
             }
         }
-        if defaults.object(forKey: "isStreetTrackingModeEnabled") != nil {
-            self.isStreetTrackingModeEnabled = defaults.bool(forKey: "isStreetTrackingModeEnabled")
-            SpatialTrackingEngine.shared.isStreetMode = self.isStreetTrackingModeEnabled
-        }
+        SpatialTrackingEngine.shared.isStreetMode = false
         if let devName = defaults.string(forKey: "masterWatermarkDeviceName"), !devName.isEmpty {
             self.masterWatermarkDeviceName = devName
         }
@@ -4290,14 +4282,11 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isSaveOriginalPhotoEnabled") != nil {
             self.isSaveOriginalPhotoEnabled = defaults.bool(forKey: "isSaveOriginalPhotoEnabled")
         }
-        if defaults.object(forKey: "isKeepScreenAwakeEnabled") != nil {
-            self.isKeepScreenAwakeEnabled = defaults.bool(forKey: "isKeepScreenAwakeEnabled")
-        }
-        if defaults.object(forKey: "isProximityHapticsEnabled") != nil {
-            self.isProximityHapticsEnabled = defaults.bool(forKey: "isProximityHapticsEnabled")
-        }
+        // Khóa mặc định BẬT cho Giữ màn hình luôn sáng & Âm thanh/rung căn góc (đã xóa nút khỏi Cài đặt)
+        self.isKeepScreenAwakeEnabled = true
+        self.isProximityHapticsEnabled = true
         DispatchQueue.main.async {
-            UIApplication.shared.isIdleTimerDisabled = self.isKeepScreenAwakeEnabled
+            UIApplication.shared.isIdleTimerDisabled = true
         }
         self.cameraService.setVideoCodec(self.selectedVideoCodec)
         self.cameraService.setVideoFormatOption(self.selectedVideoFormatOption)
@@ -4327,7 +4316,7 @@ public final class CameraViewModel: ObservableObject {
             }
         }
         self.memoryWarningToken = CameraNotificationToken(memObs)
-        self.showAbnormalExitBanner = CameraLogger.shouldShowAbnormalExitBanner()
+        self.showAbnormalExitBanner = false
         CameraLogger.updateSessionStateSummary("session=0 hibernate=0 ai=idle zoom=1.00x")
     }
 
@@ -4618,11 +4607,9 @@ public final class CameraViewModel: ObservableObject {
         hasCameraPermission = live.canEnterCamera
 
         if live.shouldPresentPermissionGate {
-            isManualPermissionReview = false
             isShowingPermissionGate = true
         } else {
             isShowingPermissionGate = false
-            isManualPermissionReview = false
             if live.photos.isSatisfied {
                 loadLatestPhotoFromAlbum()
             }
@@ -4680,7 +4667,7 @@ public final class CameraViewModel: ObservableObject {
         permissionFlowTask = Task { @MainActor [weak self] in
             guard let self else { return }
             _ = await self.performSinglePermissionRequest(kind)
-            if !self.isManualPermissionReview && self.permissionSnapshot.isAllSatisfied {
+            if self.permissionSnapshot.isAllSatisfied {
                 try? await Task.sleep(nanoseconds: 520_000_000)
                 if !Task.isCancelled && self.isShowingPermissionGate && self.permissionSnapshot.canEnterCamera {
                     self.completePermissionOnboardingAndEnterCamera()
@@ -4733,7 +4720,7 @@ public final class CameraViewModel: ObservableObject {
                 }
             }
 
-            if !Task.isCancelled && self.permissionSnapshot.canEnterCamera && !self.isManualPermissionReview {
+            if !Task.isCancelled && self.permissionSnapshot.canEnterCamera {
                 try? await Task.sleep(nanoseconds: 520_000_000)
                 if !Task.isCancelled && self.isShowingPermissionGate {
                     self.completePermissionOnboardingAndEnterCamera()
@@ -4790,7 +4777,6 @@ public final class CameraViewModel: ObservableObject {
         UserDefaults.standard.set(true, forKey: Self.permissionOnboardingDoneKey)
         permissionSnapshot.hasCompletedOnboarding = true
         hasCameraPermission = true
-        isManualPermissionReview = false
         haptics.triggerMedium()
 
         withAnimation(.spring(response: 0.44, dampingFraction: 0.88)) {
@@ -4802,27 +4788,15 @@ public final class CameraViewModel: ObservableObject {
         startCamera()
     }
 
-    public func presentPermissionSetupManually() {
-        haptics.triggerSelectionChange()
-        isShowingSettings = false
-        refreshPermissionStatuses(autoEnterIfReady: false)
-        isManualPermissionReview = true
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
-            isShowingPermissionGate = true
-        }
-    }
-
     public func requestPermissionsAndStart() {
         refreshPermissionStatuses(autoEnterIfReady: false)
         if permissionSnapshot.canEnterCamera {
             isShowingPermissionGate = false
-            isManualPermissionReview = false
             if permissionSnapshot.photos.isSatisfied {
                 loadLatestPhotoFromAlbum()
             }
             startCamera()
         } else {
-            isManualPermissionReview = false
             isShowingPermissionGate = true
         }
     }

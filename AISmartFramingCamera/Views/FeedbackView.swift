@@ -3,56 +3,29 @@ import UIKit
 import MessageUI
 import PhotosUI
 
-// MARK: - Feedback Category
-public enum FeedbackCategory: String, CaseIterable, Identifiable {
-    case bug = "Báo lỗi"
-    case feature = "Đề xuất tính năng"
-    case other = "Góp ý khác"
-
-    public var id: String { rawValue }
-
-    public var shortTitle: String {
-        switch self {
-        case .bug: return "Báo lỗi"
-        case .feature: return "Tính năng"
-        case .other: return "Góp ý khác"
-        }
-    }
-
-    public var icon: String {
-        switch self {
-        case .bug: return "exclamationmark.triangle"
-        case .feature: return "sparkles"
-        case .other: return "bubble.left.and.text.bubble.right"
-        }
-    }
-
-    public var placeholderText: String {
-        switch self {
-        case .bug:
-            return "Mô tả lỗi bạn gặp phải, các bước thực hiện và thời điểm xảy ra để đội ngũ tái hiện và xử lý nhanh nhất..."
-        case .feature:
-            return "Chia sẻ tính năng mới hoặc điểm bạn muốn cải thiện trên Align Studio Camera..."
-        case .other:
-            return "Góp ý của bạn về giao diện, chất lượng ảnh/video hoặc trải nghiệm sử dụng hàng ngày..."
-        }
-    }
-}
-
-// MARK: - Feedback View (Unified Align Studio Monochrome + Warm Titanium Form)
+// MARK: - Clean Native Feedback View (Zero AI Fluff, Matte Dark Form)
 public struct FeedbackView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedCategory: FeedbackCategory = .bug
     @State private var feedbackText: String = ""
+    @State private var contactEmail: String = ""
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var selectedImagesData: [Data] = []
     @State private var showMailComposer = false
     @State private var showNoMailAlert = false
     @State private var toastMessage: String? = nil
-    @FocusState private var isTextEditorFocused: Bool
+    @FocusState private var focusedField: FocusField?
 
-    private let maxCharLimit = 1000
+    private enum FocusField {
+        case description
+        case email
+    }
+
+    private let maxCharLimit = 500
+    private let maxPhotoCount = 3
     private let recipientEmail = "cskhgopyalignai@gmail.com"
+    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
+    private let fieldColor = Color(red: 0.115, green: 0.115, blue: 0.125)
+    private let ctaFillColor = Color(red: 0.96, green: 0.95, blue: 0.80)
 
     private var appVersionString: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -70,51 +43,187 @@ public struct FeedbackView: View {
 
     public var body: some View {
         ZStack {
-            AlignTheme.studioCanvas
-                .ignoresSafeArea()
+            canvasColor.ignoresSafeArea()
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 18) {
-                    studioIntroHeader
-                    categorySelectorSection
-                    contentEditorSection
-                    photoAttachmentsSection
-                    diagnosticSummaryCard
-                    submitActionSection
+            VStack(spacing: 0) {
+                // Clean Header Bar matching Settings & About
+                ZStack {
+                    Text("Góp ý & Hỗ trợ")
+                        .font(.system(size: 16.5, weight: .semibold))
+                        .foregroundColor(.white)
+
+                    HStack {
+                        AlignCircularBackButton {
+                            dismiss()
+                        }
+                        Spacer()
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+
+                Divider()
+                    .background(Color.white.opacity(0.08))
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 22) {
+                        // 1. Issue / Suggestion Text Editor
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 3) {
+                                Text("Mô tả vấn đề hoặc góp ý của bạn")
+                                    .font(.system(size: 15, weight: .regular))
+                                    .foregroundColor(.white.opacity(0.92))
+                                Text("*")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(Color(red: 0.92, green: 0.34, blue: 0.34))
+                            }
+
+                            ZStack(alignment: .topLeading) {
+                                if feedbackText.isEmpty {
+                                    Text("Mô tả chi tiết lỗi hoặc đề xuất của bạn (tối đa \(maxCharLimit) ký tự)")
+                                        .font(.system(size: 14))
+                                        .foregroundColor(Color.white.opacity(0.32))
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 14)
+                                        .lineSpacing(3)
+                                        .allowsHitTesting(false)
+                                }
+
+                                TextEditor(text: $feedbackText)
+                                    .focused($focusedField, equals: .description)
+                                    .scrollContentBackground(.hidden)
+                                    .font(.system(size: 14.5))
+                                    .foregroundColor(.white.opacity(0.94))
+                                    .padding(.horizontal, 10)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 26)
+                                    .frame(minHeight: 160)
+                                    .onChangeCompatible(of: feedbackText) { newValue in
+                                        if newValue.count > maxCharLimit {
+                                            feedbackText = String(newValue.prefix(maxCharLimit))
+                                        }
+                                    }
+
+                                VStack {
+                                    Spacer()
+                                    HStack {
+                                        Spacer()
+                                        Text("\(feedbackText.count)/\(maxCharLimit)")
+                                            .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                            .foregroundColor(Color.white.opacity(0.34))
+                                            .padding(.trailing, 12)
+                                            .padding(.bottom, 8)
+                                    }
+                                }
+                                .allowsHitTesting(false)
+                            }
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(fieldColor)
+                            )
+                        }
+
+                        // 2. Photo Upload Row (Zero empty ghost boxes — only real thumbnails + dashed '+' slot)
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 6) {
+                                Text("Ảnh đính kèm")
+                                    .font(.system(size: 15, weight: .regular))
+                                    .foregroundColor(.white.opacity(0.92))
+                                Text("(\(selectedImagesData.count)/\(maxPhotoCount))")
+                                    .font(.system(size: 14, weight: .regular))
+                                    .foregroundColor(Color.white.opacity(0.40))
+                            }
+
+                            HStack(spacing: 12) {
+                                ForEach(0..<selectedImagesData.count, id: \.self) { idx in
+                                    attachmentThumbnailSlot(index: idx)
+                                }
+
+                                if selectedImagesData.count < maxPhotoCount {
+                                    addPhotoSlotButton
+                                }
+                            }
+                        }
+
+                        // 3. Optional Contact Email
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Thông tin liên hệ")
+                                .font(.system(size: 15, weight: .regular))
+                                .foregroundColor(.white.opacity(0.92))
+
+                            TextField(
+                                "",
+                                text: $contactEmail,
+                                prompt: Text("Email (không bắt buộc)").foregroundColor(Color.white.opacity(0.32))
+                            )
+                            .focused($focusedField, equals: .email)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                            .font(.system(size: 14.5))
+                            .foregroundColor(.white.opacity(0.94))
+                            .padding(.horizontal, 14)
+                            .frame(height: 46)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(fieldColor)
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+                    .padding(.bottom, 28)
+                }
+                .scrollDismissesKeyboard(.interactively)
+
+                // 4. Bottom Primary Submit Button
+                VStack(spacing: 0) {
+                    Button(action: submitFeedback) {
+                        Text("Gửi phản hồi")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(isSubmitDisabled ? Color.white.opacity(0.34) : Color.black)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(isSubmitDisabled ? Color.white.opacity(0.10) : ctaFillColor)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSubmitDisabled)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+                    .padding(.bottom, 22)
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
 
             if let msg = toastMessage {
                 VStack {
                     Spacer()
                     ToastBanner(message: msg)
-                        .padding(.bottom, 22)
+                        .padding(.bottom, 86)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 .allowsHitTesting(false)
             }
         }
         .preferredColorScheme(.dark)
-        .navigationTitle("Góp ý & Hỗ trợ")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Xong") {
-                    isTextEditorFocused = false
+                    focusedField = nil
                 }
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundColor(AlignTheme.studioAccent)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.white)
             }
         }
         .sheet(isPresented: $showMailComposer) {
             MailComposerView(
                 recipient: recipientEmail,
-                subject: "[\(selectedCategory.rawValue)] Góp ý AlignAI - \(timestampString) - v\(appVersionString)",
+                subject: "Góp ý Align - \(timestampString) - v\(appVersionString)",
                 body: buildEmailBody(),
                 imagesData: selectedImagesData,
                 logFileURL: CameraLogger.exportLogFileURL(),
@@ -126,210 +235,29 @@ public struct FeedbackView: View {
             Button("Sao chép email hỗ trợ") { copySupportEmail() }
             Button("Hủy", role: .cancel) {}
         } message: {
-            Text("Thiết bị chưa đăng nhập tài khoản trong ứng dụng Apple Mail nên không thể tự động đính kèm ảnh và tệp log. Bạn có thể mở ứng dụng thư mặc định hoặc sao chép địa chỉ email để gửi thủ công.")
-        }
-    }
-
-    // MARK: - 1. Calm Studio Intro Header
-    private var studioIntroHeader: some View {
-        HStack(spacing: 13) {
-            ZStack {
-                Circle()
-                    .fill(AlignTheme.studioElevated)
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Circle().stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                    )
-                Image(systemName: "envelope.open")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Gửi phản hồi tới Align Studio")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-
-                Text("Mọi góp ý được đọc trực tiếp. Nhật ký kỹ thuật sẽ được đính kèm an toàn để xử lý lỗi nhanh hơn.")
-                    .font(.system(size: 12))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-                    .lineSpacing(2)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(AlignTheme.studioSurface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
-                )
-        )
-    }
-
-    // MARK: - 2. Equal 3-Column Category Cards (Zero Clipping / Zero Wrapping)
-    private var categorySelectorSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CHUYÊN MỤC")
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundColor(AlignTheme.studioInkSecondary)
-                .padding(.horizontal, 2)
-
-            HStack(spacing: 8) {
-                ForEach(FeedbackCategory.allCases) { category in
-                    let isSelected = (selectedCategory == category)
-                    Button(action: {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
-                            selectedCategory = category
-                        }
-                    }) {
-                        VStack(spacing: 7) {
-                            Image(systemName: category.icon)
-                                .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
-                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-
-                            Text(category.shortTitle)
-                                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
-                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(isSelected ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    // MARK: - 3. Refined Multi-line Content Editor
-    private var contentEditorSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("NỘI DUNG CHI TIẾT")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .tracking(0.8)
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-
-                Spacer()
-
-                Text("\(feedbackText.count)/\(maxCharLimit)")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(
-                        feedbackText.count >= maxCharLimit
-                            ? AlignTheme.studioRecordRed
-                            : (feedbackText.count > 850 ? AlignTheme.studioWarmNotice : AlignTheme.studioInkTertiary)
-                    )
-            }
-            .padding(.horizontal, 2)
-
-            ZStack(alignment: .topLeading) {
-                if feedbackText.isEmpty {
-                    Text(selectedCategory.placeholderText)
-                        .font(.system(size: 14))
-                        .foregroundColor(AlignTheme.studioInkTertiary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 14)
-                        .lineSpacing(3)
-                        .allowsHitTesting(false)
-                }
-
-                TextEditor(text: $feedbackText)
-                    .focused($isTextEditorFocused)
-                    .scrollContentBackground(.hidden)
-                    .font(.system(size: 14))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 148)
-                    .onChangeCompatible(of: feedbackText) { newValue in
-                        if newValue.count > maxCharLimit {
-                            feedbackText = String(newValue.prefix(maxCharLimit))
-                        }
-                    }
-            }
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isTextEditorFocused ? AlignTheme.studioElevated : AlignTheme.studioSurface)
-            )
-            .animation(.easeInOut(duration: 0.16), value: isTextEditorFocused)
-        }
-    }
-
-    // MARK: - 4. Uniform 3-Slot Photo Attachment Tray
-    private var photoAttachmentsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("ẢNH MINH HỌA")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .tracking(0.8)
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-
-                Spacer()
-
-                Text("\(selectedImagesData.count)/3")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(selectedImagesData.isEmpty ? AlignTheme.studioInkTertiary : AlignTheme.studioInkPrimary)
-            }
-            .padding(.horizontal, 2)
-
-            HStack(spacing: 10) {
-                ForEach(0..<selectedImagesData.count, id: \.self) { idx in
-                    attachmentThumbnailSlot(index: idx)
-                }
-
-                if selectedImagesData.count < 3 {
-                    addPhotoSlotButton
-                }
-
-                if selectedImagesData.count < 2 {
-                    ForEach(0..<(2 - selectedImagesData.count), id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(AlignTheme.studioSurface.opacity(0.45))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 88)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(AlignTheme.studioHairlineSubtle.opacity(0.6), lineWidth: 0.6)
-                            )
-                    }
-                }
-            }
+            Text("Thiết bị chưa đăng nhập Apple Mail. Bạn có thể mở ứng dụng thư mặc định hoặc sao chép email hỗ trợ \(recipientEmail).")
         }
     }
 
     private var addPhotoSlotButton: some View {
         PhotosPicker(
             selection: $selectedPhotoItems,
-            maxSelectionCount: max(1, 3 - selectedImagesData.count),
+            maxSelectionCount: max(1, maxPhotoCount - selectedImagesData.count),
             matching: .images
         ) {
-            VStack(spacing: 6) {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-                Text("Thêm ảnh")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 88)
-            .background(
+            ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(AlignTheme.studioSurface)
+                    .fill(fieldColor)
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(AlignTheme.studioHairline, style: StrokeStyle(lineWidth: 0.9, dash: [4, 4]))
+                            .stroke(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: 1.0, dash: [4, 3.5]))
                     )
-            )
+
+                Image(systemName: "plus")
+                    .font(.system(size: 22, weight: .light))
+                    .foregroundColor(Color.white.opacity(0.46))
+            }
+            .frame(width: 82, height: 82)
         }
         .buttonStyle(.plain)
         .onChangeCompatible(of: selectedPhotoItems) { newItems in
@@ -344,17 +272,12 @@ public struct FeedbackView: View {
                 Image(uiImage: uiImg)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 88)
+                    .frame(width: 82, height: 82)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(AlignTheme.studioHairline, lineWidth: 0.7)
-                    )
 
                 Button(action: {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
                         if index < selectedImagesData.count {
                             selectedImagesData.remove(at: index)
                         }
@@ -364,15 +287,27 @@ public struct FeedbackView: View {
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(.white)
                         .frame(width: 22, height: 22)
-                        .background(Circle().fill(Color.black.opacity(0.72)))
-                        .overlay(Circle().stroke(Color.white.opacity(0.20), lineWidth: 0.6))
+                        .background(Circle().fill(Color.black.opacity(0.74)))
                 }
                 .buttonStyle(.plain)
                 .padding(5)
                 .accessibilityLabel("Xóa ảnh đính kèm")
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 88)
+            .frame(width: 82, height: 82)
+        }
+    }
+
+    private var isSubmitDisabled: Bool {
+        feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func submitFeedback() {
+        focusedField = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if MFMailComposeViewController.canSendMail() {
+            showMailComposer = true
+        } else {
+            showNoMailAlert = true
         }
     }
 
@@ -382,7 +317,7 @@ public struct FeedbackView: View {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self) {
                     await MainActor.run {
-                        if selectedImagesData.count < 3 {
+                        if selectedImagesData.count < maxPhotoCount {
                             selectedImagesData.append(data)
                         }
                     }
@@ -394,137 +329,6 @@ public struct FeedbackView: View {
         }
     }
 
-    // MARK: - 5. Diagnostic & Support Channel Summary Card
-    private var diagnosticSummaryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("THÔNG TIN ĐÍNH KÈM")
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .tracking(0.8)
-                .foregroundColor(AlignTheme.studioInkSecondary)
-                .padding(.horizontal, 2)
-
-            VStack(spacing: 0) {
-                summaryRow(label: "Phiên bản ứng dụng", value: "v\(appVersionString)")
-                Divider().background(AlignTheme.studioHairlineSubtle)
-                summaryRow(label: "Hệ thống", value: "\(UIDevice.current.model) · iOS \(UIDevice.current.systemVersion)")
-                Divider().background(AlignTheme.studioHairlineSubtle)
-
-                HStack {
-                    Text("Nhật ký CameraLogger")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                    Spacer()
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(AlignTheme.studioPositive)
-                            .frame(width: 6, height: 6)
-                        Text("Tự động đính kèm")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                    }
-                }
-                .padding(.vertical, 10)
-
-                Divider().background(AlignTheme.studioHairlineSubtle)
-
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Email hỗ trợ")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
-                        Text(recipientEmail)
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Button(action: { copySupportEmail() }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("Sao chép")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        }
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            Capsule()
-                                .fill(AlignTheme.studioElevated)
-                                .overlay(Capsule().stroke(AlignTheme.studioHairline, lineWidth: 0.65))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.vertical, 10)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(AlignTheme.studioSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.7)
-                    )
-            )
-        }
-    }
-
-    private func summaryRow(label: String, value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundColor(AlignTheme.studioInkSecondary)
-            Spacer()
-            Text(value)
-                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                .foregroundColor(AlignTheme.studioInkPrimary)
-        }
-        .padding(.vertical, 10)
-    }
-
-    // MARK: - 6. High-Contrast Studio Primary CTA Pill
-    private var submitActionSection: some View {
-        Button(action: {
-            isTextEditorFocused = false
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            if MFMailComposeViewController.canSendMail() {
-                showMailComposer = true
-            } else {
-                showNoMailAlert = true
-            }
-        }) {
-            HStack(spacing: 8) {
-                Image(systemName: "paperplane.fill")
-                    .font(.system(size: 13.5, weight: .semibold))
-                Text("Gửi phản hồi")
-                    .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-            }
-            .foregroundColor(isSubmitDisabled ? AlignTheme.studioInkTertiary : .black)
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(
-                Capsule()
-                    .fill(isSubmitDisabled ? AlignTheme.studioElevated : AlignTheme.studioInkPrimary)
-                    .overlay(
-                        Capsule()
-                            .stroke(isSubmitDisabled ? AlignTheme.studioHairlineSubtle : Color.clear, lineWidth: 0.7)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(isSubmitDisabled)
-        .padding(.top, 2)
-    }
-
-    private var isSubmitDisabled: Bool {
-        feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    // MARK: - Helpers
     private func copySupportEmail() {
         UIPasteboard.general.string = recipientEmail
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -546,24 +350,17 @@ public struct FeedbackView: View {
     }
 
     private func buildEmailBody() -> String {
-        let screen = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive }?.screen
-        let bounds = screen?.bounds ?? .zero
-        let scale = screen?.scale ?? 1
+        let trimmedEmail = contactEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        let contactLine = trimmedEmail.isEmpty ? "Không cung cấp" : trimmedEmail
         return """
-        --- GÓP Ý TỪ NGƯỜI DÙNG (\(selectedCategory.rawValue.uppercased())) ---
+        --- GÓP Ý TỪ NGƯỜI DÙNG ---
         \(feedbackText)
 
-        --- THÔNG TIN THIẾT BỊ & HỆ THỐNG ---
-        Thời gian: \(timestampString)
-        Phiên bản app: \(appVersionString)
+        Liên hệ phản hồi: \(contactLine)
+        Phiên bản app: v\(appVersionString)
         Thiết bị: \(UIDevice.current.model), iOS \(UIDevice.current.systemVersion)
-        Màn hình: \(Int(bounds.width))x\(Int(bounds.height)) @\(Int(scale))x
+        Thời gian: \(timestampString)
         Số ảnh đính kèm: \(selectedImagesData.count)
-
-        --- TRÍCH XUẤT NHẬT KÝ KỸ THUẬT GẦN NHẤT ---
-        \(CameraLogger.readRecentLogText())
         """
     }
 
@@ -572,7 +369,7 @@ public struct FeedbackView: View {
         components.scheme = "mailto"
         components.path = recipientEmail
         components.queryItems = [
-            URLQueryItem(name: "subject", value: "[\(selectedCategory.rawValue)] Góp ý AlignAI - \(timestampString)"),
+            URLQueryItem(name: "subject", value: "Góp ý Align - \(timestampString)"),
             URLQueryItem(name: "body", value: String(buildEmailBody().prefix(1800)))
         ]
         if let url = components.url {
@@ -613,7 +410,7 @@ public struct MailComposerView: UIViewControllerRepresentable {
         }
 
         if let logURL = logFileURL, let logData = try? Data(contentsOf: logURL) {
-            composer.addAttachmentData(logData, mimeType: "text/plain", fileName: "alignai_debug_log.txt")
+            composer.addAttachmentData(logData, mimeType: "text/plain", fileName: "align_log.txt")
         }
         return composer
     }

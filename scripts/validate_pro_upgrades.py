@@ -69,13 +69,14 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         ]:
             self.assertNotIn(hidden_title, settings)
 
-        # Kept settings after Pass 1–4 cleanup
+        # Kept settings after Pass 1–5 clean flat redesign
         for kept in [
-            'title: "Lưu kèm bản gốc"',
+            'title: "Lưu kèm ảnh gốc"',
             'title: "Khung nhận diện chủ thể"',
-            'title: "Chạm 5 lần bật Khung Master"',
+            'Text("Khung Master")',
             'title: "Tự động chụp khi đúng bố cục"',
             'title: "Hiển thị tia hướng dẫn"',
+            'title: "About Align"',
         ]:
             self.assertIn(kept, settings)
         self.assertNotIn('icon: "boundingbox"', settings)
@@ -1397,9 +1398,12 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "runConnectionDiagnostics",
             "selectProvider(",
             "syncLocalInputsWithActiveProvider",
-            'title: "Bố cục & Tự động hóa"',
-            'title: "Động cơ AI"',
-            'title: "Khung Master"',
+            'sectionHeader("Máy ảnh")',
+            'sectionHeader("Bố cục & AI")',
+            'sectionHeader("Dịch vụ")',
+            'Text("Khung Master")',
+            'struct AIEngineSettingsView: View',
+            'struct AboutAlignView: View',
         ]:
             self.assertIn(expected, settings)
 
@@ -1601,7 +1605,7 @@ class ProCameraUpgradesContracts(unittest.TestCase):
 
         vm = source("ViewModels/CameraViewModel.swift")
         self.assertIn("public func runLifecycleStressTest(", vm)
-        self.assertIn("PreviousSessionLogSheetView", source("Views/SettingsSheetView.swift"))
+        self.assertNotIn("PreviousSessionLogSheetView", source("Views/SettingsSheetView.swift"))
 
     def test_30_pass1_to_pass4_clean_controls_five_tap_master_and_gemini_default(self):
         # Pass 1: Control Drawer cleaned (removed Ultra Sharp, Cân bằng, Master, Biểu đồ, Photobooth)
@@ -1676,6 +1680,68 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "hasMigratedCleanSettings_v808",
         ]:
             self.assertIn(expected, vm)
+
+    def test_31_pass5_flat_settings_kapi_drawer_about_and_single_ai_hud(self):
+        # 1. Pass 5 removals from SettingsSheetView & CameraMainView
+        settings = source("Views/SettingsSheetView.swift")
+        for removed in [
+            "Chẩn đoán Crash",
+            "Xem & Chia sẻ Log phiên trước",
+            "Chạy Stress Test",
+            "Chế độ đi đường",
+            "Âm thanh & Rung căn góc",
+            "Giữ màn hình luôn sáng",
+            "Quyền truy cập thiết bị",
+            "Đặt lại cài đặt phiên căn góc",
+            "PreviousSessionLogSheetView",
+        ]:
+            self.assertNotIn(removed, settings)
+
+        # About Align with Terms of Use, Privacy Policy, List of Third-Party SDKs
+        for required in [
+            "struct AboutAlignView: View",
+            'aboutRow("Terms of Use")',
+            'aboutRow("Privacy Policy")',
+            'aboutRow("List of Third-Party SDKs")',
+            "struct AlignLegalDocumentView: View",
+            "struct SupportDeveloperView: View",
+            "struct AIEngineSettingsView: View",
+        ]:
+            self.assertIn(required, settings)
+
+        # 2. Custom monoline icon set registered & used in Kapi-style circular drawer
+        icons = source("Views/AlignStudioIcons.swift")
+        for sym in [
+            "struct AlignCleanToggleStyle: ToggleStyle",
+            "struct AlignRatioIcon: View",
+            "struct AlignTimerIcon: View",
+            "struct AlignGridIcon: View",
+            "struct AlignHorizonLockIcon: View",
+            "struct AlignSettingsHexIcon: View",
+        ]:
+            self.assertIn(sym, icons)
+        self.assertIn("AlignStudioIcons.swift", PBXPROJ.read_text(encoding="utf-8"))
+
+        main_view = source("Views/CameraMainView.swift")
+        self.assertIn("struct AlignDrawerCircleTile", main_view)
+        self.assertNotIn("PreviousSessionLogSheetView", main_view)
+        self.assertNotIn("isManualPermissionReview", main_view)
+
+        # 3. Single AI analyzing status HUD (duplicate GeminiAnalyzingBadge removed)
+        overlay = source("Views/ARFramingOverlayView.swift")
+        self.assertNotIn("GeminiAnalyzingBadge", overlay)
+        self.assertIn("OpticalRangefinderAnalyzingHostView", overlay)
+        hud = source("Views/AIStatusHUDView.swift")
+        self.assertIn("viewModel.isGeminiAnalyzing", hud)
+        controls = source("Views/CameraControlsView.swift")
+        self.assertIn("OpticalFocusButtonRingView", controls)
+
+        # 4. Locked Pass 5 defaults in CameraViewModel
+        vm = source("ViewModels/CameraViewModel.swift")
+        self.assertIn("public let isStreetTrackingModeEnabled: Bool = false", vm)
+        self.assertIn("self.isKeepScreenAwakeEnabled = true", vm)
+        self.assertIn("self.isProximityHapticsEnabled = true", vm)
+        self.assertNotIn("presentPermissionSetupManually", vm)
 
 
 if __name__ == "__main__":

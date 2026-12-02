@@ -4,10 +4,14 @@ public struct AIStatusHUDView: View {
     @ObservedObject var viewModel: CameraViewModel
 
     public var body: some View {
-        // Thanh thông báo siêu gọn kiểu Huawei/iOS gốc: không viền, không badge LOCAL/CLOUD, không màu mè, không tràn chữ
-        if viewModel.aiSessionState != .idle {
+        // Nguồn hiển thị trạng thái AI DUY NHẤT (không bao giờ hiện trùng 2 panel trên/dưới)
+        let isVisible = viewModel.aiSessionState != .idle || viewModel.isGeminiAnalyzing
+        let showSpinner = (viewModel.aiSessionState == .analyzing && viewModel.localSuggestionRects.isEmpty)
+            || (viewModel.aiSessionState == .idle && viewModel.isGeminiAnalyzing)
+
+        if isVisible {
             HStack(spacing: 6) {
-                if viewModel.aiSessionState == .analyzing {
+                if showSpinner {
                     ProgressView()
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         .scaleEffect(0.62)
@@ -25,7 +29,7 @@ public struct AIStatusHUDView: View {
             .background(
                 Capsule(style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.36)))
+                    .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.38)))
             )
             .shadow(color: Color.black.opacity(0.22), radius: 6, x: 0, y: 1.5)
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -39,8 +43,11 @@ public struct AIStatusHUDView: View {
         }
         switch viewModel.aiSessionState {
         case .idle:
-            return ""
+            return viewModel.isGeminiAnalyzing ? "Đang phân tích" : ""
         case .analyzing:
+            if !viewModel.localSuggestionRects.isEmpty {
+                return viewModel.localSelectionMessage ?? "Chạm vào chủ thể muốn chụp"
+            }
             return "Đang phân tích"
         case .targetPlaced:
             if viewModel.trackingQuality == .reacquiring || viewModel.trackingQuality == .lost {
