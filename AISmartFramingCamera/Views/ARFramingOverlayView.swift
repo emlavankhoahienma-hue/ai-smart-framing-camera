@@ -118,12 +118,16 @@ public struct ARFramingOverlayView: View {
                    viewModel.localSuggestionRects.isEmpty {
                     VStack {
                         Text(message)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(Color.black.opacity(0.60)))
+                            .lineLimit(1)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 6.5)
+                            .background(
+                                Capsule()
+                                    .fill(.ultraThinMaterial)
+                                    .overlay(Capsule().fill(Color.black.opacity(0.42)))
+                            )
                             .padding(.top, topChromeInset)
                         Spacer()
                     }
@@ -164,18 +168,29 @@ public struct ARFramingOverlayView: View {
                     GeminiAnalyzingBadge(topInset: topChromeInset)
                 }
 
-                // 8c. Save error toast — hiện khi lưu ảnh thất bại hoặc thiếu quyền Photos
+                // 8c. Save error toast — gọn, đơn sắc, không khung đỏ rực
                 if let errorMsg = viewModel.saveErrorMessage {
                     VStack {
                         Spacer()
-                        Text(errorMsg)
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                            .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.red.opacity(0.85)))
-                            .padding(.horizontal, 24)
-                            .padding(.bottom, bottomChromeInset)
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.circle")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.88))
+                            Text(errorMsg)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().fill(Color.black.opacity(0.56)))
+                        )
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, bottomChromeInset)
                     }
                     .transition(.opacity)
                     .onAppear {
@@ -185,23 +200,29 @@ public struct ARFramingOverlayView: View {
                     }
                 }
 
-                // 8b. Khóa AE/AF Banner (Matte Optical Cobalt Focal Status)
+                // 8b. Khóa AE/AF Pill (Compact Borderless Monochrome Frosted Glass)
                 if viewModel.isAEAFLocked {
                     VStack {
                         HStack(spacing: 6) {
                             Image(systemName: "lock.fill")
-                                .font(.system(size: 11, weight: .bold))
-                            Text("Đã khóa sáng và nét")
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("Đã khóa sáng & nét")
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .foregroundColor(AlignTheme.studioAccentInk)
-                        .padding(.horizontal, 14).padding(.vertical, 5)
-                        .background(Capsule().fill(AlignTheme.studioAccent))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6.5)
+                        .background(
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().fill(Color.black.opacity(0.42)))
+                        )
                         .padding(.top, topChromeInset)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(.opacity)
 
                         Spacer()
                     }
+                    .allowsHitTesting(false)
                 }
 
                 // 8c. Thước Đo Cân Bằng Chân Trời & Cân Phẳng 2 Trục (Virtual Horizon & Flatlay Leveler)
@@ -715,23 +736,25 @@ struct GeminiAnalyzingBadge: View {
     let topInset: CGFloat
     var body: some View {
         VStack {
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioAccent))
-                    .scaleEffect(0.8)
-                Text("Đang phân tích…")
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .scaleEffect(0.74)
+                Text("Đang phân tích")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.white)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 6.5)
             .background(
                 Capsule()
-                    .fill(Color.black.opacity(0.68))
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(Color.black.opacity(0.42)))
             )
             Spacer()
         }
         .padding(.top, topInset)
+        .allowsHitTesting(false)
         .transition(.opacity)
     }
 }
@@ -1155,21 +1178,25 @@ private struct PuraOpticalReticleOverlayView: View {
                 }
 
                 if targetState.trackingQuality == .reacquiring || targetState.trackingQuality == .lost {
-                    Text("Đang tìm lại chủ thể…")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.92))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3.5)
-                        .background(Capsule().fill(Color.black.opacity(0.62)))
+                    Text("Đang tìm lại chủ thể")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().fill(Color.black.opacity(0.42)))
+                        )
                         .fixedSize()
                         .position(x: screenCenter.x, y: screenCenter.y + 38)
                         .transition(.opacity)
                 }
             }
         }
-        .scaleEffect(hideForZoom ? 0.62 : 1.0)
+        .scaleEffect(hideForZoom ? 0.72 : 1.0)
         .opacity(hideForZoom ? 0.0 : 1.0)
-        .animation(.easeIn(duration: 0.10), value: hideForZoom)
+        .animation(.easeOut(duration: 0.14), value: hideForZoom)
         .allowsHitTesting(false)
         .onChangeCompatible(of: isLocked) { nowLocked in
             if nowLocked && !wasLocked {
@@ -1259,12 +1286,18 @@ private struct PuraAIZoomChoreographyOverlay: View {
     let size: CGSize
     let viewfinderCornerRadius: CGFloat
 
-    /// Exact 4 pastel-iridescent hues sampled from Huawei Pura 80 Ultra XMAGE AI framing reference
-    private static let gold = Color(red: 1.00, green: 0.84, blue: 0.36)
-    private static let coral = Color(red: 0.98, green: 0.60, blue: 0.40)
-    private static let orchidRose = Color(red: 0.90, green: 0.55, blue: 0.88)
-    private static let softViolet = Color(red: 0.72, green: 0.64, blue: 0.96)
-    private static let skyCyan = Color(red: 0.46, green: 0.86, blue: 0.96)
+    /// Continuous 7-stop pastel-iridescent spectrum sampled directly from Huawei Pura 80 Ultra XMAGE frames.
+    private static let pastelStops: [(u: Double, r: Double, g: Double, b: Double)] = [
+        (0.00, 1.000, 0.878, 0.494), // Top: Warm Champagne Gold
+        (0.16, 0.973, 0.682, 0.612), // Top-Right: Soft Rose Peach
+        (0.32, 0.933, 0.580, 0.878), // Right: Delicate Orchid Rose
+        (0.48, 0.722, 0.651, 0.973), // Bottom-Right: Soft Periwinkle Lavender
+        (0.62, 0.478, 0.863, 0.965), // Bottom: Misty Aqua Cyan
+        (0.80, 0.973, 0.651, 0.494), // Left: Warm Apricot Coral
+        (1.00, 1.000, 0.878, 0.494)  // Wrap cleanly to Warm Gold
+    ]
+
+    private static let silkGradientStopCount: Int = 64
 
     var body: some View {
         if zoomState.phase != .idle && size.width > 8 && size.height > 8 {
@@ -1285,70 +1318,50 @@ private struct PuraAIZoomChoreographyOverlay: View {
             targetZoom: zoomState.targetDisplayZoom
         )
 
+        let appear = Self.smoothstep(0.0, 0.14, totalAge)
         let boxFrac: CGFloat
-        let boxCorner: CGFloat
-        let dotAlpha: Double
-        let streakLength: Double
-        let streakOpacity: Double
-        let rimMerge: Double
-        let rimOpacity: Double
+        let logProg: Double
+        let arrivalFade: Double
 
         switch zoomState.phase {
         case .idle:
             return
 
         case .previewFrame:
-            let appear = min(1.0, totalAge / 0.13)
-            let easeAppear = 1.0 - pow(1.0 - appear, 3.0)
-            let settleScale = 1.0 + 0.045 * (1.0 - easeAppear)
+            let settleScale = 1.0 + 0.032 * (1.0 - appear)
             boxFrac = min(0.98, previewFrac * CGFloat(settleScale))
-            boxCorner = 14.0
-            dotAlpha = easeAppear * 0.92
-            streakLength = 0.115
-            streakOpacity = easeAppear
-            rimMerge = 0.0
-            rimOpacity = 0.0
+            logProg = 0.0
+            arrivalFade = 1.0
 
         case .expanding:
-            let opticalFrac = ZoomOpticalChoreographyMath.worldLockedBoxFraction(
+            boxFrac = ZoomOpticalChoreographyMath.worldLockedBoxFraction(
                 startZoom: zoomState.startDisplayZoom,
                 targetZoom: zoomState.targetDisplayZoom,
                 liveZoom: zoomState.liveDisplayZoom
             )
-            let logProg = ZoomOpticalChoreographyMath.opticalLogProgress(
+            logProg = ZoomOpticalChoreographyMath.opticalLogProgress(
                 startZoom: zoomState.startDisplayZoom,
                 targetZoom: zoomState.targetDisplayZoom,
                 liveZoom: zoomState.liveDisplayZoom
             )
-            boxFrac = opticalFrac
-            boxCorner = 14.0 + (viewfinderCornerRadius - 14.0) * CGFloat(logProg)
-            dotAlpha = max(0.0, 1.0 - logProg / 0.28) * 0.92
-            streakLength = 0.115 + 0.145 * logProg
-            rimMerge = max(0.0, min(1.0, (logProg - 0.72) / 0.28))
-            streakOpacity = 1.0 - rimMerge * 0.65
-            rimOpacity = rimMerge * 0.92
+            arrivalFade = 1.0
 
         case .arrivalRim:
             let arrivalAge = max(0.0, now - zoomState.arrivalStartTime)
-            let holdDuration = 0.72
-            let fadeDuration = 0.48
-            let fade: Double
-            if arrivalAge <= holdDuration {
-                fade = 1.0
-            } else {
-                let u = min(1.0, (arrivalAge - holdDuration) / fadeDuration)
-                fade = pow(1.0 - u, 2.2)
-            }
             boxFrac = 1.0
-            boxCorner = viewfinderCornerRadius
-            dotAlpha = 0.0
-            streakLength = 0.25
-            streakOpacity = 0.0
-            rimMerge = 1.0
-            rimOpacity = 0.92 * fade
+            logProg = 1.0
+            arrivalFade = arrivalAge <= 0.45
+                ? 1.0
+                : (1.0 - Self.smoothstep(0.45, 1.10, arrivalAge))
         }
 
-        let inset: CGFloat = 1.2
+        let masterAlpha = appear * arrivalFade
+        guard masterAlpha > 0.005 else { return }
+
+        let cornerProg = Self.smoothstep(0.15, 1.0, logProg)
+        let boxCorner = 14.0 + (viewfinderCornerRadius - 14.0) * CGFloat(cornerProg)
+
+        let inset: CGFloat = 1.4
         let maxW = max(16.0, size.width - inset * 2.0)
         let maxH = max(16.0, size.height - inset * 2.0)
         let w = maxW * boxFrac
@@ -1361,195 +1374,207 @@ private struct PuraAIZoomChoreographyOverlay: View {
         )
         let safeCorner = max(2.0, min(boxCorner, min(w, h) * 0.45))
 
-        // 1. Phase 1 Radial-Masked Twinkling Micro-Dot Matrix
-        if dotAlpha > 0.015 {
-            drawTwinklingDotMatrix(in: &context, rect: boxRect, time: totalAge, alpha: dotAlpha)
-        }
-
-        // 2. Phase 1 & 2 Faint Guide + 4 Orbiting Tapered Iridescent Light Streaks
-        if streakOpacity > 0.015 {
-            let roundedPath = Path(roundedRect: boxRect, cornerRadius: safeCorner, style: .continuous)
-            let baseHairlineAlpha = 0.14 * streakOpacity * (1.0 - rimMerge)
-            if baseHairlineAlpha > 0.01 {
-                context.stroke(
-                    roundedPath,
-                    with: .color(Color.white.opacity(baseHairlineAlpha)),
-                    lineWidth: 0.75
-                )
-            }
-
-            let orbitPhase = (totalAge * 0.42).truncatingRemainder(dividingBy: 1.0)
-            let streaks: [(offset: Double, color: Color)] = [
-                (0.00, Self.gold),
-                (0.25, Self.orchidRose),
-                (0.50, Self.skyCyan),
-                (0.75, Self.coral)
-            ]
-            for spec in streaks {
-                let centerFrac = (orbitPhase + spec.offset).truncatingRemainder(dividingBy: 1.0)
-                drawTaperedOrbitStreak(
-                    in: &context,
-                    path: roundedPath,
-                    centerFraction: centerFrac,
-                    lengthFraction: streakLength,
-                    color: spec.color,
-                    opacity: streakOpacity
-                )
-            }
-        }
-
-        // 3. Phase 3 Viewfinder Arrival Iridescent Perimeter Halo (Transient -> Fades to 0)
-        if rimOpacity > 0.01 {
-            let rimPath = Path(roundedRect: boxRect, cornerRadius: safeCorner, style: .continuous)
-            let rotDeg = (totalAge * 108.0).truncatingRemainder(dividingBy: 360.0)
-            let grad = Gradient(colors: [
-                Self.gold,
-                Self.coral,
-                Self.orchidRose,
-                Self.softViolet,
-                Self.skyCyan,
-                Self.gold
-            ])
-            let shading = GraphicsContext.Shading.conicGradient(
-                grad,
-                center: CGPoint(x: size.width * 0.5, y: size.height * 0.5),
-                angle: .degrees(rotDeg)
+        // 1. Outward Circular Pinpoint Micro-Dot Shockwave (t = 0.08s -> 0.52s)
+        //    0.00-0.08s: 4 silk corners appear first; 0.08-0.52s: center -> hollow ring -> corners -> dissolve
+        let waveT = (totalAge - 0.08) / 0.44
+        if waveT > 0.0 && waveT < 1.05 && arrivalFade > 0.05 {
+            drawShockwaveDotMatrix(
+                in: &context,
+                rect: boxRect,
+                cornerRadius: safeCorner,
+                time: totalAge,
+                waveT: waveT,
+                logProg: logProg
             )
-            // Soft feathered inner glow
-            var bloomCtx = context
-            bloomCtx.opacity = rimOpacity * 0.26
-            bloomCtx.stroke(rimPath, with: shading, style: StrokeStyle(lineWidth: 6.0, lineCap: .round, lineJoin: .round))
-
-            // Razor-thin luminous iridescent rim
-            var crispCtx = context
-            crispCtx.opacity = rimOpacity * 0.94
-            crispCtx.stroke(rimPath, with: shading, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-
-            // Subtle white specular sheen along rim core
-            var coreCtx = context
-            coreCtx.opacity = rimOpacity * 0.30
-            coreCtx.stroke(rimPath, with: .color(.white), style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round))
         }
+
+        // 2. Single Continuous GPU Silk-Feathered Iridescent Perimeter Wave
+        //    Zero hard-capped trimmedPath sticks: 64-stop conicGradient modulated by smooth C-infinity 4-lobe cosine wave.
+        let roundedPath = Path(roundedRect: boxRect, cornerRadius: safeCorner, style: .continuous)
+        let centerPt = CGPoint(x: boxRect.midX, y: boxRect.midY)
+
+        let orbitPhase = (Double.pi * 0.25)
+            + totalAge * (2.0 * Double.pi * 0.34)
+            + Self.smoothstep(0.05, 0.85, logProg) * (Double.pi * 0.35)
+        let lobePower = 2.4 + 0.9 * Self.smoothstep(0.05, 0.55, logProg)
+        let rimMerge = Self.smoothstep(0.76, 1.0, logProg)
+        let baseFloor = 0.04 * (1.0 - Self.smoothstep(0.05, 0.35, logProg))
+        let hueRot = totalAge * (2.0 * Double.pi * 0.14)
+
+        var auraStops: [Gradient.Stop] = []
+        var coreStops: [Gradient.Stop] = []
+        auraStops.reserveCapacity(Self.silkGradientStopCount + 1)
+        coreStops.reserveCapacity(Self.silkGradientStopCount + 1)
+
+        let invCount = 1.0 / Double(Self.silkGradientStopCount)
+        for i in 0...Self.silkGradientStopCount {
+            let loc = Double(i) * invCount
+            // SwiftUI conicGradient angle=0 starts at +X and sweeps clockwise (matching Y-down atan2)
+            let theta = loc * 2.0 * Double.pi
+            let rawLobe = 0.5 + 0.5 * cos(4.0 * (theta - orbitPhase))
+            let silkWave = pow(max(0.0, rawLobe), lobePower)
+            let angularMask = (baseFloor + (1.0 - baseFloor) * silkWave) * (1.0 - rimMerge) + rimMerge
+
+            let rawU = (theta - hueRot + Double.pi * 0.5) / (2.0 * Double.pi)
+            let uAngle = rawU - floor(rawU)
+            let rgb = Self.samplePastelRGB(u: uAngle)
+
+            let auraAlpha = min(1.0, max(0.0, angularMask * 0.19 * masterAlpha))
+            let coreAlpha = min(1.0, max(0.0, angularMask * 0.90 * masterAlpha))
+            let specMix = min(0.32, pow(max(0.0, angularMask), 1.8) * 0.24)
+
+            let coreR = rgb.r * (1.0 - specMix) + specMix
+            let coreG = rgb.g * (1.0 - specMix) + specMix
+            let coreB = rgb.b * (1.0 - specMix) + specMix
+
+            let cgLoc = CGFloat(loc)
+            auraStops.append(
+                Gradient.Stop(
+                    color: Color(red: rgb.r, green: rgb.g, blue: rgb.b).opacity(auraAlpha),
+                    location: cgLoc
+                )
+            )
+            coreStops.append(
+                Gradient.Stop(
+                    color: Color(red: coreR, green: coreG, blue: coreB).opacity(coreAlpha),
+                    location: cgLoc
+                )
+            )
+        }
+
+        let auraShading = GraphicsContext.Shading.conicGradient(
+            Gradient(stops: auraStops),
+            center: centerPt,
+            angle: .zero
+        )
+        let coreShading = GraphicsContext.Shading.conicGradient(
+            Gradient(stops: coreStops),
+            center: centerPt,
+            angle: .zero
+        )
+
+        // Pass 1: Airy whisper glow (subtle feathered halo, zero neon bloom)
+        let auraWidth: CGFloat = 2.8 + 0.8 * CGFloat(rimMerge)
+        context.stroke(
+            roundedPath,
+            with: auraShading,
+            style: StrokeStyle(lineWidth: auraWidth, lineCap: .round, lineJoin: .round)
+        )
+
+        // Pass 2: Razor-thin continuous liquid-silk perimeter core
+        let coreWidth: CGFloat = 1.25 + 0.30 * CGFloat(rimMerge)
+        context.stroke(
+            roundedPath,
+            with: coreShading,
+            style: StrokeStyle(lineWidth: coreWidth, lineCap: .round, lineJoin: .round)
+        )
     }
 
-    private func drawTwinklingDotMatrix(
+    private func drawShockwaveDotMatrix(
         in context: inout GraphicsContext,
         rect: CGRect,
+        cornerRadius: CGFloat,
         time: TimeInterval,
-        alpha: Double
+        waveT: Double,
+        logProg: Double
     ) {
+        let hw = Double(rect.width * 0.5)
+        let hh = Double(rect.height * 0.5)
+        guard hw > 10.0 && hh > 10.0 else { return }
+
         let cx = rect.midX
         let cy = rect.midY
-        let maxR = min(rect.width, rect.height) * 0.44
-        guard maxR > 8 else { return }
+        let cr = Double(cornerRadius)
 
-        let spacing: CGFloat = 6.2
-        let halfCols = Int(ceil(maxR / spacing))
-        let halfRows = Int(ceil(maxR / spacing))
+        let clampedT = min(1.0, max(0.0, waveT))
+        let rProgress = 1.0 - pow(1.0 - clampedT, 1.40)
+        let rWave = hypot(hw, hh) * 1.12 * rProgress
+        let bandSigma = max(1.0, min(hw, hh) * (0.16 + 0.12 * rProgress))
+
+        let waveEnv = Self.smoothstep(0.0, 0.14, waveT)
+            * (1.0 - Self.smoothstep(0.74, 1.03, waveT))
+            * (1.0 - Self.smoothstep(0.18, 0.48, logProg))
+        guard waveEnv > 0.015 else { return }
+
+        let spacing = 4.6
+        let margin = 3.5
+        let halfCols = Int(ceil(hw / spacing))
+        let halfRows = Int(ceil(hh / spacing))
 
         for row in -halfRows...halfRows {
-            let dy = CGFloat(row) * spacing
+            let dy = Double(row) * spacing
+            if abs(dy) > hh - margin { continue }
             for col in -halfCols...halfCols {
-                let dx = CGFloat(col) * spacing
+                let dx = Double(col) * spacing
+                if abs(dx) > hw - margin { continue }
+
+                // Clip cleanly inside rounded box corners
+                let qx = max(0.0, abs(dx) - (hw - margin - cr))
+                let qy = max(0.0, abs(dy) - (hh - margin - cr))
+                if qx > 0.0 && qy > 0.0 && hypot(qx, qy) > cr { continue }
+
                 let dist = hypot(dx, dy)
-                if dist > maxR { continue }
+                let delta = (dist - rWave) / bandSigma
+                let ringVal = exp(-0.5 * delta * delta)
+                if ringVal < 0.04 { continue }
 
-                let normDist = Double(dist / maxR)
-                let radialFalloff = pow(max(0.0, 1.0 - normDist), 1.65)
-                if radialFalloff < 0.04 { continue }
-
-                // Fast deterministic hash per grid node for organic optical sparkle
+                // Deterministic per-dot organic twinkle
                 let rawHash = sin(Double(col) * 12.9898 + Double(row) * 78.233) * 43758.5453
                 let seed = rawHash - floor(rawHash)
-                let wave = 0.5 + 0.5 * sin(time * 8.4 - Double(dist) * 0.085 + seed * 6.283185)
-                let sparkle = 0.28 + 0.72 * wave
+                let twinkle = 0.62 + 0.38 * (0.5 + 0.5 * sin(time * 11.0 - dist * 0.045 + seed * 6.283185))
 
-                let dotAlpha = alpha * radialFalloff * sparkle * 0.88
-                if dotAlpha < 0.025 { continue }
+                let alpha = waveEnv * pow(ringVal, 1.15) * twinkle * 0.72
+                if alpha < 0.025 { continue }
 
-                let dotRadius = CGFloat(0.75 + 0.55 * wave)
-                let dotRect = CGRect(
-                    x: cx + dx - dotRadius,
-                    y: cy + dy - dotRadius,
-                    width: dotRadius * 2.0,
-                    height: dotRadius * 2.0
+                // Blend ~62% luminous pearl white + ~38% angular pastel tint matching perimeter light
+                let angle = atan2(dy, dx)
+                let rawU = (angle + Double.pi * 0.5) / (2.0 * Double.pi)
+                let pastel = Self.samplePastelRGB(u: rawU - floor(rawU))
+                let mixP = 0.32 + 0.22 * seed
+                let dotColor = Color(
+                    red: 1.0 * (1.0 - mixP) + pastel.r * mixP,
+                    green: 1.0 * (1.0 - mixP) + pastel.g * mixP,
+                    blue: 1.0 * (1.0 - mixP) + pastel.b * mixP
                 )
 
-                let dotColor: Color
-                if seed < 0.70 {
-                    dotColor = Color.white
-                } else if seed < 0.80 {
-                    dotColor = Self.gold
-                } else if seed < 0.90 {
-                    dotColor = Self.orchidRose
-                } else {
-                    dotColor = Self.skyCyan
-                }
+                let dotR = CGFloat(0.38 + 0.42 * ringVal * twinkle)
+                let px = cx + CGFloat(dx)
+                let py = cy + CGFloat(dy)
 
-                context.fill(Path(ellipseIn: dotRect), with: .color(dotColor.opacity(dotAlpha)))
+                // Soft optical halo behind pinpoint dot
+                let haloR = dotR * 1.85
+                let haloRect = CGRect(x: px - haloR, y: py - haloR, width: haloR * 2.0, height: haloR * 2.0)
+                context.fill(Path(ellipseIn: haloRect), with: .color(dotColor.opacity(alpha * 0.22)))
+
+                // Crisp pinpoint core
+                let coreRect = CGRect(x: px - dotR, y: py - dotR, width: dotR * 2.0, height: dotR * 2.0)
+                context.fill(Path(ellipseIn: coreRect), with: .color(dotColor.opacity(alpha)))
             }
         }
     }
 
-    private func drawTaperedOrbitStreak(
-        in context: inout GraphicsContext,
-        path: Path,
-        centerFraction: Double,
-        lengthFraction: Double,
-        color: Color,
-        opacity: Double
-    ) {
-        let halfLen = lengthFraction * 0.5
-        // Pass 1: Soft outer feathered comet glow
-        strokeWrappedTrim(
-            in: &context,
-            path: path,
-            start: centerFraction - halfLen,
-            end: centerFraction + halfLen,
-            color: color.opacity(opacity * 0.22),
-            lineWidth: 5.0
-        )
-        // Pass 2: Main luminous tinted streak (middle 78% of comet)
-        strokeWrappedTrim(
-            in: &context,
-            path: path,
-            start: centerFraction - halfLen * 0.78,
-            end: centerFraction + halfLen * 0.78,
-            color: color.opacity(opacity * 0.88),
-            lineWidth: 2.0
-        )
-        // Pass 3: White-hot specular core (middle 44% of comet for natural tapered ends)
-        strokeWrappedTrim(
-            in: &context,
-            path: path,
-            start: centerFraction - halfLen * 0.44,
-            end: centerFraction + halfLen * 0.44,
-            color: Color.white.opacity(opacity * 0.72),
-            lineWidth: 1.0
-        )
+    private static func smoothstep(_ e0: Double, _ e1: Double, _ x: Double) -> Double {
+        let denom = max(1e-6, e1 - e0)
+        let t = min(1.0, max(0.0, (x - e0) / denom))
+        return t * t * (3.0 - 2.0 * t)
     }
 
-    private func strokeWrappedTrim(
-        in context: inout GraphicsContext,
-        path: Path,
-        start: Double,
-        end: Double,
-        color: Color,
-        lineWidth: CGFloat
-    ) {
-        let style = StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-        let s = start - floor(start)
-        let span = min(1.0, max(0.0, end - start))
-        guard span > 0.001 else { return }
-        if s + span <= 1.0 {
-            let seg = path.trimmedPath(from: CGFloat(s), to: CGFloat(s + span))
-            context.stroke(seg, with: .color(color), style: style)
-        } else {
-            let segA = path.trimmedPath(from: CGFloat(s), to: 1.0)
-            let segB = path.trimmedPath(from: 0.0, to: CGFloat((s + span) - 1.0))
-            context.stroke(segA, with: .color(color), style: style)
-            context.stroke(segB, with: .color(color), style: style)
+    private static func samplePastelRGB(u: Double) -> (r: Double, g: Double, b: Double) {
+        let clampedU = min(1.0, max(0.0, u))
+        for idx in 0..<(pastelStops.count - 1) {
+            let s0 = pastelStops[idx]
+            let s1 = pastelStops[idx + 1]
+            if clampedU <= s1.u {
+                let f = smoothstep(s0.u, s1.u, clampedU)
+                return (
+                    r: s0.r + (s1.r - s0.r) * f,
+                    g: s0.g + (s1.g - s0.g) * f,
+                    b: s0.b + (s1.b - s0.b) * f
+                )
+            }
         }
+        let first = pastelStops[0]
+        return (first.r, first.g, first.b)
     }
 }
 

@@ -214,7 +214,7 @@ public struct CameraMainView: View {
                                 .transition(.scale(scale: 0.90).combined(with: .opacity))
                             }
 
-                            // 360° Horizon Lock HUD Badge (Quiet Smoked Glass)
+                            // 360° Horizon Lock HUD Badge (Borderless Frosted Monochrome)
                             if viewModel.isHorizonLockEnabled {
                                 VStack {
                                     HStack {
@@ -222,53 +222,62 @@ public struct CameraMainView: View {
                                         HStack(spacing: 5) {
                                             Image(systemName: "level.fill")
                                                 .font(.system(size: 10, weight: .semibold))
-                                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                                .foregroundColor(.white)
                                             Text("360°")
-                                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                                .foregroundColor(.white)
                                         }
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4.5)
-                                        .background(StudioGlassCapsule(tintOpacity: 0.52, borderOpacity: 0.14))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(
+                                            Capsule()
+                                                .fill(.ultraThinMaterial)
+                                                .overlay(Capsule().fill(Color.black.opacity(0.40)))
+                                        )
                                         .padding(.top, (viewModel.isProPhotoModeEnabled && !viewModel.captureMode.isVideo) ? 72 : max(12, layout.viewfinderTopOverlayInset))
                                         .padding(.trailing, 12)
                                     }
                                     Spacer()
                                 }
-                                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                                .transition(.opacity)
                             }
 
-                            // Ultra Sharp Progress HUD & Cancel Button (Smoked Glass)
+                            // Ultra Sharp Progress HUD & Cancel Button (Borderless Frosted Monochrome)
                             if let progressText = viewModel.ultraSharpProgressString {
                                 VStack {
                                     HStack(spacing: 8) {
                                         ProgressView()
-                                            .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioAccent))
-                                            .scaleEffect(0.78)
+                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                            .scaleEffect(0.74)
 
                                         Text(progressText)
-                                            .font(.system(size: 11.5, weight: .medium))
-                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(.white)
+                                            .lineLimit(1)
 
                                         Button(action: {
                                             viewModel.cancelUltraSharpCapture()
                                         }) {
                                             Image(systemName: "xmark")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundColor(AlignTheme.studioInkSecondary)
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundColor(.white.opacity(0.82))
                                                 .frame(width: 22, height: 22)
-                                                .background(Circle().fill(Color.white.opacity(0.10)))
+                                                .background(Circle().fill(Color.white.opacity(0.14)))
                                         }
                                         .buttonStyle(.plain)
                                     }
                                     .padding(.leading, 13)
-                                    .padding(.trailing, 8)
-                                    .padding(.vertical, 6.5)
-                                    .background(StudioGlassCapsule(tintOpacity: 0.60, borderOpacity: 0.16))
+                                    .padding(.trailing, 7)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Capsule()
+                                            .fill(.ultraThinMaterial)
+                                            .overlay(Capsule().fill(Color.black.opacity(0.44)))
+                                    )
                                     .padding(.top, max(14, layout.viewfinderTopOverlayInset + 2))
                                     Spacer()
                                 }
-                                .transition(.scale(scale: 0.94).combined(with: .opacity))
+                                .transition(.opacity)
                             }
 
                             // GPU Smoked-Glass Mode Transition Veil (eliminates black flash & aspect pop during Photo <-> Video switch)
@@ -540,24 +549,24 @@ public struct CameraMainView: View {
                         .zIndex(601)
                 }
 
-                // Abnormal Exit Crash Forensics Card (auto-surfaces exact last step + 1-tap Copy/View after any crash/OOM)
+                // Abnormal Exit Crash Forensics Bar (Compact Monochrome Frosted Glass, 0 yellow)
                 if viewModel.showAbnormalExitBanner && !Self.isUISnapshotMode {
                     VStack {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(AlignTheme.studioWarmNotice)
+                                Image(systemName: "exclamationmark.circle")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.86))
                                     .padding(.top, 1)
 
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("Phiên trước bị văng — Đã lưu log pháp y")
-                                        .font(.system(size: 12.5, weight: .bold))
+                                    Text("Phiên trước bị đóng đột ngột")
+                                        .font(.system(size: 12.5, weight: .semibold))
                                         .foregroundColor(.white)
                                     Text(CameraLogger.lastCrashHeadlineSummary())
-                                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                        .foregroundColor(Color(white: 0.88))
-                                        .lineLimit(3)
+                                        .font(.system(size: 10.5, weight: .regular, design: .monospaced))
+                                        .foregroundColor(Color.white.opacity(0.74))
+                                        .lineLimit(2)
                                 }
 
                                 Spacer(minLength: 4)
@@ -568,10 +577,13 @@ public struct CameraMainView: View {
                                     }
                                     CameraLogger.acknowledgeAbnormalExitBanner()
                                 } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 17))
-                                        .foregroundColor(Color.white.opacity(0.65))
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(.white.opacity(0.76))
+                                        .frame(width: 24, height: 24)
+                                        .background(Circle().fill(Color.white.opacity(0.12)))
                                 }
+                                .buttonStyle(.plain)
                             }
 
                             HStack(spacing: 8) {
@@ -579,33 +591,41 @@ public struct CameraMainView: View {
                                     viewModel.showAbnormalExitBanner = false
                                     viewModel.isShowingCrashDiagnosticsSheet = true
                                 } label: {
-                                    Label("Xem & Chia sẻ Log", systemImage: "doc.text.magnifyingglass")
-                                        .font(.system(size: 11.5, weight: .bold))
-                                        .foregroundColor(AlignTheme.studioAccentInk)
-                                        .padding(.horizontal, 11)
+                                    Text("Xem log")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundColor(.black)
+                                        .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
-                                        .background(AlignTheme.studioAccent)
+                                        .background(Color.white)
                                         .clipShape(Capsule())
                                 }
+                                .buttonStyle(.plain)
 
                                 Button {
                                     UIPasteboard.general.string = CameraLogger.readPreviousSessionQuickCopy(maxLines: 90)
-                                    viewModel.showHUDNotice("Đã copy 90 dòng log cuối (dán gửi ngay)")
+                                    viewModel.showHUDNotice("Đã copy log gần nhất")
                                 } label: {
-                                    Label("Copy nhanh", systemImage: "doc.on.doc.fill")
-                                        .font(.system(size: 11.5, weight: .semibold))
+                                    Text("Copy log")
+                                        .font(.system(size: 11.5, weight: .medium))
                                         .foregroundColor(.white)
-                                        .padding(.horizontal, 11)
+                                        .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
-                                        .background(Color.white.opacity(0.16))
+                                        .background(Color.white.opacity(0.14))
                                         .clipShape(Capsule())
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
-                        .background(AlignTheme.studioSurface.opacity(0.96))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(Color.black.opacity(0.68))
+                                )
+                        )
                         .padding(.horizontal, 14)
                         .padding(.top, max(54, geometry.safeAreaInsets.top + 8))
 
@@ -614,28 +634,35 @@ public struct CameraMainView: View {
                     .zIndex(750)
                 }
 
-                // Live Stress Test HUD Pill (>= 30 cycles memory telemetry)
+                // Live Stress Test HUD Pill (>= 30 cycles memory telemetry, Borderless Monochrome)
                 if viewModel.isRunningStressTest {
                     VStack {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 9) {
                             ProgressView()
-                                .tint(AlignTheme.studioAccent)
-                                .scaleEffect(0.85)
+                                .tint(.white)
+                                .scaleEffect(0.76)
                             Text(viewModel.stressTestStatusText)
-                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                 .foregroundColor(.white)
-                                .lineLimit(2)
-                            Spacer(minLength: 4)
+                                .lineLimit(1)
                             Button("Dừng") {
                                 viewModel.cancelLifecycleStressTest()
                             }
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(.red)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.white.opacity(0.16)))
+                            .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .background(Color.black.opacity(0.86))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.leading, 13)
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 6.5)
+                        .background(
+                            Capsule()
+                                .fill(.ultraThinMaterial)
+                                .overlay(Capsule().fill(Color.black.opacity(0.56)))
+                        )
                         .padding(.horizontal, 14)
                         .padding(.top, max(8, geometry.safeAreaInsets.top + 6))
 
@@ -739,11 +766,15 @@ public struct CameraMainView: View {
 
             Text(viewModel.videoRecordingTimeString)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .foregroundColor(AlignTheme.studioInkPrimary)
+                .foregroundColor(.white)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 5)
-        .background(StudioGlassCapsule(tintOpacity: 0.56, borderOpacity: 0.14))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5.5)
+        .background(
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(Color.black.opacity(0.42)))
+        )
     }
 }
 
@@ -2422,8 +2453,8 @@ struct QRCodeFloatingBannerPill: View {
 
                     if qrCode.openableURL != nil {
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(AlignTheme.studioAccent)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.75))
                     }
                 }
                 .padding(.leading, 12)
@@ -2482,8 +2513,12 @@ struct QRCodeFloatingBannerPill: View {
             .accessibilityLabel("Ẩn thông báo mã QR")
         }
         .frame(maxWidth: max(180, maxWidth))
-        .background(StudioGlassCapsule(tintOpacity: 0.78, borderOpacity: 0.18))
-        .shadow(color: Color.black.opacity(0.45), radius: 12, y: 4)
+        .background(
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(Color.black.opacity(0.50)))
+        )
+        .shadow(color: Color.black.opacity(0.32), radius: 10, y: 3)
     }
 }
 

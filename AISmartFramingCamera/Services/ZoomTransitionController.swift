@@ -158,11 +158,11 @@ public enum DisplayDeviceZoomMapper {
 public struct ZoomAnimationProfile: Sendable, Equatable {
     /// Default base duration (seconds) for a 1-octave auto-zoom change (e.g. 1.0x -> 2.0x).
     /// Tunable in Debug mode via slider inside [0.40s, 1.50s].
-    public static let defaultOneOctaveDuration: TimeInterval = 0.64
+    public static let defaultOneOctaveDuration: TimeInterval = 0.86
     public static let minConfigurableDuration: TimeInterval = 0.40
     public static let maxConfigurableDuration: TimeInterval = 1.50
-    /// Peak normalized slope of `easeInOut` (0.38 * 1.5 + 0.62 * 1.875 = 1.7325).
-    public static let peakEaseSlope: Double = 1.7325
+    /// Peak normalized slope of `easeInOut` (0.30 * 1.5 + 0.70 * 1.875 = 1.7625).
+    public static let peakEaseSlope: Double = 1.7625
 
     public var baseOneOctaveDuration: TimeInterval
 
@@ -174,28 +174,29 @@ public struct ZoomAnimationProfile: Sendable, Equatable {
     }
 
     /// Computes duration proportional to logarithmic (octave) distance:
-    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.31s (snappy without snapping)
-    /// - 1-octave change (1.0x -> 2.0x): 0.64s (decisive flagship optical pace)
-    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~0.88s (fluid mid-sweep + buttery settle inside 0.6-1.2s)
+    /// - Small changes (1.0x -> 1.2x, 0.26 oct): ~0.43s (smooth without snapping)
+    /// - 1-octave change (1.0x -> 2.0x): 0.86s (unhurried organic optical bloom)
+    /// - Large change (1.0x -> 3.0x, 1.58 oct): ~1.09s (velvet launch + fluid sweep + cushioned settle inside 0.6-1.2s)
     public func duration(from startDisplayZoom: CGFloat, to targetDisplayZoom: CGFloat) -> TimeInterval {
         let z0 = max(0.25, Double(startDisplayZoom.isFinite ? startDisplayZoom : 1.0))
         let z1 = max(0.25, Double(targetDisplayZoom.isFinite ? targetDisplayZoom : 1.0))
         let octaves = abs(log2(z1 / z0))
         if octaves < 1e-4 { return 0.0 }
         let speedScale = baseOneOctaveDuration / Self.defaultOneOctaveDuration
-        let minDur = 0.31 * speedScale
-        let maxDur = 1.15 * speedScale
-        let raw = baseOneOctaveDuration * pow(max(0.05, octaves), 0.70)
+        let minDur = 0.32 * speedScale
+        let maxDur = 1.16 * speedScale
+        let raw = baseOneOctaveDuration * pow(max(0.05, octaves), 0.52)
         return max(minDur, min(maxDur, raw))
     }
 
-    /// Symmetric C2 optical ease-in-out (38% cubic + 62% quintic):
-    /// Velvet zero-jerk launch, decisive fluid mid-push, and long cushioned asymptotic settle at 60/120fps.
+    /// Symmetric C2 optical ease-in-out (30% cubic + 70% quintic):
+    /// Velvet slow launch letting the circular dot shockwave finish rippling naturally,
+    /// fluid mid-sweep, and weightless asymptotic landing at 60/120fps.
     public static func easeInOut(_ progress: Double) -> Double {
         let u = max(0.0, min(1.0, progress))
         let cubic = u * u * (3.0 - 2.0 * u)
         let quintic = u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
-        return 0.38 * cubic + 0.62 * quintic
+        return 0.30 * cubic + 0.70 * quintic
     }
 
     /// Perceptually uniform logarithmic (power-of-2) interpolation between display zooms.
@@ -571,9 +572,9 @@ public final class ZoomTransitionController: @unchecked Sendable {
         let wasTransitioning = isTransitioning
         if smooth && abs(clamped - currentDisplayZoom) >= 0.015 {
             var dur = animationProfile.duration(from: currentDisplayZoom, to: clamped)
-            // Manual lens button taps feel noticeably crisper than AI framing pulls while honoring speed cap.
+            // Manual lens button taps feel crisper (~0.55s for 1x->2x) than unhurried AI framing blooms while honoring speed cap.
             if source == .manual {
-                dur *= 0.72
+                dur *= 0.62
             }
             // Enforce maximum octave speed cap even if debug slider is set fast
             let octaves = abs(log2(Double(max(0.25, clamped)) / Double(max(0.25, currentDisplayZoom))))

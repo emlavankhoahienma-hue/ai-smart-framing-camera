@@ -4,117 +4,58 @@ public struct AIStatusHUDView: View {
     @ObservedObject var viewModel: CameraViewModel
 
     public var body: some View {
-        // Chỉ hiện thanh trạng thái duy nhất khi phiên căn bố cục đang hoạt động hoặc vừa chụp xong
+        // Thanh thông báo siêu gọn kiểu Huawei/iOS gốc: không viền, không badge LOCAL/CLOUD, không màu mè, không tràn chữ
         if viewModel.aiSessionState != .idle {
-            HStack(spacing: 7) {
-                Image(systemName: statusIconName)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(statusAccentColor)
+            HStack(spacing: 6) {
+                if viewModel.aiSessionState == .analyzing {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .scaleEffect(0.62)
+                        .frame(width: 12, height: 12)
+                }
 
                 Text(statusText)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.96))
                     .lineLimit(1)
-
-                if viewModel.aiSessionState.isTargetPlacedOrAligned && !viewModel.isRevealingZoomTarget && viewModel.pendingSuggestedZoom > 1.05 {
-                    Text(String(format: "%.1fx", viewModel.pendingSuggestedZoom))
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioAccent)
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule()
-                                .fill(AlignTheme.studioAccentSoft)
-                        )
-                }
-
-                if viewModel.activeAIIndicatorType == .cloud {
-                    Text("CLOUD")
-                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.92))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.12))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-                        )
-                } else if viewModel.activeAIIndicatorType == .local {
-                    Text("LOCAL")
-                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.82))
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.10))
-                        )
-                }
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 6)
-            .background(StudioGlassCapsule(tintOpacity: 0.52, borderOpacity: 0.14))
-            .shadow(color: Color.black.opacity(0.30), radius: 8, x: 0, y: 2)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5.5)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.36)))
+            )
+            .shadow(color: Color.black.opacity(0.22), radius: 6, x: 0, y: 1.5)
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
-            .animation(.easeInOut(duration: 0.22), value: viewModel.aiSessionState)
-        }
-    }
-
-    private var statusIconName: String {
-        switch viewModel.aiSessionState {
-        case .idle:
-            return "viewfinder"
-        case .analyzing:
-            return "viewfinder"
-        case .targetPlaced:
-            if viewModel.trackingQuality == .reacquiring || viewModel.trackingQuality == .lost {
-                return "arrow.triangle.2.circlepath"
-            }
-            return "scope"
-        case .alignmentPerfect:
-            return "checkmark.circle.fill"
-        case .capturing:
-            return "camera.fill"
-        case .done:
-            return "checkmark"
-        }
-    }
-
-    private var statusAccentColor: Color {
-        switch viewModel.aiSessionState {
-        case .idle: return AlignTheme.studioInkPrimary.opacity(0.80)
-        case .analyzing: return AlignTheme.studioAccent
-        case .targetPlaced:
-            if viewModel.trackingQuality == .reacquiring || viewModel.trackingQuality == .lost {
-                return AlignTheme.studioInkSecondary
-            }
-            return AlignTheme.studioAccent
-        case .alignmentPerfect: return AlignTheme.studioPositive
-        case .capturing: return AlignTheme.studioInkPrimary
-        case .done: return AlignTheme.studioPositive
+            .animation(.easeOut(duration: 0.18), value: statusText)
         }
     }
 
     private var statusText: String {
         if viewModel.isRevealingZoomTarget && viewModel.zoomRevealTargetZoom > 0.5 {
-            return String(format: "Điều chỉnh mức thu phóng lên %.1fx", Double(viewModel.zoomRevealTargetZoom))
+            return String(format: "Thu phóng lên %.1fx", Double(viewModel.zoomRevealTargetZoom))
         }
         switch viewModel.aiSessionState {
         case .idle:
-            return "Bố cục thông minh"
+            return ""
         case .analyzing:
-            return "Đang phân tích bố cục…"
+            return "Đang phân tích"
         case .targetPlaced:
-            return "Di chuyển máy để căn chấm vào vòng tròn"
+            if viewModel.trackingQuality == .reacquiring || viewModel.trackingQuality == .lost {
+                return "Đang tìm lại chủ thể"
+            }
+            return "Căn chấm vào vòng tròn"
         case .alignmentPerfect:
             if viewModel.hasExecutedAutoZoomForSession && !viewModel.isAutoCaptureOnAlignEnabled {
-                return "Đã hoàn tất bố cục AI · Chạm nút chụp"
+                return "Đã căn bố cục · Chạm chụp"
             }
-            return "Khóa nét & Bố cục hoàn hảo"
+            return "Đã khóa bố cục"
         case .capturing:
             return "Đang chụp…"
         case .done:
-            return "Đã chụp ảnh"
+            return "Đã lưu ảnh"
         }
     }
 }
