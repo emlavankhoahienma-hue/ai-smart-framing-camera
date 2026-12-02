@@ -1662,10 +1662,14 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         self.assertIn("public var selectedProvider: AICloudProvider = .googleGemini", gemini)
         self.assertIn("hasMigratedGeminiDefault_v808", gemini)
 
-        # Locked clean defaults in CameraViewModel
+        # Locked clean defaults in CameraViewModel (activeCompositionRule restored to original .goldenRatio + UserDefaults)
         vm = source("ViewModels/CameraViewModel.swift")
+        self.assertIn("@Published public var activeCompositionRule: CompositionRule = .goldenRatio", vm)
+        self.assertIn('defaults.string(forKey: "activeCompositionRule")', vm)
+        self.assertNotIn("self.activeCompositionRule = .dynamicAI", vm)
+        self.assertIn("struct CompositionRuleSettingsView: View", settings)
+        self.assertIn('title: "Bố cục & Khung ngắm"', settings)
         for expected in [
-            "self.activeCompositionRule = .dynamicAI",
             "self.trackingSensitivity = .medium",
             "self.isHorizonLevelerEnabled = true",
             "self.showHistogramInViewfinder = true",
@@ -1727,14 +1731,16 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         self.assertNotIn("PreviousSessionLogSheetView", main_view)
         self.assertNotIn("isManualPermissionReview", main_view)
 
-        # 3. Single AI analyzing status HUD (duplicate GeminiAnalyzingBadge removed)
+        # 3. Single AI analyzing status HUD (duplicate GeminiAnalyzingBadge, 4-corner frame, crosshair & button ring removed)
         overlay = source("Views/ARFramingOverlayView.swift")
         self.assertNotIn("GeminiAnalyzingBadge", overlay)
-        self.assertIn("OpticalRangefinderAnalyzingHostView", overlay)
+        self.assertNotIn("OpticalRangefinderAnalyzingHostView", overlay)
+        self.assertNotIn("OpticalAnalyzingCornersView", overlay)
         hud = source("Views/AIStatusHUDView.swift")
         self.assertIn("viewModel.isGeminiAnalyzing", hud)
         controls = source("Views/CameraControlsView.swift")
-        self.assertIn("OpticalFocusButtonRingView", controls)
+        self.assertNotIn("OpticalFocusButtonRingView", controls)
+        self.assertNotIn("OpticalTactilePressStyle", controls)
 
         # 4. Locked Pass 5 defaults in CameraViewModel
         vm = source("ViewModels/CameraViewModel.swift")

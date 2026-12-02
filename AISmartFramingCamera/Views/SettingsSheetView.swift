@@ -42,6 +42,21 @@ public struct SettingsSheetView: View {
         viewModel.useGeminiForAnalysis ? geminiService.selectedProvider.shortBadge : "Trên máy"
     }
 
+    private var activeCompositionRuleSummary: String {
+        switch viewModel.activeCompositionRule {
+        case .ruleOfThirds: return "Quy tắc 1/3"
+        case .goldenRatio: return "Tỷ lệ vàng"
+        case .goldenSpiral: return "Xoắn ốc"
+        case .centerSymmetry: return "Tâm đối xứng"
+        case .leadingLines: return "Đường dẫn"
+        case .diagonal: return "Đường chéo"
+        case .frameInFrame: return "Khung lồng"
+        case .negativeSpace: return "Không gian âm"
+        case .lookingRoom: return "Hướng nhìn"
+        case .dynamicAI: return "AI Tự động"
+        }
+    }
+
     public var body: some View {
         NavigationStack {
             ZStack {
@@ -89,6 +104,13 @@ public struct SettingsSheetView: View {
 
                             // MARK: Group 2 — Bố cục & AI
                             sectionHeader("Bố cục & AI")
+
+                            NavigationLink(destination: CompositionRuleSettingsView(viewModel: viewModel)) {
+                                flatNavRowContent(title: "Bố cục & Khung ngắm", trailingValue: activeCompositionRuleSummary) {
+                                    AlignCompositionRuleIcon(color: .white.opacity(0.88))
+                                }
+                            }
+                            .buttonStyle(.plain)
 
                             flatToggleRow(title: "Tự động chụp khi đúng bố cục", isOn: $viewModel.isAutoCaptureOnAlignEnabled) {
                                 AlignAutoCaptureIcon(color: .white.opacity(0.88))
@@ -193,6 +215,7 @@ public struct SettingsSheetView: View {
                 .font(.system(size: 15.5, weight: .regular))
                 .foregroundColor(.white.opacity(0.92))
                 .lineLimit(1)
+                .layoutPriority(1)
 
             Spacer(minLength: 10)
 
@@ -217,6 +240,7 @@ public struct SettingsSheetView: View {
                 .font(.system(size: 15.5, weight: .regular))
                 .foregroundColor(.white.opacity(0.92))
                 .lineLimit(1)
+                .layoutPriority(1)
 
             Spacer(minLength: 8)
 
@@ -1611,6 +1635,120 @@ public struct AlignLegalDocumentView: View {
         .background(Color.white.ignoresSafeArea())
         .preferredColorScheme(.light)
         .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+// MARK: - COMPOSITION & VIEWFINDER RULE VIEW (Clean Flat Native Dark Selector)
+public struct CompositionRuleSettingsView: View {
+    @ObservedObject var viewModel: CameraViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
+    private let accentColor = Color(red: 0.96, green: 0.95, blue: 0.80)
+
+    public init(viewModel: CameraViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        ZStack {
+            canvasColor.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                headerBar
+
+                Divider()
+                    .background(Color.white.opacity(0.08))
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Quy tắc bố cục")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundColor(Color.white.opacity(0.42))
+                            .padding(.horizontal, 20)
+                            .padding(.top, 18)
+                            .padding(.bottom, 6)
+
+                        ForEach(Array(CompositionRule.allCases.enumerated()), id: \.element.id) { index, rule in
+                            ruleRow(rule)
+
+                            if index < CompositionRule.allCases.count - 1 {
+                                Rectangle()
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(height: 0.6)
+                                    .padding(.leading, 56)
+                                    .padding(.trailing, 20)
+                            }
+                        }
+                    }
+                    .padding(.bottom, 36)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var headerBar: some View {
+        ZStack {
+            Text("Bố cục & Khung ngắm")
+                .font(.system(size: 16.5, weight: .semibold))
+                .foregroundColor(.white)
+
+            HStack {
+                AlignCircularBackButton {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    dismiss()
+                }
+                .accessibilityLabel("Quay lại")
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+    }
+
+    private func ruleRow(_ rule: CompositionRule) -> some View {
+        let isSelected = viewModel.activeCompositionRule == rule
+        return Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            viewModel.activeCompositionRule = rule
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: rule.iconName)
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundColor(isSelected ? .white.opacity(0.95) : .white.opacity(0.52))
+                    .frame(width: 22, height: 22)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(rule.displayNameVietnamese)
+                        .font(.system(size: 15.5, weight: isSelected ? .medium : .regular))
+                        .foregroundColor(.white.opacity(isSelected ? 0.96 : 0.86))
+                        .lineLimit(1)
+
+                    Text(rule.descriptionVietnamese)
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundColor(Color.white.opacity(0.42))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 10)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(accentColor)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(minHeight: 58, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

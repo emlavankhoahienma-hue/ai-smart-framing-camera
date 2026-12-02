@@ -442,6 +442,31 @@ public struct AlignMasterFrameIcon: View {
     }
 }
 
+public struct AlignCompositionRuleIcon: View {
+    let color: Color
+    public init(color: Color = .white) { self.color = color }
+
+    public var body: some View {
+        Canvas { ctx, size in
+            let frame = CGRect(x: 2.2, y: 2.8, width: size.width - 4.4, height: size.height - 5.6)
+            ctx.stroke(Path(roundedRect: frame, cornerRadius: 2.8), with: .color(color), style: alignStrokeStyle(1.4))
+
+            let gx = frame.minX + frame.width * 0.618
+            let gy = frame.minY + frame.height * 0.382
+            var lines = Path()
+            lines.move(to: CGPoint(x: gx, y: frame.minY))
+            lines.addLine(to: CGPoint(x: gx, y: frame.maxY))
+            lines.move(to: CGPoint(x: frame.minX, y: gy))
+            lines.addLine(to: CGPoint(x: frame.maxX, y: gy))
+            ctx.stroke(lines, with: .color(color.opacity(0.68)), style: alignStrokeStyle(1.1))
+
+            let dot = Path(ellipseIn: CGRect(x: gx - 1.7, y: gy - 1.7, width: 3.4, height: 3.4))
+            ctx.fill(dot, with: .color(color))
+        }
+        .frame(width: 20, height: 20)
+    }
+}
+
 public struct AlignAutoCaptureIcon: View {
     let color: Color
     public init(color: Color = .white) { self.color = color }

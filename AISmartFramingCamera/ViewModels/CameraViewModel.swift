@@ -966,7 +966,7 @@ public final class CameraViewModel: ObservableObject {
     private var permissionFlowTask: Task<Void, Never>? = nil
     private static let permissionOnboardingDoneKey = "hasCompletedPermissionOnboarding_v2"
 
-    @Published public var activeCompositionRule: CompositionRule = .dynamicAI {
+    @Published public var activeCompositionRule: CompositionRule = .goldenRatio {
         didSet { UserDefaults.standard.set(activeCompositionRule.rawValue, forKey: "activeCompositionRule") }
     }
     // Mặc định luôn là màu tự nhiên của máy — không lưu Preset mặc định qua các lần mở app
@@ -4144,8 +4144,12 @@ public final class CameraViewModel: ObservableObject {
         let defaults = UserDefaults.standard
         let needsCleanSettingsMigration = defaults.object(forKey: "hasMigratedCleanSettings_v808") == nil
 
+        // Khôi phục quy tắc bố cục mặc định người dùng chọn như ban đầu
+        if let ruleRaw = defaults.string(forKey: "activeCompositionRule"), let rule = CompositionRule(rawValue: ruleRaw) {
+            self.activeCompositionRule = rule
+        }
+
         // Các thiết lập cố định sau khi tinh gọn Bảng điều khiển & Cài đặt (không bị ghi đè bởi UserDefaults cũ)
-        self.activeCompositionRule = .dynamicAI
         self.trackingSensitivity = .medium
         self.isHorizonLevelerEnabled = true
         self.showHistogramInViewfinder = true
