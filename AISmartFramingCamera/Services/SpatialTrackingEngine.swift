@@ -117,6 +117,7 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
     private var pThetaOmega: Mat2
     private var pOmegaOmega: Mat2
     private var smoothedInnovation: SIMD2<Double> = .zero
+    private var smoothedInnovationMag: Double = 0.0
 
     private(set) var lastTimestamp: TimeInterval
     private var lastVerifiedRay: SIMD3<Double>?
@@ -137,6 +138,7 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         self.angularVelocity = .zero
         self.motionActivity = 0.0
         self.smoothedInnovation = .zero
+        self.smoothedInnovationMag = 0.0
 
         self.pThetaTheta = Mat2.diagonal(0.00016)
         self.pThetaOmega = Mat2.zero
@@ -165,6 +167,7 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         if rawDt > 0.5 {
             angularVelocity = .zero
             smoothedInnovation = .zero
+            smoothedInnovationMag = 0.0
             motionActivity = 0.0
             pThetaTheta = pThetaTheta + Mat2.diagonal(0.004)
             pOmegaOmega = Mat2.diagonal(0.16)
@@ -191,12 +194,12 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         // - Moving subject / tabletop lateral parallax (motionActivity -> 1): Q opens within 1-2 frames
         //   so the reticle stays tightly glued to the physical object without rubbery lag.
         let actSq = motionActivity * motionActivity
-        let qaBase = isDynamicScene ? 0.045 : 0.0052
-        let qa = qaBase * (1.0 + 200.0 * actSq)
+        let qaBase = isDynamicScene ? 0.045 : 0.0045
+        let qa = qaBase * (1.0 + 260.0 * actSq)
         let dt2 = dt * dt
         let dt3 = dt2 * dt
-        let qTransBase = isDynamicScene ? 0.000050 : 0.000013
-        let qTrans = qTransBase * (1.0 + 110.0 * actSq) * dt
+        let qTransBase = isDynamicScene ? 0.000045 : 0.000011
+        let qTrans = qTransBase * (1.0 + 120.0 * actSq) * dt
         let qThetaTheta = Mat2.diagonal(dt3 / 3.0 * qa + qTrans)
         let qThetaOmega = Mat2.diagonal(dt2 / 2.0 * qa)
         let qOmegaOmega = Mat2.diagonal(dt * qa)
@@ -291,13 +294,13 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         let y = SIMD2<Double>(simd_dot(innovation3D, tangentE1), simd_dot(innovation3D, tangentE2))
 
         // Handheld measurement noise model R:
-        // 1. Sub-pixel constellation PatchFlow (0.0046 rad/f) vs noisy raw Vision box fallback (0.0115 rad/f).
+        // 1. Sub-pixel constellation PatchFlow (0.0050 rad/f) vs noisy raw Vision box fallback (0.0115 rad/f).
         // 2. Rolling-shutter & motion-blur variance inflation proportional to live gyroscope speed so
         //    blurred camera frames during fast shake cannot pull the 3D anchor off the subject.
         let safeConf = min(1.0, max(0.20, confidence))
         let safeFocal = max(0.5, focalScale.isFinite ? focalScale : 1.0)
         let safeGyro = max(0.0, gyroSpeed.isFinite ? gyroSpeed : 0.0)
-        let baseSigma = (isFlowReliable ? 0.0046 : 0.0115) / safeFocal
+        let baseSigma = (isFlowReliable ? 0.0050 : 0.0115) / safeFocal
         let blurSigma = (0.0105 * safeGyro) / safeFocal
         let confScale = 1.0 + 1.15 * (1.0 - safeConf)
         let measSigma = hypot(baseSigma * confScale, blurSigma)
@@ -314,7 +317,7 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
     }
 
     func update(innovation y: SIMD2<Double>, sInv: Mat2) {
-        let approxR = max(1e-6, 0.0052 * 0.0052)
+        let approxR = max(1e-6, 0.0050 * 0.0050)
         update(innovation: y, sInv: sInv, measVariance: approxR, focalScale: 1.0, isFlowReliable: true)
     }
 
@@ -326,24 +329,27 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         isFlowReliable: Bool
     ) {
         let safeFocal = max(0.5, focalScale.isFinite ? focalScale : 1.0)
-        let safeMeasVar = max(1e-8, measVariance.isFinite ? measVariance : (0.0052 * 0.0052))
+        let safeMeasVar = max(1e-8, measVariance.isFinite ? measVariance : (0.0050 * 0.0050))
         let measSigma = sqrt(safeMeasVar)
+        let innovationNorm = hypot(y.x, y.y)
 
-        // Directional coherence motion detector:
-        // Zero-mean box jitter cancels in smoothedInnovation; genuine subject motion / parallax adds up coherently.
-        smoothedInnovation = smoothedInnovation * 0.60 + y * 0.40
-        let cohRatio = hypot(smoothedInnovation.x, smoothedInnovation.y) / max(1e-6, measSigma)
-        let targetAct = max(0.0, min(1.0, (cohRatio - 0.72) / 1.35))
+        // 2D Directional Alignment Coherence motion detector:
+        // Zero-mean 2D Rayleigh noise averages to ||smVec|| / smMag ~ 0.44, whereas genuine
+        // subject motion or close-range tabletop parallax aligns near ~0.88-0.96. Driving Q_a
+        // via directional coherence keeps static noise rock-solid while preserving full (theta, omega)
+        // velocity coupling in the Joseph covariance update.
+        smoothedInnovation = smoothedInnovation * 0.65 + y * 0.35
+        smoothedInnovationMag = smoothedInnovationMag * 0.65 + innovationNorm * 0.35
+        let smNorm = hypot(smoothedInnovation.x, smoothedInnovation.y)
+        let dirAlign = smNorm / max(1e-6, smoothedInnovationMag)
+        let cohRatio = smNorm / max(1e-6, measSigma)
+        let dirGate = max(0.0, min(1.0, (dirAlign - 0.58) / 0.32))
+        let magGate = max(0.0, min(1.0, (cohRatio - 0.65) / 1.20))
+        let targetAct = dirGate * magGate
         if targetAct > motionActivity {
             motionActivity = 0.35 * motionActivity + 0.65 * targetAct
         } else {
-            motionActivity = 0.82 * motionActivity + 0.18 * targetAct
-        }
-
-        // Immediate gentle P wake-up when consistent flow confirms true subject motion or close-range parallax
-        if cohRatio > 1.35 && isFlowReliable {
-            let boost = min(0.0006, (cohRatio - 1.25) * 0.00022) / (safeFocal * safeFocal)
-            pThetaTheta = (pThetaTheta + Mat2.diagonal(boost)).symmetrized
+            motionActivity = 0.84 * motionActivity + 0.16 * targetAct
         }
 
         // Huber robust weighting: smoothly attenuates 2.4-4 sigma glitches without breaking covariance P
@@ -377,10 +383,9 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         }
 
         // Velocity update gated by directional coherence & deadband so stationary jitter injects ~0 angular velocity
-        let innovationNorm = hypot(y.x, y.y)
-        let deadband = max(1e-5, 0.0030 / safeFocal)
+        let deadband = max(1e-5, 0.0032 / safeFocal)
         let normRatio = innovationNorm / deadband
-        let velocityWeight = min(1.0, normRatio * normRatio) * (0.12 + 0.88 * motionActivity)
+        let velocityWeight = min(1.0, normRatio * normRatio) * (0.10 + 0.90 * motionActivity)
         angularVelocity += deltaOmegaCorr * velocityWeight
         let speed = hypot(angularVelocity.x, angularVelocity.y)
         let maxHandheldAngularSpeed = 2.2
@@ -417,6 +422,7 @@ final class SpatialTangentKalmanFilter: @unchecked Sendable {
         tangentE2 = basis.1
         angularVelocity = .zero
         smoothedInnovation = .zero
+        smoothedInnovationMag = 0.0
         motionActivity = 0.0
 
         pThetaTheta = Mat2.diagonal(0.00016)

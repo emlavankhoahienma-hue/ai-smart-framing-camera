@@ -7,7 +7,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/SpatialTrackingEngine.swift",
-      "sha256": "daf7fa0aa9fea3ceb2d5edba33dac2dda4b0afa6af3d5067c78878824a75e59b"
+      "sha256": "86f4d3fe32b7cba282853ad34e742b9c6d65e3a330fb3bb337ecaaea51670920"
     },
     {
       "path": "AISmartFramingCamera/Services/StreetSpatialTrackingEngine.swift",
