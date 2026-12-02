@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Photos
+import QuartzCore
 import UIKit
 
 // MARK: - Synchronized Playback Controller (Exact Aspect Layer + Seamless Looping + Clean Teardown)
@@ -234,6 +235,7 @@ public struct VideoPreviewSheetView: View {
     @State private var shareSheetURL: URL? = nil
     @State private var showCenterPlayPulse: Bool = false
     @State private var dismissDragOffsetY: CGFloat = 0
+    @State private var stageTapTracker = VideoStageTapTracker()
     @State private var metadataLoadTask: Task<Void, Never>? = nil
     @State private var exportTask: Task<Void, Never>? = nil
 
@@ -357,6 +359,7 @@ public struct VideoPreviewSheetView: View {
             }
             .onDisappear {
                 CameraLogger.lifecycle("VIEW_DISAPPEAR", detail: "VideoPreviewSheetView", category: .capture)
+                stageTapTracker.cancelAll()
                 metadataLoadTask?.cancel()
                 motionThumbnailsTask?.cancel()
                 motionScanTask?.cancel()
@@ -643,16 +646,16 @@ public struct VideoPreviewSheetView: View {
                 .animation(.spring(response: 0.30, dampingFraction: 0.86), value: stageDisplaySize)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    guard !isProcessingVideo,
-                          motionMode == .idle || motionMode == .previewing else { return }
-                    playback.togglePlayPause()
-                    triggerPlayPulse()
+                    handleVideoStageTap()
                 }
                 .onLongPressGesture(
                     minimumDuration: 0.25,
                     maximumDistance: 24,
                     perform: {},
                     onPressingChanged: { pressing in
+                        if pressing {
+                            stageTapTracker.cancelAll()
+                        }
                         guard motionMode == .previewing, activeMotionComposition != nil else { return }
                         handleHoldToCompareOriginal(pressing: pressing)
                     }
@@ -660,6 +663,7 @@ public struct VideoPreviewSheetView: View {
                 .gesture(
                     DragGesture(minimumDistance: 14)
                         .onChanged { val in
+                            stageTapTracker.cancelAll()
                             guard !isProcessingVideo,
                                   motionMode == .idle,
                                   val.translation.height > 10,
@@ -1114,6 +1118,56 @@ public struct VideoPreviewSheetView: View {
             withAnimation(.easeOut(duration: 0.22)) {
                 showCenterPlayPulse = false
             }
+        }
+    }
+
+    private func handleVideoStageTap() {
+        guard !isProcessingVideo,
+              motionMode == .idle || motionMode == .previewing else { return }
+
+        // Trong không gian Motion Tracking hoặc khi người dùng tắt cử chỉ 5 chạm -> giữ phát/tạm dừng tức thì
+        guard motionMode == .idle, viewModel.isMasterFrameFiveTapEnabled else {
+            stageTapTracker.cancelAll()
+            playback.togglePlayPause()
+            triggerPlayPulse()
+            return
+        }
+
+        let now = CACurrentMediaTime()
+        stageTapTracker.pendingSingleTapTask?.cancel()
+        stageTapTracker.pendingSingleTapTask = nil
+
+        if (now - stageTapTracker.lastTapTime) <= 0.36 {
+            stageTapTracker.tapCount += 1
+        } else {
+            stageTapTracker.tapCount = 1
+        }
+        stageTapTracker.lastTapTime = now
+
+        switch stageTapTracker.tapCount {
+        case 1:
+            stageTapTracker.pendingSingleTapTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 240_000_000)
+                guard !Task.isCancelled else { return }
+                stageTapTracker.cancelAll()
+                playback.togglePlayPause()
+                triggerPlayPulse()
+            }
+        case 2:
+            // Đã hủy timer Play/Pause ở trên để video không nhấp nháy khi người dùng chạm tiếp lên 5 lần
+            break
+        case 3, 4:
+            let remaining = 5 - stageTapTracker.tapCount
+            UISelectionFeedbackGenerator().selectionChanged()
+            statusBannerText = "Chạm thêm \(remaining) lần để bật/tắt Khung Master"
+        default:
+            stageTapTracker.cancelAll()
+            let impact = UIImpactFeedbackGenerator(style: .medium)
+            impact.prepare()
+            impact.impactOccurred()
+            isShowingFrameDrawer = false
+            let nextStyle: VideoExportFrameStyle = (activeFrameStyle == .masterFrame) ? .off : .masterFrame
+            selectFrameStyle(nextStyle)
         }
     }
 
@@ -1813,5 +1867,23 @@ public struct VideoPreviewSheetView: View {
         case .idle:
             break
         }
+    }
+}
+
+// MARK: - Zero-Diff Multi-Tap Disambiguator for Video Stage (1-Tap Play/Pause vs 5-Tap Master Frame)
+private final class VideoStageTapTracker {
+    var tapCount: Int = 0
+    var lastTapTime: CFTimeInterval = 0
+    var pendingSingleTapTask: Task<Void, Never>? = nil
+
+    deinit {
+        pendingSingleTapTask?.cancel()
+    }
+
+    func cancelAll() {
+        pendingSingleTapTask?.cancel()
+        pendingSingleTapTask = nil
+        tapCount = 0
+        lastTapTime = 0
     }
 }

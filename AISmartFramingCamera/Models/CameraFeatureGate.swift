@@ -18,7 +18,6 @@ public enum CameraFeature: String, CaseIterable, Sendable {
     case videoQualityAndCodec
     case filmColor
     case photographicStyles
-    case focusPeaking
     case proPhoto
     case photobooth
 }
@@ -262,12 +261,6 @@ public enum CameraFeatureGate {
             }
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Đang quay", detailReason: "Dừng quay video để chỉnh Photographic Styles")
-            }
-            return .available
-
-        case .focusPeaking:
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để bật Focus Peaking")
             }
             return .available
 

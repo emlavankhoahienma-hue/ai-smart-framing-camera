@@ -1109,7 +1109,7 @@ public final class GeminiService: ObservableObject {
     public var onActiveKeyConfigured: ((Bool) -> Void)?
     private let profilesStorageKey = "ai_cloud_connection_profiles_v2026"
 
-    @Published public var selectedProvider: AICloudProvider = .openRouter {
+    @Published public var selectedProvider: AICloudProvider = .googleGemini {
         didSet {
             UserDefaults.standard.set(selectedProvider.rawValue, forKey: "ai_selected_provider_2026")
         }
@@ -1582,17 +1582,26 @@ public final class GeminiService: ObservableObject {
     }()
 
     public init() {
-        if let savedProv = UserDefaults.standard.string(forKey: "ai_selected_provider_2026"),
+        let defaults = UserDefaults.standard
+        if let savedProv = defaults.string(forKey: "ai_selected_provider_2026"),
            let prov = AICloudProvider(rawValue: savedProv) {
             self.selectedProvider = prov
         }
-        if let savedEndpoint = UserDefaults.standard.string(forKey: "ai_custom_endpoint_url_2026") {
+        if let savedEndpoint = defaults.string(forKey: "ai_custom_endpoint_url_2026") {
             self.customEndpointURL = savedEndpoint
         }
         loadProfiles()
-        if let idStr = UserDefaults.standard.string(forKey: "ai_active_profile_id_2026"),
+        if let idStr = defaults.string(forKey: "ai_active_profile_id_2026"),
            let uuid = UUID(uuidString: idStr) {
             self.activeProfileID = uuid
+        }
+        // Di trú 1 lần sang mặc định Google Gemini nếu nhà cung cấp cũ chưa có khóa API lưu sẵn
+        if defaults.object(forKey: "hasMigratedGeminiDefault_v808") == nil {
+            defaults.set(true, forKey: "hasMigratedGeminiDefault_v808")
+            if self.selectedProvider != .googleGemini && !self.hasAPIKey {
+                self.selectedProvider = .googleGemini
+                defaults.set(AICloudProvider.googleGemini.rawValue, forKey: "ai_selected_provider_2026")
+            }
         }
     }
 

@@ -382,8 +382,6 @@ private struct CameraFrameProcessingConfiguration: Sendable {
     var isSettingsVisible = false
     var tracksSuggestions = false
     var isAnalyzingLocalAI = false
-    var isFocusPeakingEnabled = false
-    var focusPeakingColor: FocusPeakingColor = .green
     var isRecordingVideo = false
     var showDetectionBoxes = false
     var showHistogramInViewfinder = true
@@ -408,7 +406,6 @@ private final class CameraFrameProcessor: @unchecked Sendable {
     private var latestPixelBuffer: CVPixelBuffer?
     private var latestFrameContext: TrackingFrameContext?
     private var lastHistogramComputeTime: CFTimeInterval = 0
-    private var lastFocusPeakingComputeTime: CFTimeInterval = 0
     private var lastSuggestionUpdateTime: CFTimeInterval = 0
     private var lastVisionProcessTime: CFTimeInterval = 0
     private var latestSensorISO: Float = 0
@@ -970,7 +967,7 @@ public final class CameraViewModel: ObservableObject {
     private var permissionFlowTask: Task<Void, Never>? = nil
     private static let permissionOnboardingDoneKey = "hasCompletedPermissionOnboarding_v2"
 
-    @Published public var activeCompositionRule: CompositionRule = .goldenRatio {
+    @Published public var activeCompositionRule: CompositionRule = .dynamicAI {
         didSet { UserDefaults.standard.set(activeCompositionRule.rawValue, forKey: "activeCompositionRule") }
     }
     // Mặc định luôn là màu tự nhiên của máy — không lưu Preset mặc định qua các lần mở app
@@ -2453,8 +2450,12 @@ public final class CameraViewModel: ObservableObject {
     @Published public var activeSunExposureBias: Float = 0.0
 
     // MARK: - Khung Chữ Ký Master (Master Watermark Frame cho Ảnh & Video)
+    // Mặc định tắt tự động gắn khi chụp — người dùng chạm 5 lần lên ảnh/video sau khi chụp để bật/tắt tức thì
     @Published public var isMasterWatermarkEnabled: Bool = false {
         didSet { UserDefaults.standard.set(isMasterWatermarkEnabled, forKey: "isMasterWatermarkEnabled") }
+    }
+    @Published public var isMasterFrameFiveTapEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(isMasterFrameFiveTapEnabled, forKey: "isMasterFrameFiveTapEnabled") }
     }
     @Published public var isVideoMasterFrameEnabled: Bool = true {
         didSet { UserDefaults.standard.set(isVideoMasterFrameEnabled, forKey: "isVideoMasterFrameEnabled") }
@@ -2742,26 +2743,6 @@ public final class CameraViewModel: ObservableObject {
             horizonLevelerService.start(rollOffsetDegrees: 0.0)
         } else {
             horizonLevelerService.stop()
-        }
-    }
-
-    // MARK: - Focus Peaking (Viền Báo Nét Điện Ảnh)
-    @Published public var isFocusPeakingEnabled: Bool = false {
-        didSet {
-            UserDefaults.standard.set(isFocusPeakingEnabled, forKey: "isFocusPeakingEnabled")
-            updateFrameProcessingConfiguration()
-        }
-    }
-    @Published public var focusPeakingColor: FocusPeakingColor = .green {
-        didSet {
-            UserDefaults.standard.set(focusPeakingColor.rawValue, forKey: "focusPeakingColor")
-            updateFrameProcessingConfiguration()
-        }
-    }
-    @Published public var focusPeakingSensitivity: Double = 0.5 {
-        didSet {
-            UserDefaults.standard.set(focusPeakingSensitivity, forKey: "focusPeakingSensitivity")
-            updateFrameProcessingConfiguration()
         }
     }
 
@@ -4048,14 +4029,13 @@ public final class CameraViewModel: ObservableObject {
             updateFrameProcessingConfiguration()
         }
     }
-    @Published public var isHistogramBarExpanded: Bool = true {
+    @Published public var isHistogramBarExpanded: Bool = false {
         didSet {
             UserDefaults.standard.set(isHistogramBarExpanded, forKey: "isHistogramBarExpanded")
-            // Bật Biểu đồ Pro RGB luôn phải làm Histogram hiện ra, kể cả khi trước đó nút 6 chấm đã tắt
             if isHistogramBarExpanded && !showHistogramInViewfinder { showHistogramInViewfinder = true }
         }
     }
-    @Published public var showAudioLevelMeter: Bool = true {
+    @Published public var showAudioLevelMeter: Bool = false {
         didSet { UserDefaults.standard.set(showAudioLevelMeter, forKey: "showAudioLevelMeter") }
     }
     @Published public var audioLevels: (left: Float, right: Float) = (0.0, 0.0)
@@ -4071,7 +4051,7 @@ public final class CameraViewModel: ObservableObject {
     @Published public var isProximityHapticsEnabled: Bool = true {
         didSet { UserDefaults.standard.set(isProximityHapticsEnabled, forKey: "isProximityHapticsEnabled") }
     }
-    @Published public var isGuidanceRayEnabled: Bool = true {
+    @Published public var isGuidanceRayEnabled: Bool = false {
         didSet { UserDefaults.standard.set(isGuidanceRayEnabled, forKey: "isGuidanceRayEnabled") }
     }
     @Published public var isCompositionRuleSheetPresented: Bool = false {
@@ -4167,12 +4147,22 @@ public final class CameraViewModel: ObservableObject {
     public init() {
         // Load saved settings
         let defaults = UserDefaults.standard
-        if let enabled = defaults.object(forKey: "isGuidanceRayEnabled") as? Bool {
-            self.isGuidanceRayEnabled = enabled
-        }
-        if let ruleRaw = defaults.string(forKey: "activeCompositionRule"), let rule = CompositionRule(rawValue: ruleRaw) {
-            self.activeCompositionRule = rule
-        }
+        let needsCleanSettingsMigration = defaults.object(forKey: "hasMigratedCleanSettings_v808") == nil
+
+        // Các thiết lập cố định sau khi tinh gọn Bảng điều khiển & Cài đặt (không bị ghi đè bởi UserDefaults cũ)
+        self.activeCompositionRule = .dynamicAI
+        self.trackingSensitivity = .medium
+        self.isHorizonLevelerEnabled = true
+        self.showHistogramInViewfinder = true
+        self.isQRScannerEnabled = true
+        self.isAutoZoomEnabled = true
+        self.isUltraSharpEnabled = false
+        self.isMasterWatermarkEnabled = false
+        self.isZoomDebugOverlayEnabled = false
+        self.isTrackingPerfHUDEnabled = false
+        self.isAIFullColorEnabled = false
+        self.showAudioLevelMeter = false
+
         // Luôn khởi động ở màu tự nhiên của cảm biến (không nạp Preset mặc định cũ)
         self.selectedFilmPreset = .standard
         self.isFilmSimulationActive = false
@@ -4192,12 +4182,6 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isSuperResolutionRAWEnabled") != nil {
             self.isSuperResolutionRAWEnabled = defaults.bool(forKey: "isSuperResolutionRAWEnabled")
         }
-        if defaults.object(forKey: "isGuidanceRayEnabled") != nil {
-            self.isGuidanceRayEnabled = defaults.bool(forKey: "isGuidanceRayEnabled")
-        }
-        if defaults.object(forKey: "isAIFullColorEnabled") != nil {
-            self.isAIFullColorEnabled = defaults.bool(forKey: "isAIFullColorEnabled")
-        }
         if let gridRaw = defaults.string(forKey: "viewfinderGridStyle"), let style = ViewfinderGridStyle(rawValue: gridRaw) {
             self.viewfinderGridStyle = style
         } else if defaults.bool(forKey: "isManualGridVisible") {
@@ -4206,18 +4190,9 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isVideoMasterFrameEnabled") != nil {
             self.isVideoMasterFrameEnabled = defaults.bool(forKey: "isVideoMasterFrameEnabled")
         }
-        if defaults.object(forKey: "isAutoZoomEnabled") != nil {
-            self.isAutoZoomEnabled = defaults.bool(forKey: "isAutoZoomEnabled")
-        }
-        if defaults.object(forKey: "isZoomDebugOverlayEnabled") != nil {
-            self.isZoomDebugOverlayEnabled = defaults.bool(forKey: "isZoomDebugOverlayEnabled")
-        }
-        if defaults.object(forKey: "isTrackingPerfHUDEnabled") != nil {
-            self.isTrackingPerfHUDEnabled = defaults.bool(forKey: "isTrackingPerfHUDEnabled")
-        }
         self.debugSmoothZoomDuration = self.cameraService.smoothZoomBaseDuration
-        TrackingPerformanceMonitor.shared.setEnabled(self.isTrackingPerfHUDEnabled)
-        CameraLogger.isDebugTelemetryEnabled = self.isZoomDebugOverlayEnabled || self.isTrackingPerfHUDEnabled
+        TrackingPerformanceMonitor.shared.setEnabled(false)
+        CameraLogger.isDebugTelemetryEnabled = false
         if defaults.object(forKey: "isLivePhotoEnabled") != nil {
             self.isLivePhotoEnabled = defaults.bool(forKey: "isLivePhotoEnabled")
         }
@@ -4243,15 +4218,6 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isStreetTrackingModeEnabled") != nil {
             self.isStreetTrackingModeEnabled = defaults.bool(forKey: "isStreetTrackingModeEnabled")
             SpatialTrackingEngine.shared.isStreetMode = self.isStreetTrackingModeEnabled
-        }
-        if defaults.object(forKey: "isHorizonLevelerEnabled") != nil {
-            self.isHorizonLevelerEnabled = defaults.bool(forKey: "isHorizonLevelerEnabled")
-        }
-        if defaults.object(forKey: "isQRScannerEnabled") != nil {
-            self.isQRScannerEnabled = defaults.bool(forKey: "isQRScannerEnabled")
-        }
-        if defaults.object(forKey: "isMasterWatermarkEnabled") != nil {
-            self.isMasterWatermarkEnabled = defaults.bool(forKey: "isMasterWatermarkEnabled")
         }
         if let devName = defaults.string(forKey: "masterWatermarkDeviceName"), !devName.isEmpty {
             self.masterWatermarkDeviceName = devName
@@ -4282,24 +4248,6 @@ public final class CameraViewModel: ObservableObject {
         if let timestamp = defaults.object(forKey: "lastGyroCalibrationDate") as? Double {
             self.lastGyroCalibrationDate = Date(timeIntervalSince1970: timestamp)
         }
-        if defaults.object(forKey: "isFocusPeakingEnabled") != nil {
-            self.isFocusPeakingEnabled = defaults.bool(forKey: "isFocusPeakingEnabled")
-        }
-        if let colorRaw = defaults.string(forKey: "focusPeakingColor"), let color = FocusPeakingColor(rawValue: colorRaw) {
-            self.focusPeakingColor = color
-        }
-        if defaults.object(forKey: "focusPeakingSensitivity") != nil {
-            self.focusPeakingSensitivity = defaults.double(forKey: "focusPeakingSensitivity")
-        }
-        if defaults.object(forKey: "isUltraSharpEnabled") != nil {
-            self.isUltraSharpEnabled = defaults.bool(forKey: "isUltraSharpEnabled")
-        }
-        if defaults.object(forKey: "ultraSharpBurstCount") != nil {
-            self.ultraSharpBurstCount = defaults.integer(forKey: "ultraSharpBurstCount")
-        }
-        if let sensitivityRaw = defaults.string(forKey: "trackingSensitivity"), let sensitivity = TrackingSensitivityPreset(rawValue: sensitivityRaw) {
-            self.trackingSensitivity = sensitivity
-        }
         if let flashRaw = defaults.object(forKey: "activeFlashMode") as? Int,
            let flash = AVCaptureDevice.FlashMode(rawValue: flashRaw) {
             self.activeFlashMode = flash
@@ -4310,34 +4258,34 @@ public final class CameraViewModel: ObservableObject {
         if let formatRaw = defaults.string(forKey: "selectedVideoFormatOption"), let format = VideoFormatOption(rawValue: formatRaw) {
             self.selectedVideoFormatOption = format
         }
-        if defaults.object(forKey: "isAutoCaptureOnAlignEnabled") != nil {
-            self.isAutoCaptureOnAlignEnabled = defaults.bool(forKey: "isAutoCaptureOnAlignEnabled")
-        }
         if defaults.object(forKey: "showDetectionBoxes") != nil {
             self.showDetectionBoxes = defaults.bool(forKey: "showDetectionBoxes")
         }
-        if defaults.object(forKey: "hasMigratedHistogramBuild133") == nil {
-            self.showHistogramInViewfinder = true
-            self.isHistogramBarExpanded = true
-            defaults.set(true, forKey: "hasMigratedHistogramBuild133")
-            defaults.set(true, forKey: "showHistogramInViewfinder")
-            defaults.set(true, forKey: "isHistogramBarExpanded")
+
+        // Di trú 1 lần cho các tùy chọn vẫn giữ nút điều khiển nhưng đổi giá trị mặc định
+        if needsCleanSettingsMigration {
+            self.isGuidanceRayEnabled = false
+            self.isAutoCaptureOnAlignEnabled = true
+            self.isHistogramBarExpanded = false
+            self.isMasterFrameFiveTapEnabled = true
+            defaults.set(false, forKey: "isGuidanceRayEnabled")
+            defaults.set(true, forKey: "isAutoCaptureOnAlignEnabled")
+            defaults.set(false, forKey: "isHistogramBarExpanded")
+            defaults.set(true, forKey: "isMasterFrameFiveTapEnabled")
+            defaults.set(true, forKey: "hasMigratedCleanSettings_v808")
         } else {
-            if defaults.object(forKey: "showHistogramInViewfinder") != nil {
-                self.showHistogramInViewfinder = defaults.bool(forKey: "showHistogramInViewfinder")
-            } else {
-                self.showHistogramInViewfinder = true
+            if defaults.object(forKey: "isGuidanceRayEnabled") != nil {
+                self.isGuidanceRayEnabled = defaults.bool(forKey: "isGuidanceRayEnabled")
+            }
+            if defaults.object(forKey: "isAutoCaptureOnAlignEnabled") != nil {
+                self.isAutoCaptureOnAlignEnabled = defaults.bool(forKey: "isAutoCaptureOnAlignEnabled")
             }
             if defaults.object(forKey: "isHistogramBarExpanded") != nil {
                 self.isHistogramBarExpanded = defaults.bool(forKey: "isHistogramBarExpanded")
-            } else {
-                self.isHistogramBarExpanded = true
             }
-        }
-        if defaults.object(forKey: "showAudioLevelMeter") != nil {
-            self.showAudioLevelMeter = defaults.bool(forKey: "showAudioLevelMeter")
-        } else {
-            self.showAudioLevelMeter = true
+            if defaults.object(forKey: "isMasterFrameFiveTapEnabled") != nil {
+                self.isMasterFrameFiveTapEnabled = defaults.bool(forKey: "isMasterFrameFiveTapEnabled")
+            }
         }
         if defaults.object(forKey: "isSaveOriginalPhotoEnabled") != nil {
             self.isSaveOriginalPhotoEnabled = defaults.bool(forKey: "isSaveOriginalPhotoEnabled")
@@ -4416,8 +4364,6 @@ public final class CameraViewModel: ObservableObject {
                 isSettingsVisible: isShowingSettings,
                 tracksSuggestions: aiSessionState == .analyzing && localAnalysisFinished && !localEvidenceCandidates.isEmpty,
                 isAnalyzingLocalAI: aiSessionState == .analyzing && isOneShotCaptured && !localAnalysisFinished,
-                isFocusPeakingEnabled: isFocusPeakingEnabled,
-                focusPeakingColor: focusPeakingColor,
                 isRecordingVideo: isRecordingVideo,
                 showDetectionBoxes: showDetectionBoxes,
                 showHistogramInViewfinder: showHistogramInViewfinder,
@@ -4542,7 +4488,7 @@ public final class CameraViewModel: ObservableObject {
         selectedFilmPreset = .standard
         isWindowedZoomActive = false
         isShowingSettings = false
-        isUltraSharpEnabled = true
+        isUltraSharpEnabled = false
         isHistogramBarExpanded = false
         isProPhotoModeEnabled = false
         isProPhotoPanelExpanded = false
@@ -4601,7 +4547,7 @@ public final class CameraViewModel: ObservableObject {
         case "main_drawer_video":
             captureMode = .video
             isUltraSharpEnabled = false
-            isMasterWatermarkEnabled = true
+            isMasterWatermarkEnabled = false
             viewfinderGridStyle = .diagonal
             isFunctionDrawerOpen = true
         case "main_histogram_pro":

@@ -505,427 +505,205 @@ public struct SettingsActionRow: View {
     }
 }
 
-// MARK: - Focus Peaking Color Circle Button
-struct PeakingColorCircleButton: View {
-    let color: FocusPeakingColor
-    let isPicked: Bool
-    let onSelect: () -> Void
-
-    var body: some View {
-        Button(action: onSelect) {
-            ZStack {
-                Circle()
-                    .fill(color.swiftUIColor)
-                    .frame(width: 28, height: 28)
-
-                if isPicked {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(color == .yellow || color == .green ? Color.black : Color.white)
-                }
-            }
-            .overlay(
-                Circle()
-                    .stroke(isPicked ? Color.white : Color.clear, lineWidth: 1.8)
-                    .padding(-2)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Composition Rule Card Component
-struct CompositionRuleCard: View {
-    let rule: CompositionRule
-    let isSelected: Bool
-    let onSelect: () -> Void
-
-    private var compactTitle: String {
-        switch rule {
-        case .diagonal: return "Đường chéo / Tam giác"
-        default: return rule.displayNameVietnamese
-        }
-    }
-
-    var body: some View {
-        Button(action: onSelect) {
-            HStack(spacing: 6) {
-                Image(systemName: rule.iconName)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary)
-                    .frame(width: 18)
-
-                Text(compactTitle)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .rounded))
-                    .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-
-                Spacer(minLength: 2)
-
-                if isSelected {
-                    Circle()
-                        .fill(AlignTheme.studioAccent)
-                        .frame(width: 5.5, height: 5.5)
-                }
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? AnyShapeStyle(Color.white.opacity(0.14)) : AnyShapeStyle(AlignTheme.studioElevated))
-            )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Tracking Sensitivity Pill Component
-struct SensitivityPill: View {
-    let preset: TrackingSensitivityPreset
-    let isPicked: Bool
-    let onSelect: () -> Void
-
-    var body: some View {
-        Button(action: onSelect) {
-            Text(preset.shortName)
-                .font(.system(size: 12.5, weight: isPicked ? .bold : .medium, design: .rounded))
-                .foregroundColor(isPicked ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                .frame(maxWidth: .infinity)
-                .frame(height: 36)
-                .background(
-                    Capsule()
-                        .fill(isPicked ? AnyShapeStyle(AlignTheme.studioActivePillFill) : AnyShapeStyle(Color.white.opacity(0.06)))
-                )
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - SECTION 1: PHOTO & VIDEO DEEP SETTINGS (TAB 1)
+// MARK: - SECTION 1: PHOTO & VIEWFINDER SETTINGS (TAB 1)
 struct PhotoCaptureSettingsSection: View {
     @ObservedObject var viewModel: CameraViewModel
     @Binding var toastMessage: String?
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var isMasterExpanded: Bool = false
 
-    private let presetDevices = ["ALIGN STUDIO", "XIAOMI 15 ULTRA", "LEICA M11-P", "IPHONE 16 PRO"]
+    private let presetDevices = ["ALIGN STUDIO", "IPHONE 16 PRO", "LEICA M11-P", "XIAOMI 15 ULTRA"]
 
     var body: some View {
         VStack(spacing: 16) {
-            photoStillCard
-            viewfinderHUDCard
+            photoAndViewfinderCard
             masterWatermarkCard
         }
     }
 
-    // Card 1: Ảnh tĩnh & Cấu hình sâu Ultra Sharp (Định dạng ảnh, bật/tắt Ultra Sharp, Chất lượng & Mã hóa Video nằm ở Bảng 6 chấm)
-    private var photoStillCard: some View {
-        SettingsSectionCard(title: "Ảnh & Độ nét Ultra Sharp", icon: "camera.fill") {
+    // Card 1: Ảnh & Khung ngắm (đã tinh gọn, chỉ giữ 2 tùy chọn thiết yếu)
+    private var photoAndViewfinderCard: some View {
+        SettingsSectionCard(title: "Ảnh & Khung ngắm", icon: "camera.fill") {
             VStack(spacing: 0) {
                 SettingsToggleRow(
                     title: "Lưu kèm bản gốc",
-                    subtitle: "Giữ ảnh nguyên bản cảm biến khi áp màu AI hoặc bộ lọc phim",
+                    subtitle: "Giữ ảnh nguyên bản cảm biến khi áp bộ lọc phim",
                     icon: "photo.on.rectangle.angled",
                     isOn: $viewModel.isSaveOriginalPhotoEnabled
                 )
 
                 dividerLine
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Số khung hình gộp Ultra Sharp")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                        Spacer()
-                        Text("\(viewModel.ultraSharpBurstCount) frames")
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                    }
-
-                    Text("Áp dụng khi bật Ultra Sharp trong Bảng điều khiển (6 chấm)")
-                        .font(.system(size: 11))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-
-                    HStack(spacing: 6) {
-                        ForEach([5, 6, 8, 10, 12], id: \.self) { count in
-                            pillSelectButton("\(count)", isSelected: viewModel.ultraSharpBurstCount == count) {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                viewModel.ultraSharpBurstCount = count
-                            }
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-                .padding(.vertical, 10)
-            }
-        }
-    }
-
-    // Card 2: Khung ngắm, Báo nét & Kiểm màu (Bật/tắt Biểu đồ nằm ở Bảng 6 chấm)
-    private var viewfinderHUDCard: some View {
-        let peakingAvail = viewModel.featureAvailability(.focusPeaking)
-        return SettingsSectionCard(title: "Khung ngắm & Hỗ trợ", icon: "viewfinder") {
-            VStack(spacing: 0) {
-                SettingsToggleRow(
-                    title: "Focus peaking (Báo nét)",
-                    subtitle: peakingAvail.isAvailable
-                        ? "Tô sáng viền tương phản của các điểm đang nằm trong vùng nét"
-                        : (peakingAvail.detailReason ?? "Không khả dụng ở chế độ hiện tại"),
-                    icon: "scope",
-                    isOn: $viewModel.isFocusPeakingEnabled
-                )
-                .disabled(!peakingAvail.isAvailable)
-                .opacity(peakingAvail.isAvailable ? 1.0 : 0.45)
-
-                if viewModel.isFocusPeakingEnabled && peakingAvail.isAvailable {
-                    peakingColorPickerRow
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
-                dividerLine
-
                 SettingsToggleRow(
                     title: "Khung nhận diện chủ thể",
-                    subtitle: "Hiện bounding box xung quanh người, khuôn mặt hoặc đồ vật",
+                    subtitle: "Hiện khung xung quanh người, khuôn mặt hoặc đồ vật",
                     icon: "viewfinder.rectangular",
                     isOn: $viewModel.showDetectionBoxes
                 )
-
-                dividerLine
-
-                SettingsToggleRow(
-                    title: "Biểu đồ Pro RGB",
-                    subtitle: "Mở hộp quang phổ RGB + Luma chi tiết kèm chỉ số SH / AVG / HI và EV",
-                    icon: "waveform.path.ecg",
-                    isOn: $viewModel.isHistogramBarExpanded
-                )
-
-                dividerLine
-
-                SettingsToggleRow(
-                    title: "Quét mã QR thông minh",
-                    subtitle: "Tự nhận diện mọi mã QR, VietQR, Wi-Fi (kể cả mã nhỏ, thiếu sáng hoặc đảo màu)",
-                    icon: "qrcode.viewfinder",
-                    isOn: $viewModel.isQRScannerEnabled
-                )
-
-                dividerLine
-
-                SettingsToggleRow(
-                    title: "Thước đo âm thanh (VU)",
-                    subtitle: "Hiển thị thanh đo mức tín hiệu stereo kèm biểu tượng mic khi quay video",
-                    icon: "waveform",
-                    isOn: $viewModel.showAudioLevelMeter
-                )
             }
         }
     }
 
-    // Card 3: Tùy biến Khung Chữ Ký Master (Bật/tắt nhanh nằm ở nút Master trong Bảng 6 chấm)
+    // Card 2: Khung Master (Gọn mặc định thu gọn — bấm Mở rộng mới hiện tùy biến chữ ký, logo & nền khung)
     private var masterWatermarkCard: some View {
         let hasCustomLogo = viewModel.masterWatermarkCustomLogoImage != nil
         let isCustomStyle = viewModel.masterWatermarkLogoStyle == .customImage
+        let activeSignature = viewModel.masterWatermarkDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let themeLabel = viewModel.masterWatermarkTheme == .white ? "Trắng" : "Đen"
+        let summaryLabel = "\(activeSignature.isEmpty ? "ALIGN STUDIO" : activeSignature) · \(themeLabel)"
 
-        return SettingsSectionCard(title: "Tùy biến Khung Master (Ảnh & Video)", icon: "seal") {
+        return SettingsSectionCard(title: "Khung Master", icon: "seal") {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                    Text("Bật hoặc tắt nhanh Khung Master tại nút Master trong Bảng điều khiển (6 chấm).")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 8)
-
-                dividerLine
-
                 SettingsToggleRow(
-                    title: "Khung Master cho Video",
-                    subtitle: "Ghép khung dưới đáy giữ nguyên độ phân giải, FPS và âm thanh gốc",
-                    icon: "video.badge.checkmark",
-                    isOn: $viewModel.isVideoMasterFrameEnabled
+                    title: "Chạm 5 lần bật Khung Master",
+                    subtitle: "Chạm nhanh 5 lần lên ảnh hoặc video để gắn hoặc gỡ khung",
+                    icon: "hand.tap",
+                    isOn: $viewModel.isMasterFrameFiveTapEnabled
                 )
 
                 dividerLine
 
-                // Tên thiết bị / Chữ ký
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("TÊN THIẾT BỊ / CHỮ KÝ")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkTertiary)
-
-                    TextField("Nhập chữ ký...", text: $viewModel.masterWatermarkDeviceName)
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(AlignTheme.studioElevated)
-                        .cornerRadius(8)
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(presetDevices, id: \.self) { name in
-                                Button(action: {
-                                    viewModel.masterWatermarkDeviceName = name
-                                }) {
-                                    Text(name)
-                                        .font(.system(size: 10.5, weight: viewModel.masterWatermarkDeviceName == name ? .bold : .medium, design: .rounded))
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 5)
-                                        .background(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
-                                        .foregroundColor(viewModel.masterWatermarkDeviceName == name ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                                        .cornerRadius(6)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                // Hàng nút Mở rộng / Thu gọn (vùng chạm >= 44pt, mặc định thu gọn)
+                Button(action: {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        isMasterExpanded.toggle()
                     }
+                }) {
+                    HStack(spacing: 10) {
+                        Text(summaryLabel)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundColor(AlignTheme.studioInkSecondary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 8)
+
+                        HStack(spacing: 4) {
+                            Text(isMasterExpanded ? "Thu gọn" : "Mở rộng")
+                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            Image(systemName: isMasterExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(AlignTheme.studioElevated)
+                        )
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 10)
+                .buttonStyle(.plain)
+                .accessibilityLabel(isMasterExpanded ? "Thu gọn tùy biến Khung Master" : "Mở rộng tùy biến Khung Master")
 
-                dividerLine
+                if isMasterExpanded {
+                    VStack(alignment: .leading, spacing: 12) {
+                        dividerLine
 
-                // Biểu tượng Logo
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("BIỂU TƯỢNG LOGO")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkTertiary)
+                        // 1. Chữ ký thiết bị
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Chữ ký")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(AlignTheme.studioInkSecondary)
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            logoOptionButton("Logo App", style: .alignStudio, icon: "viewfinder")
-                            logoOptionButton("Apple", style: .appleIcon, icon: "apple.logo")
-                            logoOptionButton("Ống kính", style: .aperturePro, icon: "camera.aperture")
-                            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "photo")
-                                        .font(.system(size: 10, weight: .bold))
-                                    Text(hasCustomLogo ? "Đã chọn" : "Tự chọn")
-                                        .font(.system(size: 11, weight: isCustomStyle ? .bold : .medium, design: .rounded))
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
+                            TextField("Nhập chữ ký thiết bị...", text: $viewModel.masterWatermarkDeviceName)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                .padding(.horizontal, 10)
+                                .frame(height: 36)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .fill(isCustomStyle ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(AlignTheme.studioElevated)
                                 )
-                                .foregroundColor(isCustomStyle ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                            }
-                            .onChangeCompatible(of: selectedPhotoItem) { item in
-                                guard let item else { return }
-                                Task { @MainActor in
-                                    if let data = try? await item.loadTransferable(type: Data.self),
-                                       let img = UIImage(data: data) {
-                                        viewModel.setMasterWatermarkCustomLogo(img)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(presetDevices, id: \.self) { name in
+                                        let isPicked = viewModel.masterWatermarkDeviceName == name
+                                        Button(action: {
+                                            UISelectionFeedbackGenerator().selectionChanged()
+                                            viewModel.masterWatermarkDeviceName = name
+                                        }) {
+                                            Text(name)
+                                                .font(.system(size: 10.5, weight: isPicked ? .semibold : .medium, design: .rounded))
+                                                .padding(.horizontal, 9)
+                                                .frame(height: 28)
+                                                .background(
+                                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                        .fill(isPicked ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+                                                )
+                                                .foregroundColor(isPicked ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
-                            logoOptionButton("Ẩn", style: .none, icon: "slash.circle")
+                        }
+
+                        // 2. Biểu tượng Logo (dùng asset AppLogo thật cho Logo App)
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Logo")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(AlignTheme.studioInkSecondary)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    appLogoOptionButton
+                                    logoOptionButton("Apple", style: .appleIcon, icon: "apple.logo")
+                                    logoOptionButton("Ống kính", style: .aperturePro, icon: "camera.aperture")
+                                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "photo")
+                                                .font(.system(size: 10.5, weight: .medium))
+                                            Text(hasCustomLogo ? "Ảnh riêng" : "Tự chọn")
+                                                .font(.system(size: 11.5, weight: isCustomStyle ? .semibold : .medium, design: .rounded))
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 32)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(isCustomStyle ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+                                        )
+                                        .foregroundColor(isCustomStyle ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                    }
+                                    .onChangeCompatible(of: selectedPhotoItem) { item in
+                                        guard let item else { return }
+                                        Task { @MainActor in
+                                            if let data = try? await item.loadTransferable(type: Data.self),
+                                               let img = UIImage(data: data) {
+                                                viewModel.setMasterWatermarkCustomLogo(img)
+                                            }
+                                        }
+                                    }
+                                    logoOptionButton("Ẩn", style: .none, icon: "slash.circle")
+                                }
+                            }
+                        }
+
+                        // 3. Nền khung (Segmented 2 chế độ gọn)
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("Nền khung")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(AlignTheme.studioInkSecondary)
+
+                            HStack(spacing: 4) {
+                                themeSegmentButton(title: "Trắng Leica", theme: .white, swatchColor: .white)
+                                themeSegmentButton(title: "Đen Studio", theme: .black, swatchColor: Color(white: 0.16))
+                            }
+                            .padding(3)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(AlignTheme.studioElevated)
+                            )
                         }
                     }
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .padding(.vertical, 10)
-
-                dividerLine
-
-                // Giao diện Khung
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("GIAO DIỆN KHUNG")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkTertiary)
-
-                    HStack(spacing: 8) {
-                        Button(action: {
-                            viewModel.masterWatermarkTheme = .white
-                        }) {
-                            HStack(spacing: 6) {
-                                Circle().fill(Color.white).frame(width: 12, height: 12)
-                                Text("Trắng Leica")
-                                    .font(.system(size: 12, weight: viewModel.masterWatermarkTheme == .white ? .semibold : .medium))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
-                            .foregroundColor(viewModel.masterWatermarkTheme == .white ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .cornerRadius(9)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button(action: {
-                            viewModel.masterWatermarkTheme = .black
-                        }) {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(Color(white: 0.14))
-                                    .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 0.6))
-                                    .frame(width: 12, height: 12)
-                                Text("Đen Studio")
-                                    .font(.system(size: 12, weight: viewModel.masterWatermarkTheme == .black ? .semibold : .medium))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
-                            .foregroundColor(viewModel.masterWatermarkTheme == .black ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .cornerRadius(9)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 10)
             }
         }
-    }
-
-    // Helper: Peaking color picker row
-    @ViewBuilder
-    private var peakingColorPickerRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Màu viền báo nét:")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-                Spacer()
-                Text(viewModel.focusPeakingColor.rawValue)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundColor(viewModel.focusPeakingColor.swiftUIColor)
-            }
-
-            HStack(spacing: 14) {
-                ForEach(FocusPeakingColor.allCases) { color in
-                    PeakingColorCircleButton(
-                        color: color,
-                        isPicked: viewModel.focusPeakingColor == color,
-                        onSelect: {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            viewModel.focusPeakingColor = color
-                        }
-                    )
-                }
-            }
-            .padding(.vertical, 4)
-
-            // Độ nhạy báo nét (Thuần Metal Compute Adaptive Threshold)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Độ nhạy báo nét:")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                    Spacer()
-                    Text("\(Int(viewModel.focusPeakingSensitivity * 100))%")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundColor(viewModel.focusPeakingColor.swiftUIColor)
-                }
-                Slider(value: $viewModel.focusPeakingSensitivity, in: 0.1...1.0, step: 0.05)
-                    .tint(viewModel.focusPeakingColor.swiftUIColor)
-            }
-            .padding(.top, 2)
-        }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
     }
 
     // Helper: Divider line
@@ -934,19 +712,29 @@ struct PhotoCaptureSettingsSection: View {
             .background(AlignTheme.studioHairlineSubtle)
     }
 
-    // Helper: Pill select button
-    private func pillSelectButton(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
-                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 32)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
-                )
+    // Helper: App logo chip using real AppLogo asset
+    private var appLogoOptionButton: some View {
+        let isSelected = viewModel.masterWatermarkLogoStyle == .alignStudio
+        return Button(action: {
+            UISelectionFeedbackGenerator().selectionChanged()
+            viewModel.masterWatermarkLogoStyle = .alignStudio
+        }) {
+            HStack(spacing: 5) {
+                Image("AppLogo")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 14, height: 14)
+                    .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                Text("Logo App")
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+            )
+            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
         }
         .buttonStyle(.plain)
     }
@@ -955,19 +743,46 @@ struct PhotoCaptureSettingsSection: View {
     private func logoOptionButton(_ title: String, style: WatermarkLogoStyle, icon: String) -> some View {
         let isSelected = viewModel.masterWatermarkLogoStyle == style
         return Button(action: {
+            UISelectionFeedbackGenerator().selectionChanged()
             viewModel.masterWatermarkLogoStyle = style
         }) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10.5, weight: .medium))
                 Text(title)
-                    .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium, design: .rounded))
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected ? AlignTheme.studioActivePillFill : Color.white.opacity(0.06))
+            )
+            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func themeSegmentButton(title: String, theme: WatermarkTheme, swatchColor: Color) -> some View {
+        let isSelected = viewModel.masterWatermarkTheme == theme
+        return Button(action: {
+            UISelectionFeedbackGenerator().selectionChanged()
+            viewModel.masterWatermarkTheme = theme
+        }) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(swatchColor)
+                    .overlay(Circle().stroke(Color.black.opacity(theme == .white ? 0.16 : 0.0), lineWidth: 0.6))
+                    .overlay(Circle().stroke(Color.white.opacity(theme == .black ? 0.30 : 0.0), lineWidth: 0.6))
+                    .frame(width: 11, height: 11)
+                Text(title)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium, design: .rounded))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(isSelected ? AlignTheme.studioActivePillFill : Color.clear)
             )
             .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
         }
@@ -996,12 +811,10 @@ struct AIFramingSettingsSection: View {
 
     private let primaryProviders: [AICloudProvider] = [.googleGemini, .groq, .openRouter, .pollinations]
     private let commercialProviders: [AICloudProvider] = [.openAI, .anthropic, .deepSeek, .xAI, .custom]
-    private let quickRules: [CompositionRule] = [.goldenRatio, .ruleOfThirds, .centerSymmetry, .leadingLines]
 
     var body: some View {
         VStack(spacing: 16) {
-            compositionRulesCard
-            aiAutoBehaviorCard
+            compositionAndAutomationCard
             aiEngineCloudCard
         }
         .onAppear {
@@ -1009,142 +822,9 @@ struct AIFramingSettingsSection: View {
         }
     }
 
-    // Card 1: Bố cục & Khung ngắm
-    private var compositionRulesCard: some View {
-        SettingsSectionCard(title: "Bố cục & Khung ngắm", icon: "viewfinder") {
-            VStack(spacing: 0) {
-                // 1. Quy tắc bố cục mặc định (Native Menu + Quick 4-Rule Strip)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        SettingsRowIcon(viewModel.activeCompositionRule.iconName, isActive: true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Quy tắc bố cục")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            Text("Khung tham chiếu mặc định khi căn góc")
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        Menu {
-                            ForEach(CompositionRule.allCases) { rule in
-                                Button(action: {
-                                    UISelectionFeedbackGenerator().selectionChanged()
-                                    viewModel.activeCompositionRule = rule
-                                }) {
-                                    HStack {
-                                        Label(rule.displayNameVietnamese, systemImage: rule.iconName)
-                                        if viewModel.activeCompositionRule == rule {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(viewModel.activeCompositionRule.displayNameVietnamese)
-                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundColor(AlignTheme.studioInkTertiary)
-                            }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6.5)
-                            .background(
-                                Capsule()
-                                    .fill(AlignTheme.studioElevated)
-                            )
-                        }
-                    }
-
-                    // Dải chọn nhanh 4 quy tắc phổ biến nhất
-                    HStack(spacing: 6) {
-                        ForEach(quickRules) { rule in
-                            let isPicked = viewModel.activeCompositionRule == rule
-                            Button(action: {
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                    viewModel.activeCompositionRule = rule
-                                }
-                            }) {
-                                Text(rule.displayNameVietnamese)
-                                    .font(.system(size: 11.5, weight: isPicked ? .semibold : .medium, design: .rounded))
-                                    .foregroundColor(isPicked ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 30)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(isPicked ? Color.white.opacity(0.14) : Color.white.opacity(0.05))
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.vertical, 10)
-
-                dividerLine
-
-                // 2. Tia dẫn hướng
-                SettingsToggleRow(
-                    title: "Hiển thị tia hướng dẫn",
-                    subtitle: "Vẽ đường dẫn nối tâm camera tới vị trí bố cục đề xuất",
-                    icon: "line.diagonal",
-                    isOn: $viewModel.isGuidanceRayEnabled
-                )
-
-                dividerLine
-
-                // 3. Độ nhạy bám chủ thể
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        SettingsRowIcon("scope", isActive: true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Độ nhạy bám chủ thể")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            Text(viewModel.trackingSensitivity.rawValue)
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer()
-                    }
-
-                    HStack(spacing: 6) {
-                        ForEach(TrackingSensitivityPreset.allCases) { preset in
-                            SensitivityPill(
-                                preset: preset,
-                                isPicked: viewModel.trackingSensitivity == preset,
-                                onSelect: {
-                                    UISelectionFeedbackGenerator().selectionChanged()
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                                        viewModel.trackingSensitivity = preset
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-                .padding(.vertical, 10)
-            }
-        }
-    }
-
-    // Card 2: Tự động hóa khi chụp
-    private var aiAutoBehaviorCard: some View {
-        SettingsSectionCard(title: "Tự động hóa", icon: "bolt.badge.automatic") {
+    // Card 1: Bố cục & Tự động hóa (gọn 2 tùy chọn cốt lõi; quy tắc AI tự động căn, độ nhạy Vừa, tự động zoom BẬT, debug & cân màu AI TẮT)
+    private var compositionAndAutomationCard: some View {
+        SettingsSectionCard(title: "Bố cục & Tự động hóa", icon: "viewfinder") {
             VStack(spacing: 0) {
                 SettingsToggleRow(
                     title: "Tự động chụp khi đúng bố cục",
@@ -1156,643 +836,456 @@ struct AIFramingSettingsSection: View {
                 dividerLine
 
                 SettingsToggleRow(
-                    title: "Tự động zoom theo chủ thể",
-                    subtitle: "Tự điều chỉnh tiêu cự để đạt tỷ lệ khung hình cân đối",
-                    icon: "arrow.up.left.and.down.right.magnifyingglass",
-                    isOn: $viewModel.isAutoZoomEnabled
-                )
-
-                dividerLine
-
-                SettingsToggleRow(
-                    title: "Lớp gỡ lỗi AI Zoom (Debug)",
-                    subtitle: "Hiện khung chủ thể, vùng rác, điểm clutter, zoom dự kiến & reason code",
-                    icon: "ladybug",
-                    isOn: $viewModel.isZoomDebugOverlayEnabled
-                )
-
-                dividerLine
-
-                SettingsToggleRow(
-                    title: "Lớp đo hiệu năng Tracking (Debug)",
-                    subtitle: "Hiện FPS, độ trễ p50/p95 từng chặng, frame rơi, nhiệt độ & RAM (mặc định TẮT)",
-                    icon: "gauge.with.dots.needle.67percent",
-                    isOn: $viewModel.isTrackingPerfHUDEnabled
-                )
-
-                if viewModel.isZoomDebugOverlayEnabled || viewModel.isTrackingPerfHUDEnabled {
-                    dividerLine
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Image(systemName: "timer")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                            Text("Tốc độ hiệu ứng Zoom (1x → 2x)")
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                            Spacer()
-                            Text(String(format: "%.2fs", viewModel.debugSmoothZoomDuration))
-                                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                        }
-                        Slider(
-                            value: $viewModel.debugSmoothZoomDuration,
-                            in: ZoomAnimationProfile.minConfigurableDuration...ZoomAnimationProfile.maxConfigurableDuration,
-                            step: 0.05
-                        )
-                        .tint(AlignTheme.studioAccent)
-                        HStack {
-                            Text("Nhanh (0.40s)")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                            Spacer()
-                            Button("Mặc định 0.85s") {
-                                viewModel.debugSmoothZoomDuration = ZoomAnimationProfile.defaultOneOctaveDuration
-                            }
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(AlignTheme.studioAccent)
-                            Spacer()
-                            Text("Chậm (1.50s)")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                }
-
-                dividerLine
-
-                SettingsToggleRow(
-                    title: "Tự động cân chỉnh màu AI",
-                    subtitle: "Tối ưu tương phản và tone màu theo ánh sáng thực tế",
-                    icon: "slider.horizontal.3",
-                    isOn: $viewModel.isAIFullColorEnabled
+                    title: "Hiển thị tia hướng dẫn",
+                    subtitle: "Vẽ đường dẫn nối tâm camera tới vị trí bố cục đề xuất",
+                    icon: "line.diagonal",
+                    isOn: $viewModel.isGuidanceRayEnabled
                 )
             }
         }
     }
 
-    // Card 3: Động cơ AI & Kết nối Cloud (Thiết kế phẳng chuẩn iOS, tự động lưu Keychain tức thì, không rối)
+    // Card 2: Động cơ AI (Mặc định Google Gemini · Form gọn chuẩn iOS · Không bảng trạng thái dư thừa)
     private var aiEngineCloudCard: some View {
-        let isCloudReady = viewModel.useGeminiForAnalysis && geminiService.hasAPIKey
         let provider = geminiService.selectedProvider
 
-        return SettingsSectionCard(title: "Động cơ AI & Kết nối Cloud", icon: "network") {
+        return SettingsSectionCard(title: "Động cơ AI", icon: "cpu") {
             VStack(alignment: .leading, spacing: 0) {
-                // 1. Chuyển đổi chế độ Động cơ: Trên máy (Offline) vs Cloud AI + Tự dự phòng
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) {
-                        engineModePill(
-                            title: "Trên máy (Offline)",
-                            icon: "cpu",
-                            isSelected: !viewModel.useGeminiForAnalysis
-                        ) {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
-                                viewModel.useGeminiForAnalysis = false
-                            }
-                        }
-
-                        engineModePill(
-                            title: "Cloud AI + Dự phòng",
-                            icon: "icloud",
-                            isSelected: viewModel.useGeminiForAnalysis
-                        ) {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
-                                viewModel.useGeminiForAnalysis = true
-                            }
+                // 1. Segmented chuyển đổi chế độ gọn: Trên máy | Cloud AI
+                HStack(spacing: 4) {
+                    engineModeSegment(
+                        title: "Trên máy",
+                        icon: "cpu",
+                        isSelected: !viewModel.useGeminiForAnalysis
+                    ) {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                            viewModel.useGeminiForAnalysis = false
                         }
                     }
 
-                    // Thanh trạng thái trực quan gọn 1 dòng
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(isCloudReady ? AlignTheme.studioPositive : (viewModel.useGeminiForAnalysis ? AlignTheme.studioWarmNotice : AlignTheme.studioAccent))
-                            .frame(width: 7, height: 7)
-
-                        VStack(alignment: .leading, spacing: 1.5) {
-                            if isCloudReady {
-                                HStack(spacing: 5) {
-                                    Text("\(provider.shortBadge) · \(geminiService.activeModelID)")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(AlignTheme.studioInkPrimary)
-                                        .lineLimit(1)
-
-                                    if geminiService.lastLatencyMs > 0 {
-                                        Text("\(geminiService.lastLatencyMs)ms")
-                                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                            .foregroundColor(AlignTheme.studioPositive)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1.5)
-                                            .background(Capsule().fill(AlignTheme.studioPositive.opacity(0.14)))
-                                    }
-                                }
-                                Text("Tự động chuyển về Neural Engine trên máy nếu mất mạng.")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(AlignTheme.studioInkSecondary)
-                            } else if viewModel.useGeminiForAnalysis {
-                                Text("Chưa có khóa API cho \(provider.shortBadge) — Đang dùng AI trên máy")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(AlignTheme.studioWarmNotice)
-                                Text("Dán khóa API bên dưới để kích hoạt phân tích đám mây.")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(AlignTheme.studioInkSecondary)
-                            } else {
-                                Text("Neural Engine trên máy · Hoạt động 100% Offline")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                Text("Xử lý trực tiếp trên thiết bị, không cần mạng hay khóa API.")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(AlignTheme.studioInkSecondary)
-                            }
+                    engineModeSegment(
+                        title: "Cloud AI",
+                        icon: "icloud",
+                        isSelected: viewModel.useGeminiForAnalysis
+                    ) {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                            viewModel.useGeminiForAnalysis = true
                         }
-
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 9)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.white.opacity(0.04))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.6)
-                            )
-                    )
-
-                    if let cloudError = viewModel.geminiError, !cloudError.isEmpty {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioWarmNotice)
-                            Text(cloudError)
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioWarmNotice)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 4)
-                            Button("Ẩn") {
-                                viewModel.geminiError = nil
-                            }
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(AlignTheme.studioWarmNotice.opacity(0.12)))
                     }
                 }
+                .padding(3)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(AlignTheme.studioElevated)
+                )
                 .padding(.vertical, 10)
 
-                dividerLine
+                // Chỉ hiển thị cấu hình Cloud khi người dùng chọn Cloud AI
+                if viewModel.useGeminiForAnalysis {
+                    VStack(alignment: .leading, spacing: 0) {
+                        dividerLine
 
-                // 2. Chọn Dịch vụ Cloud (Menu gọn chuẩn iOS + 4 nút chuyển nhanh phổ biến nhất)
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(spacing: 12) {
-                        SettingsRowIcon("server.rack", isActive: geminiService.hasAPIKey)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Dịch vụ Cloud")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            Text(provider.summarySubtitle)
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        Menu {
-                            Section("Khuyên dùng (Nhanh & Có gói miễn phí)") {
-                                ForEach(primaryProviders) { prov in
-                                    providerMenuButton(prov)
-                                }
-                            }
-                            Section("Thương mại & Máy chủ riêng") {
-                                ForEach(commercialProviders) { prov in
-                                    providerMenuButton(prov)
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Text(provider.shortBadge)
-                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        // 2. Nhà cung cấp (1 Menu gọn, Google Gemini mặc định)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 10) {
+                                Text("Nhà cung cấp")
+                                    .font(.system(size: 14, weight: .medium))
                                     .foregroundColor(AlignTheme.studioInkPrimary)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundColor(AlignTheme.studioInkTertiary)
-                            }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6.5)
-                            .background(
-                                Capsule()
-                                    .fill(AlignTheme.studioElevated)
-                            )
-                        }
-                    }
 
-                    // Dải chọn nhanh 4 dịch vụ phổ biến nhất (Google Gemini · Groq LPU · OpenRouter · OpenAI)
-                    HStack(spacing: 6) {
-                        ForEach([AICloudProvider.googleGemini, .groq, .openRouter, .openAI]) { quickProv in
-                            let isPicked = provider == quickProv
-                            Button(action: {
-                                selectProvider(quickProv)
-                            }) {
-                                Text(quickProv.shortBadge)
-                                    .font(.system(size: 11.5, weight: isPicked ? .semibold : .medium, design: .rounded))
-                                    .foregroundColor(isPicked ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 30)
+                                Spacer(minLength: 8)
+
+                                Menu {
+                                    Section("Phổ biến") {
+                                        ForEach(primaryProviders) { prov in
+                                            providerMenuButton(prov)
+                                        }
+                                    }
+                                    Section("Khác") {
+                                        ForEach(commercialProviders) { prov in
+                                            providerMenuButton(prov)
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if geminiService.hasAPIKey {
+                                            Circle()
+                                                .fill(AlignTheme.studioPositive)
+                                                .frame(width: 6, height: 6)
+                                        }
+                                        Text(provider.shortBadge)
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundColor(AlignTheme.studioInkTertiary)
+                                    }
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 32)
+                                    .background(
+                                        Capsule()
+                                            .fill(AlignTheme.studioElevated)
+                                    )
+                                }
+                            }
+                            .frame(minHeight: 44)
+
+                            if provider == .custom {
+                                TextField("https://api.example.com/v1/chat/completions", text: $customEndpointInput)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled(true)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 36)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(isPicked ? Color.white.opacity(0.14) : Color.white.opacity(0.05))
+                                            .fill(AlignTheme.studioElevated)
                                     )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    if provider == .custom {
-                        TextField("https://api.example.com/v1/chat/completions", text: $customEndpointInput)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                            .padding(.horizontal, 10)
-                            .frame(height: 36)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(AlignTheme.studioElevated)
-                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.65))
-                            )
-                            .onChangeCompatible(of: customEndpointInput) { newVal in
-                                guard !isSyncingInputsFromProvider else { return }
-                                geminiService.customEndpointURL = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
-                            }
-                    }
-                }
-                .padding(.vertical, 10)
-
-                dividerLine
-
-                // 3. Khóa API (Tự động lưu vào Apple Keychain ngay khi nhập hoặc bấm Dán 1 chạm)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        HStack(spacing: 6) {
-                            Image(systemName: "key.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                            Text("Khóa API (\(provider.shortBadge))")
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                        }
-
-                        Spacer()
-
-                        if geminiService.hasAPIKey {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.shield.fill")
-                                    .font(.system(size: 10))
-                                Text("Đã lưu Keychain")
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .foregroundColor(.green)
-                        } else {
-                            Text("Tự động lưu khi nhập")
-                                .font(.system(size: 11))
-                                .foregroundColor(AlignTheme.studioInkTertiary)
-                        }
-                    }
-
-                    HStack(spacing: 6) {
-                        Group {
-                            if isKeyVisible {
-                                TextField(provider.keyPlaceholder, text: $geminiKeyInput)
-                            } else {
-                                SecureField(provider.keyPlaceholder, text: $geminiKeyInput)
-                            }
-                        }
-                        .font(.system(size: 12.5, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .tint(AlignTheme.studioAccent)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled(true)
-                        .submitLabel(.done)
-                        .padding(.horizontal, 10)
-                        .frame(height: 38)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(AlignTheme.studioElevated)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.65)
-                                )
-                        )
-                        .onChangeCompatible(of: geminiKeyInput) { newVal in
-                            guard !isSyncingInputsFromProvider else { return }
-                            applyEditedAPIKey(newVal, announceToast: false)
-                        }
-
-                        // Nút Dán 1 chạm từ Clipboard (Tự động nhận diện hãng API)
-                        Button(action: pasteAPIKeyFromClipboard) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "doc.on.clipboard")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                Text("Dán")
-                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            }
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 38)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(Color.white.opacity(0.09))
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        // Nút Hiện / Ẩn khóa
-                        Button(action: { isKeyVisible.toggle() }) {
-                            Image(systemName: isKeyVisible ? "eye.slash" : "eye")
-                                .font(.system(size: 13))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                                .frame(width: 36, height: 38)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .fill(Color.white.opacity(0.06))
-                                )
-                        }
-                        .buttonStyle(.plain)
-
-                        // Nút Xóa khóa
-                        if geminiService.hasAPIKey {
-                            Button(action: { showDeleteKeyConfirmation = true }) {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(.red.opacity(0.85))
-                                    .frame(width: 36, height: 38)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .fill(Color.red.opacity(0.12))
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.vertical, 10)
-
-                dividerLine
-
-                // 4. Mô hình phân tích (Gộp gọn trong 1 hàng Menu chuẩn iOS, không xếp chồng 3 ô tìm kiếm)
-                VStack(alignment: .leading, spacing: 8) {
-                    let curatedModels = AIVisionModel.models(for: provider)
-                    let apiModels = geminiService.discoveredModels
-
-                    HStack(spacing: 12) {
-                        SettingsRowIcon("cpu", isActive: true)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Mô hình phân tích")
-                                .font(.system(size: 14.5, weight: .medium))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            Text(geminiService.customModelName.isEmpty
-                                 ? selectedModel.subtitle
-                                 : (geminiService.discoveredModelDescriptions[geminiService.customModelName] ?? "Mã mô hình tùy chỉnh: \(geminiService.customModelName)"))
-                                .font(.system(size: 11.5))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        Menu {
-                            Section("Đề xuất cho \(provider.shortBadge)") {
-                                ForEach(curatedModels) { model in
-                                    Button(action: {
-                                        UISelectionFeedbackGenerator().selectionChanged()
-                                        selectedModel = model
-                                        geminiService.selectedModel = model
-                                        geminiService.customModelName = ""
-                                        customModelInput = ""
-                                        showCustomModelField = false
-                                    }) {
-                                        HStack {
-                                            Text(model.displayName)
-                                            if selectedModel == model && geminiService.customModelName.isEmpty {
-                                                Image(systemName: "checkmark")
-                                            }
-                                        }
+                                    .padding(.bottom, 8)
+                                    .onChangeCompatible(of: customEndpointInput) { newVal in
+                                        guard !isSyncingInputsFromProvider else { return }
+                                        geminiService.customEndpointURL = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
                                     }
-                                }
                             }
+                        }
 
-                            if !apiModels.isEmpty {
-                                Section("Từ tài khoản API (\(apiModels.count))") {
-                                    ForEach(apiModels.prefix(50), id: \.self) { modelID in
-                                        Button(action: {
-                                            UISelectionFeedbackGenerator().selectionChanged()
-                                            customModelInput = modelID
-                                            geminiService.customModelName = modelID
-                                            if let matched = AIVisionModel.allCases.first(where: { $0.rawValue == modelID }) {
-                                                selectedModel = matched
-                                                geminiService.selectedModel = matched
-                                            }
-                                        }) {
-                                            HStack {
-                                                if let desc = geminiService.discoveredModelDescriptions[modelID], !desc.isEmpty {
-                                                    Text("\(modelID) · \(desc)")
-                                                } else {
-                                                    Text(modelID)
-                                                }
-                                                if geminiService.activeModelID == modelID {
-                                                    Image(systemName: "checkmark")
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                        dividerLine
 
-                            Section {
-                                Button(action: {
-                                    Task {
-                                        let (_, msg) = await geminiService.fetchAvailableModels()
-                                        await MainActor.run {
-                                            toastMessage = msg
-                                        }
-                                    }
-                                }) {
-                                    Label(
-                                        apiModels.isEmpty ? "Đồng bộ danh sách từ API" : "Làm mới danh sách API (\(apiModels.count))",
-                                        systemImage: "arrow.triangle.2.circlepath"
-                                    )
-                                }
-
-                                Button(action: {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        showCustomModelField.toggle()
-                                    }
-                                }) {
-                                    Label(
-                                        showCustomModelField ? "Ẩn ô nhập mã model" : "Nhập mã model tùy chỉnh...",
-                                        systemImage: "character.cursor.ibeam"
-                                    )
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                if geminiService.isFetchingModels {
-                                    ProgressView()
-                                        .scaleEffect(0.65)
-                                        .tint(AlignTheme.studioAccent)
-                                }
-                                Text(geminiService.customModelName.isEmpty ? selectedModel.shortName : geminiService.customModelName)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        // 3. Khóa API (Tự động lưu Keychain)
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
+                                Text("Khóa API")
+                                    .font(.system(size: 13.5, weight: .medium))
                                     .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: 135, alignment: .trailing)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundColor(AlignTheme.studioInkTertiary)
-                            }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6.5)
-                            .background(
-                                Capsule()
-                                    .fill(AlignTheme.studioElevated)
-                            )
-                        }
-                    }
 
-                    if showCustomModelField || !geminiService.customModelName.isEmpty {
-                        HStack(spacing: 6) {
-                            TextField("Nhập mã Model ID (tự động lưu)...", text: $customModelInput)
-                                .font(.system(size: 12, design: .monospaced))
+                                Spacer()
+
+                                if geminiService.hasAPIKey {
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(AlignTheme.studioPositive)
+                                            .frame(width: 5.5, height: 5.5)
+                                        Text("Đã lưu")
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundColor(AlignTheme.studioPositive)
+                                    }
+                                }
+                            }
+
+                            HStack(spacing: 6) {
+                                Group {
+                                    if isKeyVisible {
+                                        TextField(provider.keyPlaceholder, text: $geminiKeyInput)
+                                    } else {
+                                        SecureField(provider.keyPlaceholder, text: $geminiKeyInput)
+                                    }
+                                }
+                                .font(.system(size: 12.5, design: .monospaced))
                                 .foregroundColor(AlignTheme.studioInkPrimary)
+                                .tint(AlignTheme.studioAccent)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled(true)
+                                .submitLabel(.done)
                                 .padding(.horizontal, 10)
-                                .frame(height: 36)
+                                .frame(height: 38)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                                         .fill(AlignTheme.studioElevated)
                                 )
-                                .onChangeCompatible(of: customModelInput) { newVal in
+                                .onChangeCompatible(of: geminiKeyInput) { newVal in
                                     guard !isSyncingInputsFromProvider else { return }
-                                    geminiService.customModelName = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    applyEditedAPIKey(newVal, announceToast: false)
                                 }
 
-                            if !customModelInput.isEmpty {
-                                Button(action: {
-                                    customModelInput = ""
-                                    geminiService.customModelName = ""
-                                    showCustomModelField = false
-                                }) {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 14))
-                                        .foregroundColor(AlignTheme.studioInkTertiary)
-                                        .frame(width: 32, height: 36)
+                                Button(action: pasteAPIKeyFromClipboard) {
+                                    Text("Dán")
+                                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
+                                        .padding(.horizontal, 11)
+                                        .frame(height: 38)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .fill(Color.white.opacity(0.09))
+                                        )
                                 }
                                 .buttonStyle(.plain)
+
+                                Button(action: { isKeyVisible.toggle() }) {
+                                    Image(systemName: isKeyVisible ? "eye.slash" : "eye")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(AlignTheme.studioInkSecondary)
+                                        .frame(width: 36, height: 38)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .fill(Color.white.opacity(0.06))
+                                        )
+                                }
+                                .buttonStyle(.plain)
+
+                                if geminiService.hasAPIKey {
+                                    Button(action: { showDeleteKeyConfirmation = true }) {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 13))
+                                            .foregroundColor(AlignTheme.studioRecordRed)
+                                            .frame(width: 36, height: 38)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                    .fill(AlignTheme.studioRecordRed.opacity(0.12))
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
-                    }
-                }
-                .padding(.vertical, 10)
+                        .padding(.vertical, 10)
 
-                dividerLine
+                        dividerLine
 
-                // 5. Kiểm tra kết nối & Độ trễ thực tế
-                VStack(alignment: .leading, spacing: 8) {
-                    Button(action: runConnectionDiagnostics) {
-                        HStack(spacing: 8) {
-                            if isTestingKey {
-                                ProgressView()
-                                    .scaleEffect(0.78)
-                                    .tint(AlignTheme.studioInkPrimary)
-                            } else {
-                                Image(systemName: "bolt.horizontal.circle.fill")
-                                    .font(.system(size: 14))
+                        // 4. Mô hình phân tích (1 Menu gọn)
+                        VStack(alignment: .leading, spacing: 8) {
+                            let curatedModels = AIVisionModel.models(for: provider)
+                            let apiModels = geminiService.discoveredModels
+
+                            HStack(spacing: 10) {
+                                Text("Mô hình")
+                                    .font(.system(size: 14, weight: .medium))
                                     .foregroundColor(AlignTheme.studioInkPrimary)
+
+                                Spacer(minLength: 8)
+
+                                Menu {
+                                    Section("Đề xuất") {
+                                        ForEach(curatedModels) { model in
+                                            Button(action: {
+                                                UISelectionFeedbackGenerator().selectionChanged()
+                                                selectedModel = model
+                                                geminiService.selectedModel = model
+                                                geminiService.customModelName = ""
+                                                customModelInput = ""
+                                                showCustomModelField = false
+                                            }) {
+                                                HStack {
+                                                    Text(model.displayName)
+                                                    if selectedModel == model && geminiService.customModelName.isEmpty {
+                                                        Image(systemName: "checkmark")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if !apiModels.isEmpty {
+                                        Section("Từ API (\(apiModels.count))") {
+                                            ForEach(apiModels.prefix(50), id: \.self) { modelID in
+                                                Button(action: {
+                                                    UISelectionFeedbackGenerator().selectionChanged()
+                                                    customModelInput = modelID
+                                                    geminiService.customModelName = modelID
+                                                    if let matched = AIVisionModel.allCases.first(where: { $0.rawValue == modelID }) {
+                                                        selectedModel = matched
+                                                        geminiService.selectedModel = matched
+                                                    }
+                                                }) {
+                                                    HStack {
+                                                        Text(modelID)
+                                                        if geminiService.activeModelID == modelID {
+                                                            Image(systemName: "checkmark")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Section {
+                                        Button(action: {
+                                            Task {
+                                                let (_, msg) = await geminiService.fetchAvailableModels()
+                                                await MainActor.run {
+                                                    toastMessage = msg
+                                                }
+                                            }
+                                        }) {
+                                            Label(
+                                                apiModels.isEmpty ? "Đồng bộ danh sách từ API" : "Làm mới danh sách API",
+                                                systemImage: "arrow.triangle.2.circlepath"
+                                            )
+                                        }
+
+                                        Button(action: {
+                                            withAnimation(.easeInOut(duration: 0.2)) {
+                                                showCustomModelField.toggle()
+                                            }
+                                        }) {
+                                            Label(
+                                                showCustomModelField ? "Ẩn mã tùy chỉnh" : "Nhập mã tùy chỉnh...",
+                                                systemImage: "character.cursor.ibeam"
+                                            )
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        if geminiService.isFetchingModels {
+                                            ProgressView()
+                                                .scaleEffect(0.65)
+                                                .tint(AlignTheme.studioInkPrimary)
+                                        }
+                                        Text(geminiService.customModelName.isEmpty ? selectedModel.shortName : geminiService.customModelName)
+                                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                            .lineLimit(1)
+                                            .frame(maxWidth: 160, alignment: .trailing)
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundColor(AlignTheme.studioInkTertiary)
+                                    }
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 32)
+                                    .background(
+                                        Capsule()
+                                            .fill(AlignTheme.studioElevated)
+                                    )
+                                }
                             }
+                            .frame(minHeight: 44)
 
-                            Text(isTestingKey ? "Đang kiểm tra phản hồi từ \(provider.shortBadge)..." : "Kiểm tra kết nối & độ trễ")
-                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
+                            if showCustomModelField || !geminiService.customModelName.isEmpty {
+                                HStack(spacing: 6) {
+                                    TextField("Nhập mã Model ID...", text: $customModelInput)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled(true)
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 36)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(AlignTheme.studioElevated)
+                                        )
+                                        .onChangeCompatible(of: customModelInput) { newVal in
+                                            guard !isSyncingInputsFromProvider else { return }
+                                            geminiService.customModelName = newVal.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        }
 
-                            Spacer()
-
-                            if !isTestingKey {
-                                Text(geminiService.activeModelID)
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                    .foregroundColor(AlignTheme.studioInkTertiary)
-                                    .lineLimit(1)
+                                    if !customModelInput.isEmpty {
+                                        Button(action: {
+                                            customModelInput = ""
+                                            geminiService.customModelName = ""
+                                            showCustomModelField = false
+                                        }) {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 14))
+                                                .foregroundColor(AlignTheme.studioInkTertiary)
+                                                .frame(width: 32, height: 36)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.bottom, 8)
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.white.opacity(0.07))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isTestingKey)
 
-                    if let res = testResult {
-                        let isSuccess = res.contains("thành công") || res.contains("✅")
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                .font(.system(size: 13))
-                                .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
-                                .padding(.top, 1)
+                        dividerLine
 
-                            Text(res.replacingOccurrences(of: "✅ ", with: "").replacingOccurrences(of: "❌ ", with: ""))
-                                .font(.system(size: 11.5))
-                                .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
-                                .fixedSize(horizontal: false, vertical: true)
+                        // 5. Kiểm tra kết nối (gọn 1 nút, chỉ hiện kết quả sau khi bấm)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button(action: runConnectionDiagnostics) {
+                                HStack(spacing: 8) {
+                                    if isTestingKey {
+                                        ProgressView()
+                                            .scaleEffect(0.75)
+                                            .tint(AlignTheme.studioInkPrimary)
+                                    } else {
+                                        Image(systemName: "bolt.horizontal.circle")
+                                            .font(.system(size: 14, weight: .medium))
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                    }
 
-                            Spacer(minLength: 0)
+                                    Text(isTestingKey ? "Đang kiểm tra..." : "Kiểm tra kết nối")
+                                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
+
+                                    Spacer()
+
+                                    if !isTestingKey && geminiService.lastLatencyMs > 0 {
+                                        Text("\(geminiService.lastLatencyMs)ms")
+                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                            .foregroundColor(AlignTheme.studioPositive)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(height: 40)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Color.white.opacity(0.07))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isTestingKey)
+
+                            if let res = testResult {
+                                let isSuccess = res.contains("thành công") || res.contains("✅")
+                                HStack(alignment: .top, spacing: 6) {
+                                    Image(systemName: isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
+                                        .padding(.top, 1)
+
+                                    Text(res.replacingOccurrences(of: "✅ ", with: "").replacingOccurrences(of: "❌ ", with: ""))
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice)
+                                        .fixedSize(horizontal: false, vertical: true)
+
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 4)
+                            } else if let cloudError = viewModel.geminiError, !cloudError.isEmpty {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(AlignTheme.studioWarmNotice)
+                                    Text(cloudError)
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(AlignTheme.studioWarmNotice)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 4)
+                                    Button("Ẩn") {
+                                        viewModel.geminiError = nil
+                                    }
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(AlignTheme.studioInkSecondary)
+                                }
+                                .padding(.horizontal, 4)
+                            }
                         }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill((isSuccess ? AlignTheme.studioPositive : AlignTheme.studioWarmNotice).opacity(0.12))
-                        )
+                        .padding(.top, 10)
+                        .padding(.bottom, 6)
                     }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .padding(.top, 10)
-                .padding(.bottom, 4)
             }
         }
     }
 
     // MARK: - Helper Subviews & Actions
 
-    private func engineModePill(title: String, icon: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    private func engineModeSegment(title: String, icon: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                 Text(title)
-                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
                     .lineLimit(1)
             }
-            .foregroundColor(isSelected ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
             .frame(maxWidth: .infinity)
-            .frame(height: 36)
+            .frame(height: 34)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.14) : Color.white.opacity(0.05))
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(isSelected ? AlignTheme.studioActivePillFill : Color.clear)
             )
         }
         .buttonStyle(.plain)

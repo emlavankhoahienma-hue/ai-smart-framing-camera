@@ -51,23 +51,31 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         for hidden_title in [
             'Text("Định dạng chụp")',
             'title: "Chụp Ultra Sharp (Độ nét cao)"',
+            'Số khung hình gộp Ultra Sharp',
+            'title: "Focus peaking (Báo nét)"',
+            'title: "Biểu đồ Pro RGB"',
+            'title: "Quét mã QR thông minh"',
+            'title: "Thước đo âm thanh (VU)"',
             'title: "Độ phân giải & FPS"',
             'title: "Chuẩn nén video"',
             'title: "Tự động cân màu bối cảnh"',
+            'title: "Tự động cân chỉnh màu AI"',
+            'title: "Tự động zoom theo chủ thể"',
+            'title: "Lớp gỡ lỗi AI Zoom (Debug)"',
+            'title: "Lớp đo hiệu năng Tracking (Debug)"',
             'title: "Thanh thông số & Biểu đồ HUD"',
             'title: "Đóng khung Master"',
             'title: "Preset mặc định"',
         ]:
             self.assertNotIn(hidden_title, settings)
 
-        # Deep settings that do NOT live in 6-dot sheet must remain available
+        # Kept settings after Pass 1–4 cleanup
         for kept in [
             'title: "Lưu kèm bản gốc"',
-            'Số khung hình gộp Ultra Sharp',
-            'title: "Focus peaking (Báo nét)"',
-            'title: "Biểu đồ Pro RGB"',
-            'title: "Khung Master cho Video"',
-            'title: "Tự động cân chỉnh màu AI"',
+            'title: "Khung nhận diện chủ thể"',
+            'title: "Chạm 5 lần bật Khung Master"',
+            'title: "Tự động chụp khi đúng bố cục"',
+            'title: "Hiển thị tia hướng dẫn"',
         ]:
             self.assertIn(kept, settings)
         self.assertNotIn('icon: "boundingbox"', settings)
@@ -85,15 +93,15 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "case windowedZoom",
             "case masterWatermark",
             "case filmColor",
-            "case focusPeaking",
         ]:
             self.assertIn(feature, gate)
+        self.assertNotIn("case focusPeaking", gate)
 
         main_view = source("Views/CameraMainView.swift")
         controls = source("Views/CameraControlsView.swift")
-        self.assertIn("viewModel.featureAvailability(.ultraSharp)", main_view)
         self.assertIn("viewModel.featureAvailability(.captureTimer)", main_view)
-        self.assertIn("viewModel.featureAvailability(.masterWatermark)", main_view)
+        self.assertIn("viewModel.featureAvailability(.horizonLock)", main_view)
+        self.assertIn("viewModel.featureAvailability(.dualCamera)", main_view)
         self.assertIn("viewModel.attemptFeature(.aiComposition)", controls)
         self.assertIn("viewModel.attemptFeature(.cameraFlip)", controls)
         self.assertIn("viewModel.attemptFeature(.filmColor)", controls)
@@ -1389,9 +1397,9 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "runConnectionDiagnostics",
             "selectProvider(",
             "syncLocalInputsWithActiveProvider",
-            'title: "Bố cục & Khung ngắm"',
-            'title: "Tự động hóa"',
-            'title: "Động cơ AI & Kết nối Cloud"',
+            'title: "Bố cục & Tự động hóa"',
+            'title: "Động cơ AI"',
+            'title: "Khung Master"',
         ]:
             self.assertIn(expected, settings)
 
@@ -1594,6 +1602,80 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         vm = source("ViewModels/CameraViewModel.swift")
         self.assertIn("public func runLifecycleStressTest(", vm)
         self.assertIn("PreviousSessionLogSheetView", source("Views/SettingsSheetView.swift"))
+
+    def test_30_pass1_to_pass4_clean_controls_five_tap_master_and_gemini_default(self):
+        # Pass 1: Control Drawer cleaned (removed Ultra Sharp, Cân bằng, Master, Biểu đồ, Photobooth)
+        main_view = source("Views/CameraMainView.swift")
+        drawer_start = main_view.index("struct CameraFunctionDrawerView")
+        drawer_src = main_view[drawer_start:drawer_start + 5500]
+        for removed_drawer_btn in [
+            'title: "Ultra Sharp"',
+            'title: "Cân bằng"',
+            'title: "Master"',
+            'title: "Biểu đồ"',
+            'title: "Photobooth"',
+        ]:
+            self.assertNotIn(removed_drawer_btn, drawer_src)
+
+        # Pass 1.2: 5-tap Master Frame toggle on both Photo and Video viewers without gesture conflicts
+        photo_preview = source("Views/CapturedPhotoPreviewView.swift")
+        for tok in [
+            "func handleHeroCanvasTap(",
+            "func toggleMasterFrameViaFiveTap(",
+            "pendingDoubleTapTask",
+            "cancelPendingMultiTap()",
+        ]:
+            self.assertIn(tok, photo_preview)
+
+        video_preview = source("Views/VideoPreviewSheetView.swift")
+        for tok in [
+            "func handleVideoStageTap(",
+            "class VideoStageTapTracker",
+            "pendingSingleTapTask",
+        ]:
+            self.assertIn(tok, video_preview)
+
+        # Pass 2.2: Focus Peaking completely removed from source & pbxproj
+        for deleted_file in [
+            "Services/FocusPeakingEngine.swift",
+            "Services/FocusPeakingMetalProcessor.swift",
+            "Services/FocusPeakingShaders.metal",
+        ]:
+            self.assertFalse((ROOT / deleted_file).exists(), f"{deleted_file} must be deleted")
+        pbx = PBXPROJ.read_text(encoding="utf-8")
+        self.assertNotIn("FocusPeaking", pbx)
+        for swift_file in ROOT.rglob("*.swift"):
+            self.assertNotIn("FocusPeaking", swift_file.read_text(encoding="utf-8"), f"Stray FocusPeaking in {swift_file.name}")
+
+        # Pass 2.6 & Pass 4.6: Collapsible Master form + Clean Cloud AI Engine defaulting to Google Gemini
+        settings = source("Views/SettingsSheetView.swift")
+        self.assertIn("@State private var isMasterExpanded: Bool = false", settings)
+        self.assertIn('Image("AppLogo")', settings)
+        self.assertNotIn("Neural Engine trên máy · Hoạt động 100% Offline", settings)
+        self.assertNotIn("Tự động chuyển về Neural Engine trên máy nếu mất mạng", settings)
+
+        gemini = source("Services/GeminiService.swift")
+        self.assertIn("public var selectedProvider: AICloudProvider = .googleGemini", gemini)
+        self.assertIn("hasMigratedGeminiDefault_v808", gemini)
+
+        # Locked clean defaults in CameraViewModel
+        vm = source("ViewModels/CameraViewModel.swift")
+        for expected in [
+            "self.activeCompositionRule = .dynamicAI",
+            "self.trackingSensitivity = .medium",
+            "self.isHorizonLevelerEnabled = true",
+            "self.showHistogramInViewfinder = true",
+            "self.isQRScannerEnabled = true",
+            "self.isAutoZoomEnabled = true",
+            "self.isUltraSharpEnabled = false",
+            "self.isMasterWatermarkEnabled = false",
+            "self.isZoomDebugOverlayEnabled = false",
+            "self.isTrackingPerfHUDEnabled = false",
+            "self.isAIFullColorEnabled = false",
+            "self.showAudioLevelMeter = false",
+            "hasMigratedCleanSettings_v808",
+        ]:
+            self.assertIn(expected, vm)
 
 
 if __name__ == "__main__":

@@ -341,7 +341,9 @@ public enum PhotoFrameStyle: String, CaseIterable, Identifiable, Codable, Sendab
 
 public enum PhotoFrameLogoOption: String, CaseIterable, Identifiable, Codable, Sendable {
     case alignStudio
+    case appleIcon
     case aperturePro
+    case customImage
     case none
 
     public var id: String { rawValue }
@@ -349,8 +351,10 @@ public enum PhotoFrameLogoOption: String, CaseIterable, Identifiable, Codable, S
     public var displayName: String {
         switch self {
         case .alignStudio: return "Align Studio"
-        case .aperturePro: return "Khẩu Độ Pro"
-        case .none: return "Không Logo"
+        case .appleIcon: return "Apple"
+        case .aperturePro: return "Ống kính"
+        case .customImage: return "Ảnh riêng"
+        case .none: return "Ẩn logo"
         }
     }
 }

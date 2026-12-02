@@ -2100,7 +2100,7 @@ struct CameraFunctionDrawerView: View {
                     .padding(.horizontal, 18)
                 }
 
-                // 2. Hero Featured Strip (3 Balanced Quick-Mode Cards + Capability Gating)
+                // 2. Hero Featured Strip (2 Cards ở chế độ Ảnh · 3 Cards ở chế độ Video)
                 HStack(spacing: 9) {
                     if viewModel.captureMode.isVideo {
                         DrawerHeroCard(
@@ -2114,19 +2114,6 @@ struct CameraFunctionDrawerView: View {
                                 viewModel.showHUDNotice(reason)
                             },
                             action: { viewModel.toggleVideoFormat() }
-                        )
-                    } else {
-                        DrawerHeroCard(
-                            icon: "square.stack.3d.up.fill",
-                            title: "Ultra Sharp",
-                            valueText: viewModel.isUltraSharpEnabled ? "Bật · 12MP" : "Tắt",
-                            isActive: viewModel.isUltraSharpEnabled,
-                            availability: viewModel.featureAvailability(.ultraSharp),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: { viewModel.isUltraSharpEnabled.toggle() }
                         )
                     }
 
@@ -2187,15 +2174,15 @@ struct CameraFunctionDrawerView: View {
                     .frame(height: 0.7)
                     .padding(.horizontal, 18)
 
-                // 3. Section 1: Khung Ngắm & Hỗ Trợ (4 Balanced Squircle Tiles + Multi-Grid Animated Cycle)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("KHUNG NGẮM & BỐ CỤC")
+                // 3. Khung Ngắm & Công Cụ (5 nút cân đối 3 + 2, không hàng hổng cột)
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("KHUNG NGẮM & CÔNG CỤ")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .tracking(0.8)
                         .foregroundColor(.white.opacity(0.42))
                         .padding(.horizontal, 2)
 
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
+                    HStack(spacing: 9) {
                         DrawerFunctionButton(
                             icon: "aspectratio",
                             title: "Tỷ lệ",
@@ -2230,32 +2217,9 @@ struct CameraFunctionDrawerView: View {
                             isActive: viewModel.viewfinderGridStyle.isVisible,
                             action: { viewModel.cycleViewfinderGridStyle() }
                         )
-
-                        DrawerFunctionButton(
-                            icon: viewModel.isHorizonLevelerEnabled ? "scope" : "circle.dashed",
-                            title: "Cân bằng",
-                            subtitle: viewModel.isHorizonLevelerEnabled ? "Bật" : "Tắt",
-                            isActive: viewModel.isHorizonLevelerEnabled,
-                            availability: viewModel.featureAvailability(.horizonLeveler),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: { viewModel.isHorizonLevelerEnabled.toggle() }
-                        )
                     }
-                }
-                .padding(.horizontal, 16)
 
-                // 4. Section 2: Công Cụ Nâng Cao (4 Balanced Squircle Tiles + Capability Gating)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("CÔNG CỤ NÂNG CAO")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .tracking(0.8)
-                        .foregroundColor(.white.opacity(0.42))
-                        .padding(.horizontal, 2)
-
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
+                    HStack(spacing: 9) {
                         DrawerFunctionButton(
                             icon: viewModel.isHorizonLockEnabled ? "level.fill" : "level",
                             title: "Chân trời",
@@ -2270,19 +2234,6 @@ struct CameraFunctionDrawerView: View {
                         )
 
                         DrawerFunctionButton(
-                            icon: viewModel.isMasterWatermarkEnabled ? "seal.fill" : "seal",
-                            title: "Master",
-                            subtitle: viewModel.isMasterWatermarkEnabled ? (viewModel.captureMode.isVideo ? "Ảnh & Video" : "Bật") : "Tắt",
-                            isActive: viewModel.isMasterWatermarkEnabled,
-                            availability: viewModel.featureAvailability(.masterWatermark),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: { viewModel.isMasterWatermarkEnabled.toggle() }
-                        )
-
-                        DrawerFunctionButton(
                             icon: viewModel.isDualCameraActive ? "rectangle.inset.filled.and.person.filled" : "rectangle.on.rectangle",
                             title: "Dual Cam",
                             subtitle: viewModel.isDualCameraActive ? "Bật" : "Tắt",
@@ -2293,36 +2244,6 @@ struct CameraFunctionDrawerView: View {
                                 viewModel.showHUDNotice(reason)
                             },
                             action: { viewModel.toggleDualCamera() }
-                        )
-
-                        DrawerFunctionButton(
-                            icon: "chart.bar.xaxis",
-                            title: "Biểu đồ",
-                            subtitle: viewModel.showHistogramInViewfinder ? (viewModel.isHistogramBarExpanded ? "Pro RGB" : "Bật") : "Tắt",
-                            isActive: viewModel.showHistogramInViewfinder,
-                            action: { viewModel.showHistogramInViewfinder.toggle() }
-                        )
-
-                        DrawerFunctionButton(
-                            icon: "photo.stack.fill",
-                            title: "Photobooth",
-                            subtitle: viewModel.isPhotoboothModeActive ? "Đang bật" : "Ngoài tiệm",
-                            isActive: viewModel.isPhotoboothModeActive,
-                            availability: viewModel.featureAvailability(.photobooth),
-                            onBlocked: { reason in
-                                viewModel.haptics.triggerError()
-                                viewModel.showHUDNotice(reason)
-                            },
-                            action: {
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
-                                    viewModel.isFunctionDrawerOpen = false
-                                }
-                                if viewModel.isPhotoboothModeActive {
-                                    viewModel.exitPhotoboothMode()
-                                } else {
-                                    viewModel.enterPhotoboothMode()
-                                }
-                            }
                         )
                     }
                 }

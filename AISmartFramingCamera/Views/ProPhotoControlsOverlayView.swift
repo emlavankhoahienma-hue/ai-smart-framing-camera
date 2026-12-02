@@ -365,7 +365,7 @@ private struct ProPhotoParameterBar: View {
         case .wb: return !pro.isAutoWB || pro.isWhiteBalanceLocked
         case .focus: return !pro.isAutoFocus || pro.isFocusLocked || pro.afRangeMode != .full
         case .film: return viewModel.isFilmSimulationActive || !viewModel.filmTuning.isIdentity
-        case .hardware: return viewModel.selectedPhotoFormat == .dng || viewModel.isFocusPeakingEnabled || pro.torchLevel >= 0.05
+        case .hardware: return viewModel.selectedPhotoFormat == .dng || pro.torchLevel >= 0.05
         }
     }
 
@@ -1085,7 +1085,7 @@ private struct ProPhotoAdjustmentDrawer: View {
         }
     }
 
-    // MARK: - 5. Manual Focus + AF Range + Focus Peaking Panel
+    // MARK: - 5. Manual Focus + AF Range Panel
     private var focusPanel: some View {
         VStack(spacing: 7) {
             if pro.isManualFocusSupported {
@@ -1103,8 +1103,8 @@ private struct ProPhotoAdjustmentDrawer: View {
                 unsupportedNotice("Camera hiện tại không hỗ trợ kéo nét thủ công (ống kính lấy nét cố định).")
             }
 
-            HStack(spacing: 5) {
-                if pro.isManualFocusSupported {
+            if pro.isManualFocusSupported {
+                HStack(spacing: 5) {
                     ForEach(Self.focusStops) { stop in
                         let isActive = !pro.isAutoFocus && abs(pro.currentLensPosition - stop.val) < 0.06
                         presetChip(
@@ -1113,35 +1113,8 @@ private struct ProPhotoAdjustmentDrawer: View {
                             action: { pro.setManualFocus(stop.val) }
                         )
                     }
+                    Spacer(minLength: 0)
                 }
-
-                Spacer(minLength: 2)
-
-                // Bật nhanh Focus Peaking ngay trong tab Lấy nét
-                let peakingAvail = viewModel.featureAvailability(.focusPeaking)
-                Button(action: {
-                    viewModel.attemptFeature(.focusPeaking) {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        viewModel.isFocusPeakingEnabled.toggle()
-                    }
-                }) {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(viewModel.isFocusPeakingEnabled ? viewModel.focusPeakingColor.swiftUIColor : Color.white.opacity(0.32))
-                            .frame(width: 6, height: 6)
-                        Text("Báo nét")
-                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    }
-                    .foregroundColor(viewModel.isFocusPeakingEnabled ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4.5)
-                    .background(
-                        Capsule()
-                            .fill(viewModel.isFocusPeakingEnabled ? Color.white.opacity(0.16) : Color.white.opacity(0.07))
-                    )
-                    .opacity(peakingAvail.isAvailable ? 1.0 : 0.35)
-                }
-                .buttonStyle(.plain)
             }
 
             // Vùng lấy nét tự động (Apple AutoFocusRangeRestriction: Toàn dải / Gần / Xa)
@@ -1203,20 +1176,6 @@ private struct ProPhotoAdjustmentDrawer: View {
                 action: {
                     HapticFeedbackService.shared.triggerSelectionChange()
                     viewModel.isSuperResolutionRAWEnabled.toggle()
-                }
-            )
-
-            hardwareTile(
-                icon: "scope",
-                title: "Báo nét",
-                value: viewModel.isFocusPeakingEnabled ? "Bật" : "Tắt",
-                isActive: viewModel.isFocusPeakingEnabled,
-                isSupported: viewModel.featureAvailability(.focusPeaking).isAvailable,
-                action: {
-                    viewModel.attemptFeature(.focusPeaking) {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        viewModel.isFocusPeakingEnabled.toggle()
-                    }
                 }
             )
 

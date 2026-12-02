@@ -135,11 +135,7 @@ public struct CapturedPhotoPreviewView: View {
 
         var initialEffects = PhotoEffectsState.neutral
         if let vm = viewModel {
-            switch vm.masterWatermarkLogoStyle {
-            case .alignStudio: initialEffects.frameLogo = .alignStudio
-            case .aperturePro: initialEffects.frameLogo = .aperturePro
-            case .none, .appleIcon, .customImage: initialEffects.frameLogo = .none
-            }
+            initialEffects.frameLogo = Self.mapWatermarkLogoOption(vm.masterWatermarkLogoStyle)
         }
         _editState = State(initialValue: PhotoDarkroomEditState(
             presetRawValue: item.appliedPreset.rawValue,
@@ -404,6 +400,7 @@ public struct CapturedPhotoPreviewView: View {
             }
             .onDisappear {
                 CameraLogger.lifecycle("VIEW_DISAPPEAR", detail: "CapturedPhotoPreviewView", category: .photoKit)
+                touchTracker.cancelPendingMultiTap()
                 photoQRScanTask?.cancel()
                 photoQRToastTask?.cancel()
                 photoTextScanTask?.cancel()
@@ -420,6 +417,7 @@ public struct CapturedPhotoPreviewView: View {
                 StillPhotoTextRecognitionEngine.clearCaches()
             }
             .onChangeCompatible(of: isEditDrawerOpen) { editing in
+                touchTracker.cancelPendingMultiTap()
                 if editing {
                     clearStillPhotoQROverlay(resetScanCache: false)
                     exitTextSelectionMode(resetCache: false)
@@ -1081,6 +1079,7 @@ public struct CapturedPhotoPreviewView: View {
         .gesture(
             MagnificationGesture()
                 .onChanged { val in
+                    touchTracker.cancelPendingMultiTap()
                     let nextScale = min(max(lastZoomScale * val, 1.0), 8.0)
                     zoomScale = nextScale
                     dismissDragOffsetY = 0
@@ -1135,6 +1134,9 @@ public struct CapturedPhotoPreviewView: View {
                         return
                     }
 
+                    if hypot(val.translation.width, val.translation.height) > 8.0 {
+                        touchTracker.cancelPendingMultiTap()
+                    }
                     if zoomScale > 1.02 {
                         dismissDragOffsetY = 0
                         let raw = CGSize(
@@ -1153,6 +1155,9 @@ public struct CapturedPhotoPreviewView: View {
                     touchTracker.isCurrentParentDragLockedOut = false
                     if wasLockedOut { return }
 
+                    if hypot(val.translation.width, val.translation.height) > 8.0 {
+                        touchTracker.cancelPendingMultiTap()
+                    }
                     if zoomScale > 1.02 {
                         lastPanOffset = panOffset
                     } else if dismissDragOffsetY > 0 {
@@ -1167,16 +1172,19 @@ public struct CapturedPhotoPreviewView: View {
                 }
         )
         .highPriorityGesture(
-            SpatialTapGesture(count: 2)
+            SpatialTapGesture(count: 1)
                 .onEnded { event in
                     guard !isTextSelectionMode else { return }
                     dismissDragOffsetY = 0
-                    handleDoubleTap(at: event.location, in: size)
+                    handleHeroCanvasTap(at: event.location, in: size)
                 },
             including: isTextSelectionMode ? .subviews : .all
         )
         .onLongPressGesture(minimumDuration: 0.24, maximumDistance: 16, pressing: { pressing in
             if isTextSelectionMode { return }
+            if pressing {
+                touchTracker.cancelPendingMultiTap()
+            }
             if isEditDrawerOpen {
                 guard item.saveFormat != .dng, zoomScale <= 1.05 else { return }
                 withAnimation(.easeInOut(duration: 0.14)) {
@@ -1885,6 +1893,102 @@ public struct CapturedPhotoPreviewView: View {
         )
     }
 
+    private static func mapWatermarkLogoOption(_ style: WatermarkLogoStyle) -> PhotoFrameLogoOption {
+        switch style {
+        case .alignStudio: return .alignStudio
+        case .appleIcon: return .appleIcon
+        case .aperturePro: return .aperturePro
+        case .customImage: return .customImage
+        case .none: return .none
+        }
+    }
+
+    private func handleHeroCanvasTap(at location: CGPoint, in size: CGSize) {
+        let now = CACurrentMediaTime()
+        let withinWindow = (now - touchTracker.lastTapTime) <= 0.36
+        let withinRadius: Bool = {
+            guard let prev = touchTracker.lastTapLocation else { return false }
+            return hypot(location.x - prev.x, location.y - prev.y) <= 44.0
+        }()
+
+        touchTracker.pendingDoubleTapTask?.cancel()
+        touchTracker.pendingDoubleTapTask = nil
+
+        if withinWindow && withinRadius {
+            touchTracker.tapCount += 1
+        } else {
+            touchTracker.tapCount = 1
+        }
+        touchTracker.lastTapTime = now
+        touchTracker.lastTapLocation = location
+
+        let fiveTapAllowed = (viewModel?.isMasterFrameFiveTapEnabled ?? true)
+            && !isEditDrawerOpen
+            && !isSplitCompareMode
+            && !isActivelyCropping
+            && liftedTarget == nil
+
+        switch touchTracker.tapCount {
+        case 1:
+            break
+        case 2:
+            if !fiveTapAllowed {
+                touchTracker.cancelPendingMultiTap()
+                handleDoubleTap(at: location, in: size)
+            } else {
+                touchTracker.pendingDoubleTapTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 260_000_000)
+                    guard !Task.isCancelled else { return }
+                    touchTracker.cancelPendingMultiTap()
+                    handleDoubleTap(at: location, in: size)
+                }
+            }
+        case 3, 4:
+            guard fiveTapAllowed else {
+                touchTracker.cancelPendingMultiTap()
+                return
+            }
+            let remaining = 5 - touchTracker.tapCount
+            UISelectionFeedbackGenerator().selectionChanged()
+            showPhotoQRToast("Chạm thêm \(remaining) lần để bật/tắt Khung Master")
+        default:
+            touchTracker.cancelPendingMultiTap()
+            guard fiveTapAllowed else { return }
+            toggleMasterFrameViaFiveTap()
+        }
+    }
+
+    private func toggleMasterFrameViaFiveTap() {
+        if item.saveFormat == .dng {
+            viewModel?.haptics.triggerError()
+            showPhotoQRToast("Ảnh RAW DNG không hỗ trợ gắn Khung Master")
+            return
+        }
+
+        let before = editState
+        let turningOn = !editState.effects.frameStyle.usesMasterWatermark
+        if turningOn {
+            let targetStyle: PhotoFrameStyle = (viewModel?.masterWatermarkTheme == .black) ? .studioBlack : .leicaWhite
+            editState.effects.frameStyle = targetStyle
+            if let vm = viewModel {
+                editState.effects.frameLogo = Self.mapWatermarkLogoOption(vm.masterWatermarkLogoStyle)
+            }
+        } else {
+            editState.effects.frameStyle = .off
+        }
+
+        historyStack.pushUndoSnapshot(before, newState: editState)
+        hasSavedNewEnhancement = false
+        fullResNeedsRefresh = true
+        cachedShareURL = nil
+        schedulePreviewRender()
+
+        let impact = UIImpactFeedbackGenerator(style: .medium)
+        impact.prepare()
+        impact.impactOccurred()
+        showPhotoQRToast(turningOn ? "Đã bật Khung Master" : "Đã tắt Khung Master")
+    }
+
     private func handleDoubleTap(at location: CGPoint, in size: CGSize) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
             if zoomScale > 1.3 {
@@ -2384,6 +2488,24 @@ private final class PhotoHeroTouchTracker {
     var activeParentDragStartLocation: CGPoint? = nil
     var isCurrentParentDragLockedOut: Bool = false
     var twoFingerBasePanOffset: CGSize? = nil
+
+    // Multi-tap state machine (disambiguates 2-tap Zoom vs 5-tap Master Frame with 0 SwiftUI diffs)
+    var tapCount: Int = 0
+    var lastTapTime: CFTimeInterval = 0
+    var lastTapLocation: CGPoint? = nil
+    var pendingDoubleTapTask: Task<Void, Never>? = nil
+
+    deinit {
+        pendingDoubleTapTask?.cancel()
+    }
+
+    func cancelPendingMultiTap() {
+        pendingDoubleTapTask?.cancel()
+        pendingDoubleTapTask = nil
+        tapCount = 0
+        lastTapTime = 0
+        lastTapLocation = nil
+    }
 
     func resetTextDragLocks() {
         isDraggingTextSelection = false

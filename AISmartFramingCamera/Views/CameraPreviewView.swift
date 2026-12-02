@@ -57,9 +57,6 @@ public struct CameraPreviewView: UIViewRepresentable {
             isSimulatedUltraWide: viewModel.isSimulatedUltraWideActive,
             simulatedFactor: viewModel.simulatedUltraWideFactor,
             isHorizonLock: viewModel.isHorizonLockEnabled,
-            isFocusPeaking: viewModel.isFocusPeakingEnabled,
-            focusPeakingColor: viewModel.focusPeakingColor,
-            focusPeakingSensitivity: Float(viewModel.focusPeakingSensitivity),
             preset: viewModel.selectedFilmPreset,
             intensity: Float(viewModel.filmSimulationIntensity),
             softwareWB: viewModel.activeProSoftwareWB,
@@ -184,9 +181,6 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
     private var isSimulatedUltraWide: Bool = false
     private var simulatedFactor: CGFloat = 0.5
     private var isHorizonLock: Bool = false
-    private var isFocusPeaking: Bool = false
-    private var focusPeakingColor: FocusPeakingColor = .green
-    private var focusPeakingSensitivity: Float = 0.5
     private var currentPreset: FilmPreset = .standard
     private var currentIntensity: Float = 1.0
     private var currentSoftwareWB: ProPhotoSoftwareWBGrade = .inactive
@@ -202,9 +196,6 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
     private var lastDrawableSize: CGSize = .zero
     private var lastSimUW: Bool = false
     private var lastSimFactor: CGFloat = 0.5
-    private var lastPeakingActive: Bool = false
-    private var lastPeakingColor: FocusPeakingColor = .green
-    private var lastPeakingSensitivity: Float = 0.5
     private var frameCounter: UInt32 = 0
 
     init?(device: MTLDevice, viewModel: CameraViewModel) {
@@ -226,9 +217,6 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         isSimulatedUltraWide: Bool = false,
         simulatedFactor: CGFloat = 0.5,
         isHorizonLock: Bool = false,
-        isFocusPeaking: Bool = false,
-        focusPeakingColor: FocusPeakingColor = .green,
-        focusPeakingSensitivity: Float = 0.5,
         preset: FilmPreset,
         intensity: Float,
         softwareWB: ProPhotoSoftwareWBGrade = .inactive,
@@ -247,10 +235,7 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
             || photographicStyleSplit.isActive
             || !lightLeak.isIdentity
         self.isFilmFilterActive = hasColorPass
-        self.isFocusPeaking = isFocusPeaking
-        self.focusPeakingColor = focusPeakingColor
-        self.focusPeakingSensitivity = focusPeakingSensitivity
-        self.isRenderingActive = hasColorPass || isPhotographicStylePadOpen || isSimulatedUltraWide || isHorizonLock || isFocusPeaking
+        self.isRenderingActive = hasColorPass || isPhotographicStylePadOpen || isSimulatedUltraWide || isHorizonLock
         self.isDualCameraMode = isDualCamera
         self.isVideoAspectFit = isVideoMode
         self.isSimulatedUltraWide = isSimulatedUltraWide
@@ -346,9 +331,6 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         let simUW = isSimulatedUltraWide
         let simFactor = simulatedFactor
         let isHL = isHorizonLock
-        let isPeaking = isFocusPeaking
-        let peakingColor = focusPeakingColor
-        let peakingSens = focusPeakingSensitivity
         let preset = currentPreset
         let intensity = currentIntensity
         let softwareWB = currentSoftwareWB
@@ -395,11 +377,8 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
             || (drawableSize != lastDrawableSize)
             || (simUW != lastSimUW)
             || (abs(simFactor - lastSimFactor) > 0.005)
-            || (isPeaking != lastPeakingActive)
-            || (peakingColor != lastPeakingColor)
-            || (abs(peakingSens - lastPeakingSensitivity) > 0.01)
 
-        if !isHL && !isPeaking && !bufferChanged && !paramsChanged && lastPresentedOnce {
+        if !isHL && !bufferChanged && !paramsChanged && lastPresentedOnce {
             return
         }
 
@@ -422,13 +401,7 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         lastDrawableSize = drawableSize
         lastSimUW = simUW
         lastSimFactor = simFactor
-        lastPeakingActive = isPeaking
-        lastPeakingColor = peakingColor
-        lastPeakingSensitivity = peakingSens
         lastPresentedOnce = true
-
-        let liveISO = vm.currentLiveISO
-        let displayScale = Float(view.contentScaleFactor > 0 ? view.contentScaleFactor : 2.0)
 
         let pbBox = MetalFrameDispatchBox(value: pixelBuffer)
         let drawableBox = MetalFrameDispatchBox(value: currentDrawable)
@@ -472,19 +445,6 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
                     simUW: simUW,
                     simFactor: simFactor,
                     params: params
-                )
-            }
-
-            if isPeaking {
-                FocusPeakingEngine.shared.renderFocusPeaking(
-                    sourcePixelBuffer: pb,
-                    sourceTexture: drawable.texture,
-                    targetTexture: drawable.texture,
-                    commandBuffer: commandBuffer,
-                    color: peakingColor,
-                    sensitivity: peakingSens,
-                    iso: liveISO,
-                    displayScale: displayScale
                 )
             }
 
@@ -715,9 +675,6 @@ public class PreviewContainerView: UIView {
         isSimulatedUltraWide: Bool = false,
         simulatedFactor: CGFloat = 0.5,
         isHorizonLock: Bool = false,
-        isFocusPeaking: Bool = false,
-        focusPeakingColor: FocusPeakingColor = .green,
-        focusPeakingSensitivity: Float = 0.5,
         preset: FilmPreset,
         intensity: Float,
         softwareWB: ProPhotoSoftwareWBGrade = .inactive,
@@ -727,14 +684,14 @@ public class PreviewContainerView: UIView {
         photographicStyleSplit: PhotographicStyleSplitTransition = .inactive,
         lightLeak: VintageLightLeakConfig = .off
     ) {
-        // Kích hoạt MTKView Single-Pass 60 FPS khi bật bộ lọc màu, Photographic Style, Light Leak, WB Pro, tinh chỉnh phim, 0.5x, Horizon Lock, hoặc Focus Peaking
+        // Kích hoạt MTKView Single-Pass 60 FPS khi bật bộ lọc màu, Photographic Style, Light Leak, WB Pro, tinh chỉnh phim, 0.5x, hoặc Horizon Lock
         let hasColorPass = (isActive && preset != .standard && preset != .proColorGrade)
             || !softwareWB.isIdentity
             || !filmTuning.isIdentity
             || !photographicStyle.isIdentity
             || photographicStyleSplit.isActive
             || !lightLeak.isIdentity
-        let shouldRender = hasColorPass || isPhotographicStylePadOpen || isSimulatedUltraWide || isHorizonLock || isFocusPeaking
+        let shouldRender = hasColorPass || isPhotographicStylePadOpen || isSimulatedUltraWide || isHorizonLock
         lastDesiredMetalRender = shouldRender
         let effectiveRender = shouldRender && !isHibernating
         metalRenderer?.updateState(
@@ -744,9 +701,6 @@ public class PreviewContainerView: UIView {
             isSimulatedUltraWide: isSimulatedUltraWide,
             simulatedFactor: simulatedFactor,
             isHorizonLock: isHorizonLock,
-            isFocusPeaking: isFocusPeaking,
-            focusPeakingColor: focusPeakingColor,
-            focusPeakingSensitivity: focusPeakingSensitivity,
             preset: preset,
             intensity: intensity,
             softwareWB: softwareWB,

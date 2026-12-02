@@ -1473,7 +1473,9 @@ public final class PhotoDarkroomRenderEngine: @unchecked Sendable {
             let logoStyle: WatermarkLogoStyle
             switch logo {
             case .alignStudio: logoStyle = .alignStudio
+            case .appleIcon: logoStyle = .appleIcon
             case .aperturePro: logoStyle = .aperturePro
+            case .customImage: logoStyle = .customImage
             case .none: logoStyle = .none
             }
             let specs = PhotoWatermarkSpecs.from(
