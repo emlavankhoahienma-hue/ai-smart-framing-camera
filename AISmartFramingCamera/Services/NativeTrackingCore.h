@@ -167,6 +167,9 @@ typedef struct NTCHandheldDisplayStabilizer {
     double prevRawQy;
     double prevRawQz;
     double prevRawQw;
+    double omegaStage1X;
+    double omegaStage1Y;
+    double omegaStage1Z;
     double omegaVecX;
     double omegaVecY;
     double omegaVecZ;

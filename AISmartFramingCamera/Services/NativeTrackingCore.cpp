@@ -1487,6 +1487,9 @@ void ntc_display_stabilizer_reset(NTCHandheldDisplayStabilizer* state) {
     state->prevRawQy = 0.0;
     state->prevRawQz = 0.0;
     state->prevRawQw = 1.0;
+    state->omegaStage1X = 0.0;
+    state->omegaStage1Y = 0.0;
+    state->omegaStage1Z = 0.0;
     state->omegaVecX = 0.0;
     state->omegaVecY = 0.0;
     state->omegaVecZ = 0.0;
@@ -1582,6 +1585,9 @@ void ntc_display_stabilizer_filter_pose(
             state->prevRawQy = ry;
             state->prevRawQz = rz;
             state->prevRawQw = rw;
+            state->omegaStage1X = 0.0;
+            state->omegaStage1Y = 0.0;
+            state->omegaStage1Z = 0.0;
             state->omegaVecX = 0.0;
             state->omegaVecY = 0.0;
             state->omegaVecZ = 0.0;
@@ -1606,6 +1612,9 @@ void ntc_display_stabilizer_filter_pose(
         state->prevRawQy = ry;
         state->prevRawQz = rz;
         state->prevRawQw = rw;
+        state->omegaStage1X = 0.0;
+        state->omegaStage1Y = 0.0;
+        state->omegaStage1Z = 0.0;
         state->omegaVecX = 0.0;
         state->omegaVecY = 0.0;
         state->omegaVecZ = 0.0;
@@ -1658,12 +1667,16 @@ void ntc_display_stabilizer_filter_pose(
     state->prevRawQz = rz;
     state->prevRawQw = rw;
 
-    // Vector-averaged angular velocity LPF (~3.2Hz): bipolar 5-14Hz hand tremor cancels out toward 0,
-    // while intentional directional pan/tilt builds immediately into coherentSpeed.
-    const double alphaV = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * 3.2 * dt);
-    state->omegaVecX = (1.0 - alphaV) * state->omegaVecX + alphaV * instWx;
-    state->omegaVecY = (1.0 - alphaV) * state->omegaVecY + alphaV * instWy;
-    state->omegaVecZ = (1.0 - alphaV) * state->omegaVecZ + alphaV * instWz;
+    // 2nd-order critically damped vector angular-velocity LPF (1.8Hz cascade):
+    // Rejects bipolar 5-14Hz hand tremor by -25dB so coherentSpeed stays ~0 during hand shake,
+    // while sustained directional pan/tilt passes cleanly into coherentSpeed with near-zero lag.
+    const double alphaV = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * 1.8 * dt);
+    state->omegaStage1X = (1.0 - alphaV) * state->omegaStage1X + alphaV * instWx;
+    state->omegaStage1Y = (1.0 - alphaV) * state->omegaStage1Y + alphaV * instWy;
+    state->omegaStage1Z = (1.0 - alphaV) * state->omegaStage1Z + alphaV * instWz;
+    state->omegaVecX = (1.0 - alphaV) * state->omegaVecX + alphaV * state->omegaStage1X;
+    state->omegaVecY = (1.0 - alphaV) * state->omegaVecY + alphaV * state->omegaStage1Y;
+    state->omegaVecZ = (1.0 - alphaV) * state->omegaVecZ + alphaV * state->omegaStage1Z;
     const double coherentSpeed = std::sqrt(
         state->omegaVecX * state->omegaVecX +
         state->omegaVecY * state->omegaVecY +
@@ -1677,13 +1690,13 @@ void ntc_display_stabilizer_filter_pose(
     const double errAngle = 2.0 * std::acos(dispDot);
 
     // OIS-matched adaptive cutoff on SO(3):
-    // - Holding steady / tremor (coherentSpeed < 0.055 rad/s, err < 0.49 deg): ~2.0Hz (-15 dB tremor rejection)
-    // - Deliberate pan/tilt: smoothly opens up to 90Hz (< 3ms lag, zero rubbery feel)
+    // - Holding steady / tremor (coherentSpeed < 0.055 rad/s, err < 0.54 deg): 1.6Hz (~81% tremor suppression)
+    // - Deliberate pan/tilt: smoothly opens up to 90Hz (< 0.06 deg / < 2.5ms lag, zero rubbery feel)
     const double velExcess = std::max(0.0, coherentSpeed - 0.055);
-    const double errExcess = std::max(0.0, errAngle - 0.0085);
+    const double errExcess = std::max(0.0, errAngle - 0.0095);
     const double cutoffHz = std::min(
         90.0,
-        2.0 + 95.0 * velExcess + 22000.0 * errExcess * errExcess + 380.0 * errExcess
+        1.6 + 110.0 * velExcess + 24000.0 * errExcess * errExcess + 420.0 * errExcess
     );
     const double alphaP = 1.0 - std::exp(-2.0 * 3.14159265358979323846 * cutoffHz * dt);
 

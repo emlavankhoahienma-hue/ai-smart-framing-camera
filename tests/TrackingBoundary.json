@@ -85,11 +85,11 @@
     },
     {
       "path": "AISmartFramingCamera/Services/NativeTrackingCore.h",
-      "sha256": "65a505b486daaaca38783f0c03bcfde68ef413e3a6d37f6f0edbc08dc98eeff1"
+      "sha256": "570fa30fd85e530e6fd6d52cd1a631f5cf28667e88b84667e67340e5e2ce887c"
     },
     {
       "path": "AISmartFramingCamera/Services/NativeTrackingCore.cpp",
-      "sha256": "cca0275dfd860b3ac8f12f4e8fb44800d0fb9b79ad6384267534d57a7c149ba6"
+      "sha256": "6a28ae0e28d6edfedb7bf9c4dc2f9e9fc4eed45411ca83c226e236b1a30f07c0"
     }
   ]
 }
