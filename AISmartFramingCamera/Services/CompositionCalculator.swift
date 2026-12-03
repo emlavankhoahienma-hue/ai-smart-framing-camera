@@ -662,12 +662,30 @@ public final class CompositionCalculator: @unchecked Sendable {
             }
         }
 
-        // 2. Chấm điểm cạnh tranh từng giả thuyết (sử dụng relativeScale = 1.0 cho giai đoạn định vị lưới)
-        let allCandidates: [(rule: CompositionRule, pt: CGPoint, desc: String)] =
+        // 2. Chấm điểm cạnh tranh từng giả thuyết (bao gồm đủ 9 quy tắc nhiếp ảnh chuẩn)
+        var allCandidates: [(rule: CompositionRule, pt: CGPoint, desc: String)] =
             thirdsPoints.map { (.ruleOfThirds, $0.0, $0.1) } +
             goldenPoints.map { (.goldenRatio, $0.0, $0.1) } +
             [(.centerSymmetry, centerPoint.0, centerPoint.1)] +
-            horizonPoints.map { (.ruleOfThirds, $0.0, $0.1) }
+            horizonPoints.map { (.ruleOfThirds, $0.0, $0.1) } +
+            [
+                (.goldenSpiral, CGPoint(x: 0.618, y: 0.382), "Xoắn ốc Fibonacci · Mắt xoắn trên-phải"),
+                (.goldenSpiral, CGPoint(x: 0.382, y: 0.382), "Xoắn ốc Fibonacci · Mắt xoắn trên-trái"),
+                (.diagonal, CGPoint(x: 0.382, y: 0.382), "Đường chéo năng động · Trên-trái"),
+                (.diagonal, CGPoint(x: 0.618, y: 0.618), "Đường chéo năng động · Dưới-phải"),
+                (.frameInFrame, CGPoint(x: 0.500, y: 0.480), "Khung trong khung · Tâm mở"),
+                (.leadingLines, CGPoint(x: 0.500, y: 0.420), "Đường dẫn thị giác · Điểm tụ"),
+                (.negativeSpace, CGPoint(x: 0.333, y: 0.460), "Không gian âm · Lệch trái thoáng nền"),
+                (.negativeSpace, CGPoint(x: 0.667, y: 0.460), "Không gian âm · Lệch phải thoáng nền"),
+                (.lookingRoom, CGPoint(x: 0.382, y: 0.382), "Khoảng thở hướng nhìn · Mở phải"),
+                (.lookingRoom, CGPoint(x: 0.618, y: 0.382), "Khoảng thở hướng nhìn · Mở trái")
+            ]
+        if let explicit = activeRule, explicit != .dynamicAI {
+            allCandidates = allCandidates.filter { $0.rule == explicit }
+            if allCandidates.isEmpty {
+                allCandidates = goldenPoints.map { (.goldenRatio, $0.0, $0.1) }
+            }
+        }
 
         for item in allCandidates {
             let pGrid = item.pt
@@ -806,11 +824,12 @@ public final class CompositionCalculator: @unchecked Sendable {
         defer { stateLock.unlock() }
 
         let currentZoom = max(0.5, currentDisplayZoom)
-        // Auto-zoom NEVER drops below 1.0x (Ultra-Wide 0.5x is manual-only).
-        let intermediateZooms: [CGFloat] = [1.0, 1.2, 1.5, 2.0, 3.0]
-        let autoAvailable = availableZooms.filter { $0.isFinite && $0 >= 1.0 && $0 <= 10.0 }
-        let testZooms = Array(Set(autoAvailable + [max(1.0, currentDisplayZoom)] + intermediateZooms))
-            .filter { $0.isFinite && $0 >= 1.0 && $0 <= 10.0 }
+        // AI Compose auto-zoom supports continuous 1.0x - 5.0x range (Ultra-Wide 0.5x remains manual-only).
+        let intermediateZooms: [CGFloat] = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+        let maxAutoZoom: CGFloat = min(5.0, max(currentZoom, availableZooms.filter { $0.isFinite && $0 >= 1.0 }.max() ?? 5.0))
+        let autoAvailable = availableZooms.filter { $0.isFinite && $0 >= 1.0 && $0 <= maxAutoZoom }
+        let testZooms = Array(Set(autoAvailable + [min(maxAutoZoom, max(1.0, currentDisplayZoom))] + intermediateZooms.filter { $0 <= maxAutoZoom }))
+            .filter { $0.isFinite && $0 >= 1.0 && $0 <= maxAutoZoom }
             .sorted()
         var scoredList: [VirtualCropZoomScore] = []
 
@@ -859,10 +878,10 @@ public final class CompositionCalculator: @unchecked Sendable {
                 let sizeFitness = exp(-pow(log(max(0.02, projectedLinearSize) / optimalLinearSize), 2) / 0.62)
                 let saliencyGain = min(1.0, evidence.focalSaliencyRatio * sqrt(Double(z)))
                 
-                // Khuyến khích phóng đại khi chủ thể nhỏ ở xa
+                // Khuyến khích phóng đại mượt mà lên đến 5.0x khi chủ thể nhỏ ở xa
                 let distantSubjectBonus: Double
-                if isActualSubject && baseLinearSize1x < 0.10 && z >= 1.5 && z <= 3.0 {
-                    distantSubjectBonus = 0.18 * (1.0 - baseLinearSize1x / 0.10)
+                if isActualSubject && baseLinearSize1x < 0.14 && z >= 1.5 && z <= 5.0 {
+                    distantSubjectBonus = 0.20 * (1.0 - baseLinearSize1x / 0.14) * min(1.0, Double(z) / 3.5)
                 } else {
                     distantSubjectBonus = 0.0
                 }

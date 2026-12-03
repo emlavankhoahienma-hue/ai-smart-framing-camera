@@ -1480,75 +1480,151 @@ public enum AlignLegalDocumentKind {
 
     var headline: String {
         switch self {
-        case .termsOfUse: return "Align User Service Agreement"
+        case .termsOfUse: return "Align Terms of Use"
         case .privacyPolicy: return "Align Privacy Policy"
-        case .thirdPartySDKs: return "Third-Party SDKs & On-Device Models"
+        case .thirdPartySDKs: return "Third-Party SDKs & Platform Notices"
         }
     }
 
-    var updatedDate: String { "Last Updated: 2026-12-02" }
+    var updatedDate: String { "Effective & Last Updated: December 3, 2026" }
 
     var sections: [(heading: String, body: String)] {
         switch self {
         case .termsOfUse:
             return [
                 (
-                    "1. Acceptance of Terms",
-                    "By installing or using Align (Align Studio Camera), you agree to these Terms of Use. Align is an independent photography and smart composition camera application developed by ace4youblade (VanKhoa)."
+                    "1. Acceptance of Terms and Eligibility",
+                    "These Terms of Use (\"Terms\") constitute a legally binding agreement between you (\"User\" or \"you\") and the independent developer of Align (\"Align Studio\", \"we\", \"us\", or \"our\") governing your access to and use of the Align mobile application, its related features, visual tools, and updates (collectively, the \"Application\").\n\nBy downloading, installing, accessing, or using the Application on any compatible Apple iOS device, you confirm that you have read, understood, and agree to be bound by these Terms and our Privacy Policy. If you do not agree to these Terms, you must immediately stop using and uninstall the Application.\n\nYou represent that you are at least the age of legal majority in your jurisdiction, or that you have obtained verifiable consent from a parent or legal guardian who agrees to be bound by these Terms on your behalf."
                 ),
                 (
-                    "2. Ownership of Content",
-                    "All photographs, videos, RAW DNG captures, darkroom edits, and exported Master Frame media created with Align belong solely to you. Align does not claim ownership, license, or distribution rights over your personal media."
+                    "2. License Grant and Scope of Permitted Use",
+                    "Subject to your continuous compliance with these Terms, we grant you a limited, non-exclusive, non-transferable, non-sublicensable, revocable license to download, install, and use the Application on Apple-branded iOS devices that you own or control, solely for lawful personal or professional photography and videography purposes.\n\nThis license does not transfer any title, ownership, or intellectual property interest in the Application to you. All rights not expressly granted under these Terms are reserved exclusively by Align Studio."
                 ),
                 (
-                    "3. On-Device & Optional Cloud AI",
-                    "Core framing, subject tracking, depth estimation, histogram telemetry, film simulation, and QR recognition execute locally on your device. If you voluntarily enable Cloud AI and configure an API key for a third-party provider (such as Google Gemini, Groq, OpenRouter, OpenAI, Anthropic, xAI, DeepSeek, or a custom endpoint), your use of that provider is subject to that provider's own terms and billing policies."
+                    "3. Ownership of User Content and Captured Media",
+                    "All photographs, video recordings, RAW/DNG captures, color-graded exports, edited media, custom signatures, and framed outputs created or processed by you using the Application (\"User Content\") remain solely and exclusively your property.\n\nAlign Studio claims zero ownership, copyright, license, royalty, or redistribution rights over your User Content. Because media processing occurs locally on your device, you are solely responsible for managing, storing, backing up, and protecting your photographs and videos."
                 ),
                 (
-                    "4. Acceptable Use",
-                    "You agree to comply with applicable local privacy and photography laws when capturing photos or videos in public or private spaces."
+                    "4. Automated Photography Assistance and Creative Discretion",
+                    "The Application provides optional automated framing guidance, visual level indicators, exposure suggestions, and camera controls intended strictly as creative photography aids. Automated recommendations are probabilistic and depend on lighting, optics, motion, and scene conditions.\n\nYou retain complete creative and operational control over every capture. We do not guarantee that any framing suggestion, zoom selection, exposure level, or automated capture will achieve a specific aesthetic, commercial, or technical outcome."
                 ),
                 (
-                    "5. Disclaimer & Contact",
-                    "Align is provided \"as is\" without warranties of any kind. For support, bug reports, or legal inquiries, please contact tranvantrinhhd@gmail.com."
+                    "5. Optional User-Configured Cloud Services (Bring Your Own Key)",
+                    "Core camera capture and on-device assistance operate locally without requiring an account or cloud subscription. If you voluntarily choose to enable Cloud AI features and configure your own API credentials for an external third-party service provider (such as Google Gemini or another compatible provider you select), you acknowledge and agree that:\n\n• You are solely responsible for creating, securing, and managing your own third-party API account and credentials.\n• Any usage fees, token charges, rate limits, quotas, or service interruptions imposed by your chosen provider are exclusively your responsibility.\n• Your use of any third-party cloud service is governed strictly by that provider's own terms of service, acceptable use policies, and privacy policies.\n• Align Studio does not operate, resell, audit, or warrant any third-party API endpoint, and bears no liability for third-party billing, quota exhaustion, inaccurate responses, or policy changes."
+                ),
+                (
+                    "6. Custom Watermarks, Signatures, and Third-Party Trademarks",
+                    "If you customize frame signatures or import custom logo images for export borders, you represent and warrant that you own or hold all necessary legal rights and permissions to use such names, graphics, or marks. You agree not to use custom frames or labels to falsely imply endorsement, certification, or affiliation with any camera manufacturer, brand, or third party."
+                ),
+                (
+                    "7. Intellectual Property and Confidentiality",
+                    "The Application—including its software source code, compiled binaries, visual design system, bespoke vector icons, film color science profiles, rendering pipelines, user interface architecture, documentation, trademarks, and trade secrets—is protected by copyright, trade secret, and other applicable intellectual property laws.\n\nYou agree not to, and not to permit any third party to:\n• Copy, modify, adapt, translate, or create derivative works of the Application;\n• Reverse engineer, decompile, disassemble, inspect, or attempt to extract source code, compiled models, color lookup tables, algorithms, or proprietary assets from the Application bundle, except strictly to the extent expressly permitted by non-waivable applicable law;\n• Rent, lease, lend, sell, redistribute, repackage, or commercially exploit the Application itself without prior written authorization;\n• Remove, obscure, or alter any copyright, trademark, or proprietary notice contained in the Application."
+                ),
+                (
+                    "8. Acceptable Use and Lawful Photography",
+                    "You agree to use the Application strictly in compliance with all applicable local, national, and international laws and regulations. In particular, you agree that you will not:\n\n• Record or photograph individuals in private spaces or circumstances where a reasonable expectation of privacy exists without lawful consent;\n• Violate applicable wiretapping, audio recording, biometric, publicity, or copyright laws;\n• Use the Application in restricted, hazardous, or legally prohibited locations;\n• Circumvent, disable, or tamper with technical safeguards or security controls of the Application or the iOS operating system."
+                ),
+                (
+                    "9. Hardware Limitations, Device Permissions, and Physical Safety",
+                    "Certain capabilities—including multi-lens switching, optical telephoto magnification, RAW DNG capture, high-frame-rate video recording, dual-camera recording, and sensor-assisted leveling—depend on your specific iPhone hardware, iOS version, available storage, battery level, and thermal conditions. Performance may vary across devices or be throttled automatically by iOS under high temperature or low-memory conditions.\n\nAlways remain aware of your physical surroundings when using viewfinder guides or moving your device to align shots. Never use the Application while driving, operating machinery, or standing in unsafe locations."
+                ),
+                (
+                    "10. Voluntary Developer Support Contributions",
+                    "Any voluntary financial contribution made through the Support Developer section is an optional, non-refundable gift intended solely to support independent maintenance and future improvements. Contributions do not constitute a purchase of paid features, software licenses, custom development obligations, or guaranteed technical support."
+                ),
+                (
+                    "11. Updates, Modifications, and Service Availability",
+                    "We may release updates, patches, enhancements, or redesigns of the Application from time to time, or modify and discontinue specific features to maintain quality, compatibility with newer iOS releases, or security. We have no obligation to provide continuous updates, backward compatibility with deprecated operating systems, or uninterrupted access to optional external integrations."
+                ),
+                (
+                    "12. Disclaimer of Warranties",
+                    "TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE APPLICATION AND ALL ASSOCIATED FEATURES ARE PROVIDED ON AN \"AS IS\" AND \"AS AVAILABLE\" BASIS, WITH ALL FAULTS AND WITHOUT WARRANTY OF ANY KIND.\n\nWE EXPRESSLY DISCLAIM ALL WARRANTIES AND CONDITIONS, WHETHER EXPRESS, IMPLIED, OR STATUTORY, INCLUDING WITHOUT LIMITATION IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY, RELIABILITY, OR UNINTERRUPTED AND ERROR-FREE OPERATION. WE DO NOT WARRANT THAT EVERY PHOTOGRAPH OR VIDEO WILL BE CAPTURED OR SAVED WITHOUT HARDWARE, STORAGE, OR OPERATING SYSTEM INTERRUPTION."
+                ),
+                (
+                    "13. Limitation of Liability and Indemnification",
+                    "TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL ALIGN STUDIO OR ITS DEVELOPER BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY, OR PUNITIVE DAMAGES, INCLUDING WITHOUT LIMITATION LOSS OF PHOTOGRAPHS, VIDEOS, DATA, PROFITS, GOODWILL, DEVICE FUNCTIONALITY, OR THIRD-PARTY API CHARGES ARISING OUT OF OR RELATING TO YOUR USE OF OR INABILITY TO USE THE APPLICATION, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.\n\nWHERE LIABILITY CANNOT BE LAWFULLY EXCLUDED, OUR TOTAL AGGREGATE LIABILITY FOR ALL CLAIMS RELATING TO THE APPLICATION SHALL NOT EXCEED THE GREATER OF THE AMOUNT YOU PAID DIRECTLY TO US FOR THE APPLICATION IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM OR TEN U.S. DOLLARS (USD $10.00). NOTHING IN THESE TERMS EXCLUDES LIABILITY THAT CANNOT BE EXCLUDED UNDER MANDATORY CONSUMER PROTECTION LAW.\n\nYou agree to defend, indemnify, and hold harmless Align Studio from and against any third-party claims, damages, liabilities, and reasonable expenses arising from your unlawful photography, violation of third-party rights, misuse of third-party APIs, or breach of these Terms."
+                ),
+                (
+                    "14. Termination, Severability, and Entire Agreement",
+                    "These Terms remain effective until terminated. Your rights under these Terms will terminate automatically without notice if you fail to comply with any material provision, upon which you must cease all use and delete all copies of the Application. Sections relating to User Content ownership, Intellectual Property, Disclaimers, Limitation of Liability, Indemnification, and Governing Law shall survive termination.\n\nIf any provision of these Terms is held invalid or unenforceable by a court of competent jurisdiction, the remaining provisions shall remain in full force and effect. Failure to enforce any right shall not constitute a waiver. These Terms, together with the Privacy Policy, represent the entire agreement between you and Align Studio regarding the Application."
+                ),
+                (
+                    "15. Governing Law, Changes to Terms, and Contact",
+                    "These Terms shall be governed by and construed in accordance with applicable laws without regard to conflict-of-law principles, while preserving any mandatory statutory consumer rights afforded to you in your country of residence.\n\nWe may update these Terms periodically to reflect application improvements or legal requirements. Revised Terms become effective upon posting inside the Application with an updated revision date; continued use after such updates constitutes acceptance of the revised Terms.\n\nFor legal notices, support requests, or inquiries regarding these Terms, please contact:\nAlign Studio Developer — tranvantrinhhd@gmail.com"
                 )
             ]
         case .privacyPolicy:
             return [
                 (
-                    "1. Local-First Processing",
-                    "Align is engineered as a local-first camera application. Live viewfinder video frames, Neural Engine composition analysis, optical tracking, film color rendering, OCR text recognition, and QR code scanning run directly on your iPhone."
+                    "1. Overview and Privacy-by-Design Commitment",
+                    "Your privacy is a foundational design principle of Align (\"the Application\"). Align is engineered as a local-first photography and videography studio application that requires no user account, maintains no developer-operated cloud media servers, and processes camera feeds directly on your iPhone.\n\nThis Privacy Policy explains what device data the Application accesses, how optional user-configured cloud connections work, what information we never collect, and the controls you hold over your data."
                 ),
                 (
-                    "2. Zero Analytics or Advertising Tracking",
-                    "Align does not embed advertising networks, behavioral tracking SDKs, or remote analytics servers. We do not collect, sell, or share your personal identity, photo library, or location history."
+                    "2. Information Processed Locally on Your Device",
+                    "To deliver camera capture, framing aids, media editing, and playback, the Application accesses the following device resources strictly on your iPhone:\n\n• Camera Video & Image Frames: Accessed exclusively while the Application is active to render the live viewfinder, assist framing, detect QR codes, and capture photos or videos. Live preview frames are processed transiently in volatile device memory and are never uploaded to Align Studio.\n• Photo Library: Accessed solely when you grant permission to save captured photos/videos, browse your captured gallery, open an image for editing, or select a custom frame logo image.\n• Microphone Audio: Accessed solely while you actively record video with audio. Align never records, monitors, or listens to audio in the background.\n• Motion & Orientation Sensors: Gyroscope and accelerometer readings are processed transiently in memory to drive horizon leveling and frame stabilization, and are immediately discarded.\n• Standard Media Metadata: Technical photography parameters (such as resolution, exposure, focal length, and capture timestamp) may be written into files saved to your Photos library in standard EXIF/HEIF/DNG formats."
                 ),
                 (
-                    "3. Device Permissions",
-                    "• Camera: Required to display the viewfinder and capture photos and videos.\n• Photos Library: Used only to save captured media and let you preview or edit images you select.\n• Microphone: Used only to record audio while shooting video."
+                    "3. Information We Do NOT Collect",
+                    "Align Studio does not operate backend tracking infrastructure and does NOT collect, harvest, rent, sell, or share:\n\n• Personal identity details (name, phone number, address, or account credentials);\n• Your photo library, captured media, videos, or darkroom edits;\n• Advertising identifiers (IDFA), device fingerprinting profiles, or cross-app behavioral tracking data;\n• Background location history or continuous GPS logs;\n• Third-party analytics events or automated remote crash telemetry."
                 ),
                 (
-                    "4. Optional Cloud AI API Keys",
-                    "If you choose to enable Cloud AI, your API key is stored locally inside Apple's encrypted Keychain on your device and is never transmitted to Align's developer. When you initiate an AI framing request in Cloud AI mode, a downscaled preview frame is sent directly from your iPhone to the third-party AI provider you selected."
+                    "4. Optional User-Configured Cloud AI Services (BYOK)",
+                    "Cloud vision assistance is completely optional and inactive unless you explicitly enable Cloud AI and enter your own API key in Settings -> AI Engine.\n\n• Direct Device-to-Provider Transmission: When you enable Cloud AI and manually trigger an AI composition request, your iPhone sends a downscaled JPEG preview of the current viewfinder frame along with minimal non-identifying lighting/framing parameters directly over encrypted HTTPS to the external provider endpoint you selected.\n• Developer Isolation: Neither your preview frame nor your API key passes through or is stored on any server operated by Align Studio.\n• Third-Party Privacy Policies: Once transmitted to your chosen API provider (such as Google Gemini or another provider you configure), that provider processes the request strictly under its own privacy policy, security standards, and data retention rules. You should review your chosen provider's privacy documentation before enabling Cloud AI."
                 ),
                 (
-                    "5. Feedback Submissions",
-                    "When you voluntarily send feedback through the Feedback screen, only the message, attachments, and basic device version details you review in your Mail app are transmitted."
+                    "5. Local Preferences and Hardware-Backed Keychain Storage",
+                    "Your application settings (such as selected composition rule, export format, film look, custom watermark label, and optional custom logo) are stored exclusively inside your device's local iOS application sandbox.\n\nAny optional Cloud AI API key you enter is stored locally using Apple's encrypted iOS Keychain Services and never leaves your device except inside direct Authorization headers to the endpoint you configured."
+                ),
+                (
+                    "6. Voluntary Feedback and Support Emails",
+                    "If you choose to contact us through the Feedback & Support screen or by emailing tranvantrinhhd@gmail.com, your message is composed inside your own email client so you can review every detail before sending. We receive only the email address, text, optional attachments, and basic app/device version details you deliberately choose to include, and we use that information solely to troubleshoot issues or respond to your request."
+                ),
+                (
+                    "7. Data Retention and Your Deletion Controls",
+                    "Because Align stores no user data on developer servers, you remain in direct control of retention and deletion at all times:\n\n• Remove Cloud API Keys: Open Settings -> AI Engine -> Delete API Key to immediately erase stored credentials from iOS Keychain.\n• Manage Captured Media: Delete any photo or video directly inside Apple's Photos app.\n• Revoke Permissions: Adjust or revoke Camera, Photos, or Microphone permissions at any time in iOS Settings -> Align.\n• Erase All Local App Data: Uninstalling the Application permanently removes all locally stored preferences, custom logo files, and sandboxed caches from your device.\n• Support Emails: You may email tranvantrinhhd@gmail.com at any time to request deletion of prior support correspondence."
+                ),
+                (
+                    "8. Data Security and Technical Safeguards",
+                    "We employ Apple platform security protections including iOS App Sandbox isolation, hardware-backed Keychain encryption for user-supplied API keys, strict HTTPS/TLS transport for optional external API calls, and minimal-privilege runtime permission prompts. No software or network transmission can be guaranteed 100% immune to risk, so we encourage protecting your device with a strong passcode and Face ID/Touch ID."
+                ),
+                (
+                    "9. Children's Privacy",
+                    "Align is not directed to children under the age of 13 (or the applicable minimum age of digital consent in your jurisdiction, such as 16 in certain EEA jurisdictions), and we do not knowingly collect personal data from children. If you are a parent or guardian and believe a child has sent us personal information via support email, please contact tranvantrinhhd@gmail.com so we can promptly delete it."
+                ),
+                (
+                    "10. International Data Transfers",
+                    "All core on-device processing takes place exclusively on your physical iPhone. If you voluntarily opt into a third-party Cloud AI provider, preview images transmitted directly from your device to that provider may be routed to and processed in countries outside your place of residence subject to that provider's international transfer mechanisms."
+                ),
+                (
+                    "11. Your Privacy Rights and Regional Disclosures",
+                    "Depending on your jurisdiction—including under the European Union / UK General Data Protection Regulation (GDPR), the California Consumer Privacy Act as amended by the CPRA (CCPA/CPRA), and Vietnam's Decree No. 13/2023/ND-CP on Personal Data Protection—you may have rights to know, access, correct, restrict, or delete personal data, withdraw consent, and remain free from discrimination for exercising privacy rights.\n\nWe do not \"sell\" or \"share\" personal information for cross-context behavioral advertising as those terms are defined under California law. Because core app usage collects no personal data on developer servers, most privacy controls can be exercised immediately on your device; for any request relating to support emails, contact us directly."
+                ),
+                (
+                    "12. Changes to This Privacy Policy",
+                    "We may update this Privacy Policy periodically to reflect new features, operating system changes, or regulatory requirements. Any material updates will be reflected by an updated effective date at the top of this document inside the Application."
+                ),
+                (
+                    "13. Contact Information",
+                    "If you have any questions, privacy requests, or security concerns regarding this Privacy Policy or Align's data practices, please contact:\nAlign Studio Privacy Contact — tranvantrinhhd@gmail.com"
                 )
             ]
         case .thirdPartySDKs:
             return [
                 (
-                    "Apple System Frameworks (First-Party)",
-                    "• AVFoundation & CoreMedia — Hardware camera capture, manual focus/exposure, and high-fidelity video recording.\n• CoreML & Accelerate — On-device Apple Neural Engine (ANE) model inference.\n• Vision — On-device face/subject detection, foreground instance lift, and barcode/QR decoding.\n• Metal & MetalKit — Single-pass 60 FPS live color grading, 3D LUTs, and real-time optical effects.\n• CoreImage & ImageIO — Non-destructive photo darkroom processing and EXIF/HEIF/DNG output.\n• CoreMotion — Gyroscope horizon leveling and 360° horizon lock.\n• Photos & PhotosUI — Library export and system photo picker.\n• Security (Keychain Services) — Encrypted local storage for optional user-supplied Cloud API keys."
+                    "1. Zero Embedded Third-Party Tracking or Analytics SDKs",
+                    "Align is engineered natively for iOS with a strict privacy-first dependency footprint. The Application does NOT link, bundle, or embed any third-party advertising SDKs, behavioral analytics SDKs, social login SDKs, attribution trackers, or remote crash-reporting binaries."
                 ),
                 (
-                    "Bundled On-Device Open-Source Models (CoreML)",
-                    "All neural models below run 100% locally on your device with zero external network calls:\n\n• YOLOE-26M — Open-world subject and distractor detection.\n• Depth Anything V2 Small — Monocular depth estimation for spatial framing.\n• SigLIP Vision Encoder — Visual semantic representation.\n• SAMP-Net / GAIC & Charm-PARA — Photographic composition and crop quality scoring.\n• VietOCR — On-device Vietnamese and English text recognition for captured photos.\n• Adaptive 3D LUT — On-device color science and film look rendering."
+                    "2. Apple First-Party iOS Platform Frameworks",
+                    "All camera, media, graphics, motion, and system capabilities are built directly upon standard Apple iOS SDK frameworks provided by Apple Inc.:\n\n• Media & Capture: AVFoundation, CoreMedia, CoreVideo, Photos, PhotosUI, AVKit, ImageIO.\n• Graphics & System Acceleration: Metal, MetalKit, CoreImage, CoreGraphics, Accelerate, CoreML, Vision.\n• Sensors, Security & System Services: CoreMotion, CoreHaptics, Security (iOS Keychain), Network, MessageUI, UniformTypeIdentifiers, SwiftUI, UIKit.\n\nUse of Apple system frameworks is subject to Apple's iOS platform terms and device privacy controls."
                 ),
                 (
-                    "Optional User-Configured Cloud Vision APIs",
-                    "Align contains no bundled third-party Cloud SDK binaries. Standard HTTPS requests via Apple URLSession are sent only when you explicitly turn on Cloud AI and supply your own key for:\n\n• Google Gemini API (Default Cloud Provider)\n• Groq / OpenRouter / OpenAI / Anthropic / xAI / DeepSeek / Pollinations / Custom OpenAI-compatible Endpoint."
+                    "3. Optional User-Configured External API Services",
+                    "Optional Cloud AI integration contains no bundled third-party vendor SDK binaries. When enabled by the user with their own credentials, Align communicates solely via Apple's native URLSession HTTPS client directly with the endpoint chosen by the user (such as Google Gemini API or another user-specified OpenAI-compatible API endpoint).\n\nEach external provider operates independently under its own terms of service and privacy policy. Align Studio does not embed vendor tracking code from any external API provider."
+                ),
+                (
+                    "4. Open-Source Software & Proprietary Technology Notice",
+                    "Align combines proprietary photography, rendering, and software engineering developed by Align Studio with select standard open-source components redistributed under their respective permissive open-source licenses (including the Apache License 2.0 and the MIT License).\n\nTo protect proprietary product architecture and trade secrets, internal imaging pipelines, custom heuristics, and confidential technical configurations are not enumerated in this public summary. Applicable open-source license texts are preserved within the application package and full license attribution notices are available upon written request to tranvantrinhhd@gmail.com."
                 )
             ]
         }
@@ -1558,6 +1634,12 @@ public enum AlignLegalDocumentKind {
 public struct AlignLegalDocumentView: View {
     let kind: AlignLegalDocumentKind
     @Environment(\.dismiss) private var dismiss
+
+    private var appVersionMeta: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "Align v\(short) (\(build))"
+    }
 
     public init(kind: AlignLegalDocumentKind) {
         self.kind = kind
@@ -1599,36 +1681,48 @@ public struct AlignLegalDocumentView: View {
                 .background(Color.black.opacity(0.08))
 
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(kind.headline)
-                            .font(.system(size: 24, weight: .bold))
+                            .font(.system(size: 23, weight: .bold))
                             .foregroundColor(Color(white: 0.08))
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Text(kind.updatedDate)
-                            .font(.system(size: 13))
-                            .foregroundColor(Color(white: 0.45))
+                        Text("\(kind.updatedDate) · \(appVersionMeta)")
+                            .font(.system(size: 12.5, weight: .regular))
+                            .foregroundColor(Color(white: 0.46))
                     }
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 6)
 
-                    ForEach(Array(kind.sections.enumerated()), id: \.offset) { _, section in
-                        VStack(alignment: .leading, spacing: 6) {
+                    Rectangle()
+                        .fill(Color.black.opacity(0.07))
+                        .frame(height: 0.75)
+
+                    ForEach(Array(kind.sections.enumerated()), id: \.offset) { index, section in
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(section.heading)
                                 .font(.system(size: 15.5, weight: .semibold))
-                                .foregroundColor(Color(white: 0.10))
+                                .foregroundColor(Color(white: 0.09))
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Text(section.body)
-                                .font(.system(size: 14.5))
-                                .foregroundColor(Color(white: 0.24))
-                                .lineSpacing(4.5)
+                                .font(.system(size: 14.0, weight: .regular))
+                                .foregroundColor(Color(white: 0.22))
+                                .lineSpacing(4.8)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+
+                        if index < kind.sections.count - 1 {
+                            Rectangle()
+                                .fill(Color.black.opacity(0.05))
+                                .frame(height: 0.6)
                         }
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
-                .padding(.bottom, 40)
+                .padding(.bottom, 44)
             }
             .background(Color.white)
         }

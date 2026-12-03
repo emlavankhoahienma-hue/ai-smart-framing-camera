@@ -2754,6 +2754,8 @@ enum LegacyCameraFramingDirector {
             return "Đặt \(subjectName) tại điểm nhấn \(side) theo bố cục 1/3\(zoomTag)"
         case .goldenRatio:
             return "Đặt \(subjectName) theo trục tỉ lệ vàng (\(side))\(zoomTag)"
+        case .goldenSpiral:
+            return "Dẫn ánh nhìn xoắn ốc Fibonacci về \(subjectName) (\(side))\(zoomTag)"
         case .neuralFreeform:
             return "AI tối ưu tự do vị trí \(subjectName) theo thẩm mỹ & độ thoáng nền\(zoomTag)"
         }

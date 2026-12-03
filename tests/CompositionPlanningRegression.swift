@@ -1328,6 +1328,172 @@ enum CompositionPlanningRegression {
                             abs(Double(pOff.point.y) - expectedOffY) < 1e-4,
                             "off-center target projection jumped at zoom \(zStep)x: got \(pOff.point) expected (\(expectedOffX), \(expectedOffY))")
             }
+
+            // 26. AI Compose 1x-5x Zoom Engine: unlocks full 4.5x-5.0x on 5x optical AND >=3.8x hybrid on 3x hardware
+            //     for distant tiny subjects while keeping well-framed subjects at 1.0x NO_ZOOM!
+            let tinyBird = DirectorDetection(
+                label: "bird", localizedLabel: "Chú chim",
+                boundingBox: CGRect(x: 0.455, y: 0.455, width: 0.09, height: 0.095),
+                anchor: CGPoint(x: 0.50, y: 0.49), confidence: 0.88, domain: .animal
+            )
+            let zoom5xOptical = CameraFramingDirector.direct(
+                detections: [tinyBird], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["animal": 0.09], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0,
+                allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                opticalZooms: [0.5, 1.0, 2.0, 5.0], upscaleThreshold: 5.0
+            )
+            try require(zoom5xOptical.zoomState.isZoomInFamily && zoom5xOptical.recommendedZoom >= 4.4 && zoom5xOptical.recommendedZoom <= 5.0,
+                        "5x optical hardware failed to zoom into tiny distant bird: zoom=\(zoom5xOptical.recommendedZoom)x state=\(zoom5xOptical.zoomState)")
+
+            let zoom5xHybrid = CameraFramingDirector.direct(
+                detections: [tinyBird], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["animal": 0.09], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0,
+                allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                opticalZooms: [0.5, 1.0, 3.0], upscaleThreshold: 3.6
+            )
+            try require(zoom5xHybrid.zoomState.isZoomInFamily && zoom5xHybrid.recommendedZoom >= 3.8 && zoom5xHybrid.recommendedZoom <= 5.0,
+                        "3x hardware with 5x continuous zoom failed to unlock >3.8x for tiny distant bird: zoom=\(zoom5xHybrid.recommendedZoom)x")
+
+            let wellFramedPerson = DirectorDetection(
+                label: "person", localizedLabel: "Người",
+                boundingBox: CGRect(x: 0.28, y: 0.16, width: 0.44, height: 0.64),
+                anchor: CGPoint(x: 0.50, y: 0.28), confidence: 0.92, domain: .human,
+                faceBounds: [CGRect(x: 0.43, y: 0.19, width: 0.14, height: 0.16)]
+            )
+            let noFalseZoom5x = CameraFramingDirector.direct(
+                detections: [wellFramedPerson], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["person": 0.09], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0,
+                allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                opticalZooms: [0.5, 1.0, 2.0, 5.0], upscaleThreshold: 5.0
+            )
+            try require(noFalseZoom5x.zoomState == .noZoomNeeded && abs(noFalseZoom5x.recommendedZoom - 1.0) < 0.05,
+                        "well-framed portrait falsely zoomed on 5x hardware: zoom=\(noFalseZoom5x.recommendedZoom)x state=\(noFalseZoom5x.zoomState)")
+
+            // 27. Context-Aware Auto Composition Rule Diversity (no lazy Rule-of-Thirds collapse across scenes!)
+            // (a) Symmetrical architecture -> .symmetry
+            let symArch = DirectorDetection(
+                label: "building", localizedLabel: "Tòa nhà",
+                boundingBox: CGRect(x: 0.20, y: 0.18, width: 0.60, height: 0.64),
+                anchor: CGPoint(x: 0.50, y: 0.48), confidence: 0.90, domain: .architecture
+            )
+            let symRes = CameraFramingDirector.direct(
+                detections: [symArch], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["architecture_symmetry": 0.10, "building": 0.08], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .auto
+            )
+            try require(symRes.compositionStyle == .symmetry || symRes.compositionStyle == .centerFocus || symRes.usesCenter,
+                        "symmetric architecture should pick symmetry/center, got \(symRes.compositionStyle)")
+
+            // (b) Portrait with gaze right -> .lookingRoom placing subject on left (x < 0.46)
+            let gazingPerson = DirectorDetection(
+                label: "person", localizedLabel: "Người",
+                boundingBox: CGRect(x: 0.36, y: 0.20, width: 0.28, height: 0.58),
+                anchor: CGPoint(x: 0.50, y: 0.31), confidence: 0.90, domain: .human,
+                gazeX: 0.30,
+                faceBounds: [CGRect(x: 0.44, y: 0.22, width: 0.12, height: 0.14)]
+            )
+            let gazeRes = CameraFramingDirector.direct(
+                detections: [gazingPerson], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["portrait_closeup": 0.09], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .auto
+            )
+            try require(gazeRes.compositionStyle == .lookingRoom && gazeRes.destinationPoint.x < 0.46,
+                        "gazing portrait should select lookingRoom on left, got style=\(gazeRes.compositionStyle) dest=\(gazeRes.destinationPoint)")
+
+            // (c) Street perspective with vanishing point -> .leadingLines
+            var streetHints = CompositionSceneHints()
+            streetHints.role = .streetLeading
+            streetHints.refinedVanishingPoint = VanishingPointHint(point: CGPoint(x: 0.50, y: 0.44), confidence: 0.78)
+            streetHints.hasRichGuidance = true
+            let streetRes = CameraFramingDirector.direct(
+                detections: [], raster: baseRaster, sceneHints: streetHints,
+                semanticAffinities: ["street_perspective": 0.10, "street": 0.08], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .auto
+            )
+            try require(streetRes.compositionStyle == .leadingLines,
+                        "street vanishing point should select leadingLines, got \(streetRes.compositionStyle)")
+
+            // (d) Minimalist subject on portrait sensor -> .negativeSpace (was previously impossible on portrait phones!)
+            var minimalRaster = CompositionRaster(
+                side: 16,
+                luminance: Array(repeating: 0.80, count: 256),
+                attention: Array(repeating: 0.05, count: 256),
+                edges: Array(repeating: 0.02, count: 256),
+                hasAttention: true
+            )
+            minimalRaster.structuralBlankSurface = Array(repeating: 0.85, count: 256)
+            let minimalCup = DirectorDetection(
+                label: "cup", localizedLabel: "Tách cà phê",
+                boundingBox: CGRect(x: 0.34, y: 0.34, width: 0.24, height: 0.24),
+                anchor: CGPoint(x: 0.46, y: 0.46), confidence: 0.88, domain: .object
+            )
+            let negRes = CameraFramingDirector.direct(
+                detections: [minimalCup], raster: minimalRaster, sceneHints: .neutral,
+                semanticAffinities: ["minimalist_space": 0.11, "single_product": 0.09], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .auto
+            )
+            try require(negRes.compositionStyle == .negativeSpace || negRes.compositionStyle == .openHeadroom,
+                        "minimalist portrait scene should unlock negativeSpace, got \(negRes.compositionStyle)")
+
+            // (e) Strong 45-degree diagonal edge energy & asymmetric luminance -> .diagonalDynamic
+            var diagLuma = [Double](repeating: 0.48, count: 256)
+            for y in 0..<16 {
+                for x in 0..<16 {
+                    diagLuma[y * 16 + x] = min(0.92, max(0.10, 0.18 + 0.045 * Double(x + y)))
+                }
+            }
+            let diagRaster = CompositionRaster(
+                side: 16,
+                luminance: diagLuma,
+                attention: Array(repeating: 0.20, count: 256),
+                edges: Array(repeating: 0.42, count: 256),
+                edgeAngles: Array(repeating: Double.pi * 0.25, count: 256),
+                hasAttention: true
+            )
+            let dynamicCar = DirectorDetection(
+                label: "car", localizedLabel: "Ô tô",
+                boundingBox: CGRect(x: 0.36, y: 0.36, width: 0.26, height: 0.22),
+                anchor: CGPoint(x: 0.49, y: 0.47), confidence: 0.90, domain: .vehicle
+            )
+            let diagRes = CameraFramingDirector.direct(
+                detections: [dynamicCar], raster: diagRaster, sceneHints: .neutral,
+                semanticAffinities: ["vehicle": 0.08], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .auto
+            )
+            try require(diagRes.compositionStyle == .diagonalDynamic,
+                        "strong 45-deg diagonal scene should select diagonalDynamic, got \(diagRes.compositionStyle)")
+
+            // 28. Explicit User Preferred Rule Priority (honors goldenSpiral & centerSymmetry cleanly)
+            let flowerHero = DirectorDetection(
+                label: "flower", localizedLabel: "Bông hoa",
+                boundingBox: CGRect(x: 0.34, y: 0.34, width: 0.30, height: 0.30),
+                anchor: CGPoint(x: 0.49, y: 0.49), confidence: 0.90, domain: .pureFlower
+            )
+            let spiralRes = CameraFramingDirector.direct(
+                detections: [flowerHero], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["flower_closeup": 0.10], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .goldenSpiral
+            )
+            try require(spiralRes.compositionStyle == .goldenSpiral,
+                        "explicit goldenSpiral preference not honored: got \(spiralRes.compositionStyle)")
+
+            let centerUserRes = CameraFramingDirector.direct(
+                detections: [flowerHero], raster: baseRaster, sceneHints: .neutral,
+                semanticAffinities: ["flower_closeup": 0.10], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .centerSymmetry
+            )
+            try require(centerUserRes.compositionStyle == .symmetry || centerUserRes.compositionStyle == .centerFocus,
+                        "explicit centerSymmetry preference not honored: got \(centerUserRes.compositionStyle)")
         }
         print("Composition regressions: \(passed) passed")
     }

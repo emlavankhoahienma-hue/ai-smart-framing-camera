@@ -2198,8 +2198,8 @@ enum CompositionPlanner {
         let protectedPeople = validSubjects.filter { $0.kind == .person || $0.kind == .face || $0.kind == .group }
         let incidentalRects = incidentalBounds.filter { valid($0) }
         let hardwareMax = allowedZooms.filter { $0.isFinite && $0 > 0 }.max() ?? currentZoom
-        // Unlock dense multi-scale zoom ceiling up to 5.0x / currentZoom * 3.5 within hardware capability.
-        let maxZoom = max(currentZoom, min(5.0, hardwareMax, max(currentZoom * 3.5, allowedZooms.filter { $0.isFinite && $0 <= currentZoom * 3.5 }.max() ?? currentZoom)))
+        // Unlock full 1.0x - 5.0x multi-scale proposal zoom ceiling within hardware capability.
+        let maxZoom = max(currentZoom, min(5.0, hardwareMax, max(currentZoom * 5.0, allowedZooms.filter { $0.isFinite && $0 <= 5.0 }.max() ?? currentZoom)))
 
         // Precompute compact raster cells (~1024 on 64x64, exact on <=32x32) so 512-1024 geometric evals stay fast.
         let sampleCells = makeSampleCells(from: raster)
@@ -3102,10 +3102,11 @@ enum CompositionPlanner {
             gaze: 0.0
         )
         let isScenery = evalSubject.kind == .scenery || sceneryFallback
+        let nonSceneryCapMultiplier = min(5.0, max(2.80, 5.0 / max(1.0, currentZoom)))
         let zoomCapMultiplier: CGFloat = (sceneryFallback && !sceneHints.hasRichGuidance)
             ? 1.32
-            : (sceneHints.hasRichGuidance && sceneHints.role.isWideRole ? 1.55 : (isScenery ? 1.50 : 2.80))
-        let maxZoom = max(currentZoom, min(hardMax, max(currentZoom, currentZoom * zoomCapMultiplier)))
+            : (sceneHints.hasRichGuidance && sceneHints.role.isWideRole ? 1.55 : (isScenery ? 1.50 : nonSceneryCapMultiplier))
+        let maxZoom = max(currentZoom, min(5.0, hardMax, max(currentZoom, currentZoom * zoomCapMultiplier)))
         let validRaster = raster.flatMap { $0.isValid ? $0 : nil }
         let sampleCells = validRaster.map { makeSampleCells(from: $0) } ?? []
         let baselineProfile = validRaster.map { rasterBaselineProfile(from: $0) }

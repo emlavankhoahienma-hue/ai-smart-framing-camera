@@ -969,6 +969,15 @@ public final class CameraViewModel: ObservableObject {
     @Published public var activeCompositionRule: CompositionRule = .goldenRatio {
         didSet { UserDefaults.standard.set(activeCompositionRule.rawValue, forKey: "activeCompositionRule") }
     }
+    /// Quy tắc bố cục cụ thể AI vừa chọn cho phiên hiện tại (không ghi đè lựa chọn trong Cài đặt của người dùng).
+    @Published public private(set) var resolvedSessionCompositionRule: CompositionRule? = nil
+
+    public var displayedSessionCompositionRule: CompositionRule {
+        if let resolved = resolvedSessionCompositionRule, resolved != .dynamicAI {
+            return resolved
+        }
+        return activeCompositionRule == .dynamicAI ? .goldenRatio : activeCompositionRule
+    }
     // Mặc định luôn là màu tự nhiên của máy — không lưu Preset mặc định qua các lần mở app
     @Published public var isFilmSimulationActive: Bool = false {
         didSet {
@@ -5465,6 +5474,7 @@ public final class CameraViewModel: ObservableObject {
         alignmentDistance = 1.0
         geminiError = nil
         geminiExplanation = ""
+        resolvedSessionCompositionRule = nil
         activeModelUsedName = ""
         activeEngineSource = nil
         arTrackingWarning = nil
@@ -5681,6 +5691,7 @@ public final class CameraViewModel: ObservableObject {
         localCompositionChoices = []
         localSuggestionRects = []
         localSelectionMessage = nil
+        resolvedSessionCompositionRule = nil
         isGeminiAnalyzing = false
         trackingQuality = .locked
 
@@ -5861,7 +5872,8 @@ public final class CameraViewModel: ObservableObject {
             image: frame,
             sceneContext: self.detectedScene,
             subjectRect: subjectRect,
-            faceRects: faceRects
+            faceRects: faceRects,
+            preferredRule: self.activeCompositionRule
         ) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -5907,13 +5919,20 @@ public final class CameraViewModel: ObservableObject {
 
         let subjectAnchor = solved.subjectAnchor
         let aimPoint = solved.cameraAimPoint
-        let optimalZoom = solved.optimalZoom
+        let maxComposeZoom = min(CGFloat(5.0), max(1.0, maxAvailableDisplayZoom))
+        let optimalZoom = min(maxComposeZoom, max(1.0, solved.optimalZoom))
 
         self.geminiColorRecipe = response.colorRecipe
         self.geminiExplanation = response.explanation
         self.detectedScene = response.sceneType
         self.postZoomFaceCount = 0
-        self.activeCompositionRule = response.compositionRule
+        let resolvedCloudRule: CompositionRule = {
+            if response.compositionRule != .dynamicAI {
+                return response.compositionRule
+            }
+            return self.activeCompositionRule == .dynamicAI ? .goldenRatio : self.activeCompositionRule
+        }()
+        self.resolvedSessionCompositionRule = resolvedCloudRule
         self.activeModelUsedName = response.modelUsed
         self.activeEngineSource = .geminiCloud(model: response.modelUsed)
         self.geminiLatencyMs = response.latencyMs
@@ -5980,7 +5999,7 @@ public final class CameraViewModel: ObservableObject {
             alignmentScore: alignmentScore,
             isAligned: isAligned,
             recommendedZoomFactor: optimalZoom,
-            optimalRule: response.compositionRule,
+            optimalRule: resolvedCloudRule,
             guideDescription: response.explanation,
             recommendedEVBias: cloudEV,
             lightingScene: lScene,
@@ -6260,9 +6279,12 @@ public final class CameraViewModel: ObservableObject {
         localAnalysisProgress = "Đang đọc ảnh và nhận diện chủ thể…"
         let generation = aiSessionGeneration
         let requestID = localAnalysisRequestID
-        let zooms = cameraService.availableDisplayZoomOptions
+        let maxComposeZoom = min(CGFloat(5.0), max(1.0, maxAvailableDisplayZoom))
+        let composeRungs = [CGFloat(1.0), 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0].filter { $0 <= maxComposeZoom + 0.01 }
+        let zooms = Array(Set(cameraService.availableDisplayZoomOptions.filter { $0 <= maxComposeZoom + 0.01 } + composeRungs)).sorted()
         let opticalZooms = cameraService.opticalDisplayZoomOptions
         let upscaleThresh = cameraService.displayZoomUpscaleThreshold
+        let requestedRule = self.activeCompositionRule
         let livePhotoLowMemoryBudget = isLivePhotoEnabled
         let startDisplayZoom = self.displayZoom
         // Detach from AVCaptureVideoDataOutput's tiny pool in a standalone task so `source.buffer`
@@ -6298,6 +6320,7 @@ public final class CameraViewModel: ObservableObject {
                 await NeuralSubjectIntelligenceEngine.shared.analyzeCompositionAsync(
                     pixelBuffer: ownedSource.buffer, frame: ownedSource.frame, pose: ownedSource.pose,
                     allowedZooms: zooms, opticalZooms: opticalZooms, upscaleThreshold: upscaleThresh,
+                    preferredRule: requestedRule,
                     preferences: preferences, requestID: requestID,
                     lowMemoryBudget: livePhotoLowMemoryBudget, cancellation: cancellation,
                     progress: { [weak self] message in
@@ -6442,6 +6465,7 @@ public final class CameraViewModel: ObservableObject {
                 detectedHorizonY: nil,
                 timestamp: CACurrentMediaTime()
             )
+            let maxComposeZoom = min(CGFloat(5.0), max(1.0, self.maxAvailableDisplayZoom))
             let evaluatedFraming = self.calculator.evaluateFramingResult(
                 anchor: anchor,
                 subjectRect: first.boundingBox,
@@ -6449,7 +6473,8 @@ public final class CameraViewModel: ObservableObject {
                 gaze: first.gaze,
                 sceneType: self.detectedScene,
                 currentZoom: self.displayZoom,
-                availableZooms: self.cameraService.availableDisplayZoomOptions,
+                availableZooms: Array(Set(self.cameraService.availableDisplayZoomOptions.filter { $0 <= maxComposeZoom + 0.01 } + [CGFloat(1.0), 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0].filter { $0 <= maxComposeZoom + 0.01 })).sorted(),
+                activeRule: self.activeCompositionRule == .dynamicAI ? nil : self.activeCompositionRule,
                 sceneEvidence: sceneEvidence,
                 pixelBuffer: self.frameProcessor.latestPixelBufferSnapshot(),
                 iso: self.cameraService.currentISO,
@@ -6457,9 +6482,9 @@ public final class CameraViewModel: ObservableObject {
                 aperture: self.cameraService.currentAperture
             )
             let aimPoint = evaluatedFraming.targetPoint
-            self.activeCompositionRule = evaluatedFraming.optimalRule
+            self.resolvedSessionCompositionRule = evaluatedFraming.optimalRule == .dynamicAI ? .goldenRatio : evaluatedFraming.optimalRule
             self.framingResult = evaluatedFraming
-            let zoomTarget: CGFloat = evaluatedFraming.recommendedZoomFactor
+            let zoomTarget: CGFloat = min(maxComposeZoom, max(1.0, evaluatedFraming.recommendedZoomFactor))
             self.pendingSuggestedZoom = zoomTarget
             self.aiSuggestedZoom = zoomTarget
             self.plannedEVBias = evaluatedFraming.recommendedEVBias
@@ -6590,6 +6615,11 @@ public final class CameraViewModel: ObservableObject {
         let category = hero?.category ?? .foregroundObject
         let gaze = hero?.gaze ?? 0
         let availableZooms = cameraService.availableDisplayZoomOptions
+        let maxComposeZoom = min(CGFloat(5.0), max(1.0, maxAvailableDisplayZoom))
+        let composeAvailableZooms = Array(Set(
+            availableZooms.filter { $0 <= maxComposeZoom + 0.01 } +
+            [CGFloat(1.0), 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0].filter { $0 <= maxComposeZoom + 0.01 }
+        )).sorted()
         let evaluatedFraming = calculator.evaluateFramingResult(
             anchor: anchor,
             subjectRect: plan.subjectRect,
@@ -6597,9 +6627,9 @@ public final class CameraViewModel: ObservableObject {
             gaze: gaze,
             sceneType: detectedScene,
             currentZoom: displayZoom,
-            availableZooms: availableZooms,
+            availableZooms: composeAvailableZooms,
             horizonY: visionEngine.latestSceneEvidence?.detectedHorizonY,
-            activeRule: nil,
+            activeRule: activeCompositionRule == .dynamicAI ? nil : activeCompositionRule,
             sceneEvidence: visionEngine.latestSceneEvidence,
             pixelBuffer: isSmartExposureEnabled ? source.buffer : nil,
             iso: cameraService.currentISO,
@@ -6627,8 +6657,8 @@ public final class CameraViewModel: ObservableObject {
             return plan.zoom
         }()
 
-        var effectiveZoom = max(1.0, plannedTargetZoom)
-        // Smart Zoom-Out: Khi chủ thể quá sát/tràn viền ở tiêu cự đang zoom (> 1.0x, ví dụ 2x/3x),
+        var effectiveZoom = min(maxComposeZoom, max(1.0, plannedTargetZoom))
+        // Smart Zoom-Out: Khi chủ thể quá sát/tràn viền ở tiêu cự đang zoom (> 1.0x, ví dụ 2x/3x/5x),
         // cho phép lùi về 1.0x Wide. TUYỆT ĐỐI KHÔNG tự tụt xuống 0.5x Ultra-Wide (chỉ người dùng chọn tay).
         let subRect = plan.subjectRect
         let crampedArea = subRect.width * subRect.height
@@ -6637,24 +6667,28 @@ public final class CameraViewModel: ObservableObject {
         if isCrampedAtCurrentZoom && evaluatedFraming.recommendedZoomFactor < displayZoom - 0.10 {
             effectiveZoom = max(1.0, min(effectiveZoom, evaluatedFraming.recommendedZoomFactor))
         }
-        effectiveZoom = max(
-            1.0,
-            cameraService.convertDeviceZoomToDisplayZoom(
-                cameraService.convertDisplayZoomToDeviceZoom(effectiveZoom)
+        effectiveZoom = min(
+            maxComposeZoom,
+            max(
+                1.0,
+                cameraService.convertDeviceZoomToDisplayZoom(
+                    cameraService.convertDisplayZoomToDeviceZoom(effectiveZoom)
+                )
             )
         )
-        // Ưu tiên khớp vào nấc ống kính quang học phần cứng (>= 1.0x: 1.0x, 2.0x, 3.0x, 5.0x) hoặc tiêu cự prime 28mm/35mm (1.2x, 1.5x)
-        let autoOpticalZooms = availableZooms.filter { $0 >= 1.0 }
+        // Ưu tiên khớp vào nấc ống kính quang học phần cứng (>= 1.0x: 1.0x, 2.0x, 3.0x, 5.0x) hoặc tiêu cự nhiếp ảnh chuẩn (1.2x..5.0x)
+        let autoOpticalZooms = availableZooms.filter { $0 >= 1.0 && $0 <= maxComposeZoom + 0.01 }
         if let opticalMatch = autoOpticalZooms.min(by: { abs($0 - effectiveZoom) < abs($1 - effectiveZoom) }),
            abs(effectiveZoom - opticalMatch) / max(1.0, opticalMatch) <= 0.08,
            opticalMatch <= effectiveZoom * 1.04 {
             effectiveZoom = opticalMatch
-        } else if abs(effectiveZoom - 1.2) <= 0.06 {
-            effectiveZoom = 1.2
-        } else if abs(effectiveZoom - 1.5) <= 0.06 {
-            effectiveZoom = 1.5
+        } else if let primeMatch = [CGFloat(1.2), 1.5, 2.5, 3.5, 4.0, 4.5, 5.0]
+            .filter({ $0 <= maxComposeZoom + 0.01 })
+            .min(by: { abs($0 - effectiveZoom) < abs($1 - effectiveZoom) }),
+            abs(effectiveZoom - primeMatch) / max(1.0, primeMatch) <= 0.055 {
+            effectiveZoom = primeMatch
         }
-        effectiveZoom = max(1.0, effectiveZoom)
+        effectiveZoom = min(maxComposeZoom, max(1.0, effectiveZoom))
         // Triệt tiêu micro-zoom vô nghĩa (< 0.11x) gây mờ nội suy kỹ thuật số mà không thay đổi bố cục
         if abs(effectiveZoom - displayZoom) < 0.11 {
             effectiveZoom = displayZoom
@@ -6686,17 +6720,28 @@ public final class CameraViewModel: ObservableObject {
             }
         }
 
-        if let explicitRule = plan.compositionRule {
-            activeCompositionRule = explicitRule
-        } else if planDistFromCenter < 0.09 && detectedScene != .architecture {
-            activeCompositionRule = evaluatedFraming.optimalRule
-        } else if plan.explanation.contains("Tỷ lệ vàng") || plan.explanation.contains("Golden") {
-            activeCompositionRule = .goldenRatio
-        } else if plan.usesCenter {
-            activeCompositionRule = .centerSymmetry
-        } else {
-            activeCompositionRule = .dynamicAI
-        }
+        let resolvedRule: CompositionRule = {
+            if let explicitRule = plan.compositionRule, explicitRule != .dynamicAI {
+                return explicitRule
+            }
+            if activeCompositionRule != .dynamicAI {
+                return activeCompositionRule
+            }
+            if planDistFromCenter < 0.09 && detectedScene != .architecture {
+                return evaluatedFraming.optimalRule == .dynamicAI ? .goldenRatio : evaluatedFraming.optimalRule
+            }
+            if plan.explanation.contains("Xoắn ốc") || plan.explanation.contains("Fibonacci") {
+                return .goldenSpiral
+            }
+            if plan.explanation.contains("Tỷ lệ vàng") || plan.explanation.contains("Tỉ lệ vàng") || plan.explanation.contains("Golden") {
+                return .goldenRatio
+            }
+            if plan.usesCenter {
+                return .centerSymmetry
+            }
+            return .goldenRatio
+        }()
+        resolvedSessionCompositionRule = resolvedRule
         localCompositionIntent = plan.intent
         let zoomText = (abs(effectiveZoom - displayZoom) > 0.12 &&
                         !plan.explanation.contains("Zoom") &&
@@ -6709,13 +6754,19 @@ public final class CameraViewModel: ObservableObject {
 
         let focalLengthStr: String
         if effectiveZoom <= 1.15 {
-            focalLengthStr = "26mm"
-        } else if effectiveZoom <= 1.65 {
+            focalLengthStr = "24mm"
+        } else if effectiveZoom <= 1.35 {
+            focalLengthStr = "28mm"
+        } else if effectiveZoom <= 1.75 {
             focalLengthStr = "35mm"
-        } else if effectiveZoom <= 2.2 {
+        } else if effectiveZoom <= 2.4 {
             focalLengthStr = "50mm"
+        } else if effectiveZoom <= 3.4 {
+            focalLengthStr = "77mm"
+        } else if effectiveZoom <= 4.4 {
+            focalLengthStr = "100mm"
         } else {
-            focalLengthStr = "70mm"
+            focalLengthStr = "120mm"
         }
 
         // Khung cắt tối ưu 2D chuẩn Doka SubAreaRectNorm & Tâm mục tiêu thực tế
@@ -6739,7 +6790,7 @@ public final class CameraViewModel: ObservableObject {
             exifFocalLength: focalLengthStr,
             recommendedZoom: effectiveZoom,
             bodyRange: plan.intent.rawValue,
-            composeReason: activeCompositionRule.displayName,
+            composeReason: resolvedRule.displayName,
             aiCameraFilter: filterModel,
             recommendedEVBias: self.plannedEVBias,
             isTargetMatch: true,
@@ -6770,7 +6821,7 @@ public final class CameraViewModel: ObservableObject {
             angleDegrees: finalAngle < 0 ? finalAngle + 360 : finalAngle,
             alignmentScore: max(0, min(1, 1 - Double(finalDistance / 0.40))),
             isAligned: finalDistance <= calculator.alignmentTolerance,
-            recommendedZoomFactor: effectiveZoom, optimalRule: activeCompositionRule,
+            recommendedZoomFactor: effectiveZoom, optimalRule: resolvedRule,
             guideDescription: localCompositionExplanation)
         pendingSuggestedZoom = effectiveZoom
         aiSuggestedZoom = effectiveZoom

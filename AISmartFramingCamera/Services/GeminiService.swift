@@ -2024,6 +2024,7 @@ public final class GeminiService: ObservableObject {
         colorMetrics: ImageColorMetrics? = nil,
         subjectRect: CGRect? = nil,
         faceRects: [CGRect] = [],
+        preferredRule: CompositionRule = .dynamicAI,
         completion: @escaping (Result<GeminiFramingResponse, GeminiError>) -> Void
     ) {
         let key = apiKey
@@ -2046,7 +2047,13 @@ public final class GeminiService: ObservableObject {
             }
             let base64Image = jpegData.base64EncodedString()
             let metrics = colorMetrics ?? Self.extractColorMetrics(from: image)
-            let prompt = self.buildPrompt(sceneContext: sceneContext, colorMetrics: metrics, subjectRect: subjectRect, faceRects: faceRects)
+            let prompt = self.buildPrompt(
+                sceneContext: sceneContext,
+                colorMetrics: metrics,
+                subjectRect: subjectRect,
+                faceRects: faceRects,
+                preferredRule: preferredRule
+            )
 
             self.tryModelChain(
                 chain: chain,
@@ -2910,7 +2917,8 @@ public final class GeminiService: ObservableObject {
         sceneContext: DetectedSceneType? = nil,
         colorMetrics: ImageColorMetrics? = nil,
         subjectRect: CGRect? = nil,
-        faceRects: [CGRect] = []
+        faceRects: [CGRect] = [],
+        preferredRule: CompositionRule = .dynamicAI
     ) -> String {
         var telemetryParts: [String] = []
         if let m = colorMetrics {
@@ -2942,6 +2950,18 @@ public final class GeminiService: ObservableObject {
         - Trending: FUJI X (modern Fuji X-series film simulation), NOKIA (retro green matrix LCD aesthetic), 8800 (warm premium titanium metal contrast), Kambo (Japanese toy camera clarity), CPM35 (Canon 35mm everyday travel film), Bleach Bypass (desaturated silver retention high contrast film process)
         """
 
+        let ruleDirective: String = {
+            if preferredRule == .dynamicAI {
+                return """
+                   - Context-aware Auto Selection: evaluate gaze direction, architectural symmetry, receding leading lines, natural doorways/arches (frame-in-frame), calm empty negative space, diagonal motion/energy, Fibonacci organic flow, golden ratio harmony, or horizon 1/3.
+                   - Do NOT lazily default to `rule_of_thirds`; select the genuinely best rule among all 9 rules for this exact visual context:
+                """
+            }
+            return """
+                   - USER-SELECTED RULE PRIORITY: the photographer explicitly chose `\(preferredRule.rawValue)` (\(preferredRule.displayNameVietnamese)). Compose specifically to honor this rule unless doing so would clip a face or primary subject, and return it in `composition_rule`. Available rules:
+            """
+        }()
+
         return """
         You are an autonomous Academy-Award-Winning Director of Photography (DoP) and Spatial Vision Architect.
         Analyze the raw camera frame directly using your own visual intelligence. Sensor hints (\(telemetry)) are non-binding references only—you have 100% aesthetic authority to decide:
@@ -2950,8 +2970,8 @@ public final class GeminiService: ObservableObject {
            - Output its exact 2D bounding box `subject_box_2d: [ymin, xmin, ymax, xmax]` in 0..1000 coordinates, normalized `subject_w, subject_h` in [0.04..0.98], and `subject_x, subject_y` in [0.0..1.0] (top-left is 0.0,0.0; bottom-right is 1.0,1.0).
            - For portraits/people/animals: anchor `(subject_x, subject_y)` on the dominant eye or upper-face focal point (inside `subject_box_2d`). For objects/food/architecture/landscapes: anchor on the primary structural focal point.
         2. 3D GAZE, LEAD ROOM & ARTISTIC COMPOSITION DESTINATION (`composition_x, composition_y`):
-           - Evaluate the subject's 3D gaze/facing direction, movement vectors, body posture, horizon lines, leading lines, negative space, and framing elements.
-           - Choose the optimal aesthetic composition rule:
+           - Evaluate the subject's 3D gaze/facing direction, movement vectors, body posture, horizon lines, leading lines, negative space, symmetry, and framing elements.
+        \(ruleDirective)
              * golden_ratio (0.382 or 0.618)
              * rule_of_thirds (0.333 or 0.667)
              * center_symmetry (0.500)
@@ -2962,9 +2982,9 @@ public final class GeminiService: ObservableObject {
              * negative_space
              * looking_room
            - Place `composition_x, composition_y` in [0.05..0.95] so the hero subject lands at this artistic anchor after framing. Ensure generous Lead Room in front of their gaze and ample headroom.
-        3. UNCONSTRAINED CONTINUOUS OPTICAL ZOOM (`suggested_zoom`):
-           - Choose any continuous float from `0.5` (ultra-wide) to `6.0` (telephoto), e.g. `0.6`, `0.8`, `1.0`, `1.25`, `1.5`, `1.8`, `2.2`, `2.8`, `3.5`, `4.5`.
-           - Zoom in decisively when the hero subject is distant, small, or surrounded by edge clutter; use 1.0x or wide (< 1.0x) when grand architecture, interior depth, or vast landscape context is essential.
+        3. CONTINUOUS OPTICAL ZOOM 1.0x TO 5.0x (`suggested_zoom`):
+           - Choose any continuous float strictly between `1.0` and `5.0`, e.g. `1.0`, `1.2`, `1.5`, `2.0`, `2.5`, `3.0`, `3.5`, `4.0`, `4.5`, `5.0`.
+           - Zoom in decisively up to `5.0` when the hero subject is small, distant, or surrounded by heavy edge clutter; keep `1.0` when grand architecture, interior depth, or vast landscape context is essential. Never suggest below `1.0` or above `5.0`.
         4. COLOR HARMONY & EXPOSURE:
            - Select the single best `recommended_preset` from the catalog below matching scene mood and skin tones.
            - Provide `recommended_ev_bias` (-1.5 to +1.5) and a tailored `color_recipe`.
@@ -3005,10 +3025,10 @@ public final class GeminiService: ObservableObject {
             gPoint = sPoint
         }
 
-        // 3. Mức zoom liên tục do Gemini quyết định, có kiểm tra chéo với biên khuôn mặt/chủ thể cảm biến để không cắt mặt
+        // 3. Mức zoom liên tục 1.0x - 5.0x do Cloud AI quyết định, có kiểm tra chéo với biên khuôn mặt/chủ thể để không cắt mặt
         var finalZoom: CGFloat
-        if rawZoom.isFinite && rawZoom >= 0.5 {
-            finalZoom = max(0.5, min(8.0, (rawZoom * 100.0).rounded() / 100.0))
+        if rawZoom.isFinite && rawZoom >= 1.0 {
+            finalZoom = max(1.0, min(5.0, (rawZoom * 100.0).rounded() / 100.0))
         } else {
             finalZoom = 1.0
         }

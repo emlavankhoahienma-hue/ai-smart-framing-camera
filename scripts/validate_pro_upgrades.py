@@ -1749,6 +1749,51 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         self.assertIn("self.isProximityHapticsEnabled = true", vm)
         self.assertNotIn("presentPermissionSetupManually", vm)
 
+    def test_32_ai_compose_5x_zoom_context_rules_and_confidential_legal_docs(self):
+        # 1. Full 1x-5x AI Compose zoom range & progressive optical quality scoring
+        director = source("Services/CameraFramingDirector.swift")
+        for sym in [
+            "enum DirectorPreferredRule: String, Sendable",
+            'case goldenSpiral = "Xoắn ốc Fibonacci"',
+            "let qualityCeiling = min(maxHW, 5.0)",
+            "private static func diagonalFlowScore(",
+            "preferredRule: DirectorPreferredRule = .auto",
+        ]:
+            self.assertIn(sym, director)
+
+        # 2. Grouped 48-prompt SigLIP sceneHint & concrete rule resolution without overwriting user setting
+        neural = source("Services/NeuralSubjectIntelligenceEngine.swift")
+        self.assertIn("preferredRule: CompositionRule = .dynamicAI", neural)
+        self.assertIn("case .goldenSpiral:", neural)
+        self.assertIn('"architecture_symmetry"', neural)
+        self.assertIn('"night_city"', neural)
+
+        vm = source("ViewModels/CameraViewModel.swift")
+        self.assertIn("public private(set) var resolvedSessionCompositionRule: CompositionRule? = nil", vm)
+        self.assertIn("public var displayedSessionCompositionRule: CompositionRule", vm)
+        self.assertIn("let maxComposeZoom = min(CGFloat(5.0), max(1.0, maxAvailableDisplayZoom))", vm)
+
+        overlay = source("Views/ARFramingOverlayView.swift")
+        self.assertIn("CompositionGridLines(rule: viewModel.displayedSessionCompositionRule, size: size)", overlay)
+
+        # 3. Production-grade Terms of Use (15 sections), Privacy Policy (13 sections), and ZERO trade-secret leaks in SDK list
+        settings = source("Views/SettingsSheetView.swift")
+        self.assertIn('"15. Governing Law, Changes to Terms, and Contact"', settings)
+        self.assertIn('"13. Contact Information"', settings)
+        self.assertIn('"1. Zero Embedded Third-Party Tracking or Analytics SDKs"', settings)
+        self.assertIn("Decree No. 13/2023/ND-CP", settings)
+        for secret in [
+            "YOLOE-26M",
+            "Depth Anything V2",
+            "SigLIP Vision Encoder",
+            "SAMP-Net",
+            "Charm-PARA",
+            "VietOCR",
+            "Adaptive 3D LUT",
+            "Kalman",
+        ]:
+            self.assertNotIn(secret, settings, f"Confidential algorithm/model secret leaked in SettingsSheetView: {secret}")
+
 
 if __name__ == "__main__":
     unittest.main()

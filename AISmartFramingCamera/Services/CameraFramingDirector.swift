@@ -146,6 +146,37 @@ enum DirectorPhotographicRole: String, Sendable {
     }
 }
 
+/// User-selected or automatic composition preference forwarded into the 3D Director.
+enum DirectorPreferredRule: String, Sendable {
+    case auto
+    case ruleOfThirds
+    case goldenRatio
+    case goldenSpiral
+    case centerSymmetry
+    case leadingLines
+    case diagonal
+    case frameInFrame
+    case negativeSpace
+    case lookingRoom
+
+    func matches(_ style: DirectorCompositionStyle) -> Bool {
+        switch self {
+        case .auto: return false
+        case .ruleOfThirds: return style == .ruleOfThirds || style == .lowHorizonSky || style == .highHorizonGround
+        case .goldenRatio: return style == .goldenRatio
+        case .goldenSpiral: return style == .goldenSpiral
+        case .centerSymmetry:
+            return style == .centerFocus || style == .symmetry || style == .mirrorHorizon ||
+                style == .elevatedCenter || style == .groundedCenter
+        case .leadingLines: return style == .leadingLines
+        case .diagonal: return style == .diagonalDynamic
+        case .frameInFrame: return style == .frameInFrame
+        case .negativeSpace: return style == .negativeSpace || style == .openHeadroom
+        case .lookingRoom: return style == .lookingRoom
+        }
+    }
+}
+
 /// Photographic composition style selected for target placement.
 enum DirectorCompositionStyle: String, Sendable {
     case keepNatural = "Giữ khung tự nhiên"
@@ -163,6 +194,7 @@ enum DirectorCompositionStyle: String, Sendable {
     case frameInFrame = "Khung trong khung"
     case ruleOfThirds = "Bố cục Một phần ba"
     case goldenRatio = "Tỉ lệ vàng"
+    case goldenSpiral = "Xoắn ốc Fibonacci"
     case lowHorizonSky = "Chân trời thấp tôn mây trời"
     case highHorizonGround = "Chân trời cao tôn tiền cảnh"
     case mirrorHorizon = "Phản chiếu Đối xứng"
@@ -721,8 +753,8 @@ enum CameraFramingDirector {
                 return opt
             }
         }
-        // 2) Snap to lossless sensor-crop prime focal lengths (1.2x = 28mm, 1.5x = 35mm) within 6%
-        for prime in [CGFloat(1.2), 1.5, 2.0, 2.5, 3.0] {
+        // 2) Snap to lossless sensor-crop & photographic focal rungs (1.2x..5.0x) within 6.5%
+        for prime in [CGFloat(1.2), 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0] {
             guard prime >= minZoom - 0.01 && prime <= maxAllowed + 1e-4 else { continue }
             if abs(clamped - prime) <= prime * 0.065 {
                 return prime
@@ -971,7 +1003,8 @@ enum CameraFramingDirector {
         allowedZooms: [CGFloat],
         opticalZooms: [CGFloat]? = nil,
         upscaleThreshold: CGFloat? = nil,
-        smoothedFillOverride: Double? = nil
+        smoothedFillOverride: Double? = nil,
+        heroConfidence: Double = 0.72
     ) -> OpticalZoomSolution {
         let bw = Double(heroBox.width)
         let bh = Double(heroBox.height)
@@ -983,12 +1016,14 @@ enum CameraFramingDirector {
 
         let minHW = allowedZooms.min() ?? 1.0
         let autoFloorZoom = max(1.0, minHW)
-        let maxHW = max(currentZoom, allowedZooms.max() ?? 4.0)
+        let maxHW = max(currentZoom, allowedZooms.max() ?? 5.0)
         let effectiveOptical = (opticalZooms?.isEmpty == false) ? opticalZooms! : allowedZooms.filter { $0 <= 5.0 }
         let autoOptical = effectiveOptical.filter { $0 >= 1.0 }
         let maxOptical = effectiveOptical.max() ?? 1.0
-        let hardwareUpscaleCap = upscaleThreshold.map { max(maxOptical, $0) } ?? max(2.6, maxOptical * 1.35)
-        let qualityCeiling = min(maxHW, min(4.0, max(2.4, min(hardwareUpscaleCap, maxOptical * 1.45))))
+        let hardwareUpscaleCap = upscaleThreshold.map { max(maxOptical, $0) } ?? max(2.6, maxOptical * 1.45)
+        // Full 1.0x - 5.0x AI Compose zoom ceiling bounded by hardware capability; optical fidelity
+        // is weighted smoothly in `opticalQualityPenalty` instead of truncating distant shots at 2.4x/4.0x.
+        let qualityCeiling = min(maxHW, 5.0)
 
         let fullFrame = CGRect(x: 0, y: 0, width: 1, height: 1)
         let baseClutter = evaluateViewportClutter(
@@ -1181,9 +1216,9 @@ enum CameraFramingDirector {
             )
         }
 
-        // STATE 4: MULTI-CANDIDATE POST-ALIGNMENT COMPOSITIONAL ZOOM OPTIMIZATION
+        // STATE 4: MULTI-CANDIDATE POST-ALIGNMENT COMPOSITIONAL ZOOM OPTIMIZATION (1.0x - 5.0x)
         var candidateZooms: [CGFloat] = [currentZoom]
-        let fineSteps: [CGFloat] = [1.2, 1.3, 1.4, 1.5, 1.7, 1.8, 2.0, 2.2, 2.5, 2.8, 3.0, 3.5, 4.0]
+        let fineSteps: [CGFloat] = [1.2, 1.3, 1.4, 1.5, 1.7, 1.8, 2.0, 2.2, 2.5, 2.8, 3.0, 3.2, 3.5, 4.0, 4.5, 5.0]
         for z in (effectiveOptical + fineSteps) {
             guard z > currentZoom + 0.08 && z <= qualityCeiling + 0.01 else { continue }
             let clampedZ = min(qualityCeiling, z)
@@ -1214,15 +1249,24 @@ enum CameraFramingDirector {
         func opticalQualityPenalty(for z: CGFloat) -> Double {
             if abs(z - currentZoom) <= 0.03 { return 0.0 }
             if effectiveOptical.contains(where: { abs($0 - z) <= 0.06 }) {
-                return -0.022 // Small preference for native optical switchover lenses
+                return -0.024 // Native physical optical switchover (1x / 2x / 3x / 5x)
             }
             if abs(z - 1.2) <= 0.05 || abs(z - 1.5) <= 0.05 {
-                return 0.008 // Lossless sensor-crop 28mm / 35mm primes
+                return 0.007 // Lossless 28mm / 35mm sensor-crop primes
+            }
+            if abs(z - 2.0) <= 0.05 {
+                return 0.010 // Lossless 48MP 2x crop on dual/triple sensor systems
             }
             let lowerOpt = effectiveOptical.filter { $0 <= z + 0.02 }.max() ?? 1.0
-            let digitalRatio = Double(z / max(0.5, lowerOpt)) - 1.0
-            let upscalePen = z > hardwareUpscaleCap ? 0.18 : 0.0
-            return 0.020 + 0.040 * max(0.0, digitalRatio) + upscalePen
+            let digitalRatio = max(1.0, Double(z / max(0.5, lowerOpt)))
+            let logDigitalCost = 0.018 + 0.034 * log2(digitalRatio)
+            let excessAboveUpscale = max(0.0, Double(z - hardwareUpscaleCap))
+            // Progressive upscale curve: lets truly distant subjects (small fill) reach 3.5x-5.0x cleanly
+            // while keeping medium subjects anchored on sharp native optical rungs.
+            let upscalePen = excessAboveUpscale > 0.0
+                ? min(0.115, 0.026 * excessAboveUpscale + 0.011 * excessAboveUpscale * excessAboveUpscale)
+                : 0.0
+            return logDigitalCost + upscalePen
         }
 
         var evaluated: [ZoomCandidateTrace] = []
@@ -1336,7 +1380,15 @@ enum CameraFramingDirector {
                 ? 0.25
                 : 0.0
 
-            let total = 0.50 * fScore + 0.42 * clutGain + distractorClearBonus + 0.16 * voidGain - edgeCutPen - qualPen - clutterWorsenedPen
+            // High-magnification digital confidence guard: allow 3.5x-5.0x digital zoom cleanly when subject
+            // is genuinely distant/small or removes major clutter, while blocking noisy low-confidence crops.
+            let isNativeOpticalZ = effectiveOptical.contains(where: { abs($0 - z) <= 0.06 })
+            let highMagGuardPen: Double = (!isBase && z > 3.2 && !isNativeOpticalZ &&
+                                           (heroConfidence < 0.42 || (measured >= spec.minFill * 0.88 && clutGain < 0.12)))
+                ? 0.22
+                : 0.0
+
+            let total = 0.50 * fScore + 0.42 * clutGain + distractorClearBonus + 0.16 * voidGain - edgeCutPen - qualPen - clutterWorsenedPen - highMagGuardPen
             let candTrace = ZoomCandidateTrace(
                 zoom: z,
                 totalScore: total,
@@ -1503,7 +1555,8 @@ enum CameraFramingDirector {
         poseProfile: AnatomicalPoseProfile? = nil,
         enableTemporalHysteresis: Bool = false,
         opticalZooms: [CGFloat]? = nil,
-        upscaleThreshold: CGFloat? = nil
+        upscaleThreshold: CGFloat? = nil,
+        preferredRule: DirectorPreferredRule = .auto
     ) -> DirectorDecision {
         let now = ProcessInfo.processInfo.systemUptime
         let safeZoom = max(0.5, currentZoom)
@@ -2355,7 +2408,8 @@ enum CameraFramingDirector {
             allowedZooms: allowedZooms,
             opticalZooms: opticalZooms,
             upscaleThreshold: upscaleThreshold,
-            smoothedFillOverride: smoothedFillOverride
+            smoothedFillOverride: smoothedFillOverride,
+            heroConfidence: heroConf
         )
         let stabilizedResult = enableTemporalHysteresis
             ? DirectorTemporalState.shared.stabilizeZoom(
@@ -2493,11 +2547,11 @@ enum CameraFramingDirector {
             )
         }
 
-        // 7. Build Zoom Rungs strictly faithful to the Compositional Zoom Solution & Center-Crop Constraint
+        // 7. Build Zoom Rungs strictly faithful to the Compositional Zoom Solution & Center-Crop Constraint (1.0x - 5.0x)
         let bw = max(0.015, Double(heroBox.width))
         let bh = max(0.015, Double(heroBox.height))
         let minHardwareZoom = allowedZooms.min() ?? 1.0
-        let maxHardwareZoom = max(safeZoom, allowedZooms.max() ?? 4.0)
+        let maxHardwareZoom = max(safeZoom, allowedZooms.max() ?? 5.0)
 
         var zoomRungs: [CGFloat] = []
         func appendZoomRung(_ candidateZoom: CGFloat) {
@@ -2515,7 +2569,7 @@ enum CameraFramingDirector {
         appendZoomRung(stabilizedZoom)
         if zoomSolution.state.isZoomInFamily && stabilizedZoom > safeZoom + 0.12 {
             // Only evaluate valid zoomed rungs near stabilizedZoom (never let 1x steal a required optical zoom!)
-            for opt in [CGFloat(1.2), 1.5, 2.0, 2.5, 3.0, 4.0] + allowedZooms {
+            for opt in [CGFloat(1.2), 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0] + allowedZooms {
                 if opt >= max(safeZoom + 0.14, stabilizedZoom * 0.86) &&
                    opt <= min(zoomSolution.centerCropMaxZoom, stabilizedZoom * 1.12) {
                     appendZoomRung(opt)
@@ -2532,6 +2586,31 @@ enum CameraFramingDirector {
            let sunX = brightSkyAccentX(horizonY: hy, raster: raster, detections: fused) {
             effectiveAnchor = CGPoint(x: sunX, y: hy)
         }
+
+        // Precompute rich contextual geometric & semantic cues for dynamic 9-rule composition selection
+        let apertureHint = raster.frameInFrameAperture
+        let frameApertureAff = semanticAffinities["frame_aperture"] ?? 0.0
+        let apertureStrength = max(
+            apertureHint?.strength ?? 0.0,
+            frameApertureAff > 0.028 ? min(1.0, frameApertureAff * 14.0) : 0.0
+        )
+        let resolvedVP: VanishingPointHint? = sceneHints.refinedVanishingPoint
+            ?? raster.measuredVanishingPoint.map { VanishingPointHint(point: $0.point, confidence: $0.confidence) }
+        let streetPerspAff = semanticAffinities["street_perspective"] ?? 0.0
+        let vpStrength = max(
+            resolvedVP?.confidence ?? 0.0,
+            streetPerspAff > 0.032 ? min(0.85, streetPerspAff * 12.0) : 0.0
+        )
+        let negSpaceInfo = raster.negativeSpaceVector(around: effectiveAnchor, gaze: CGFloat(heroGazeX))
+        let blankMean: Double = raster.structuralBlankSurface.isEmpty
+            ? 0.0
+            : (raster.structuralBlankSurface.reduce(0.0, +) / Double(raster.structuralBlankSurface.count))
+        let negSpaceStrength = max(negSpaceInfo.openness, max(blankMean, isMinimalist ? 0.72 : 0.0))
+        let archSymAff = semanticAffinities["architecture_symmetry"] ?? 0.0
+        let fullDiagFlow = diagonalFlowScore(raster: raster, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let gazeActive = abs(heroGazeX) >= 0.09
+        let isOrganicSpiralRole = (role == .flower || role == .food || role == .animal ||
+            role == .portrait || role == .environmentalPortrait || role == .foliage)
 
         let isPortraitSensor = sensorAspect < 0.88
         let isSquareSensor = sensorAspect >= 0.88 && sensorAspect <= 1.12
@@ -2559,19 +2638,62 @@ enum CameraFramingDirector {
             switch role {
             case .skyLandscape:
                 let accentX: Double = (effectiveAnchor.x != 0.50) ? (effectiveAnchor.x < 0.50 ? 0.382 : 0.618) : 0.50
-                if isWaterReflection {
+                if isWaterReflection || preferredRule == .centerSymmetry {
                     styleDests.append((CGPoint(x: 0.50, y: 0.50), .mirrorHorizon))
                 }
                 styleDests.append((CGPoint(x: accentX, y: 0.667), .lowHorizonSky))
                 styleDests.append((CGPoint(x: accentX, y: 0.333), .highHorizonGround))
+                styleDests.append((CGPoint(x: 0.382, y: 0.618), .goldenRatio))
+                styleDests.append((CGPoint(x: 0.618, y: 0.382), .goldenRatio))
                 styleDests.append((CGPoint(x: 0.50, y: 0.58), .ruleOfThirds))
+                if negSpaceStrength >= 0.44 || preferredRule == .negativeSpace {
+                    styleDests.append((CGPoint(x: 0.50, y: 0.68), .negativeSpace))
+                }
+                if vpStrength >= 0.30 || preferredRule == .leadingLines {
+                    let vpY = max(0.32, min(0.62, Double(resolvedVP?.point.y ?? 0.48)))
+                    styleDests.append((CGPoint(x: 0.50, y: vpY), .leadingLines))
+                }
+                if fullDiagFlow >= 0.46 || preferredRule == .diagonal {
+                    styleDests.append((CGPoint(x: 0.382, y: 0.382), .diagonalDynamic))
+                    styleDests.append((CGPoint(x: 0.618, y: 0.618), .diagonalDynamic))
+                }
+                if preferredRule == .goldenSpiral {
+                    styleDests.append((CGPoint(x: 0.618, y: 0.382), .goldenSpiral))
+                    styleDests.append((CGPoint(x: 0.382, y: 0.618), .goldenSpiral))
+                }
+                if apertureStrength >= 0.28 || preferredRule == .frameInFrame {
+                    styleDests.append((CGPoint(x: 0.50, y: 0.50), .frameInFrame))
+                }
 
             case .aperture:
+                let apX = max(0.32, min(0.68, Double(apertureHint?.innerRect.midX ?? 0.50)))
+                let apY = max(0.32, min(0.68, Double(apertureHint?.innerRect.midY ?? 0.50)))
+                styleDests.append((CGPoint(x: apX, y: apY), .frameInFrame))
                 styleDests.append((CGPoint(x: 0.50, y: 0.50), .frameInFrame))
                 styleDests.append((CGPoint(x: 0.50, y: 0.46), .frameInFrame))
+                if preferredRule != .auto && preferredRule != .frameInFrame {
+                    styleDests.append((CGPoint(x: 0.382, y: 0.382), .goldenRatio))
+                    styleDests.append((CGPoint(x: 0.618, y: 0.382), .goldenRatio))
+                    styleDests.append((CGPoint(x: 0.333, y: 0.333), .ruleOfThirds))
+                    styleDests.append((CGPoint(x: 0.50, y: 0.50), .symmetry))
+                }
 
             case .indoorRoom:
                 styleDests.append((CGPoint(x: 0.50, y: 0.50), .symmetry))
+                if vpStrength >= 0.28 || preferredRule == .leadingLines {
+                    let vpX = max(0.34, min(0.66, Double(resolvedVP?.point.x ?? 0.50)))
+                    let vpY = max(0.34, min(0.60, Double(resolvedVP?.point.y ?? 0.46)))
+                    styleDests.append((CGPoint(x: vpX, y: vpY), .leadingLines))
+                }
+                if apertureStrength >= 0.28 || preferredRule == .frameInFrame {
+                    styleDests.append((CGPoint(x: 0.50, y: 0.48), .frameInFrame))
+                }
+                if preferredRule != .auto && preferredRule != .centerSymmetry {
+                    styleDests.append((CGPoint(x: 0.382, y: 0.44), .goldenRatio))
+                    styleDests.append((CGPoint(x: 0.618, y: 0.44), .goldenRatio))
+                    styleDests.append((CGPoint(x: 0.333, y: 0.44), .ruleOfThirds))
+                    styleDests.append((CGPoint(x: 0.667, y: 0.44), .ruleOfThirds))
+                }
 
             default:
                 // 1) Learned Neural Optimum from 256-box GAIC + SAMP/Charm (only when pan-before-zoom is not required)
@@ -2588,14 +2710,22 @@ enum CameraFramingDirector {
                 let centerY: Double = (role == .portrait || role == .environmentalPortrait || role == .group)
                     ? portraitSafeY
                     : ((role == .flower || role == .animal) ? 0.46 : 0.50)
-                styleDests.append((CGPoint(x: 0.50, y: centerY), (role == .architecture ? .symmetry : .centerFocus)))
+                let centerStyle: DirectorCompositionStyle = (role == .architecture || archSymAff > 0.032 || preferredRule == .centerSymmetry) ? .symmetry : .centerFocus
+                styleDests.append((CGPoint(x: 0.50, y: centerY), centerStyle))
 
                 if zoomSolution.requiresPanBeforeZoom {
                     // When panning before zoom, prioritize destinations close enough to center that idealZoomAfterPan fits cleanly!
                     let maxOffCenterAfterPan = max(0.0, 0.46 - 0.5 * projW)
-                    if maxOffCenterAfterPan >= 0.09 {
+                    if maxOffCenterAfterPan >= 0.08 {
                         let offX = min(0.118, maxOffCenterAfterPan)
-                        let panStyle: DirectorCompositionStyle = abs(heroGazeX) >= 0.14 ? .lookingRoom : .goldenRatio
+                        let panStyle: DirectorCompositionStyle = {
+                            if preferredRule == .lookingRoom || gazeActive { return .lookingRoom }
+                            if preferredRule == .ruleOfThirds { return .ruleOfThirds }
+                            if preferredRule == .goldenSpiral { return .goldenSpiral }
+                            if preferredRule == .diagonal { return .diagonalDynamic }
+                            if preferredRule == .negativeSpace { return .negativeSpace }
+                            return .goldenRatio
+                        }()
                         styleDests.append((CGPoint(x: 0.50 - offX, y: centerY), panStyle))
                         styleDests.append((CGPoint(x: 0.50 + offX, y: centerY), panStyle))
                     }
@@ -2607,84 +2737,104 @@ enum CameraFramingDirector {
                         styleDests.append((CGPoint(x: Double(effectiveAnchor.x), y: centerY), .centerFocus))
                     }
 
-                    let gazeActive = abs(heroGazeX) >= 0.14
-                    let thirdStyle: DirectorCompositionStyle = gazeActive ? .lookingRoom : .ruleOfThirds
-                    let goldenStyle: DirectorCompositionStyle = gazeActive ? .lookingRoom : .goldenRatio
                     let isDynamicRole = (role == .object || role == .food || role == .flower ||
-                        role == .animal || role == .vehicle || role == .foliage)
+                        role == .animal || role == .vehicle || role == .foliage || role == .street)
                     let allowSubtleNudge = projW >= 0.40 || sceneHints.avoid.maxAvoid >= 0.28
+                    let subtleY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.46
+                    let thirdY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.44
 
-                    if isPortraitSensor {
-                        if role != .portrait && role != .environmentalPortrait && role != .group {
-                            styleDests.append((CGPoint(x: 0.50, y: 0.41), .elevatedCenter))
-                            styleDests.append((CGPoint(x: 0.50, y: 0.58), .groundedCenter))
-                            if projH < 0.48 {
-                                styleDests.append((CGPoint(x: 0.50, y: 0.62), .openHeadroom))
-                            }
-                        }
-                        let subtleY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.47
-                        if allowSubtleNudge {
-                            styleDests.append((CGPoint(x: 0.435, y: subtleY), .subtleBalance))
-                            styleDests.append((CGPoint(x: 0.565, y: subtleY), .subtleBalance))
-                        }
-                        if projW < 0.58 || gazeActive {
-                            styleDests.append((CGPoint(x: 0.382, y: subtleY), goldenStyle))
-                            styleDests.append((CGPoint(x: 0.618, y: subtleY), goldenStyle))
-                            styleDests.append((CGPoint(x: 0.333, y: subtleY), thirdStyle))
-                            styleDests.append((CGPoint(x: 0.667, y: subtleY), thirdStyle))
-                        }
-                        if isDynamicRole && projW < 0.56 && projH < 0.58 {
-                            styleDests.append((CGPoint(x: 0.382, y: 0.39), .diagonalDynamic))
-                            styleDests.append((CGPoint(x: 0.618, y: 0.58), .diagonalDynamic))
-                        }
-                    } else if isSquareSensor {
-                        if role != .portrait && role != .environmentalPortrait && role != .group {
-                            styleDests.append((CGPoint(x: 0.50, y: 0.43), .elevatedCenter))
-                            styleDests.append((CGPoint(x: 0.50, y: 0.56), .groundedCenter))
-                        }
-                        let subtleY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.47
-                        if allowSubtleNudge {
-                            styleDests.append((CGPoint(x: 0.43, y: subtleY), .subtleBalance))
-                            styleDests.append((CGPoint(x: 0.57, y: subtleY), .subtleBalance))
-                        }
-                        if projW < 0.58 || gazeActive {
-                            styleDests.append((CGPoint(x: 0.382, y: subtleY), goldenStyle))
-                            styleDests.append((CGPoint(x: 0.618, y: subtleY), goldenStyle))
-                        }
-                        if isDynamicRole && projW < 0.56 && projH < 0.56 {
-                            styleDests.append((CGPoint(x: 0.382, y: 0.39), .diagonalDynamic))
-                            styleDests.append((CGPoint(x: 0.618, y: 0.58), .diagonalDynamic))
-                        }
-                    } else {
-                        if role != .portrait && role != .environmentalPortrait && role != .group {
-                            styleDests.append((CGPoint(x: 0.50, y: 0.44), .elevatedCenter))
-                            styleDests.append((CGPoint(x: 0.50, y: 0.55), .groundedCenter))
-                        }
-                        let subtleY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.47
-                        if allowSubtleNudge {
-                            styleDests.append((CGPoint(x: 0.435, y: subtleY), .subtleBalance))
-                            styleDests.append((CGPoint(x: 0.565, y: subtleY), .subtleBalance))
-                        }
-                        let thirdY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.45
-                        styleDests.append((CGPoint(x: 0.382, y: thirdY), goldenStyle))
-                        styleDests.append((CGPoint(x: 0.618, y: thirdY), goldenStyle))
-                        styleDests.append((CGPoint(x: 0.333, y: thirdY), thirdStyle))
-                        styleDests.append((CGPoint(x: 0.667, y: thirdY), thirdStyle))
-                        if projW < 0.50 && projH < 0.64 {
-                            styleDests.append((CGPoint(x: 0.333, y: 0.46), .negativeSpace))
-                            styleDests.append((CGPoint(x: 0.667, y: 0.46), .negativeSpace))
-                        }
-                        if isDynamicRole && projW < 0.54 && projH < 0.56 {
-                            styleDests.append((CGPoint(x: 0.382, y: 0.39), .diagonalDynamic))
-                            styleDests.append((CGPoint(x: 0.618, y: 0.58), .diagonalDynamic))
+                    if role != .portrait && role != .environmentalPortrait && role != .group {
+                        let elevY: Double = isPortraitSensor ? 0.41 : (isSquareSensor ? 0.43 : 0.44)
+                        let groundY: Double = isPortraitSensor ? 0.58 : (isSquareSensor ? 0.56 : 0.55)
+                        styleDests.append((CGPoint(x: 0.50, y: elevY), .elevatedCenter))
+                        styleDests.append((CGPoint(x: 0.50, y: groundY), .groundedCenter))
+                        if isPortraitSensor && projH < 0.48 {
+                            styleDests.append((CGPoint(x: 0.50, y: 0.62), .openHeadroom))
                         }
                     }
 
-                    if (role == .street || role == .architecture),
-                       let vp = sceneHints.refinedVanishingPoint ?? raster.measuredVanishingPoint.map({ VanishingPointHint(point: $0.point, confidence: $0.confidence) }),
-                       vp.confidence >= 0.30 {
-                        let vpY = max(0.32, min(0.58, Double(vp.point.y)))
-                        styleDests.append((CGPoint(x: 0.50, y: vpY), .leadingLines))
+                    if allowSubtleNudge && preferredRule == .auto {
+                        let nudgeOff: Double = isSquareSensor ? 0.070 : 0.065
+                        styleDests.append((CGPoint(x: 0.50 - nudgeOff, y: subtleY), .subtleBalance))
+                        styleDests.append((CGPoint(x: 0.50 + nudgeOff, y: subtleY), .subtleBalance))
+                    }
+
+                    // Golden Ratio (0.382 / 0.618) & Rule of Thirds (0.333 / 0.667) — kept distinct so both compete cleanly!
+                    let canPlaceOffCenter = projW < 0.62 || gazeActive || preferredRule != .auto
+                    if canPlaceOffCenter {
+                        styleDests.append((CGPoint(x: 0.382, y: subtleY), .goldenRatio))
+                        styleDests.append((CGPoint(x: 0.618, y: subtleY), .goldenRatio))
+                        styleDests.append((CGPoint(x: 0.333, y: thirdY), .ruleOfThirds))
+                        styleDests.append((CGPoint(x: 0.667, y: thirdY), .ruleOfThirds))
+                    }
+
+                    // Looking Room (explicitly generated whenever gaze is active OR user selected Looking Room)
+                    if gazeActive || preferredRule == .lookingRoom {
+                        let lookY = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.44
+                        if heroGazeX > 0.04 {
+                            styleDests.append((CGPoint(x: 0.382, y: lookY), .lookingRoom))
+                            styleDests.append((CGPoint(x: 0.333, y: lookY), .lookingRoom))
+                        } else if heroGazeX < -0.04 {
+                            styleDests.append((CGPoint(x: 0.618, y: lookY), .lookingRoom))
+                            styleDests.append((CGPoint(x: 0.667, y: lookY), .lookingRoom))
+                        } else {
+                            styleDests.append((CGPoint(x: 0.382, y: lookY), .lookingRoom))
+                            styleDests.append((CGPoint(x: 0.618, y: lookY), .lookingRoom))
+                        }
+                    }
+
+                    // Negative Space (enabled on BOTH portrait & landscape sensors when background is calm/open OR user selected)
+                    if (projW < 0.52 && projH < 0.66 && (negSpaceStrength >= 0.40 || isMinimalist)) || preferredRule == .negativeSpace {
+                        let negY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : (isPortraitSensor ? 0.56 : 0.46)
+                        styleDests.append((CGPoint(x: 0.333, y: negY), .negativeSpace))
+                        styleDests.append((CGPoint(x: 0.667, y: negY), .negativeSpace))
+                        let optNeg = negSpaceInfo.optimalAnchorOffset
+                        if optNeg.x.isFinite && optNeg.y.isFinite {
+                            let nx = max(0.28, min(0.72, Double(optNeg.x)))
+                            let ny = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : max(0.32, min(0.68, Double(optNeg.y)))
+                            styleDests.append((CGPoint(x: nx, y: ny), .negativeSpace))
+                        }
+                    }
+
+                    // Diagonal Dynamic (triggered by real Sobel diagonal flow OR dynamic subject role OR user selected)
+                    if ((isDynamicRole || fullDiagFlow >= 0.44) && projW < 0.58 && projH < 0.60) || preferredRule == .diagonal {
+                        let diagTopY = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.382
+                        styleDests.append((CGPoint(x: 0.382, y: diagTopY), .diagonalDynamic))
+                        styleDests.append((CGPoint(x: 0.618, y: diagTopY), .diagonalDynamic))
+                        if role != .portrait && role != .environmentalPortrait {
+                            styleDests.append((CGPoint(x: 0.618, y: 0.618), .diagonalDynamic))
+                            styleDests.append((CGPoint(x: 0.382, y: 0.618), .diagonalDynamic))
+                        }
+                    }
+
+                    // Fibonacci Golden Spiral (organic / curved focal subjects OR user selected)
+                    if (isOrganicSpiralRole && projW < 0.56 && projH < 0.64) || preferredRule == .goldenSpiral {
+                        let spiralTopY = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.382
+                        styleDests.append((CGPoint(x: 0.382, y: spiralTopY), .goldenSpiral))
+                        styleDests.append((CGPoint(x: 0.618, y: spiralTopY), .goldenSpiral))
+                        if role != .portrait && role != .environmentalPortrait {
+                            styleDests.append((CGPoint(x: 0.382, y: 0.618), .goldenSpiral))
+                            styleDests.append((CGPoint(x: 0.618, y: 0.618), .goldenSpiral))
+                        }
+                    }
+
+                    // Leading Lines (any scene with real converging perspective OR street/architecture OR user selected)
+                    if vpStrength >= 0.28 || preferredRule == .leadingLines {
+                        let vpX = max(0.34, min(0.66, Double(resolvedVP?.point.x ?? 0.50)))
+                        let vpY = max(0.32, min(0.58, Double(resolvedVP?.point.y ?? 0.44)))
+                        styleDests.append((CGPoint(x: vpX, y: vpY), .leadingLines))
+                        if abs(vpX - 0.50) > 0.04 {
+                            styleDests.append((CGPoint(x: 0.50, y: vpY), .leadingLines))
+                        }
+                    }
+
+                    // Frame-in-Frame (real geometric aperture or doorway/window cue OR user selected)
+                    if apertureStrength >= 0.28 || preferredRule == .frameInFrame {
+                        let apX = max(0.32, min(0.68, Double(apertureHint?.innerRect.midX ?? 0.50)))
+                        let apY = (role == .portrait || role == .environmentalPortrait)
+                            ? portraitSafeY
+                            : max(0.32, min(0.66, Double(apertureHint?.innerRect.midY ?? 0.48)))
+                        styleDests.append((CGPoint(x: apX, y: apY), .frameInFrame))
                     }
                 }
             }
@@ -2745,10 +2895,11 @@ enum CameraFramingDirector {
         let horizonTargetY: Double = isWaterReflection ? 0.50 : skyPrefY
         let rawHorizonOK = role != .skyLandscape || horizonInfo.horizonY.map { abs($0 - horizonTargetY) < 0.045 } ?? true
         let gaicHeadroom = neuralField.maxScore - neuralField.baseScore
-        let rawGazeAlreadyAligned = abs(heroGazeX) < 0.14 ||
+        let rawGazeAlreadyAligned = !gazeActive ||
             (heroGazeX > 0 && Double(effectiveAnchor.x) >= 0.26 && Double(effectiveAnchor.x) <= 0.43) ||
             (heroGazeX < 0 && Double(effectiveAnchor.x) >= 0.57 && Double(effectiveAnchor.x) <= 0.74)
-        let rawAlreadyStrong = (zoomSolution.state == .noZoomNeeded || zoomSolution.state == .noSubject) && !zoomSolution.requiresPanBeforeZoom &&
+        let rawAlreadyStrong = preferredRule == .auto &&
+            (zoomSolution.state == .noZoomNeeded || zoomSolution.state == .noSubject) && !zoomSolution.requiresPanBeforeZoom &&
             (gaicHeadroom < 0.025) && rawEdgeDist >= 0.27 && !heroCrampedSide && rawHorizonOK &&
             rawGazeAlreadyAligned && clutterSum < 0.28
 
@@ -2853,9 +3004,11 @@ enum CameraFramingDirector {
             let isPrimeSensorCrop = abs(cand.zoom - 1.2) <= 0.05 || abs(cand.zoom - 1.5) <= 0.05
             let optBonus = isHardwareLens ? 0.045 : (isPrimeSensorCrop ? 0.028 : 0.015)
 
-            // 4) Composition Harmony, Symmetry, Looking Room, Horizon & Depth Openness
+            // 4) Context-Aware 9-Rule Composition Harmony (Symmetry, Leading Lines, Frame-in-Frame, Looking Room,
+            //    Negative Space, Diagonal Flow, Golden Spiral, Golden Ratio, Rule of Thirds & Horizon)
             let evalCrop = relZ > 1.05 ? crop : CGRect(x: 0, y: 0, width: 1, height: 1)
             let viewSym = horizontalSymmetry(raster: raster, in: evalCrop)
+            let cropDiagFlow = relZ > 1.05 ? diagonalFlowScore(raster: raster, in: evalCrop) : fullDiagFlow
             let distCenter = hypot(Double(cand.destG.x) - 0.5, Double(cand.destG.y) - 0.5)
             let leftOpen = 1.0 - halfDepthMean(leftHalf: true, raster: raster, in: evalCrop, splitX: Double(effectiveAnchor.x))
             let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCrop, splitX: Double(effectiveAnchor.x))
@@ -2870,52 +3023,133 @@ enum CameraFramingDirector {
                 ? max(0.0, min(0.28, (projMinMargin - minBoxMargin) * 1.4))
                 : 0.0
 
-            var styleFit = 0.42 * torqueBal + edgeRelief - edgePen
+            var styleFit = 0.40 * torqueBal + edgeRelief - edgePen
+            let placedLeft = Double(cand.destG.x) < 0.48
+            let openMatch = placedLeft ? (rightOpen - leftOpen) : (leftOpen - rightOpen)
+
             switch role {
             case .skyLandscape:
                 if isWaterReflection && abs(Double(cand.destG.y) - 0.50) < 0.04 {
                     styleFit += 0.54
                 } else {
                     let dy = Double(cand.destG.y) - skyPrefY
-                    let weight = isWaterReflection ? 0.36 : 0.48
+                    let weight = isWaterReflection ? 0.36 : 0.46
                     styleFit += weight * exp(-16.0 * dy * dy)
                 }
-            case .aperture, .indoorRoom:
-                styleFit += 0.38 * exp(-12.0 * distCenter * distCenter)
+                if cand.style == .leadingLines && vpStrength >= 0.30 {
+                    styleFit += 0.28 * min(1.0, vpStrength)
+                } else if cand.style == .negativeSpace && negSpaceStrength >= 0.46 {
+                    styleFit += 0.22 * min(1.0, negSpaceStrength)
+                } else if cand.style == .diagonalDynamic && cropDiagFlow >= 0.46 {
+                    styleFit += 0.24 * min(1.0, (cropDiagFlow - 0.32) / 0.42)
+                } else if cand.style == .goldenRatio && effectiveAnchor.x != 0.50 {
+                    styleFit += 0.14
+                }
+            case .aperture:
+                styleFit += 0.42 * exp(-12.0 * distCenter * distCenter)
+                if cand.style == .frameInFrame {
+                    styleFit += 0.24
+                }
+            case .indoorRoom:
+                styleFit += 0.36 * exp(-12.0 * distCenter * distCenter)
+                if cand.style == .leadingLines && vpStrength >= 0.30 {
+                    styleFit += 0.28 * min(1.0, vpStrength)
+                } else if cand.style == .frameInFrame && apertureStrength >= 0.30 {
+                    styleFit += 0.26 * min(1.0, apertureStrength)
+                }
             default:
-                if abs(heroGazeX) >= 0.14 {
+                if gazeActive {
                     let wantLeft = heroGazeX > 0
                     let idealGazeX = wantLeft ? 0.382 : 0.618
                     let dxGaze = Double(cand.destG.x) - idealGazeX
                     let gazeGood = wantLeft ? (Double(cand.destG.x) < 0.44) : (Double(cand.destG.x) > 0.56)
                     let gazeWrong = wantLeft ? (Double(cand.destG.x) > 0.52) : (Double(cand.destG.x) < 0.48)
                     if gazeGood {
-                        styleFit += 0.34 + 0.10 * exp(-40.0 * dxGaze * dxGaze)
+                        styleFit += 0.36 + 0.12 * exp(-36.0 * dxGaze * dxGaze)
+                        if cand.style == .lookingRoom { styleFit += 0.12 }
                     } else if gazeWrong {
-                        styleFit -= 0.24
+                        styleFit -= 0.26
                     } else {
-                        styleFit += 0.10
+                        styleFit += 0.08
                     }
                 }
+
+                // Spatial balance & openness merit
                 if distCenter < 0.085 {
-                    var centerMerit = 0.36 * max(0.0, viewSym - 0.42)
-                    if isMinimalist { centerMerit += 0.18 }
-                    if bw * relZ >= 0.46 { centerMerit += 0.14 }
+                    let symStructuralGate: Double = (role == .architecture || isWaterReflection || archSymAff > 0.032)
+                        ? 1.0
+                        : max(0.18, 1.0 - 0.80 * blankMean)
+                    var centerMerit = 0.40 * max(0.0, viewSym - 0.40) * symStructuralGate
+                    if archSymAff > 0.032 { centerMerit += 0.18 }
+                    if isMinimalist && bw * relZ >= 0.50 { centerMerit += 0.12 }
+                    if bw * relZ >= 0.58 { centerMerit += 0.14 }
                     if role == .group || role == .architecture { centerMerit += 0.16 }
                     if zoomSolution.requiresPanBeforeZoom { centerMerit += 0.20 }
                     if isSquareSensor { centerMerit += 0.06 }
                     styleFit += centerMerit
                 } else {
-                    let placedLeft = Double(cand.destG.x) < 0.48
-                    let openMatch = placedLeft ? (rightOpen - leftOpen) : (leftOpen - rightOpen)
-                    let openWeight = (role == .vehicle && bw >= bh * 1.25) ? 0.34 : 0.24
+                    let openWeight = (role == .vehicle && bw >= bh * 1.25) ? 0.34 : 0.26
                     styleFit += openWeight * max(-0.22, min(0.45, openMatch * 2.2))
                     if bw * relZ < 0.46 && bh * relZ < 0.56 {
                         styleFit += 0.08
                     }
                 }
-                if cand.style == .leadingLines {
-                    styleFit += 0.18
+
+                // Evidence-gated context scoring across all 9 photographic rules (eliminates lazy Rule-of-Thirds bias!)
+                switch cand.style {
+                case .frameInFrame:
+                    if apertureStrength >= 0.28 {
+                        styleFit += 0.34 * min(1.0, apertureStrength)
+                    }
+                case .leadingLines:
+                    if vpStrength >= 0.28 {
+                        let envBoost: Double = (role == .street || role == .architecture) ? 0.12 : 0.0
+                        styleFit += 0.32 * min(1.0, vpStrength) + envBoost
+                    }
+                case .negativeSpace, .openHeadroom:
+                    if negSpaceStrength >= 0.42 && bw * relZ < 0.52 {
+                        let dirAlignment = max(0.0, openMatch * 1.5)
+                        styleFit += 0.34 * min(1.0, negSpaceStrength) + 0.08 * min(1.0, dirAlignment)
+                    }
+                case .diagonalDynamic:
+                    if cropDiagFlow >= 0.44 {
+                        styleFit += 0.34 * min(1.0, (cropDiagFlow - 0.32) / 0.40)
+                    } else if (role == .vehicle || role == .animal || role == .street) && bw * relZ < 0.50 {
+                        styleFit += 0.12
+                    }
+                case .goldenSpiral:
+                    if isOrganicSpiralRole && bw * relZ < 0.54 && distCenter >= 0.11 {
+                        let organicBoost: Double = (role == .flower || role == .food || role == .foliage) ? 0.18 : 0.10
+                        styleFit += organicBoost + 0.10 * max(0.0, min(1.0, openMatch * 1.8))
+                    }
+                case .goldenRatio:
+                    if distCenter >= 0.09 && bw * relZ < 0.58 {
+                        let goldenBase: Double = (role == .portrait || role == .environmentalPortrait || role == .object || role == .animal) ? 0.14 : 0.10
+                        styleFit += goldenBase
+                    }
+                case .ruleOfThirds, .lowHorizonSky, .highHorizonGround:
+                    if horizonInfo.horizonY != nil {
+                        styleFit += 0.16
+                    } else if role == .street || role == .environmentalPortrait {
+                        styleFit += 0.09
+                    } else {
+                        styleFit += 0.04
+                    }
+                case .symmetry:
+                    if viewSym >= 0.56 || archSymAff > 0.032 {
+                        styleFit += 0.16
+                    }
+                default:
+                    break
+                }
+            }
+
+            // Explicit user rule priority from Settings -> Bố cục & Khung ngắm (respects safety gates above)
+            if preferredRule != .auto {
+                if preferredRule.matches(cand.style) {
+                    styleFit += 0.52
+                } else if !cand.isBaseline {
+                    styleFit -= 0.08
                 }
             }
 
@@ -2996,11 +3230,37 @@ enum CameraFramingDirector {
             (bestCandidate.isBaseline || (aimShift < 0.028 && !zoomChanged))
 
         let resolvedStyle: DirectorCompositionStyle = {
-            if preservesOriginal { return .keepNatural }
-            if bestCandidate.style == .neuralFreeform {
+            if bestCandidate.isBaseline && preservesOriginal && preferredRule == .auto { return .keepNatural }
+            if preferredRule != .auto && preferredRule.matches(bestCandidate.style) {
+                return bestCandidate.style
+            }
+            if bestCandidate.style == .neuralFreeform || bestCandidate.style == .subtleBalance {
                 let dCenter = hypot(Double(smoothedDest.x) - 0.5, Double(smoothedDest.y) - 0.5)
-                if dCenter < 0.075 { return .centerFocus }
-                if abs(Double(smoothedDest.x) - 0.5) > 0.08 && abs(Double(smoothedDest.y) - 0.5) > 0.08 { return .diagonalDynamic }
+                let sym = horizontalSymmetry(raster: raster)
+                if dCenter < 0.075 {
+                    return (sym >= 0.58 || role == .architecture || role == .indoorRoom) ? .symmetry : .centerFocus
+                }
+                if gazeActive {
+                    let wantLeft = heroGazeX > 0
+                    if (wantLeft && Double(smoothedDest.x) < 0.46) || (!wantLeft && Double(smoothedDest.x) > 0.54) {
+                        return .lookingRoom
+                    }
+                }
+                if apertureStrength >= 0.32 { return .frameInFrame }
+                if vpStrength >= 0.34 && (role == .street || role == .architecture) { return .leadingLines }
+                if negSpaceStrength >= 0.50 && bw < 0.48 { return .negativeSpace }
+                if fullDiagFlow >= 0.48 && abs(Double(smoothedDest.x) - 0.5) > 0.08 && abs(Double(smoothedDest.y) - 0.5) > 0.08 {
+                    return .diagonalDynamic
+                }
+                let distGoldenX = min(abs(Double(smoothedDest.x) - 0.382), abs(Double(smoothedDest.x) - 0.618))
+                let distThirdsX = min(abs(Double(smoothedDest.x) - 0.333), abs(Double(smoothedDest.x) - 0.667))
+                if isOrganicSpiralRole && abs(Double(smoothedDest.y) - 0.5) > 0.08 && distGoldenX <= distThirdsX + 0.025 {
+                    return .goldenSpiral
+                }
+                if distGoldenX <= distThirdsX + 0.02 {
+                    return .goldenRatio
+                }
+                return horizonInfo.horizonY != nil ? .ruleOfThirds : .goldenRatio
             }
             return bestCandidate.style
         }()
@@ -3438,6 +3698,38 @@ enum CameraFramingDirector {
         }
         let meanDiff = count > 0 ? diffSum / Double(count) : 1.0
         return max(0.0, min(1.0, 1.0 - meanDiff * 2.1))
+    }
+
+    /// Measures ratio of diagonal edge energy (~45° / 135°) to total edge energy inside `crop` using precomputed Sobel angles.
+    private static func diagonalFlowScore(
+        raster: CompositionRaster,
+        in crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+    ) -> Double {
+        let n = raster.side * raster.side
+        guard raster.side > 4, raster.edges.count == n, raster.edgeAngles.count == n else { return 0.0 }
+        let s = raster.side
+        let x0 = max(0, min(s - 2, Int(Double(crop.minX) * Double(s))))
+        let x1 = max(x0 + 2, min(s, Int(ceil(Double(crop.maxX) * Double(s)))))
+        let y0 = max(0, min(s - 2, Int(Double(crop.minY) * Double(s))))
+        let y1 = max(y0 + 2, min(s, Int(ceil(Double(crop.maxY) * Double(s)))))
+        var diagW = 0.0
+        var orthoW = 0.0
+        for y in y0..<y1 {
+            let row = y * s
+            for x in x0..<x1 {
+                let idx = row + x
+                let mag = raster.edges[idx]
+                guard mag > 0.06 else { continue }
+                var a = abs(raster.edgeAngles[idx]).truncatingRemainder(dividingBy: Double.pi)
+                if a > Double.pi * 0.5 { a = Double.pi - a }
+                let diagFactor = pow(sin(2.0 * a), 2.0)
+                diagW += mag * diagFactor
+                orthoW += mag * (1.0 - diagFactor)
+            }
+        }
+        let total = diagW + orthoW
+        guard total > 0.25 else { return 0.0 }
+        return max(0.0, min(1.0, diagW / total))
     }
 
     private static func visualBalanceScore(
@@ -4029,6 +4321,8 @@ enum CameraFramingDirector {
             return "Đặt \(subjectName) tại điểm nhấn \(side) theo bố cục 1/3\(zoomTag)"
         case .goldenRatio:
             return "Đặt \(subjectName) theo trục tỉ lệ vàng (\(side))\(zoomTag)"
+        case .goldenSpiral:
+            return "Dẫn ánh nhìn xoắn ốc Fibonacci về \(subjectName) (\(side))\(zoomTag)"
         case .neuralFreeform:
             return "AI tối ưu tự do vị trí \(subjectName) theo thẩm mỹ & độ thoáng nền\(zoomTag)"
         }

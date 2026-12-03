@@ -19,9 +19,9 @@ public struct ARFramingOverlayView: View {
             ZStack {
                 Color.clear
 
-                // 1. Composition Grid Lines (Phiên AI dùng lưới theo quy tắc AI; thủ công dùng 5 kiểu lưới trong Bảng điều khiển)
+                // 1. Composition Grid Lines (Phiên AI dùng lưới theo quy tắc AI đã chọn; thủ công dùng 5 kiểu lưới trong Bảng điều khiển)
                 if viewModel.isAISessionActive {
-                    CompositionGridLines(rule: viewModel.activeCompositionRule, size: size)
+                    CompositionGridLines(rule: viewModel.displayedSessionCompositionRule, size: size)
                         .opacity(0.28)
                         .animation(.easeInOut(duration: 0.30), value: viewModel.isAISessionActive)
                 } else if viewModel.viewfinderGridStyle.isVisible {
@@ -449,14 +449,14 @@ struct CompositionGridLines: View {
     var body: some View {
         Path { path in
             switch rule {
-            case .ruleOfThirds, .dynamicAI:
+            case .ruleOfThirds:
                 for frac in [CGFloat(1)/3, CGFloat(2)/3] {
                     path.move(to: CGPoint(x: size.width * frac, y: 0))
                     path.addLine(to: CGPoint(x: size.width * frac, y: size.height))
                     path.move(to: CGPoint(x: 0, y: size.height * frac))
                     path.addLine(to: CGPoint(x: size.width, y: size.height * frac))
                 }
-            case .goldenRatio:
+            case .goldenRatio, .dynamicAI:
                 for frac in [CGFloat(0.381966), CGFloat(0.618034)] {
                     path.move(to: CGPoint(x: size.width * frac, y: 0))
                     path.addLine(to: CGPoint(x: size.width * frac, y: size.height))
@@ -464,12 +464,30 @@ struct CompositionGridLines: View {
                     path.addLine(to: CGPoint(x: size.width, y: size.height * frac))
                 }
             case .goldenSpiral:
-                let phi2: CGFloat = 0.618034
                 let phi1: CGFloat = 0.381966
-                path.move(to: CGPoint(x: size.width * phi2, y: 0))
-                path.addLine(to: CGPoint(x: size.width * phi2, y: size.height))
-                path.move(to: CGPoint(x: 0, y: size.height * phi1))
-                path.addLine(to: CGPoint(x: size.width, y: size.height * phi1))
+                let phi2: CGFloat = 0.618034
+                let gx = size.width * phi2
+                let gy = size.height * phi1
+                // Golden subdivision axes
+                path.move(to: CGPoint(x: gx, y: 0))
+                path.addLine(to: CGPoint(x: gx, y: size.height))
+                path.move(to: CGPoint(x: gx, y: gy))
+                path.addLine(to: CGPoint(x: size.width, y: gy))
+                // Smooth logarithmic Fibonacci spiral converging into (0.618, 0.382)
+                let steps = 48
+                let startRadius = min(size.width * phi2, size.height * phi2) * 0.96
+                for i in 0...steps {
+                    let t = Double(i) / Double(steps)
+                    let theta = Double.pi - t * (Double.pi * 2.25)
+                    let radius = Double(startRadius) * pow(0.618034, t * 3.8)
+                    let px = gx + CGFloat(cos(theta) * radius)
+                    let py = gy + CGFloat(sin(theta) * radius)
+                    if i == 0 {
+                        path.move(to: CGPoint(x: px, y: py))
+                    } else {
+                        path.addLine(to: CGPoint(x: px, y: py))
+                    }
+                }
             case .centerSymmetry:
                 path.move(to: CGPoint(x: size.width * 0.5, y: 0))
                 path.addLine(to: CGPoint(x: size.width * 0.5, y: size.height))

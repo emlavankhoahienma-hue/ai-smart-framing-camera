@@ -631,24 +631,30 @@ private final class SemanticCropRanker: @unchecked Sendable {
     }
 
     func sceneHint(scores: [String: Double], candidates: [NeuralSubjectCandidate]) -> DetectedSceneType? {
-        let ordered = scores.sorted { $0.value > $1.value }
-        // SigLIP L2-normalized cosine dot-product scores fall in [-0.01 ... 0.12]
-        guard let best = ordered.first, best.value >= 0.025,
-              ordered.count < 2 || best.value - ordered[1].value >= 0.006 else { return nil }
-        switch best.key {
-        case "building", "architecture_facade": return .architecture
-        case "landscape", "person_scenery", "horizon_sky": return .landscape
-        case "group", "person": return candidates.contains { $0.category == .human || $0.category == .face } ? .portrait : nil
-        case "flower", "macro": return .macro
-        case "foliage", "foliage_garden": return .foliage
-        case "sky": return .sky
-        case "water": return .water
-        case "sunset": return .sunset
-        case "street", "street_perspective": return .street
-        case "food": return .food
-        case "animal": return .pet
-        default: return nil
+        guard !scores.isEmpty else { return nil }
+        let hasHuman = candidates.contains { $0.category == .human || $0.category == .face }
+        let hasAnimal = candidates.contains { $0.category == .animal }
+        let familyScores: [(DetectedSceneType, Double)] = [
+            (.architecture, ["building", "architecture_facade", "architecture_symmetry"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.street, ["street", "street_perspective"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.night, ["night_city"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.sunset, ["sunset", "golden_hour"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.sky, ["sky", "horizon_sky", "dramatic_clouds", "clear_blue_sky"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.water, ["water", "ocean_beach", "water_reflection"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.landscape, ["landscape", "mountain_vista", "person_scenery"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.portrait, hasHuman ? (["portrait_closeup", "portrait_fullbody", "person", "group"].compactMap { scores[$0] }.max() ?? -1.0) : -1.0),
+            (.pet, (hasAnimal || (scores["pet_portrait"] ?? 0.0) >= 0.036) ? (["pet_portrait", "animal"].compactMap { scores[$0] }.max() ?? -1.0) : -1.0),
+            (.macro, ["flower_closeup", "flower", "macro"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.foliage, ["foliage", "foliage_garden", "forest_woods"].compactMap { scores[$0] }.max() ?? -1.0),
+            (.food, ["food", "food_spread", "coffee_drink"].compactMap { scores[$0] }.max() ?? -1.0),
+        ].filter { $0.1 > 0.0 }.sorted { $0.1 > $1.1 }
+
+        guard let best = familyScores.first, best.1 >= 0.024 else { return nil }
+        let margin = familyScores.count >= 2 ? (best.1 - familyScores[1].1) : best.1
+        if margin >= 0.004 || best.1 >= 0.048 {
+            return best.0
         }
+        return nil
     }
 
     func extractSemanticGuidance(scores: [String: Double], candidates: [NeuralSubjectCandidate]) -> SemanticSceneGuidance {
@@ -890,6 +896,7 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
                                  pose: simd_quatd, allowedZooms: [CGFloat],
                                  opticalZooms: [CGFloat]? = nil,
                                  upscaleThreshold: CGFloat? = nil,
+                                 preferredRule: CompositionRule = .dynamicAI,
                                  preferences: [String: Double], requestID: UUID,
                                  lowMemoryBudget: Bool = false,
                                  cancellation: CompositionAnalysisCancellation,
@@ -905,7 +912,8 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
                     self.analyzeComposition(
                         pixelBuffer: bufferBox.value, frame: frame, pose: pose,
                         allowedZooms: allowedZooms, opticalZooms: opticalZooms,
-                        upscaleThreshold: upscaleThreshold, preferences: preferences,
+                        upscaleThreshold: upscaleThreshold, preferredRule: preferredRule,
+                        preferences: preferences,
                         requestID: requestID, lowMemoryBudget: lowMemoryBudget,
                         cancellation: cancellation, progress: progress
                     )
@@ -919,6 +927,7 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
                             pose: simd_quatd, allowedZooms: [CGFloat],
                             opticalZooms: [CGFloat]? = nil,
                             upscaleThreshold: CGFloat? = nil,
+                            preferredRule: CompositionRule = .dynamicAI,
                             preferences: [String: Double], requestID: UUID,
                             lowMemoryBudget: Bool = false,
                             cancellation: CompositionAnalysisCancellation,
@@ -1342,6 +1351,20 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
         let s6Span = CameraLogger.beginTrace("S6.Director#\(runNo)", detail: "dets=\(directorDetections.count)", category: .ai)
         let semanticAffinities = spatialProfile.fullScores.isEmpty ? output.semanticAffinities : spatialProfile.fullScores
         let evaluatedProposalList = result.allEvaluatedViews.map(\.proposal)
+        let directorPreferredRule: DirectorPreferredRule = {
+            switch preferredRule {
+            case .dynamicAI: return .auto
+            case .ruleOfThirds: return .ruleOfThirds
+            case .goldenRatio: return .goldenRatio
+            case .goldenSpiral: return .goldenSpiral
+            case .centerSymmetry: return .centerSymmetry
+            case .leadingLines: return .leadingLines
+            case .diagonal: return .diagonal
+            case .frameInFrame: return .frameInFrame
+            case .negativeSpace: return .negativeSpace
+            case .lookingRoom: return .lookingRoom
+            }
+        }()
         let directorDecision = CameraFramingDirector.direct(
             detections: directorDetections,
             raster: raster,
@@ -1357,7 +1380,8 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
             portraitBounds: portraitBounds,
             poseProfile: poseProfile,
             opticalZooms: opticalZooms,
-            upscaleThreshold: upscaleThreshold
+            upscaleThreshold: upscaleThreshold,
+            preferredRule: directorPreferredRule
         )
         let traceReason = directorDecision.zoomTrace?.reasonCode.rawValue ?? "NONE"
         let traceClutBefore = directorDecision.zoomTrace?.clutterBefore ?? 0.0
@@ -1495,8 +1519,35 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
                     return .ruleOfThirds
                 case .goldenRatio:
                     return .goldenRatio
+                case .goldenSpiral:
+                    return .goldenSpiral
                 case .keepNatural, .neuralFreeform, .subtleBalance, .ultraWide:
-                    return .dynamicAI
+                    if preferredRule != .dynamicAI {
+                        return preferredRule
+                    }
+                    let dest = directorDecision.destinationPoint
+                    let dCenter = hypot(Double(dest.x) - 0.5, Double(dest.y) - 0.5)
+                    if directorDecision.usesCenter || dCenter < 0.085 || directorDecision.role == .indoorRoom {
+                        return .centerSymmetry
+                    }
+                    if directorDecision.role == .aperture {
+                        return .frameInFrame
+                    }
+                    if directorDecision.role == .street && (sceneHints.refinedVanishingPoint != nil || raster.measuredVanishingPoint != nil) {
+                        return .leadingLines
+                    }
+                    if (semanticAffinities["minimalist_space"] ?? 0.0) > 0.032 ||
+                        (semanticAffinities["single_product"] ?? 0.0) > 0.040 {
+                        return .negativeSpace
+                    }
+                    if directorDecision.role == .skyLandscape && directorDecision.detectedHorizonY != nil {
+                        return .ruleOfThirds
+                    }
+                    if (directorDecision.role == .flower || directorDecision.role == .food) &&
+                        abs(Double(dest.x) - 0.5) > 0.08 && abs(Double(dest.y) - 0.5) > 0.08 {
+                        return .goldenSpiral
+                    }
+                    return .goldenRatio
                 }
             }()
             let directedCropProtection = CompositionCropProtection.bounds(
@@ -1566,7 +1617,42 @@ public final class NeuralSubjectIntelligenceEngine: @unchecked Sendable {
             if !duplicate { choices.append(alt) }
         }
         let effectiveCandidates = [directedHero] + enrichedCandidates.filter { $0.boundingBox != directedHero.boundingBox }
-        return LocalCompositionAnalysis(detection: output, choices: choices, fallbackCandidates: effectiveCandidates,
+        let refinedScene: DetectedSceneType = {
+            if output.detectedScene != .general {
+                return output.detectedScene
+            }
+            if let sigScene = SemanticCropRanker.shared.sceneHint(scores: semanticAffinities, candidates: effectiveCandidates) {
+                return sigScene
+            }
+            switch directorDecision.role {
+            case .portrait, .environmentalPortrait, .group: return .portrait
+            case .animal: return .pet
+            case .food: return .food
+            case .flower: return .macro
+            case .foliage: return .foliage
+            case .architecture, .indoorRoom, .aperture: return .architecture
+            case .street: return .street
+            case .skyLandscape: return (semanticAffinities["sunset"] ?? 0.0) > 0.032 || (semanticAffinities["golden_hour"] ?? 0.0) > 0.032 ? .sunset : .landscape
+            case .object, .vehicle, .scene: return .general
+            }
+        }()
+        let finalOutput: NeuralAnalysisOutput = {
+            guard refinedScene != output.detectedScene else { return output }
+            var updated = NeuralAnalysisOutput(
+                allCandidates: output.allCandidates,
+                detectedScene: refinedScene,
+                allFaceRects: output.allFaceRects,
+                primaryEyePosition: output.primaryEyePosition,
+                lookingDirection: output.lookingDirection,
+                usedSemanticModel: output.usedSemanticModel
+            )
+            updated.compositionRaster = output.compositionRaster
+            updated.semanticAffinities = output.semanticAffinities
+            updated.semanticGuidance = output.semanticGuidance
+            updated.subjectAttentionDominance = output.subjectAttentionDominance
+            return updated
+        }()
+        return LocalCompositionAnalysis(detection: finalOutput, choices: choices, fallbackCandidates: effectiveCandidates,
             assessedCompositionCount: result.assessedCount, usedCompositionModel: result.usedSpecialist,
             canAutoselectComposition: result.canAutoselect || directorDecision.confidence >= 0.38,
             receipt: receipt(count: result.assessedCount, specialist: result.usedSpecialist, modern: result.modernAssessmentCount))
