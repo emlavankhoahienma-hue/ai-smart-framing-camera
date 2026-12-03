@@ -392,7 +392,7 @@ struct MainCaptureButton: View {
                     generator.impactOccurred()
 
                     viewModel.attemptFeature(.aiComposition) {
-                        if viewModel.aiSessionState.isSessionActive {
+                        if viewModel.aiSessionState.isSessionActive || viewModel.isAIComposeV2SessionActive {
                             viewModel.cancelAISession()
                         } else {
                             viewModel.startAISession()
@@ -576,7 +576,7 @@ struct AIViewfinderButton: View {
                 let haptic = UIImpactFeedbackGenerator(style: .medium)
                 haptic.prepare()
                 haptic.impactOccurred()
-                if viewModel.aiSessionState.isSessionActive {
+                if viewModel.aiSessionState.isSessionActive || viewModel.isAIComposeV2SessionActive {
                     viewModel.cancelAISession()
                 } else {
                     viewModel.startAISession()
@@ -629,6 +629,7 @@ struct AIViewfinderButton: View {
     }
 
     private var isPulsing: Bool {
+        if viewModel.isAIComposeV2SessionActive { return true }
         switch viewModel.aiSessionState {
         case .analyzing, .targetPlaced, .alignmentPerfect:
             return true

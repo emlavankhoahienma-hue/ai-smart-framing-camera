@@ -396,6 +396,14 @@ jobs:
             --out "${{ github.workspace }}/benchmark-output" \
             --stress-cycles 35
 
+      - name: Run AI Compose 2 (Beta) 56 Real-Photo Multi-Model Benchmark
+        env:
+          AI_COMPOSE_RESOURCE_DIR: ${{ github.workspace }}/Payload/AISmartFramingCamera.app
+        run: |
+          "$RUNNER_TEMP/ai-compose-v2-real-photo-benchmark" \
+            --test-images "${{ github.workspace }}/test-images" \
+            --out "${{ github.workspace }}/benchmark-output"
+
       - name: Upload Real-Photo Benchmark & Stress Test Artifacts
         if: always()
         uses: actions/upload-artifact@v6

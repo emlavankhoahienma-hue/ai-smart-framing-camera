@@ -378,7 +378,14 @@ public struct CameraMainView: View {
                                         .transition(.opacity.combined(with: .scale(scale: 0.94)))
                                 }
 
-                                AIStatusHUDView(viewModel: viewModel)
+                                if !viewModel.isAIComposeV2SessionActive {
+                                    AIStatusHUDView(viewModel: viewModel)
+                                }
+
+                                if let mainSubjectToast = viewModel.mainSubjectToastText {
+                                    MainSubjectToastPill(message: mainSubjectToast)
+                                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                                }
                             }
                             .padding(.top, layout.viewfinderTopOverlayInset)
                         }
@@ -597,6 +604,9 @@ public struct CameraMainView: View {
         }
         .sheet(isPresented: $viewModel.isCompositionRuleSheetPresented) {
             CompositionRuleSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.isGuidelinesPickerPresented) {
+            CompositionGuidelinesPickerView(viewModel: viewModel, initialTab: .guidelines)
         }
         .fullScreenCover(isPresented: $viewModel.isShowingGallerySheet) {
             PhotoGallerySheetView(viewModel: viewModel)
@@ -2008,7 +2018,16 @@ struct CameraFunctionDrawerView: View {
     }
 
     private var gridTitle: String {
-        viewModel.viewfinderGridStyle.isVisible ? viewModel.viewfinderGridStyle.shortLabel : "Lưới"
+        viewModel.activeGuideline.isVisible ? viewModel.activeGuideline.shortLabel : "Khung ngắm"
+    }
+
+    private func openGuidelinesPicker() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            viewModel.isFunctionDrawerOpen = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            viewModel.isGuidelinesPickerPresented = true
+        }
     }
 
     var body: some View {
@@ -2042,10 +2061,10 @@ struct CameraFunctionDrawerView: View {
 
                         AlignDrawerCircleTile(
                             title: gridTitle,
-                            isActive: viewModel.viewfinderGridStyle.isVisible,
-                            action: { viewModel.cycleViewfinderGridStyle() }
+                            isActive: viewModel.activeGuideline.isVisible,
+                            action: openGuidelinesPicker
                         ) { color in
-                            AlignGridIcon(isOn: viewModel.viewfinderGridStyle.isVisible, color: color)
+                            AlignGridIcon(isOn: viewModel.activeGuideline.isVisible, color: color)
                         }
 
                         AlignDrawerCircleTile(
@@ -2114,10 +2133,10 @@ struct CameraFunctionDrawerView: View {
 
                         AlignDrawerCircleTile(
                             title: gridTitle,
-                            isActive: viewModel.viewfinderGridStyle.isVisible,
-                            action: { viewModel.cycleViewfinderGridStyle() }
+                            isActive: viewModel.activeGuideline.isVisible,
+                            action: openGuidelinesPicker
                         ) { color in
-                            AlignGridIcon(isOn: viewModel.viewfinderGridStyle.isVisible, color: color)
+                            AlignGridIcon(isOn: viewModel.activeGuideline.isVisible, color: color)
                         }
 
                         AlignDrawerCircleTile(

@@ -43,6 +43,9 @@ public struct SettingsSheetView: View {
     }
 
     private var activeCompositionRuleSummary: String {
+        if viewModel.activeGuideline.isVisible {
+            return viewModel.activeGuideline.shortLabel
+        }
         switch viewModel.activeCompositionRule {
         case .ruleOfThirds: return "Quy tắc 1/3"
         case .goldenRatio: return "Tỷ lệ vàng"
@@ -105,12 +108,16 @@ public struct SettingsSheetView: View {
                             // MARK: Group 2 — Bố cục & AI
                             sectionHeader("Bố cục & AI")
 
-                            NavigationLink(destination: CompositionRuleSettingsView(viewModel: viewModel)) {
+                            NavigationLink(destination: CompositionGuidelinesPickerView(viewModel: viewModel, initialTab: .guidelines)) {
                                 flatNavRowContent(title: "Bố cục & Khung ngắm", trailingValue: activeCompositionRuleSummary) {
                                     AlignCompositionRuleIcon(color: .white.opacity(0.88))
                                 }
                             }
                             .buttonStyle(.plain)
+
+                            flatToggleRow(title: "AI Compose 2 Beta", isOn: $viewModel.isAIComposeV2BetaEnabled) {
+                                AlignAIEngineIcon(color: .white.opacity(0.88))
+                            }
 
                             flatToggleRow(title: "Tự động chụp khi đúng bố cục", isOn: $viewModel.isAutoCaptureOnAlignEnabled) {
                                 AlignAutoCaptureIcon(color: .white.opacity(0.88))

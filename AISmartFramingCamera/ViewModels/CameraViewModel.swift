@@ -602,6 +602,13 @@ private final class CameraFrameProcessor: @unchecked Sendable {
         latestFrameContext = frame
         stateLock.unlock()
 
+        // Zero-cost O(1) gate when idle; drives lightweight 20Hz VNTrackObjectRequest when
+        // user double-taps Main Subject or during AI Compose 2 Beta live coaching.
+        MainSubjectLockTracker.shared.processFrameIfActive(
+            pixelBuffer: pixelBuffer,
+            zoom: SpatialTrackingEngine.shared.currentDisplayZoom
+        )
+
         guard !snapshot.isSettingsVisible else { return }
 
         if snapshot.isQRScannerActive {
@@ -3178,7 +3185,363 @@ public final class CameraViewModel: ObservableObject {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
             viewfinderGridStyle = viewfinderGridStyle.next
         }
+        syncActiveGuidelineFromLegacyGridStyle()
         showHUDNotice(viewfinderGridStyle == .off ? "Lưới: Tắt" : "Lưới: \(viewfinderGridStyle.shortLabel)")
+    }
+
+    // MARK: - Expanded 31 Composition Guidelines, Double-Tap Main Subject & AI Compose 2 (Beta)
+
+    @Published public var activeGuideline: CompositionGuideline = .off {
+        didSet {
+            UserDefaults.standard.set(activeGuideline.rawValue, forKey: "activeCompositionGuideline")
+            let mappedLegacy = Self.legacyGridStyle(for: activeGuideline)
+            if viewfinderGridStyle != mappedLegacy {
+                viewfinderGridStyle = mappedLegacy
+            }
+        }
+    }
+
+    @Published public var activeGuidelineOrientation: CompositionGuidelineOrientation = .normal {
+        didSet {
+            UserDefaults.standard.set(activeGuidelineOrientation.rawValue, forKey: "activeGuidelineOrientation")
+        }
+    }
+
+    @Published public var isGuidelinesPickerPresented: Bool = false
+
+    @Published public var isAIComposeV2BetaEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(isAIComposeV2BetaEnabled, forKey: "isAIComposeV2BetaEnabled")
+            if !isAIComposeV2BetaEnabled && isAIComposeV2SessionActive {
+                cancelAIComposeV2Session()
+            }
+        }
+    }
+
+    @Published public var mainSubjectToastText: String? = nil
+    @Published public private(set) var isAIComposeV2SessionActive: Bool = false
+
+    /// Isolated high-frequency overlay states (zero CameraMainView re-renders during 20-120Hz tracking)
+    public let mainSubjectOverlayState = MainSubjectOverlayState()
+    public let aiComposeV2OverlayState = AIComposeV2OverlayState()
+
+    private var mainSubjectToastDismissTask: Task<Void, Never>? = nil
+    private var aiComposeV2Task: Task<Void, Never>? = nil
+    private var aiComposeV2Generation: UInt64 = 0
+    private var aiComposeV2AlignedSince: CFTimeInterval? = nil
+    private var aiComposeV2DidTriggerReadyHaptic: Bool = false
+    private var aiComposeV2DidAutoCapture: Bool = false
+    private var userExplicitlyLockedMainSubject: Bool = false
+
+    public func selectCompositionGuideline(_ guideline: CompositionGuideline) {
+        if activeGuideline != guideline {
+            activeGuidelineOrientation = .normal
+            withAnimation(.easeInOut(duration: 0.20)) {
+                activeGuideline = guideline
+            }
+        }
+    }
+
+    public func cycleGuidelineOrientation() {
+        guard activeGuideline.supportsOrientationFlip else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            activeGuidelineOrientation = activeGuidelineOrientation.next
+        }
+    }
+
+    private func syncActiveGuidelineFromLegacyGridStyle() {
+        let next: CompositionGuideline
+        switch viewfinderGridStyle {
+        case .off: next = .off
+        case .ruleOfThirds: next = .ruleOfThirds
+        case .goldenRatio: next = .phiGrid
+        case .diagonal: next = .xDiagonal
+        case .square4x4: next = .grid4x4
+        case .centerCrosshair: next = .cross
+        }
+        if activeGuideline != next {
+            activeGuideline = next
+        }
+    }
+
+    private static func legacyGridStyle(for guideline: CompositionGuideline) -> ViewfinderGridStyle {
+        switch guideline {
+        case .off: return .off
+        case .ruleOfThirds, .oneThirdVertical, .twoThirdsVertical, .oneThirdHorizontal,
+             .twoThirdsHorizontal, .verticalThirds, .horizontalThirds:
+            return .ruleOfThirds
+        case .phiGrid, .goldenSpiral:
+            return .goldenRatio
+        case .diagonalTopLeft, .diagonalBottomLeft, .triangleV, .xDiagonal,
+             .goldenTriangle, .harmoniousTriangle, .baroqueDiagonal:
+            return .diagonal
+        case .grid4x4:
+            return .square4x4
+        case .centerVertical, .centerHorizontal, .cross, .circle, .frameInFrame,
+             .diamond, .lArrangement, .radialCenter, .radialUpperLeft,
+             .radialUpperRight, .radialLowerLeft, .radialLowerRight,
+             .convergingLines, .compoundCurve:
+            return .centerCrosshair
+        }
+    }
+
+    public func showMainSubjectToast(_ text: String) {
+        mainSubjectToastDismissTask?.cancel()
+        withAnimation(.easeOut(duration: 0.16)) {
+            mainSubjectToastText = text
+        }
+        mainSubjectToastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_350_000_000)
+            guard !Task.isCancelled, let self else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                if self.mainSubjectToastText == text {
+                    self.mainSubjectToastText = nil
+                }
+            }
+        }
+    }
+
+    private func setupMainSubjectTrackerCallbacks() {
+        MainSubjectLockTracker.shared.onTrackUpdate = { [weak self] rect, conf in
+            Task { @MainActor [weak self] in
+                self?.handleMainSubjectTrackUpdate(rect: rect, confidence: conf)
+            }
+        }
+        MainSubjectLockTracker.shared.onTrackLost = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleMainSubjectTrackLost()
+            }
+        }
+    }
+
+    /// Double-tap on viewfinder object to lock/unlock Main Subject (low RAM/CPU/GPU VNTrackObjectRequest).
+    public func handleDoubleTapMainSubject(at normalizedPoint: CGPoint) {
+        guard !isCameraHibernating,
+              !captureMode.isVideo,
+              !isRecordingVideo,
+              !isPhotoboothModeActive,
+              !isShowingPhotographicStylePad,
+              !isWindowedZoomActive,
+              aiSessionState != .capturing else { return }
+
+        // If user already has a Main Subject locked and double-taps inside (padded) box -> deselect
+        if mainSubjectOverlayState.isLocked,
+           let currentRect = mainSubjectOverlayState.normalizedRect,
+           MainSubjectTrackerMath.isPointInsidePaddedRect(normalizedPoint, rect: currentRect, normalizedPadding: 0.085) {
+            haptics.triggerSelectionChange()
+            clearMainSubjectLock(showToast: true)
+            return
+        }
+
+        // Otherwise lock (or switch lock) onto the tapped object via one-shot snap + 20Hz tracker
+        let candidates: [(rect: CGRect, label: String?)] = heroDetectedEntities.map {
+            ($0.rect, $0.label)
+        }
+        let latestBuffer = frameProcessor.latestPixelBufferSnapshot()
+        let zoom = displayZoom
+        haptics.triggerSelectionChange()
+        userExplicitlyLockedMainSubject = true
+
+        MainSubjectLockTracker.shared.snapAndLock(
+            at: normalizedPoint,
+            pixelBuffer: latestBuffer,
+            existingCandidates: candidates,
+            zoom: zoom
+        ) { [weak self] snappedRect, label in
+            Task { @MainActor [weak self] in
+                guard let self, self.userExplicitlyLockedMainSubject else { return }
+                self.mainSubjectOverlayState.setLocked(rect: snappedRect, label: label, confidence: 1.0)
+                self.showMainSubjectToast("Main subject selected")
+            }
+        }
+    }
+
+    public func clearMainSubjectLock(showToast: Bool) {
+        let wasLocked = mainSubjectOverlayState.isLocked || userExplicitlyLockedMainSubject
+        userExplicitlyLockedMainSubject = false
+        mainSubjectOverlayState.clear()
+        if !isAIComposeV2SessionActive {
+            MainSubjectLockTracker.shared.stopAndRelease()
+        }
+        if showToast && wasLocked {
+            showMainSubjectToast("Main subject cleared")
+        }
+    }
+
+    private func handleMainSubjectTrackUpdate(rect: CGRect, confidence: Float) {
+        if mainSubjectOverlayState.isLocked {
+            mainSubjectOverlayState.updateTracked(rect: rect, confidence: confidence)
+        }
+        if isAIComposeV2SessionActive, let plan = aiComposeV2OverlayState.activePlan {
+            let now = CACurrentMediaTime()
+            let roll = HorizonLevelerService.shared.cardinalDeviationDegrees
+            let prelim = AIComposeV2Engine.evaluateLiveCoaching(
+                liveSubjectRect: rect,
+                plan: plan,
+                currentZoom: displayZoom,
+                rollDegrees: roll,
+                alignedHoldDuration: 0
+            )
+            if prelim.isAligned {
+                if aiComposeV2AlignedSince == nil {
+                    aiComposeV2AlignedSince = now
+                }
+            } else {
+                aiComposeV2AlignedSince = nil
+                aiComposeV2DidTriggerReadyHaptic = false
+            }
+            let hold = aiComposeV2AlignedSince.map { max(0, now - $0) } ?? 0
+            let finalUpdate = AIComposeV2Engine.evaluateLiveCoaching(
+                liveSubjectRect: rect,
+                plan: plan,
+                currentZoom: displayZoom,
+                rollDegrees: roll,
+                alignedHoldDuration: hold
+            )
+            aiComposeV2OverlayState.updateLiveTracking(rect: rect, update: finalUpdate)
+
+            if finalUpdate.isReadyToCapture && !aiComposeV2DidTriggerReadyHaptic {
+                aiComposeV2DidTriggerReadyHaptic = true
+                haptics.triggerSelectionChange()
+                if isAutoCaptureOnAlignEnabled && !aiComposeV2DidAutoCapture && !isShutterPressing {
+                    aiComposeV2DidAutoCapture = true
+                    takePhotoManual()
+                }
+            }
+        }
+    }
+
+    private func handleMainSubjectTrackLost() {
+        if userExplicitlyLockedMainSubject {
+            userExplicitlyLockedMainSubject = false
+            mainSubjectOverlayState.clear()
+            showMainSubjectToast("Main subject cleared")
+        }
+        if isAIComposeV2SessionActive {
+            cancelAIComposeV2Session()
+        }
+    }
+
+    // MARK: - AI Compose 2 (Beta) Isolated Session Lifecycle
+
+    public func startAIComposeV2Session() {
+        if isAIComposeV2SessionActive {
+            cancelAIComposeV2Session()
+            return
+        }
+        if isCameraHibernating { return }
+        if isDualCameraActive {
+            exitDualCameraIfNeeded { [weak self] in
+                self?.startAIComposeV2Session()
+            }
+            return
+        }
+        if captureMode.isVideo { selectCaptureMode(.photo) }
+        if isWindowedZoomActive { isWindowedZoomActive = false }
+        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
+        guard isOperational, recordingState == .idle else { return }
+
+        guard let pixelBuffer = frameProcessor.latestPixelBufferSnapshot() else { return }
+
+        aiComposeV2Task?.cancel()
+        aiComposeV2Generation &+= 1
+        let gen = aiComposeV2Generation
+        aiComposeV2AlignedSince = nil
+        aiComposeV2DidTriggerReadyHaptic = false
+        aiComposeV2DidAutoCapture = false
+
+        isAIComposeV2SessionActive = true
+        aiComposeV2OverlayState.beginAnalyzing()
+        haptics.triggerSelectionChange()
+
+        let currentZoomSnapshot = max(1.0, displayZoom)
+        let maxZoomSnapshot = min(5.0, maxAvailableDisplayZoom)
+        let lockedRectSnapshot: CGRect? = mainSubjectOverlayState.isLocked ? mainSubjectOverlayState.normalizedRect : nil
+        let preferredGuidelineSnapshot: CompositionGuideline? = activeGuideline.isVisible ? activeGuideline : nil
+        let shouldTryCloud = useGeminiForAnalysis && geminiService.hasAPIKey
+
+        let pbBox = AIComposeV2PixelBufferBox(pixelBuffer)
+
+        aiComposeV2Task = Task.detached(priority: .userInitiated) { [weak self] in
+            var result: AIComposeV2Result? = nil
+
+            // Optional Cloud AI Compose 2 path (falls back seamlessly to on-device if offline/error)
+            if shouldTryCloud {
+                let ci = CIImage(cvPixelBuffer: pbBox.value)
+                let scale = min(1.0, 1024.0 / max(1.0, max(ci.extent.width, ci.extent.height)))
+                let scaled = scale < 0.999 ? ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : ci
+                if let cg = CompositionImageRenderer.createSharedCGImage(
+                    scaled,
+                    from: scaled.extent,
+                    colorSpace: CGColorSpaceCreateDeviceRGB()
+                ) {
+                    result = await AIComposeV2CloudAdvisor.shared.analyze(
+                        cgImage: cg,
+                        currentZoom: currentZoomSnapshot,
+                        maxZoom: maxZoomSnapshot,
+                        lockedMainSubjectRect: lockedRectSnapshot,
+                        preferredGuideline: preferredGuidelineSnapshot
+                    )
+                }
+            }
+
+            if result == nil && !Task.isCancelled {
+                result = AIComposeV2Engine.shared.analyze(
+                    pixelBuffer: pbBox.value,
+                    currentZoom: currentZoomSnapshot,
+                    maxZoom: maxZoomSnapshot,
+                    lockedMainSubjectRect: lockedRectSnapshot,
+                    preferredGuideline: preferredGuidelineSnapshot,
+                    isCancelled: { Task.isCancelled }
+                )
+            }
+
+            let finalResult = result
+            await MainActor.run { [weak self] in
+                guard let self,
+                      self.aiComposeV2Generation == gen,
+                      self.isAIComposeV2SessionActive else { return }
+                guard let finalResult else {
+                    self.cancelAIComposeV2Session()
+                    return
+                }
+                self.aiComposeV2OverlayState.presentResult(finalResult, initialZoom: self.displayZoom)
+                MainSubjectLockTracker.shared.startTracking(
+                    normalizedRect: finalResult.primaryPlan.subject.rect,
+                    zoom: self.displayZoom
+                )
+                self.haptics.triggerSelectionChange()
+            }
+        }
+    }
+
+    public func cancelAIComposeV2Session() {
+        aiComposeV2Task?.cancel()
+        aiComposeV2Task = nil
+        aiComposeV2Generation &+= 1
+        aiComposeV2AlignedSince = nil
+        aiComposeV2DidTriggerReadyHaptic = false
+        aiComposeV2DidAutoCapture = false
+        isAIComposeV2SessionActive = false
+        aiComposeV2OverlayState.reset()
+        if !userExplicitlyLockedMainSubject {
+            MainSubjectLockTracker.shared.stopAndRelease()
+        }
+    }
+
+    public func cycleAIComposeV2AlternativePlan() {
+        guard isAIComposeV2SessionActive else { return }
+        aiComposeV2AlignedSince = nil
+        aiComposeV2DidTriggerReadyHaptic = false
+        aiComposeV2DidAutoCapture = false
+        aiComposeV2OverlayState.cycleAlternativePlan(currentZoom: displayZoom)
+    }
+
+    public func applyAIComposeV2RecommendedZoom(_ targetZoom: CGFloat) {
+        guard isAIComposeV2SessionActive else { return }
+        let clamped = max(minAvailableDisplayZoom, min(min(5.0, maxAvailableDisplayZoom), targetZoom))
+        aiComposeV2OverlayState.markZoomApplied()
+        setZoom(clamped)
     }
 
     // MARK: - Hệ thống Kiểm soát Điều kiện Khả dụng (Capability Gating)
@@ -3831,6 +4194,10 @@ public final class CameraViewModel: ObservableObject {
         }
         if isCameraHibernating != nextHibernating {
             isCameraHibernating = nextHibernating
+            if nextHibernating {
+                clearMainSubjectLock(showToast: false)
+                cancelAIComposeV2Session()
+            }
         }
 
         // Capture a lightweight (<=320px, <0.4MB) frozen last frame BEFORE flushing camera buffers
@@ -4314,6 +4681,20 @@ public final class CameraViewModel: ObservableObject {
         } else if defaults.bool(forKey: "isManualGridVisible") {
             self.viewfinderGridStyle = .ruleOfThirds
         }
+        if let guideRaw = defaults.string(forKey: "activeCompositionGuideline"),
+           let guide = CompositionGuideline(rawValue: guideRaw) {
+            self.activeGuideline = guide
+        } else {
+            self.syncActiveGuidelineFromLegacyGridStyle()
+        }
+        if defaults.object(forKey: "activeGuidelineOrientation") != nil,
+           let orient = CompositionGuidelineOrientation(rawValue: defaults.integer(forKey: "activeGuidelineOrientation")) {
+            self.activeGuidelineOrientation = orient
+        }
+        if defaults.object(forKey: "isAIComposeV2BetaEnabled") != nil {
+            self.isAIComposeV2BetaEnabled = defaults.bool(forKey: "isAIComposeV2BetaEnabled")
+        }
+        self.setupMainSubjectTrackerCallbacks()
         if defaults.object(forKey: "isVideoMasterFrameEnabled") != nil {
             self.isVideoMasterFrameEnabled = defaults.bool(forKey: "isVideoMasterFrameEnabled")
         }
@@ -5325,6 +5706,12 @@ public final class CameraViewModel: ObservableObject {
         if aiSessionState != .idle {
             cancelAISession()
         }
+        if isAIComposeV2SessionActive {
+            cancelAIComposeV2Session()
+        }
+        if mode.isVideo {
+            clearMainSubjectLock(showToast: false)
+        }
         if mode.isVideo && countdownSecondsRemaining > 0 {
             cancelCountdownTimer()
         }
@@ -5399,6 +5786,10 @@ public final class CameraViewModel: ObservableObject {
         if aiSessionState != .idle {
             cancelAISession()
         }
+        if isAIComposeV2SessionActive {
+            cancelAIComposeV2Session()
+        }
+        clearMainSubjectLock(showToast: false)
         cameraService.switchCamera { [weak self] success in
             Task { @MainActor [weak self] in
                 guard let self else { completion(false); return }
@@ -5510,6 +5901,10 @@ public final class CameraViewModel: ObservableObject {
             category: .ai
         )
         if isCameraHibernating { return }
+        if isAIComposeV2BetaEnabled {
+            startAIComposeV2Session()
+            return
+        }
         if isDualCameraActive {
             exitDualCameraIfNeeded { [weak self] in
                 self?.startAISession()
@@ -5801,6 +6196,10 @@ public final class CameraViewModel: ObservableObject {
     }
 
     public func cancelAISession() {
+        if isAIComposeV2SessionActive {
+            cancelAIComposeV2Session()
+            return
+        }
         cancelAISessionInternal(restarting: false)
     }
 

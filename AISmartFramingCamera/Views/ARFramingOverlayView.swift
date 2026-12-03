@@ -6,6 +6,9 @@ public struct ARFramingOverlayView: View {
 
     @State private var pinchBaseZoom: CGFloat = 1.0
     @State private var isPinching: Bool = false
+    @State private var pendingSingleTapTask: Task<Void, Never>? = nil
+    @State private var lastTapTime: CFTimeInterval = 0
+    @State private var lastTapScreenPoint: CGPoint = .zero
 
     public var body: some View {
         GeometryReader { proxy in
@@ -19,11 +22,22 @@ public struct ARFramingOverlayView: View {
             ZStack {
                 Color.clear
 
-                // 1. Composition Grid Lines (Phiên AI dùng lưới theo quy tắc AI đã chọn; thủ công dùng 5 kiểu lưới trong Bảng điều khiển)
-                if viewModel.isAISessionActive {
+                // 1. Composition Grid Lines (AI Compose 2 tự vẽ khung ngắm được chọn; AI Compose 1 dùng lưới cũ; thủ công dùng 31 khung ngắm)
+                if viewModel.isAIComposeV2SessionActive {
+                    EmptyView()
+                } else if viewModel.isAISessionActive {
                     CompositionGridLines(rule: viewModel.displayedSessionCompositionRule, size: size)
                         .opacity(0.28)
                         .animation(.easeInOut(duration: 0.30), value: viewModel.isAISessionActive)
+                } else if viewModel.activeGuideline.isVisible {
+                    ExpandedViewfinderGuidelineOverlayView(
+                        guideline: viewModel.activeGuideline,
+                        orientation: viewModel.activeGuidelineOrientation,
+                        size: size
+                    )
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.22), value: viewModel.activeGuideline)
+                    .animation(.easeInOut(duration: 0.18), value: viewModel.activeGuidelineOrientation)
                 } else if viewModel.viewfinderGridStyle.isVisible {
                     ViewfinderGridOverlayView(style: viewModel.viewfinderGridStyle, size: size)
                         .transition(.opacity)
@@ -132,6 +146,24 @@ public struct ARFramingOverlayView: View {
                     viewfinderCornerRadius: viewModel.captureMode.isVideo ? 18 : 20
                 )
 
+                // 5b. Ultra-Lightweight Double-Tap Main Subject Yellow Tracking Box
+                MainSubjectBoxOverlayView(
+                    state: viewModel.mainSubjectOverlayState,
+                    size: size,
+                    isHiddenByComposeV2: viewModel.isAIComposeV2SessionActive
+                )
+
+                // 5c. Isolated AI Compose 2 (Beta) Live Guided Composition Overlay
+                AIComposeV2OverlayView(
+                    state: viewModel.aiComposeV2OverlayState,
+                    size: size,
+                    topInset: topChromeInset,
+                    bottomInset: bottomChromeInset,
+                    onCycleAlternative: { viewModel.cycleAIComposeV2AlternativePlan() },
+                    onApplyZoom: { viewModel.applyAIComposeV2RecommendedZoom($0) },
+                    onClose: { viewModel.cancelAIComposeV2Session() }
+                )
+
                 // 7. Subtle Optical Confirmation Flash (suppressed during AI Zoom perimeter halo to avoid double borders)
                 if viewModel.showAlignmentSuccessFlash && !viewModel.isRevealingZoomTarget {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -236,12 +268,43 @@ public struct ARFramingOverlayView: View {
                 let location = event.location
                 let norm = convertScreenPointToBuffer(location, in: size)
                 if viewModel.isAEAFLocked {
+                    pendingSingleTapTask?.cancel()
+                    pendingSingleTapTask = nil
                     viewModel.unlockAEAF()
-                } else if case .analyzing = viewModel.aiSessionState,
-                          !viewModel.localSuggestionRects.isEmpty {
+                    return
+                }
+                if case .analyzing = viewModel.aiSessionState,
+                   !viewModel.localSuggestionRects.isEmpty {
+                    pendingSingleTapTask?.cancel()
+                    pendingSingleTapTask = nil
                     viewModel.chooseLocalSuggestion(at: norm)
-                } else {
+                    return
+                }
+                // Video & special overlay modes preserve instant 0ms single-tap focus
+                if viewModel.captureMode.isVideo || viewModel.isRecordingVideo {
                     viewModel.userDidTapToFocus(at: norm)
+                    return
+                }
+
+                // 210ms spatial double-tap disambiguation:
+                // Double-tap locks/clears Main Subject without firing focus box flash;
+                // Single-tap cleanly focuses after 210ms if no second tap arrives.
+                let now = CACurrentMediaTime()
+                let tapDist = hypot(location.x - lastTapScreenPoint.x, location.y - lastTapScreenPoint.y)
+                if (now - lastTapTime) <= 0.22 && tapDist <= 48 {
+                    pendingSingleTapTask?.cancel()
+                    pendingSingleTapTask = nil
+                    lastTapTime = 0
+                    viewModel.handleDoubleTapMainSubject(at: norm)
+                } else {
+                    lastTapTime = now
+                    lastTapScreenPoint = location
+                    pendingSingleTapTask?.cancel()
+                    pendingSingleTapTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 210_000_000)
+                        guard !Task.isCancelled else { return }
+                        viewModel.userDidTapToFocus(at: norm)
+                    }
                 }
             })
             .simultaneousGesture(

@@ -134,6 +134,15 @@
 		C20000000000000000000098 /* VideoMotionTrackingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000098 /* VideoMotionTrackingModels.swift */; };
 		C20000000000000000000099 /* VideoMotionTrackingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000099 /* VideoMotionTrackingEngine.swift */; };
 		C2000000000000000000009A /* VideoMotionTrackingOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009A /* VideoMotionTrackingOverlayView.swift */; };
+		B20000000000000000000901 /* CompositionGuidelineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000901 /* CompositionGuidelineModels.swift */; };
+		B20000000000000000000902 /* AIComposeV2Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000902 /* AIComposeV2Models.swift */; };
+		B20000000000000000000903 /* MainSubjectLockTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000903 /* MainSubjectLockTracker.swift */; };
+		B20000000000000000000904 /* AIComposeV2GeometryAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000904 /* AIComposeV2GeometryAnalyzer.swift */; };
+		B20000000000000000000905 /* AIComposeV2Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000905 /* AIComposeV2Engine.swift */; };
+		B20000000000000000000906 /* AIComposeV2CloudAdvisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000906 /* AIComposeV2CloudAdvisor.swift */; };
+		B20000000000000000000907 /* MainSubjectOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000907 /* MainSubjectOverlayView.swift */; };
+		B20000000000000000000908 /* CompositionGuidelinesPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */; };
+		B20000000000000000000909 /* AIComposeV2OverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000909 /* AIComposeV2OverlayView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -269,6 +278,15 @@
 		C10000000000000000000098 /* VideoMotionTrackingModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMotionTrackingModels.swift; sourceTree = "<group>"; };
 		C10000000000000000000099 /* VideoMotionTrackingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMotionTrackingEngine.swift; sourceTree = "<group>"; };
 		C1000000000000000000009A /* VideoMotionTrackingOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoMotionTrackingOverlayView.swift; sourceTree = "<group>"; };
+		B10000000000000000000901 /* CompositionGuidelineModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionGuidelineModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000902 /* AIComposeV2Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2Models.swift; sourceTree = "<group>"; };
+		B10000000000000000000903 /* MainSubjectLockTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainSubjectLockTracker.swift; sourceTree = "<group>"; };
+		B10000000000000000000904 /* AIComposeV2GeometryAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2GeometryAnalyzer.swift; sourceTree = "<group>"; };
+		B10000000000000000000905 /* AIComposeV2Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2Engine.swift; sourceTree = "<group>"; };
+		B10000000000000000000906 /* AIComposeV2CloudAdvisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2CloudAdvisor.swift; sourceTree = "<group>"; };
+		B10000000000000000000907 /* MainSubjectOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainSubjectOverlayView.swift; sourceTree = "<group>"; };
+		B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionGuidelinesPickerView.swift; sourceTree = "<group>"; };
+		B10000000000000000000909 /* AIComposeV2OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2OverlayView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -316,6 +334,8 @@
 		B30000000000000000000004 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				B10000000000000000000901 /* CompositionGuidelineModels.swift */,
+				B10000000000000000000902 /* AIComposeV2Models.swift */,
 				B10000000000000000000002 /* FramingModels.swift */,
 				C1000000000000000000007B /* CameraFeatureGate.swift */,
 				C10000000000000000000082 /* PhotographicStyleModels.swift */,
@@ -331,6 +351,10 @@
 		B30000000000000000000005 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				B10000000000000000000903 /* MainSubjectLockTracker.swift */,
+				B10000000000000000000904 /* AIComposeV2GeometryAnalyzer.swift */,
+				B10000000000000000000905 /* AIComposeV2Engine.swift */,
+				B10000000000000000000906 /* AIComposeV2CloudAdvisor.swift */,
 				B10000000000000000000003 /* CameraService.swift */,
 				B10000000000000000000004 /* VisionFramingEngine.swift */,
 				B10000000000000000000005 /* CompositionCalculator.swift */,
@@ -453,6 +477,9 @@
 		B30000000000000000000007 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				B10000000000000000000907 /* MainSubjectOverlayView.swift */,
+				B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */,
+				B10000000000000000000909 /* AIComposeV2OverlayView.swift */,
 				B1000000000000000000000A /* CameraMainView.swift */,
 				B1000000000000000000000B /* CameraPreviewView.swift */,
 				B1000000000000000000000C /* ARFramingOverlayView.swift */,
@@ -569,6 +596,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20000000000000000000901 /* CompositionGuidelineModels.swift in Sources */,
+				B20000000000000000000902 /* AIComposeV2Models.swift in Sources */,
+				B20000000000000000000903 /* MainSubjectLockTracker.swift in Sources */,
+				B20000000000000000000904 /* AIComposeV2GeometryAnalyzer.swift in Sources */,
+				B20000000000000000000905 /* AIComposeV2Engine.swift in Sources */,
+				B20000000000000000000906 /* AIComposeV2CloudAdvisor.swift in Sources */,
+				B20000000000000000000907 /* MainSubjectOverlayView.swift in Sources */,
+				B20000000000000000000908 /* CompositionGuidelinesPickerView.swift in Sources */,
+				B20000000000000000000909 /* AIComposeV2OverlayView.swift in Sources */,
 				B20000000000000000000001 /* AISmartFramingCameraApp.swift in Sources */,
 				B20000000000000000000002 /* FramingModels.swift in Sources */,
 				C2000000000000000000007B /* CameraFeatureGate.swift in Sources */,

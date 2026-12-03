@@ -24,6 +24,8 @@ SUITES=(
   "capture-transition"
   "camera-freeze-lifecycle"
   "photo-darkroom"
+  "ai-compose-v2"
+  "ai-compose-v2-benchmark-build"
   "real-photo-benchmark-build"
 )
 
@@ -163,6 +165,56 @@ run_suite() {
           tests/PhotoDarkroomEngineRegression.swift \
           -o "${RUNNER_TEMP}/photo-darkroom-regressions"
         "${RUNNER_TEMP}/photo-darkroom-regressions"
+        ;;
+
+      ai-compose-v2)
+        xcrun swiftc -Onone -warnings-as-errors \
+          AISmartFramingCamera/Services/CameraLogger.swift \
+          AISmartFramingCamera/Services/CompositionTuning.swift \
+          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+          AISmartFramingCamera/Services/TrackingGeometry.swift \
+          AISmartFramingCamera/Services/CompositionPlanning.swift \
+          AISmartFramingCamera/Services/CompositionImageEvidence.swift \
+          AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
+          AISmartFramingCamera/Services/GAICCompositionModel.swift \
+          AISmartFramingCamera/Services/CharmPhotographicModel.swift \
+          AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
+          AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
+          AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift \
+          AISmartFramingCamera/Services/CameraFramingDirector.swift \
+          AISmartFramingCamera/Models/CompositionGuidelineModels.swift \
+          AISmartFramingCamera/Models/AIComposeV2Models.swift \
+          AISmartFramingCamera/Services/MainSubjectLockTracker.swift \
+          AISmartFramingCamera/Services/AIComposeV2GeometryAnalyzer.swift \
+          AISmartFramingCamera/Services/AIComposeV2Engine.swift \
+          tests/AIComposeV2RegressionTests.swift \
+          -o "${RUNNER_TEMP}/ai-compose-v2-regressions"
+        "${RUNNER_TEMP}/ai-compose-v2-regressions"
+        ;;
+
+      ai-compose-v2-benchmark-build)
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          AISmartFramingCamera/Services/CameraLogger.swift \
+          AISmartFramingCamera/Services/CompositionTuning.swift \
+          AISmartFramingCamera/Services/CompositionPureCalculations.swift \
+          AISmartFramingCamera/Services/TrackingGeometry.swift \
+          AISmartFramingCamera/Services/CompositionPlanning.swift \
+          AISmartFramingCamera/Services/CompositionImageEvidence.swift \
+          AISmartFramingCamera/Services/PhotographicCompositionModel.swift \
+          AISmartFramingCamera/Services/GAICCompositionModel.swift \
+          AISmartFramingCamera/Services/CharmPhotographicModel.swift \
+          AISmartFramingCamera/Services/PortraitFramingEvidence.swift \
+          AISmartFramingCamera/Services/CompositionAestheticSearch.swift \
+          AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift \
+          AISmartFramingCamera/Services/CameraFramingDirector.swift \
+          AISmartFramingCamera/Models/CompositionGuidelineModels.swift \
+          AISmartFramingCamera/Models/AIComposeV2Models.swift \
+          AISmartFramingCamera/Services/MainSubjectLockTracker.swift \
+          AISmartFramingCamera/Services/AIComposeV2GeometryAnalyzer.swift \
+          AISmartFramingCamera/Services/AIComposeV2Engine.swift \
+          tests/AIComposeV2RealPhotoBenchmark.swift \
+          -o "${RUNNER_TEMP}/ai-compose-v2-real-photo-benchmark"
+        chmod +x "${RUNNER_TEMP}/ai-compose-v2-real-photo-benchmark"
         ;;
 
       real-photo-benchmark-build)
