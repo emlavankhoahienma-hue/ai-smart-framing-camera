@@ -1862,14 +1862,16 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         # timed unhurriedly inside the 1.18s Phase 1 window (0.62s preview + 0.56s AI.triggerZoomReveal lead-in)
         self.assertIn("struct PuraWave3DSample", metal)
         self.assertIn("constexpr float k3d = 0.050f;", metal)
-        self.assertIn("float waveT = max(0.0f, (totalAge - 0.07f) / 0.66f);", metal)
+        self.assertIn("float waveT = max(0.0f, (totalAge - 0.08f) / 0.66f);", metal)
         self.assertIn("borderWaveSurge", metal)
         self.assertIn("maxInwardCull", metal)
         self.assertIn("float spec3D = pow(nDotL, 7.0f)", metal)
-        # Phase 3 C1-continuous 0.32s arrival cascade + inward OLED glass bloom
+        # Outer frame Huawei millisecond choreography: arc-length chasing ribbons (open gaps) + 4 flying chromatic light needles
+        self.assertIn("puraRoundedRectArcS", metal)
+        self.assertIn("puraEvalCometRibbon", metal)
+        self.assertIn("puraEvalChromaticNeedle", metal)
         self.assertIn("float arrivalAge = styleParams.w;", metal)
-        self.assertIn("float baseFloor = 0.32f * (1.0f - cascadeP);", metal)
-        self.assertIn("inwardBloom", metal)
+        self.assertIn("inBloom", metal)
         # Unhurried lead-in strictly scoped to AI.triggerZoomReveal so manual zoom & tests stay untouched
         self.assertIn('let leadIn: TimeInterval = (source == .auto && reason == "AI.triggerZoomReveal") ? 0.56 : 0.0', zoom_ctrl)
         # Overlay passes arrivalAge in styleParams.w & matches 2.40s arrival rim lifecycle

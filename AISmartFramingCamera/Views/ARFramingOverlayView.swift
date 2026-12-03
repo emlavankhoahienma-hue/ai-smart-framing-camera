@@ -1289,7 +1289,7 @@ private struct PuraAIZoomChoreographyOverlay: View {
             targetZoom: zoomState.targetDisplayZoom
         )
 
-        let appear = Self.smoothstep(0.0, 0.12, totalAge)
+        let appear = Self.smoothstep(0.0, 0.04, totalAge)
         let boxFrac: CGFloat
         let logProg: Double
         let arrivalFade: Double
@@ -1300,13 +1300,12 @@ private struct PuraAIZoomChoreographyOverlay: View {
             return ShaderFrameParams(
                 isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
                 totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
-                dotPitchPt: 4.40, borderHalfW: 1.05, borderHaloSigma: 2.60, arrivalAge: -1.0
+                dotPitchPt: 4.40, borderHalfW: 1.02, borderHaloSigma: 2.60, arrivalAge: -1.0
             )
 
         case .previewFrame:
-            // Unhurried optical settle into exact destination composition crop (0.00s -> 0.12s)
-            let settleScale = 1.0 + 0.042 * (1.0 - appear)
-            boxFrac = min(0.98, previewFrac * CGFloat(settleScale))
+            // Rock-steady exact target crop box from frame 0 while the 2 laser streaks draw the perimeter (matches Huawei vidA/vidB)
+            boxFrac = min(0.98, previewFrac)
             logProg = 0.0
             arrivalFade = 1.0
             arrivalAgeParam = -1.0

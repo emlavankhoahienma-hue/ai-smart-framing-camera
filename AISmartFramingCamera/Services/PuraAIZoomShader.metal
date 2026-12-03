@@ -2,20 +2,25 @@
 //  PuraAIZoomShader.metal
 //  AISmartFramingCamera
 //
-//  60/120fps True-3D Huawei Pura 80 Ultra AI Zoom GPU Fragment Shader (MSL 3.1 / iOS 17+ SwiftUI colorEffect)
-//  Forensically calibrated from 3x magnified RAW pixel analysis of 60fps 1440x2560 reference footage (202611290900):
-//  - True 3D Perspective Particle Lattice (3x3 discrete cell neighborhood):
-//    Every dot sits at world (Wx, Wy, Z_geom) and projects radially outward through a virtual 3D perspective
-//    camera P_screen = W * (1 + k3d * Z_geom) as an unhurried multi-lobe 3D crystal dome wave rolls across
-//    the crop frame (0.07s -> 0.78s inside the 1.18s Phase 1 window).
-//  - Discrete Dot-by-Dot Ignition + 3D Hemisphere Shading:
-//    Each dot ignites at its own cell center with staggered per-dot threshold, rendering as a shaded 3D
-//    pearl sphere with wave-slope tilted normal lighting, 3D specular pinpoint highlight, and Fresnel rim sheen.
-//  - True Huawei Iridescent Pearl Color System (measured from RAW screen pixels, NOT blue-stage delta):
-//    Cool Ice-Lavender Pearl lead -> Blazing Warm Champagne-Pearl crest -> Luminous Orchid-Rose trail,
-//    contrasting against a warm Liquid-Gold / Amber / Sunset-Coral / Orchid-Pearl perimeter glass rim.
-//  - Border Impact Bloom + Crisp 2x Architectural Pearl-Star Constellation (0.62s -> 1.04s) dissolving dot-by-dot.
-//  - World-Locked Optical Expansion + C1-Continuous Top-Down Liquid-Gold/Coral Arrival Cascade + Inward OLED Bloom.
+//  60/120fps True-3D Huawei Pura 80 Ultra / Mate 80 Pro Max AI Zoom GPU Fragment Shader (MSL 3.1 / iOS 17+)
+//  Forensically calibrated millisecond-by-millisecond from 3 reference videos (dark concert + 2 daylight screen captures):
+//
+//  OUTER FRAME & ZOOM CHOREOGRAPHY (LAYER 2):
+//  - Birth (0.00s -> 0.28s): Two opposing laser-thin light streaks shoot out along the exact target crop edges
+//    (zero clumsy scale bounce) and wrap around opposite rounded corners using exact clockwise arc-length s in [0, 1).
+//  - Phase 1 Orbit (0.28s -> 1.18s): Two chasing liquid-light comet ribbons (~36% perimeter arc each) glide at
+//    constant physical arc speed with TRUE 0.00 transparent open gaps between them (White-Gold tip -> Amber ->
+//    Hot Coral-Rose -> Ice-Blue Pearl tail). Couples locally with the 3D dot wave slam via borderWaveSurge.
+//  - Phase 2 Expansion (logProg 0 -> 1): Corners dissolve cleanly (logProg 0.02..0.22) and morph into 4 independent
+//    razor-sharp double-tapered chromatic light needles (Top, Bottom, Left, Right) surfing outward world-locked 1:1
+//    with hardware optical zoom (White-Gold spine + Warm outer halo + Ice-Blue/Violet inward chromatic wake).
+//  - Phase 3 Arrival (arrivalAge 0.00s -> 2.40s): Needles slam flush into the outer viewfinder walls, wrap smoothly
+//    around the outer screen corners, and hand off seamlessly into two chasing OLED glass ribbons with soft inward bloom.
+//
+//  INNER 3D PARTICLE LATTICE (LAYER 1):
+//  - True 3D perspective discrete pearl lattice (3x3 cell neighborhood, smooth C2 Z_geom dome bulge, dot-by-dot
+//    ignition, 3D hemisphere normal specular shading, Huawei RAW Ice-Lavender / Champagne-Pearl / Orchid-Rose palette,
+//    and 2x architectural pearl-star constellation dissolving dot-by-dot before zoom launches).
 //
 
 #include <metal_stdlib>
@@ -51,32 +56,131 @@ static inline float puraRoundedRectSDF(float2 p, float2 halfExtents, float radiu
     return outside + inside - radius;
 }
 
-static inline float3 puraSampleRimRGB(float uRaw) {
-    float u = uRaw - floor(uRaw);
+/// Exact normalized clockwise arc-length parameter s in [0, 1) around a rounded rectangle.
+/// s = 0.00 sits at Top-Center (0, -hh), advancing clockwise at constant physical speed across all 4 walls and 4 corners.
+static inline float puraRoundedRectArcS(float2 p, float2 halfExt, float r) {
+    constexpr float kHalfPi = 1.57079632679f;
+    constexpr float kPi     = 3.14159265359f;
+    constexpr float kTwoPi  = 6.28318530718f;
 
-    constexpr float3 c0 = float3(1.000f, 0.905f, 0.340f); // 0.00 Top: Electric Liquid Gold
-    constexpr float3 c1 = float3(1.000f, 0.630f, 0.190f); // 0.18 Upper-Right: Rich Amber
-    constexpr float3 c2 = float3(1.000f, 0.390f, 0.440f); // 0.34 Right: Hot Sunset Coral-Rose
-    constexpr float3 c3 = float3(0.940f, 0.480f, 0.780f); // 0.50 Bottom-Right: Luminous Orchid-Rose
-    constexpr float3 c4 = float3(0.820f, 0.865f, 1.000f); // 0.66 Bottom: Cool Lavender-Pearl
-    constexpr float3 c5 = float3(0.985f, 0.980f, 1.000f); // 0.81 Left: Pure Pearl White
-    constexpr float3 c6 = float3(1.000f, 0.825f, 0.390f); // 0.92 Upper-Left: Warm Honey Gold
+    float sx = max(0.0f, halfExt.x - r);
+    float sy = max(0.0f, halfExt.y - r);
+    float arc = kHalfPi * r;
+    float lTop = 2.0f * sx;
+    float lSide = 2.0f * sy;
+    float perim = max(1e-4f, 2.0f * lTop + 2.0f * lSide + 4.0f * arc);
 
-    if (u < 0.18f) {
-        return mix(c0, c1, smoothstep(0.00f, 0.18f, u));
-    } else if (u < 0.34f) {
-        return mix(c1, c2, smoothstep(0.18f, 0.34f, u));
-    } else if (u < 0.50f) {
-        return mix(c2, c3, smoothstep(0.34f, 0.50f, u));
-    } else if (u < 0.66f) {
-        return mix(c3, c4, smoothstep(0.50f, 0.66f, u));
-    } else if (u < 0.81f) {
-        return mix(c4, c5, smoothstep(0.66f, 0.81f, u));
-    } else if (u < 0.92f) {
-        return mix(c5, c6, smoothstep(0.81f, 0.92f, u));
+    float distS = 0.0f;
+    if (p.x >= sx && p.y <= -sy) {
+        // Top-right rounded corner
+        float t = clamp((atan2(p.y + sy, p.x - sx) + kHalfPi) / kHalfPi, 0.0f, 1.0f);
+        distS = sx + t * arc;
+    } else if (p.x >= sx && p.y >= sy) {
+        // Bottom-right rounded corner
+        float t = clamp(atan2(p.y - sy, p.x - sx) / kHalfPi, 0.0f, 1.0f);
+        distS = sx + arc + lSide + t * arc;
+    } else if (p.x <= -sx && p.y >= sy) {
+        // Bottom-left rounded corner
+        float t = clamp((atan2(p.y - sy, p.x + sx) - kHalfPi) / kHalfPi, 0.0f, 1.0f);
+        distS = sx + 2.0f * arc + lSide + lTop + t * arc;
+    } else if (p.x <= -sx && p.y <= -sy) {
+        // Top-left rounded corner
+        float ang = atan2(p.y + sy, p.x + sx);
+        if (ang > 0.0f) { ang -= kTwoPi; }
+        float t = clamp((ang + kPi) / kHalfPi, 0.0f, 1.0f);
+        distS = sx + 3.0f * arc + 2.0f * lSide + lTop + t * arc;
     } else {
-        return mix(c6, c0, smoothstep(0.92f, 1.00f, u));
+        // Straight wall segment
+        float dxWall = abs(abs(p.x) - halfExt.x);
+        float dyWall = abs(abs(p.y) - halfExt.y);
+        if (dyWall <= dxWall) {
+            if (p.y < 0.0f) {
+                distS = (p.x >= 0.0f) ? clamp(p.x, 0.0f, sx) : (perim + clamp(p.x, -sx, 0.0f));
+            } else {
+                distS = sx + 2.0f * arc + lSide + clamp(sx - p.x, 0.0f, lTop);
+            }
+        } else {
+            if (p.x >= 0.0f) {
+                distS = sx + arc + clamp(p.y + sy, 0.0f, lSide);
+            } else {
+                distS = sx + 3.0f * arc + lSide + lTop + clamp(sy - p.y, 0.0f, lSide);
+            }
+        }
     }
+
+    float s = distS / perim;
+    return s - floor(s);
+}
+
+static inline float3 puraRibbonColor(float uRibbon, bool isPrimary) {
+    float3 cTail = isPrimary ? float3(0.52f, 0.74f, 1.00f) : float3(0.58f, 0.78f, 1.00f);
+    float3 cMid1 = isPrimary ? float3(1.00f, 0.42f, 0.52f) : float3(0.94f, 0.46f, 0.80f);
+    float3 cMid2 = isPrimary ? float3(1.00f, 0.76f, 0.24f) : float3(1.00f, 0.46f, 0.36f);
+    float3 cHead = isPrimary ? float3(1.00f, 0.96f, 0.68f) : float3(1.00f, 0.88f, 0.46f);
+
+    float3 col = mix(cTail, cMid1, smoothstep(0.00f, 0.38f, uRibbon));
+    col = mix(col, cMid2, smoothstep(0.35f, 0.76f, uRibbon));
+    col = mix(col, cHead, smoothstep(0.74f, 1.00f, uRibbon));
+    return col;
+}
+
+struct PuraRibbonEval {
+    float intensity;
+    float uPos;
+};
+
+static inline PuraRibbonEval puraEvalCometRibbon(float sArc, float headPos, float arcLen) {
+    float rawDiff = headPos - sArc;
+    float dBehind = rawDiff - floor(rawDiff);
+    float rawAhead = sArc - headPos;
+    float dAhead = rawAhead - floor(rawAhead);
+
+    float safeLen = max(0.02f, arcLen);
+    float headSoft = smoothstep(0.0f, min(0.025f, safeLen * 0.15f), dBehind);
+    float tailFade = 1.0f - smoothstep(safeLen * 0.18f, safeLen, dBehind);
+    float leadCap = 1.0f - smoothstep(0.0f, 0.014f, dAhead);
+
+    float intensity = (dBehind <= safeLen + 0.02f)
+        ? pow(max(0.0f, max(headSoft * tailFade, leadCap * 0.85f)), 1.15f)
+        : (leadCap * 0.85f);
+
+    float uPos = (dBehind > safeLen + 0.02f) ? 1.0f : clamp(1.0f - dBehind / safeLen, 0.0f, 1.0f);
+
+    PuraRibbonEval r;
+    r.intensity = clamp(intensity, 0.0f, 1.0f);
+    r.uPos = uPos;
+    return r;
+}
+
+static inline float4 puraEvalChromaticNeedle(
+    float perpSigned,
+    float along,
+    float halfLen,
+    float3 warmCol,
+    float3 coolCol,
+    float ampScale
+) {
+    if (abs(perpSigned) > 16.0f || abs(along) > halfLen + 4.0f) {
+        return float4(0.0f);
+    }
+    float uAlong = abs(along) / max(8.0f, halfLen);
+    float lenEnv = pow(max(0.0f, 1.0f - smoothstep(0.18f, 1.0f, uAlong)), 1.35f);
+    if (lenEnv <= 0.002f) {
+        return float4(0.0f);
+    }
+
+    float ap = abs(perpSigned);
+    float spine = (1.0f - smoothstep(0.20f, 1.45f, ap)) * lenEnv;
+    float wRatio = (perpSigned - 0.6f) / 2.6f;
+    float warmHalo = exp(-0.5f * wRatio * wRatio) * 0.55f * lenEnv;
+    float cRatio = (perpSigned + 2.6f) / 3.8f;
+    float coolWake = exp(-0.5f * cRatio * cRatio) * 0.48f * lenEnv;
+
+    float aTot = clamp((spine * 0.98f + warmHalo + coolWake) * ampScale, 0.0f, 0.98f);
+    float wSum = max(1e-4f, spine + warmHalo + coolWake);
+    constexpr float3 cSpine = float3(1.00f, 0.97f, 0.82f);
+    float3 rgb = (cSpine * spine + warmCol * warmHalo + coolCol * coolWake) / wSum;
+    return float4(rgb, aTot);
 }
 
 struct PuraWave3DSample {
@@ -99,8 +203,8 @@ static inline PuraWave3DSample puraEval3DWave(
     float dist = length(op);
     float ang = atan2(op.y, op.x);
 
-    // Unhurried Huawei 3D sweep: 0.07s -> 0.73s (0.66s majestic wave travel inside the 1.18s Phase 1 window)
-    float waveT = max(0.0f, (totalAge - 0.07f) / 0.66f);
+    // Unhurried Huawei 3D sweep: 0.08s -> 0.74s (0.66s majestic wave travel inside the 1.18s Phase 1 window)
+    float waveT = max(0.0f, (totalAge - 0.08f) / 0.66f);
     float easeW = waveT * (0.84f + 0.16f * min(1.0f, waveT));
     float rWave = halfDiag * (0.03f + 1.12f * easeW);
     float bandSigma = max(10.0f, halfDiag * (0.142f + 0.042f * min(1.0f, waveT)));
@@ -120,7 +224,7 @@ static inline PuraWave3DSample puraEval3DWave(
     float crescent = 0.76f + 0.40f * (0.5f + 0.5f * cos(ang - 0.55f - totalAge * 1.05f));
     float caustic = (0.78f + 0.34f * nCaustic) * crescent;
 
-    float env = smoothstep(0.05f, 0.16f, totalAge)
+    float env = smoothstep(0.06f, 0.17f, totalAge)
               * (1.0f - smoothstep(0.68f, 0.86f, totalAge))
               * (1.0f - smoothstep(0.05f, 0.30f, logProg));
 
@@ -151,7 +255,7 @@ static inline PuraWave3DSample puraEval3DWave(
     float cornerR = clamp(timingParams.w, 2.0f, min(halfExt.x, halfExt.y) * 0.45f);
     float arrivalAge = styleParams.w;
 
-    float appear = smoothstep(0.0f, 0.12f, totalAge);
+    float appear = smoothstep(0.0f, 0.03f, totalAge);
     float masterAlpha = appear * arrivalFade;
     if (masterAlpha <= 0.004f) {
         return half4(0.0h);
@@ -164,10 +268,10 @@ static inline PuraWave3DSample puraEval3DWave(
     }
 
     float sdf = puraRoundedRectSDF(p, halfExt, cornerR);
-    bool layer1Active = (totalAge > 0.03f && totalAge < 1.16f && logProg < 0.32f);
+    bool layer1Active = (totalAge > 0.04f && totalAge < 1.16f && logProg < 0.32f);
 
     // 120fps fast-path: skip deep interior pixels completely once 3D dot choreography finishes
-    float maxInwardCull = (5.5f + 9.5f * logProg) * 3.8f + 2.0f;
+    float maxInwardCull = (5.0f + 10.5f * logProg) * 3.8f + 4.0f;
     if (!layer1Active && (sdf > haloMargin || sdf < -maxInwardCull)) {
         return half4(0.0h);
     }
@@ -180,12 +284,10 @@ static inline PuraWave3DSample puraEval3DWave(
 
     // =========================================================================
     // LAYER 1: TRUE 3D PERSPECTIVE DISCRETE PEARL LATTICE -> 2X CONSTELLATION SNAP
-    // Unhurried Huawei timing inside 1.18s Phase 1 (0.62s preview + 0.56s optical lead-in)
     // =========================================================================
     if (layer1Active && sdf < 14.0f) {
         PuraWave3DSample pxWave = puraEval3DWave(p, halfExt, halfDiag, totalAge, logProg);
 
-        // Local golden impact bloom on the box perimeter wherever the 3D ridge kisses the edge (0.42s -> 0.98s)
         borderWaveSurge = clamp(
             pxWave.waveBand * (0.80f + 0.42f * pxWave.nCaustic)
             * smoothstep(0.42f, 0.62f, totalAge)
@@ -197,7 +299,6 @@ static inline PuraWave3DSample puraEval3DWave(
             float insideMask = 1.0f - smoothstep(-1.0f, 0.8f, sdf);
             float pitchPt = max(3.6f, styleParams.x);
 
-            // Ethereal lavender-pearl / orchid-rose volumetric mist suspended under the lifted 3D ridge
             float washAlpha = clamp(pow(max(0.0f, pxWave.waveBand), 1.9f) * pxWave.zLit * 0.18f, 0.0f, 0.23f)
                             * insideMask * masterAlpha;
             float crestPx = exp(-0.5f * (pxWave.signedD / 0.60f) * (pxWave.signedD / 0.60f));
@@ -205,7 +306,6 @@ static inline PuraWave3DSample puraEval3DWave(
             float3 washCol = mix(float3(0.88f, 0.80f, 1.00f), float3(1.00f, 0.90f, 0.92f), crestPx);
             washCol = mix(washCol, float3(1.00f, 0.52f, 0.72f), trailPx * 0.60f);
 
-            // Inverse-project screen coordinate to locate candidate 3x3 world cells cleanly at 120fps
             constexpr float k3d = 0.050f;
             float invScale = 1.0f / (1.0f + k3d * pxWave.zGeom);
             float2 baseCell = round((p * invScale) / pitchPt);
@@ -214,8 +314,6 @@ static inline PuraWave3DSample puraEval3DWave(
             float accA = 0.0f;
             float dotClip = 1.0f - smoothstep(-2.4f, -0.2f, sdf);
             float ancZoomCut = 1.0f - smoothstep(0.04f, 0.28f, logProg);
-
-            // 3D studio key light (upper-right-front) for physical pearl sphere shading
             constexpr float3 lightDir = float3(0.32f, -0.42f, 0.85f);
 
             for (int dy = -1; dy <= 1; ++dy) {
@@ -235,8 +333,6 @@ static inline PuraWave3DSample puraEval3DWave(
 
                     PuraWave3DSample dWave = puraEval3DWave(wPos, halfExt, halfDiag, totalAge, logProg);
 
-                    // 2x architectural pearl-star constellation revealed behind passing 3D ridge,
-                    // holding cleanly then dissolving DOT-BY-DOT center-outward (0.82s -> 1.10s)
                     float passedMask = 1.0f - smoothstep(-0.45f, 0.25f, dWave.signedD);
                     float rNorm = clamp(dWave.dist / halfDiag, 0.0f, 1.2f);
                     float tDiss0 = 0.82f + 0.14f * rNorm + (dotSeed - 0.5f) * 0.08f;
@@ -246,7 +342,6 @@ static inline PuraWave3DSample puraEval3DWave(
                         ? (passedMask * ancDiss * ancZoomCut * ancTwink * (0.90f + 0.10f * dotSeed))
                         : 0.0f;
 
-                    // Discrete dot-by-dot ignition pop evaluated strictly at each cell center
                     float dotThr = 0.05f + 0.14f * dotSeed;
                     float fineAct = clamp((dWave.zLit - dotThr) / 0.68f, 0.0f, 1.0f);
                     fineAct = pow(max(0.0f, fineAct), 0.74f)
@@ -257,7 +352,6 @@ static inline PuraWave3DSample puraEval3DWave(
                         continue;
                     }
 
-                    // Smooth C2 3D perspective projection (rows & cols bend as ONE silky 3D crystal fabric)
                     float zElevGeom = max(dWave.zGeom, ancAct * 0.12f);
                     float2 sPos = wPos * (1.0f + k3d * zElevGeom);
                     float2 dv = p - sPos;
@@ -276,12 +370,10 @@ static inline PuraWave3DSample puraEval3DWave(
                     float dDist = sqrt(dDistSq);
                     float uNorm = dDist / rSafe;
 
-                    // Physical 3D pearl hemisphere body + soft translucent halo
                     float sphereBody = 1.0f - smoothstep(0.55f, 1.06f, uNorm);
                     float haloRatio = uNorm / 0.84f;
                     float sphereHalo = exp(-0.5f * haloRatio * haloRatio) * (0.46f + 0.26f * dWave.zGeom);
 
-                    // 3D sphere normal tilted by radial wave slope -> genuine 3D directional lighting & specular highlight
                     float2 nXY = clamp(dv / rSafe, float2(-1.0f), float2(1.0f));
                     float nZ = sqrt(max(0.0f, 1.0f - min(1.0f, dot(nXY, nXY))));
                     float tilt = clamp(-dWave.signedD * 0.36f, -0.45f, 0.45f) * fineAct;
@@ -297,7 +389,6 @@ static inline PuraWave3DSample puraEval3DWave(
                     );
                     float beadA = clamp(beadShape * act * 0.96f, 0.0f, 0.97f) * dotClip * masterAlpha;
 
-                    // True Huawei Pura 80 Ultra Iridescent Pearl Color System (from 3x RAW screen pixels):
                     float3 dCol;
                     if (ancDom) {
                         float edgeWarm = clamp(1.0f - max(0.0f, -wSdf) / max(18.0f, min(halfExt.x, halfExt.y) * 0.35f), 0.0f, 1.0f);
@@ -307,15 +398,14 @@ static inline PuraWave3DSample puraEval3DWave(
                         float crestT = exp(-0.5f * (dWave.signedD / 0.58f) * (dWave.signedD / 0.58f));
                         float trailT = 1.0f - smoothstep(-1.12f, 0.14f, dWave.signedD);
 
-                        dCol = float3(0.98f, 0.88f, 0.99f);                           // Soft Orchid-Pearl base
-                        dCol = mix(dCol, float3(0.82f, 0.85f, 1.00f), leadT * 0.82f); // Leading slope: Cool Ice-Lavender
-                        dCol = mix(dCol, float3(1.00f, 0.95f, 0.84f), crestT * 0.92f);// 3D Peak: Warm Champagne-Pearl
-                        dCol = mix(dCol, float3(1.00f, 0.52f, 0.74f), trailT * 0.86f);// Trailing slope: Orchid-Rose
-                        dCol = mix(dCol, float3(1.00f, 0.78f, 0.54f), fresnel);       // 3D Fresnel rose-gold rim sheen
+                        dCol = float3(0.98f, 0.88f, 0.99f);
+                        dCol = mix(dCol, float3(0.82f, 0.85f, 1.00f), leadT * 0.82f);
+                        dCol = mix(dCol, float3(1.00f, 0.95f, 0.84f), crestT * 0.92f);
+                        dCol = mix(dCol, float3(1.00f, 0.52f, 0.74f), trailT * 0.86f);
+                        dCol = mix(dCol, float3(1.00f, 0.78f, 0.54f), fresnel);
                     }
                     dCol = clamp(dCol + float3(spec3D * 0.55f), 0.0f, 1.0f);
 
-                    // Smooth non-clipping 3D particle accumulation across overlapping halos
                     float newA = 1.0f - (1.0f - accA) * (1.0f - beadA);
                     accRGB = clamp(accRGB * (1.0f - beadA * 0.65f) + dCol * beadA, 0.0f, 1.0f);
                     accA = clamp(newA, 0.0f, 0.98f);
@@ -328,86 +418,130 @@ static inline PuraWave3DSample puraEval3DWave(
     }
 
     // =========================================================================
-    // LAYER 2: LIQUID-GOLD / SUNSET-CORAL / ORCHID-PEARL PERIMETER + ARRIVAL CASCADE + INWARD BLOOM
+    // LAYER 2: HUAWEI OUTER FRAME CHOREOGRAPHY
+    //   Stage 2A: 2 Chasing Arc-Length Comet Ribbons (Birth shoot-out 0..0.28s -> Open-gap orbit -> Arrival wrap)
+    //   Stage 2B: 4 Independent Flying Chromatic Tapered Light Needles during optical zoom expansion
     // =========================================================================
     float absSdf = abs(sdf);
     bool isArrival = (arrivalAge >= 0.0f);
     float arrT = isArrival ? arrivalAge : 0.0f;
 
-    float borderHalfW = max(0.75f, styleParams.y) + 0.50f * logProg + 0.50f * borderWaveSurge;
-    float outerHaloW = max(2.0f, styleParams.z) + 1.20f * logProg + 3.00f * borderWaveSurge;
-    float inwardGlowW = 5.5f + 9.5f * logProg + 5.5f * borderWaveSurge;
+    float ribbonWeight = 1.0f;
+    float needleWeight = 0.0f;
+    if (!isArrival && logProg > 0.005f) {
+        ribbonWeight = 1.0f - smoothstep(0.02f, 0.22f, logProg);
+        needleWeight = smoothstep(0.02f, 0.18f, logProg) * (1.0f - smoothstep(0.92f, 1.00f, logProg) * 0.35f);
+    } else if (isArrival) {
+        ribbonWeight = smoothstep(0.00f, 0.14f, arrT);
+        needleWeight = 1.0f - smoothstep(0.00f, 0.18f, arrT);
+    }
 
-    float3 finalRGB = outRGB;
-    float finalA = outA;
+    float3 outerRGB = float3(0.0f);
+    float outerA = 0.0f;
 
-    if (sdf < outerHaloW * 3.8f && sdf > -inwardGlowW * 3.6f) {
-        float theta = atan2(p.y, p.x);
-        float orbit = totalAge * (6.2831853f * 0.19f);
-        float uAngle = (theta + 1.5707963f - orbit) / 6.2831853f;
-        float3 rimRGB = puraSampleRimRGB(uAngle);
+    // --- Stage 2A: 2 Chasing Arc-Length Comet Ribbons with True Open Gaps ---
+    float borderHalfW = max(0.80f, styleParams.y) + 0.46f * logProg + 0.42f * borderWaveSurge;
+    float outerHaloW = max(2.20f, styleParams.z) + 1.40f * logProg + 2.60f * borderWaveSurge;
+    float inwardGlowW = 5.0f + 10.5f * logProg + 4.5f * borderWaveSurge;
 
-        float aPrimary = 0.5f + 0.5f * cos(theta + 1.5707963f - orbit);
-        float aSecondary = 0.5f + 0.5f * cos(theta + 1.5707963f - orbit - 2.35f);
-        float cometFlow = clamp(
-            0.24f + 0.76f * pow(max(0.0f, aPrimary), 1.50f)
-                  + 0.32f * pow(max(0.0f, aSecondary), 2.20f),
-            0.24f, 1.15f
-        );
+    if (ribbonWeight > 0.004f && sdf < outerHaloW * 3.8f && sdf > -inwardGlowW * 3.6f) {
+        float sArc = puraRoundedRectArcS(p, halfExt, cornerR);
 
-        float yNormTop = clamp((p.y + halfExt.y) / max(1.0f, 2.0f * halfExt.y), 0.0f, 1.0f);
-        float presenceMask = 1.0f;
+        // Birth shoot-out (0.00s -> 0.28s): 2 opposing streaks race outward & wrap opposite corners
+        float birthP = smoothstep(0.0f, 0.28f, totalAge);
+        float birthEase = 1.0f - pow(max(0.0f, 1.0f - birthP), 2.4f);
+        float ribbonLen = 0.03f + 0.33f * birthEase;
+        float orbitRaw = 0.02f + 0.14f * birthEase + max(0.0f, totalAge - 0.12f) * 0.24f;
 
-        if (!isArrival && logProg > 0.01f) {
-            float expMid = sin(logProg * 3.1415926f);
-            float topBoost = 1.0f + 0.55f * (1.0f - smoothstep(0.0f, 0.35f, yNormTop)) * logProg;
-            float sideFeather = 1.0f - 0.45f * expMid * smoothstep(0.18f, 0.82f, yNormTop);
-            presenceMask = topBoost * sideFeather;
-        } else if (isArrival) {
-            // Unhurried 0.32s liquid-gold & coral-rose top-down ignition cascade with C1-continuous zero-blink base
-            float cascadeP = smoothstep(0.0f, 0.32f, arrT);
-            float cascadeEase = 1.0f - pow(max(0.0f, 1.0f - cascadeP), 2.2f);
-            float reach = 0.08f + 1.12f * cascadeEase;
-            float pourMask = 1.0f - smoothstep(reach - 0.16f, reach + 0.05f, yNormTop);
-            float headD = (yNormTop - reach) / 0.085f;
-            float pourHead = exp(-0.5f * headD * headD) * (1.0f - cascadeP) * 0.72f;
-            float cornerKiss = smoothstep(0.0f, 0.06f, arrT)
-                             * (1.0f - smoothstep(0.06f, 0.34f, arrT))
-                             * (1.0f - smoothstep(0.0f, 0.26f, yNormTop)) * 0.42f;
-            float breath = 0.92f + 0.12f * sin(arrT * 3.2f);
-            float baseFloor = 0.32f * (1.0f - cascadeP);
-            presenceMask = max(baseFloor, pourMask * breath) + pourHead + cornerKiss;
-
-            float anchorBlend = 1.0f - smoothstep(0.38f, 0.80f, arrT);
-            if (anchorBlend > 0.005f) {
-                float sideT = smoothstep(-halfExt.x * 0.40f, halfExt.x * 0.40f, p.x);
-                float3 cascadeCol = mix(float3(1.00f, 0.40f, 0.52f), float3(1.00f, 0.88f, 0.32f), sideT);
-                float topGold = 1.0f - smoothstep(0.0f, 0.16f, yNormTop);
-                cascadeCol = mix(cascadeCol, float3(1.00f, 0.92f, 0.40f), topGold * 0.75f);
-                rimRGB = mix(rimRGB, cascadeCol, anchorBlend);
-                cometFlow = mix(cometFlow, 1.06f, anchorBlend * 0.65f);
-            }
+        if (isArrival) {
+            // Brief corner-wrap surge as needles slam the outer screen edges & re-connect cleanly
+            float arrP = smoothstep(0.0f, 0.30f, arrT);
+            ribbonLen = 0.37f + 0.07f * sin(arrP * 3.1415926f);
         }
 
-        float coreLo = max(0.10f, borderHalfW - 0.45f);
-        float coreHi = borderHalfW + 0.55f;
-        float borderCore = 1.0f - smoothstep(coreLo, coreHi, absSdf);
+        float head1 = orbitRaw - floor(orbitRaw);
+        float head2Raw = orbitRaw + 0.50f;
+        float head2 = head2Raw - floor(head2Raw);
+
+        PuraRibbonEval r1 = puraEvalCometRibbon(sArc, head1, ribbonLen);
+        PuraRibbonEval r2 = puraEvalCometRibbon(sArc, head2, ribbonLen);
+
+        float3 col1 = puraRibbonColor(r1.uPos, true);
+        float3 col2 = puraRibbonColor(r2.uPos, false);
+
+        // True 0.00 open gap between chasing ribbons (gentle whisper only where 3D wave locally kisses border)
+        float ribI = clamp(max(r1.intensity, r2.intensity) + borderWaveSurge * 0.24f, 0.0f, 1.15f);
+        float w1 = r1.intensity / max(1e-4f, r1.intensity + r2.intensity);
+        float3 ribCol = mix(col2, col1, w1);
+        if (borderWaveSurge > 0.01f) {
+            ribCol = mix(ribCol, float3(1.00f, 0.90f, 0.45f), clamp(borderWaveSurge * 0.45f, 0.0f, 0.65f));
+        }
+
+        float coreLo = max(0.10f, borderHalfW - 0.42f);
+        float coreHi = borderHalfW + 0.52f;
+        float bCore = 1.0f - smoothstep(coreLo, coreHi, absSdf);
         float hRatio = absSdf / outerHaloW;
-        float outerHalo = exp(-0.5f * hRatio * hRatio) * (0.34f + 0.36f * borderWaveSurge);
+        float oHalo = exp(-0.5f * hRatio * hRatio) * (0.36f + 0.30f * borderWaveSurge);
 
-        float inwardD = max(0.0f, -sdf);
-        float inwardMask = (sdf <= 0.5f) ? 1.0f : 0.0f;
-        float inwardBloom = exp(-inwardD / inwardGlowW) * inwardMask
-                          * (0.14f + 0.19f * logProg + 0.18f * borderWaveSurge);
+        float inD = max(0.0f, -sdf);
+        float inMask = (sdf <= 0.5f) ? 1.0f : 0.0f;
+        float inBloom = exp(-inD / inwardGlowW) * inMask * (0.08f + 0.22f * logProg + 0.14f * borderWaveSurge);
 
-        float rimEnergy = (0.84f + 0.46f * borderWaveSurge) * cometFlow * presenceMask;
-        float spec = borderCore * pow(max(0.0f, aPrimary), 2.2f) * 0.38f;
-        float3 bCol = mix(rimRGB, float3(1.0f), spec);
-        float borderA = clamp((borderCore * 0.96f + outerHalo + inwardBloom) * rimEnergy * masterAlpha, 0.0f, 0.98f);
+        float tipSpec = bCore * pow(max(r1.uPos * r1.intensity, r2.uPos * r2.intensity), 2.4f) * 0.42f;
+        float3 bCol = mix(ribCol, float3(1.0f), tipSpec);
+        float ribA = clamp((bCore * 0.98f + oHalo + inBloom) * ribI * ribbonWeight * masterAlpha, 0.0f, 0.98f);
 
-        finalRGB = clamp(bCol * borderA + outRGB * (1.0f - borderA), 0.0f, 1.0f);
-        finalA = clamp(borderA + outA * (1.0f - borderA), 0.0f, 1.0f);
+        outerRGB = bCol * ribA;
+        outerA = ribA;
     }
+
+    // --- Stage 2B: 4 Flying Tapered Chromatic Light Needles during Optical Zoom Expansion ---
+    if (needleWeight > 0.004f) {
+        float lpEff = isArrival ? 1.0f : logProg;
+        // Elongate from 48% -> 82% of each expanding wall (expanding to full corners right on arrival handoff)
+        float arrStretch = isArrival ? (0.18f * smoothstep(0.0f, 0.14f, arrT)) : 0.0f;
+        float hSpan = halfExt.x * (0.48f + 0.34f * lpEff + arrStretch);
+        float vSpan = halfExt.y * (0.44f + 0.34f * lpEff + arrStretch);
+        float driftX = halfExt.x * (0.06f + 0.14f * lpEff);
+        float driftY = halfExt.y * (0.04f + 0.10f * lpEff);
+        float surge = (0.86f + 0.42f * smoothstep(0.15f, 0.88f, lpEff)) * needleWeight * masterAlpha;
+
+        constexpr float3 cGold  = float3(1.00f, 0.78f, 0.24f);
+        constexpr float3 cCoral = float3(1.00f, 0.38f, 0.54f);
+        constexpr float3 cBlue  = float3(0.46f, 0.68f, 1.00f);
+        constexpr float3 cViol  = float3(0.78f, 0.48f, 1.00f);
+
+        float4 nTop = puraEvalChromaticNeedle(-(p.y + halfExt.y), p.x - driftX, hSpan,         cGold,  cBlue, 1.08f * surge);
+        float4 nBot = puraEvalChromaticNeedle(  p.y - halfExt.y,  p.x + driftX, hSpan * 0.92f, cCoral, cViol, 0.82f * surge);
+        float4 nLft = puraEvalChromaticNeedle(-(p.x + halfExt.x), p.y + driftY, vSpan,         cCoral, cViol, 0.92f * surge);
+        float4 nRgt = puraEvalChromaticNeedle(  p.x - halfExt.x,  p.y - driftY, vSpan,         cGold,  cBlue, 0.92f * surge);
+
+        float3 ndlRGB = float3(0.0f);
+        float ndlA = 0.0f;
+
+        if (nTop.w > 0.002f) {
+            ndlRGB = clamp(ndlRGB * (1.0f - nTop.w * 0.6f) + nTop.xyz * nTop.w, 0.0f, 1.0f);
+            ndlA = clamp(1.0f - (1.0f - ndlA) * (1.0f - nTop.w), 0.0f, 0.98f);
+        }
+        if (nBot.w > 0.002f) {
+            ndlRGB = clamp(ndlRGB * (1.0f - nBot.w * 0.6f) + nBot.xyz * nBot.w, 0.0f, 1.0f);
+            ndlA = clamp(1.0f - (1.0f - ndlA) * (1.0f - nBot.w), 0.0f, 0.98f);
+        }
+        if (nLft.w > 0.002f) {
+            ndlRGB = clamp(ndlRGB * (1.0f - nLft.w * 0.6f) + nLft.xyz * nLft.w, 0.0f, 1.0f);
+            ndlA = clamp(1.0f - (1.0f - ndlA) * (1.0f - nLft.w), 0.0f, 0.98f);
+        }
+        if (nRgt.w > 0.002f) {
+            ndlRGB = clamp(ndlRGB * (1.0f - nRgt.w * 0.6f) + nRgt.xyz * nRgt.w, 0.0f, 1.0f);
+            ndlA = clamp(1.0f - (1.0f - ndlA) * (1.0f - nRgt.w), 0.0f, 0.98f);
+        }
+
+        outerRGB = clamp(outerRGB + ndlRGB * (1.0f - outerA), 0.0f, 1.0f);
+        outerA = clamp(outerA + ndlA * (1.0f - outerA), 0.0f, 0.98f);
+    }
+
+    float3 finalRGB = clamp(outerRGB + outRGB * (1.0f - outerA), 0.0f, 1.0f);
+    float finalA = clamp(outerA + outA * (1.0f - outerA), 0.0f, 1.0f);
 
     return half4(half3(finalRGB), half(finalA));
 }
