@@ -2590,22 +2590,44 @@ enum CameraFramingDirector {
         // Precompute rich contextual geometric & semantic cues for dynamic 9-rule composition selection
         let apertureHint = raster.frameInFrameAperture
         let frameApertureAff = semanticAffinities["frame_aperture"] ?? 0.0
-        let apertureStrength = max(
-            apertureHint?.strength ?? 0.0,
-            frameApertureAff > 0.028 ? min(1.0, frameApertureAff * 14.0) : 0.0
-        )
+        // Gate Frame-in-Frame strictly to real semantic/architectural apertures so normal centered subjects
+        // (food, portraits, pets with higher center attention than border attention) never trigger false Frame-in-Frame.
+        let hasSemanticAperture = frameApertureAff > 0.032 || isFrameAperture || sceneHints.role == .apertureView
+        let hasStructuralArchAperture = (role == .architecture || role == .indoorRoom || role == .street) &&
+            (apertureHint?.strength ?? 0.0) >= 0.45
+        let apertureStrength: Double = hasSemanticAperture
+            ? max(apertureHint?.strength ?? 0.0, min(1.0, frameApertureAff * 14.0))
+            : (hasStructuralArchAperture ? (apertureHint?.strength ?? 0.0) * 0.72 : 0.0)
+
         let resolvedVP: VanishingPointHint? = sceneHints.refinedVanishingPoint
             ?? raster.measuredVanishingPoint.map { VanishingPointHint(point: $0.point, confidence: $0.confidence) }
         let streetPerspAff = semanticAffinities["street_perspective"] ?? 0.0
-        let vpStrength = max(
-            resolvedVP?.confidence ?? 0.0,
-            streetPerspAff > 0.032 ? min(0.85, streetPerspAff * 12.0) : 0.0
-        )
+        let isPerspectiveSceneRole = (role == .street || role == .architecture || role == .indoorRoom ||
+            role == .skyLandscape || role == .environmentalPortrait || sceneHints.role == .streetLeading)
+        let vpStrength: Double = {
+            if isPerspectiveSceneRole || streetPerspAff > 0.032 {
+                return max(
+                    resolvedVP?.confidence ?? 0.0,
+                    streetPerspAff > 0.032 ? min(0.85, streetPerspAff * 12.0) : 0.0
+                )
+            }
+            // Tight non-perspective subjects (closeup portraits, food, flowers) require very strong explicit VP evidence
+            if let refined = sceneHints.refinedVanishingPoint, refined.confidence >= 0.72 {
+                return refined.confidence
+            }
+            return 0.0
+        }()
+
         let negSpaceInfo = raster.negativeSpaceVector(around: effectiveAnchor, gaze: CGFloat(heroGazeX))
         let blankMean: Double = raster.structuralBlankSurface.isEmpty
             ? 0.0
             : (raster.structuralBlankSurface.reduce(0.0, +) / Double(raster.structuralBlankSurface.count))
-        let negSpaceStrength = max(negSpaceInfo.openness, max(blankMean, isMinimalist ? 0.72 : 0.0))
+        let preAvoid = sceneHints.avoid
+        let preClutterSum = preAvoid.left + preAvoid.right + preAvoid.top + preAvoid.bottom
+        let sceneIsCalmForNegSpace = !isClutteredMultiObjectScene && distractorBoxes.count <= 1 && preClutterSum < 0.35
+        let negSpaceStrength = sceneIsCalmForNegSpace
+            ? max(negSpaceInfo.openness, max(blankMean, isMinimalist ? 0.72 : 0.0))
+            : 0.0
         let archSymAff = semanticAffinities["architecture_symmetry"] ?? 0.0
         let fullDiagFlow = diagonalFlowScore(raster: raster, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         let gazeActive = abs(heroGazeX) >= 0.09
@@ -2783,11 +2805,11 @@ enum CameraFramingDirector {
                         }
                     }
 
-                    // Negative Space (enabled on BOTH portrait & landscape sensors for genuinely compact minimalist/open scenes,
-                    // never stealing from Looking Room when gaze is active)
+                    // Negative Space (enabled on BOTH portrait & landscape sensors for genuinely calm minimalist/open scenes,
+                    // never firing on cluttered multi-object frames or stealing from Looking Room when gaze is active)
                     let minimalNegFit = (isMinimalist || blankMean >= 0.38) && projW <= 0.56 && projH <= 0.62
                     let openNegFit = negSpaceInfo.openness >= 0.68 && projW < 0.38 && projH < 0.48
-                    let canGenerateNegSpace = (!gazeActive && (minimalNegFit || openNegFit)) ||
+                    let canGenerateNegSpace = (!gazeActive && sceneIsCalmForNegSpace && (minimalNegFit || openNegFit)) ||
                         preferredRule == .negativeSpace
                     if canGenerateNegSpace {
                         let negY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : (isPortraitSensor ? 0.56 : 0.46)
@@ -2814,7 +2836,7 @@ enum CameraFramingDirector {
                     }
 
                     // Fibonacci Golden Spiral (organic / curved focal subjects OR user selected)
-                    if (isOrganicSpiralRole && projW < 0.56 && projH < 0.64) || preferredRule == .goldenSpiral {
+                    if (isOrganicSpiralRole && projW < 0.66 && projH < 0.68) || preferredRule == .goldenSpiral {
                         let spiralTopY = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.382
                         styleDests.append((CGPoint(x: 0.382, y: spiralTopY), .goldenSpiral))
                         styleDests.append((CGPoint(x: 0.618, y: spiralTopY), .goldenSpiral))
@@ -3115,7 +3137,7 @@ enum CameraFramingDirector {
                 case .negativeSpace, .openHeadroom:
                     let minimalNegFit = (isMinimalist || blankMean >= 0.38) && bw * relZ <= 0.56 && bh * relZ <= 0.62
                     let openNegFit = negSpaceInfo.openness >= 0.68 && bw * relZ < 0.38 && bh * relZ < 0.48
-                    let trueNegSpaceContext = !gazeActive && (minimalNegFit || openNegFit)
+                    let trueNegSpaceContext = !gazeActive && sceneIsCalmForNegSpace && (minimalNegFit || openNegFit)
                     if trueNegSpaceContext && negSpaceStrength >= 0.42 {
                         let dirAlignment = max(0.0, openMatch * 1.5)
                         styleFit += 0.34 * min(1.0, negSpaceStrength) + 0.08 * min(1.0, dirAlignment)
@@ -3127,8 +3149,8 @@ enum CameraFramingDirector {
                         styleFit += 0.12
                     }
                 case .goldenSpiral:
-                    if isOrganicSpiralRole && bw * relZ < 0.54 && distCenter >= 0.11 {
-                        let organicBoost: Double = (role == .flower || role == .food || role == .foliage) ? 0.18 : 0.10
+                    if isOrganicSpiralRole && bw * relZ < 0.64 && distCenter >= 0.11 {
+                        let organicBoost: Double = (role == .flower || role == .food || role == .foliage) ? 0.22 : 0.12
                         styleFit += organicBoost + 0.10 * max(0.0, min(1.0, openMatch * 1.8))
                     }
                 case .goldenRatio:

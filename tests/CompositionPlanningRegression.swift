@@ -1471,6 +1471,32 @@ enum CompositionPlanningRegression {
             try require(diagRes.compositionStyle == .diagonalDynamic,
                         "strong 45-deg diagonal scene should select diagonalDynamic, got \(diagRes.compositionStyle)")
 
+            // (f) Centered food with textured border edges (no doorway/arch cue) must NEVER falsely trigger frameInFrame
+            var foodAttn = [Double](repeating: 0.10, count: 256)
+            for y in 4..<12 {
+                for x in 4..<12 { foodAttn[y * 16 + x] = 0.85 }
+            }
+            let foodRaster = CompositionRaster(
+                side: 16,
+                luminance: Array(repeating: 0.50, count: 256),
+                attention: foodAttn,
+                edges: Array(repeating: 0.30, count: 256),
+                hasAttention: true
+            )
+            let pizzaHero = DirectorDetection(
+                label: "pizza", localizedLabel: "Pizza",
+                boundingBox: CGRect(x: 0.32, y: 0.32, width: 0.36, height: 0.36),
+                anchor: CGPoint(x: 0.50, y: 0.50), confidence: 0.90, domain: .food
+            )
+            let foodRes = CameraFramingDirector.direct(
+                detections: [pizzaHero], raster: foodRaster, sceneHints: .neutral,
+                semanticAffinities: ["food": 0.10], neuralProposals: [],
+                calibration: k, pose: identityPose, currentZoom: 1.0, allowedZooms: [0.5, 1.0, 2.0, 3.0, 5.0],
+                preferredRule: .auto
+            )
+            try require(foodRes.compositionStyle != .frameInFrame,
+                        "centered food with textured borders falsely triggered frameInFrame: got \(foodRes.compositionStyle)")
+
             // 28. Explicit User Preferred Rule Priority (honors goldenSpiral & centerSymmetry cleanly)
             let flowerHero = DirectorDetection(
                 label: "flower", localizedLabel: "Bông hoa",
