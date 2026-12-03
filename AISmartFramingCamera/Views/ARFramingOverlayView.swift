@@ -1289,7 +1289,7 @@ private struct PuraAIZoomChoreographyOverlay: View {
             targetZoom: zoomState.targetDisplayZoom
         )
 
-        let appear = Self.smoothstep(0.0, 0.09, totalAge)
+        let appear = Self.smoothstep(0.0, 0.12, totalAge)
         let boxFrac: CGFloat
         let logProg: Double
         let arrivalFade: Double
@@ -1300,11 +1300,11 @@ private struct PuraAIZoomChoreographyOverlay: View {
             return ShaderFrameParams(
                 isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
                 totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
-                dotPitchPt: 4.30, borderHalfW: 1.05, borderHaloSigma: 2.60, arrivalAge: -1.0
+                dotPitchPt: 4.40, borderHalfW: 1.05, borderHaloSigma: 2.60, arrivalAge: -1.0
             )
 
         case .previewFrame:
-            // Crisp optical settle into exact destination composition crop (0.00s -> 0.09s)
+            // Unhurried optical settle into exact destination composition crop (0.00s -> 0.12s)
             let settleScale = 1.0 + 0.042 * (1.0 - appear)
             boxFrac = min(0.98, previewFrac * CGFloat(settleScale))
             logProg = 0.0
@@ -1330,10 +1330,10 @@ private struct PuraAIZoomChoreographyOverlay: View {
             boxFrac = 1.0
             logProg = 1.0
             arrivalAgeParam = Float(arrivalAge)
-            // 0.24s liquid-gold/coral cascade + living orbiting rim hold through 1.35s + silky 0.65s dissolve (cancels immediately on shutter/gesture)
-            arrivalFade = arrivalAge <= 1.35
+            // 0.32s liquid-gold/coral cascade + unhurried living orbiting rim hold through 1.65s + silky 0.75s dissolve
+            arrivalFade = arrivalAge <= 1.65
                 ? 1.0
-                : (1.0 - Self.smoothstep(1.35, 2.00, arrivalAge))
+                : (1.0 - Self.smoothstep(1.65, 2.40, arrivalAge))
         }
 
         let masterAlpha = appear * arrivalFade

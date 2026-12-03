@@ -338,6 +338,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
     private var rampStartZoom: CGFloat = 1.0
     private var rampEndZoom: CGFloat = 1.0
     private var rampStartTime: TimeInterval = 0
+    private var rampLeadInDuration: TimeInterval = 0
     private var rampDuration: TimeInterval = 0
     private var rampReason: String = ""
 
@@ -581,10 +582,15 @@ public final class ZoomTransitionController: @unchecked Sendable {
             if dur > 0 && (ZoomAnimationProfile.peakEaseSlope * octaves / dur) > policy.maxAllowedPeakOctavesPerSecond {
                 dur = (ZoomAnimationProfile.peakEaseSlope * octaves) / policy.maxAllowedPeakOctavesPerSecond
             }
+            // For AI.triggerZoomReveal, provide a calm 0.56s optical lead-in dwell on top of CameraViewModel's 0.62s
+            // preview hold (= 1.18s total, matching Huawei Pura 80 Ultra's measured 1.20s 3D dot-wave + 2x constellation)
+            // before launching the C2 optical zoom sweep. Manual taps, pinches, and other reasons start immediately (0.0s).
+            let leadIn: TimeInterval = (source == .auto && reason == "AI.triggerZoomReveal") ? 0.56 : 0.0
             isTransitioning = true
             rampStartZoom = currentDisplayZoom
             rampEndZoom = clamped
             rampStartTime = now
+            rampLeadInDuration = leadIn
             rampDuration = max(0.05, dur)
             rampReason = reason
             targetDisplayZoom = clamped
@@ -592,6 +598,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
             isSimulatedUltraWideActive = simUW
             simulatedUltraWideFactor = simUW ? clamped : 1.0
 
+            let totalDur = rampLeadInDuration + rampDuration
             let outcome: ZoomCommandOutcome = wasTransitioning ? .acceptedRedirectedSmooth : .acceptedSmooth
             recordAudit(
                 at: now,
@@ -601,7 +608,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
                 reason: reason,
                 note: String(
                     format: "rampStart dur=%.2fs%@",
-                    rampDuration,
+                    totalDur,
                     wasClampedAtAutoFloor ? " clampedAutoFloor" : (wasTransitioning ? " redirected" : "")
                 )
             )
@@ -610,12 +617,13 @@ public final class ZoomTransitionController: @unchecked Sendable {
                 targetDisplayZoom: clamped,
                 targetDeviceZoom: targetDev,
                 usesSimulatedUltraWide: simUW,
-                duration: rampDuration,
+                duration: totalDur,
                 wasClampedAtAutoFloor: wasClampedAtAutoFloor
             )
         } else {
             // Immediate write (e.g. continuous pinch frame, lens init, or system restore)
             isTransitioning = false
+            rampLeadInDuration = 0
             currentDisplayZoom = clamped
             targetDisplayZoom = clamped
             activeSource = source
@@ -657,7 +665,8 @@ public final class ZoomTransitionController: @unchecked Sendable {
             )
         }
         let elapsed = max(0.0, now - rampStartTime)
-        let progress = rampDuration > 1e-5 ? min(1.0, elapsed / rampDuration) : 1.0
+        let moveElapsed = max(0.0, elapsed - rampLeadInDuration)
+        let progress = rampDuration > 1e-5 ? min(1.0, moveElapsed / rampDuration) : 1.0
         let interpolated = animationProfile.interpolatedDisplayZoom(
             from: rampStartZoom,
             to: rampEndZoom,
@@ -677,6 +686,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
             currentDisplayZoom = rampEndZoom
             targetDisplayZoom = rampEndZoom
             isTransitioning = false
+            rampLeadInDuration = 0
             lastTransitionCompletedAt = now
             settleUntil = now + policy.settleWindowSeconds
             recordAudit(
@@ -703,6 +713,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
         guard isTransitioning else { return }
         let stoppedAt = currentDisplayZoom
         isTransitioning = false
+        rampLeadInDuration = 0
         targetDisplayZoom = stoppedAt
         lastTransitionCompletedAt = now
         settleUntil = now + 0.12
@@ -723,6 +734,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
         if isTransitioning {
             _ = step(at: now)
             isTransitioning = false
+            rampLeadInDuration = 0
         }
         isReconfiguring = true
         preservedDisplayZoomDuringReconfig = currentDisplayZoom

@@ -1856,19 +1856,26 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         metal = source("Services/PuraAIZoomShader.metal")
         overlay = source("Views/ARFramingOverlayView.swift")
         vm = source("ViewModels/CameraViewModel.swift")
+        zoom_ctrl = source("Services/ZoomTransitionController.swift")
 
-        # Phase 1a-1b fits strictly inside previewWaveHoldDuration=0.62s so border impact bloom & 2x snap fully play
-        self.assertIn("float waveT = max(0.0f, (totalAge - 0.03f) / 0.36f);", metal)
+        # True 3D discrete pearl lattice (3x3 neighborhood, perspective bulge, 3D hemisphere normal specular)
+        # timed unhurriedly inside the 1.18s Phase 1 window (0.62s preview + 0.56s AI.triggerZoomReveal lead-in)
+        self.assertIn("struct PuraWave3DSample", metal)
+        self.assertIn("constexpr float k3d = 0.050f;", metal)
+        self.assertIn("float waveT = max(0.0f, (totalAge - 0.07f) / 0.66f);", metal)
         self.assertIn("borderWaveSurge", metal)
         self.assertIn("maxInwardCull", metal)
-        # Phase 3 C1-continuous arrival cascade + inward OLED glass bloom
+        self.assertIn("float spec3D = pow(nDotL, 7.0f)", metal)
+        # Phase 3 C1-continuous 0.32s arrival cascade + inward OLED glass bloom
         self.assertIn("float arrivalAge = styleParams.w;", metal)
         self.assertIn("float baseFloor = 0.32f * (1.0f - cascadeP);", metal)
         self.assertIn("inwardBloom", metal)
-        # Overlay passes arrivalAge in styleParams.w & matches 2.00s arrival rim lifecycle
+        # Unhurried lead-in strictly scoped to AI.triggerZoomReveal so manual zoom & tests stay untouched
+        self.assertIn('let leadIn: TimeInterval = (source == .auto && reason == "AI.triggerZoomReveal") ? 0.56 : 0.0', zoom_ctrl)
+        # Overlay passes arrivalAge in styleParams.w & matches 2.40s arrival rim lifecycle
         self.assertIn("let arrivalAge: Float", overlay)
         self.assertIn(".float4(params.dotPitchPt, params.borderHalfW, params.borderHaloSigma, params.arrivalAge)", overlay)
-        self.assertIn("2_040_000_000", vm)
+        self.assertIn("2_440_000_000", vm)
 
 
 if __name__ == "__main__":
