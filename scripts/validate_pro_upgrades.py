@@ -1852,6 +1852,24 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         ]:
             self.assertNotIn(removed_model, gemini)
 
+    def test_34_pura_ai_zoom_shader_v3_choreography(self):
+        metal = read_text("AISmartFramingCamera/Services/PuraAIZoomShader.metal")
+        overlay = read_text("AISmartFramingCamera/Views/ARFramingOverlayView.swift")
+        vm = read_text("AISmartFramingCamera/ViewModels/CameraViewModel.swift")
+
+        # Phase 1a-1b fits strictly inside previewWaveHoldDuration=0.62s so border impact bloom & 2x snap fully play
+        self.assertIn("float waveT = max(0.0f, (totalAge - 0.03f) / 0.36f);", metal)
+        self.assertIn("borderWaveSurge", metal)
+        self.assertIn("maxInwardCull", metal)
+        # Phase 3 C1-continuous arrival cascade + inward OLED glass bloom
+        self.assertIn("float arrivalAge = styleParams.w;", metal)
+        self.assertIn("float baseFloor = 0.32f * (1.0f - cascadeP);", metal)
+        self.assertIn("inwardBloom", metal)
+        # Overlay passes arrivalAge in styleParams.w & matches 2.00s arrival rim lifecycle
+        self.assertIn("let arrivalAge: Float", overlay)
+        self.assertIn(".float4(params.dotPitchPt, params.borderHalfW, params.borderHaloSigma, params.arrivalAge)", overlay)
+        self.assertIn("2_040_000_000", vm)
+
 
 if __name__ == "__main__":
     unittest.main()

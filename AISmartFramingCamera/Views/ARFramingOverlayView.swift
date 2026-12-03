@@ -1256,6 +1256,7 @@ private struct PuraAIZoomChoreographyOverlay: View {
         let dotPitchPt: Float
         let borderHalfW: Float
         let borderHaloSigma: Float
+        let arrivalAge: Float
     }
 
     var body: some View {
@@ -1269,7 +1270,7 @@ private struct PuraAIZoomChoreographyOverlay: View {
                             ShaderLibrary.default.puraAIZoomOverlay(
                                 .float4(params.cx, params.cy, params.hw, params.hh),
                                 .float4(params.totalAge, params.logProg, params.arrivalFade, params.cornerRadius),
-                                .float4(params.dotPitchPt, params.borderHalfW, params.borderHaloSigma, Float(0.0))
+                                .float4(params.dotPitchPt, params.borderHalfW, params.borderHaloSigma, params.arrivalAge)
                             )
                         )
                         .frame(width: size.width, height: size.height)
@@ -1288,25 +1289,27 @@ private struct PuraAIZoomChoreographyOverlay: View {
             targetZoom: zoomState.targetDisplayZoom
         )
 
-        let appear = Self.smoothstep(0.0, 0.14, totalAge)
+        let appear = Self.smoothstep(0.0, 0.09, totalAge)
         let boxFrac: CGFloat
         let logProg: Double
         let arrivalFade: Double
+        let arrivalAgeParam: Float
 
         switch zoomState.phase {
         case .idle:
             return ShaderFrameParams(
                 isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
                 totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
-                dotPitchPt: 4.45, borderHalfW: 0.78, borderHaloSigma: 2.10
+                dotPitchPt: 4.30, borderHalfW: 1.05, borderHaloSigma: 2.60, arrivalAge: -1.0
             )
 
         case .previewFrame:
-            // Delicate optical settle into exact destination composition crop
-            let settleScale = 1.0 + 0.024 * (1.0 - appear)
+            // Crisp optical settle into exact destination composition crop (0.00s -> 0.09s)
+            let settleScale = 1.0 + 0.042 * (1.0 - appear)
             boxFrac = min(0.98, previewFrac * CGFloat(settleScale))
             logProg = 0.0
             arrivalFade = 1.0
+            arrivalAgeParam = -1.0
 
         case .expanding:
             boxFrac = ZoomOpticalChoreographyMath.worldLockedBoxFraction(
@@ -1320,15 +1323,17 @@ private struct PuraAIZoomChoreographyOverlay: View {
                 liveZoom: zoomState.liveDisplayZoom
             )
             arrivalFade = 1.0
+            arrivalAgeParam = -1.0
 
         case .arrivalRim:
             let arrivalAge = max(0.0, now - zoomState.arrivalStartTime)
             boxFrac = 1.0
             logProg = 1.0
-            // Calm 1.05s luxury arrival hold + silky 0.67s dissolve (cancels immediately on shutter/gesture)
-            arrivalFade = arrivalAge <= 1.05
+            arrivalAgeParam = Float(arrivalAge)
+            // 0.24s liquid-gold/coral cascade + living orbiting rim hold through 1.35s + silky 0.65s dissolve (cancels immediately on shutter/gesture)
+            arrivalFade = arrivalAge <= 1.35
                 ? 1.0
-                : (1.0 - Self.smoothstep(1.05, 1.72, arrivalAge))
+                : (1.0 - Self.smoothstep(1.35, 2.00, arrivalAge))
         }
 
         let masterAlpha = appear * arrivalFade
@@ -1336,12 +1341,12 @@ private struct PuraAIZoomChoreographyOverlay: View {
             return ShaderFrameParams(
                 isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
                 totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
-                dotPitchPt: 4.45, borderHalfW: 0.78, borderHaloSigma: 2.10
+                dotPitchPt: 4.30, borderHalfW: 1.05, borderHaloSigma: 2.60, arrivalAge: -1.0
             )
         }
 
-        let cornerProg = Self.smoothstep(0.15, 1.0, logProg)
-        let boxCorner = 14.0 + (viewfinderCornerRadius - 14.0) * CGFloat(cornerProg)
+        let cornerProg = Self.smoothstep(0.12, 1.0, logProg)
+        let boxCorner = 16.0 + (viewfinderCornerRadius - 16.0) * CGFloat(cornerProg)
 
         let inset: CGFloat = 1.2
         let maxW = max(16.0, size.width - inset * 2.0)
@@ -1350,8 +1355,11 @@ private struct PuraAIZoomChoreographyOverlay: View {
         let h = maxH * boxFrac
         let safeCorner = max(2.0, min(boxCorner, min(w, h) * 0.45))
 
-        // Measured 1:1 lattice scale from 60fps 1440x2560 reference (7.4px / 646px vfWidth = 0.01145 -> ~4.45pt on 390pt)
-        let dotPitchPt = Float(max(3.8, min(5.2, size.width * 0.01145)))
+        // Measured 1:1 lattice scale from 60fps 1440x2560 reference (7.55px / 687px vfWidth -> ~4.29pt on 390pt),
+        // adapting gently down to 3.6pt for tight 4x-5x crop boxes so the 2x constellation stays jewel-crisp.
+        let basePitch = size.width * 0.0110
+        let compactCap = w / 46.0
+        let dotPitchPt = Float(max(3.6, min(4.55, min(basePitch, max(3.6, compactCap)))))
 
         return ShaderFrameParams(
             isVisible: true,
@@ -1364,8 +1372,9 @@ private struct PuraAIZoomChoreographyOverlay: View {
             arrivalFade: Float(arrivalFade),
             cornerRadius: Float(safeCorner),
             dotPitchPt: dotPitchPt,
-            borderHalfW: 0.78,
-            borderHaloSigma: 2.10
+            borderHalfW: 1.05,
+            borderHaloSigma: 2.60,
+            arrivalAge: arrivalAgeParam
         )
     }
 

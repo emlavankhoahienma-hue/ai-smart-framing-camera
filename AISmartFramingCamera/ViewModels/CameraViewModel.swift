@@ -816,8 +816,8 @@ public final class LiveZoomVisualState: ObservableObject {
     private func scheduleArrivalDismiss() {
         arrivalDismissTask?.cancel()
         arrivalDismissTask = Task { @MainActor [weak self] in
-            // 1.05s serene arrival rim + 0.67s smooth cubic dissolve -> clean unmount
-            try? await Task.sleep(nanoseconds: 1_760_000_000)
+            // 0.24s liquid-gold/coral cascade + living orbiting rim through 1.35s + 0.65s silky dissolve -> clean unmount
+            try? await Task.sleep(nanoseconds: 2_040_000_000)
             guard let self, !Task.isCancelled else { return }
             if self.phase == .arrivalRim {
                 self.phase = .idle
