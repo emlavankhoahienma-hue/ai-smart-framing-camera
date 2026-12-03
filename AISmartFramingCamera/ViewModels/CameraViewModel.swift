@@ -5634,8 +5634,12 @@ public final class CameraViewModel: ObservableObject {
                     faceRects: nearbyDetection?.faceRectangles ?? []
                 )
                 self.localTrackingSource = nil
+                struct SendablePixelBufferBox: @unchecked Sendable {
+                    let buffer: CVPixelBuffer
+                }
+                let bufferBox = SendablePixelBufferBox(buffer: snapBuffer)
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    let ci = CIImage(cvPixelBuffer: snapBuffer)
+                    let ci = CIImage(cvPixelBuffer: bufferBox.buffer)
                     let cg = Self.windowedSharpnessCIContext.createCGImage(ci, from: ci.extent.integral)
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.aiSessionGeneration == requestGeneration,
