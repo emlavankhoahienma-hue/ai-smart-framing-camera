@@ -103,7 +103,7 @@ public enum AICloudProvider: String, CaseIterable, Identifiable, Codable {
     public var displayName: String {
         switch self {
         case .pollinations: return "Pollinations AI (enter.pollinations.ai)"
-        case .googleGemini: return "Google AI Studio (Gemini 3.8 / 3.5 Flash • Interactions API)"
+        case .googleGemini: return "Google AI Studio (Gemini 2026 • Miễn phí)"
         case .groq:         return "Groq Cloud (LPU Siêu tốc • Miễn phí)"
         case .openRouter:   return "OpenRouter (Đa Model 2026)"
         case .openAI:       return "OpenAI API (GPT-4o / GPT-4.1)"
@@ -130,7 +130,7 @@ public enum AICloudProvider: String, CaseIterable, Identifiable, Codable {
 
     public var summarySubtitle: String {
         switch self {
-        case .googleGemini: return "Google AI Studio · Miễn phí 1.500 lượt/ngày · Phản hồi ~1.3s"
+        case .googleGemini: return "Google AI Studio · Gemini 3.1 / 3.5 / 3.6 / 3.8 Miễn phí · Nhanh ~2s"
         case .groq:         return "Chip LPU chuyên dụng · Thị giác siêu tốc < 0.6s · Miễn phí"
         case .openRouter:   return "Cổng đa mô hình Vision · Tự xoay vòng dự phòng khi bận"
         case .pollinations: return "Cổng AI mở Pollinations · Tốc độ nhanh · Tiết kiệm"
@@ -145,7 +145,7 @@ public enum AICloudProvider: String, CaseIterable, Identifiable, Codable {
     public static func detectProvider(fromKey rawKey: String) -> AICloudProvider? {
         let clean = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
-        if clean.hasPrefix("AIzaSy") { return .googleGemini }
+        if clean.hasPrefix("AIzaSy") || clean.hasPrefix("AQ.") { return .googleGemini }
         if clean.hasPrefix("gsk_") { return .groq }
         if clean.hasPrefix("sk-or-v1-") { return .openRouter }
         if clean.hasPrefix("sk-ant-") { return .anthropic }
@@ -157,7 +157,7 @@ public enum AICloudProvider: String, CaseIterable, Identifiable, Codable {
     public var defaultChatCompletionsURL: String {
         switch self {
         case .pollinations: return "https://gen.pollinations.ai/v1/chat/completions"
-        case .googleGemini: return "https://generativelanguage.googleapis.com/v1beta/interactions"
+        case .googleGemini: return "https://generativelanguage.googleapis.com/v1beta/models"
         case .groq:         return "https://api.groq.com/openai/v1/chat/completions"
         case .openRouter:   return "https://openrouter.ai/api/v1/chat/completions"
         case .openAI:       return "https://api.openai.com/v1/chat/completions"
@@ -185,7 +185,7 @@ public enum AICloudProvider: String, CaseIterable, Identifiable, Codable {
     public var keyPlaceholder: String {
         switch self {
         case .pollinations: return "Dán Pollinations Key (từ enter.pollinations.ai)..."
-        case .googleGemini: return "Dán Google AI Studio Key (AIzaSy...)"
+        case .googleGemini: return "Dán Google AI Studio Key (AIzaSy... / AQ....)"
         case .groq:         return "Dán Groq API Key (gsk_...)"
         case .openRouter:   return "Dán OpenRouter Key (sk-or-v1-...)"
         case .openAI:       return "Dán OpenAI API Key (sk-proj-...)"
@@ -234,29 +234,13 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
     case pollinationsGPT54Nano = "pollinations/gpt-5.4-nano"
     case pollinationsGPT54Mini = "pollinations/gpt-5.4-mini"
     case pollinationsOpenAI = "pollinations/gpt-4o-mini"
-    // Official 2026 Google Gemini Models (generateContent API - Verified)
+    // Official 2026 Google Gemini Models (Live-Verified Free GA & Evergreen on generateContent API)
+    case gemini31FlashLiteDirect = "gemini-3.1-flash-lite"
     case gemini35FlashLiteDirect = "gemini-3.5-flash-lite"
     case geminiFlashLiteLatest = "gemini-flash-lite-latest"
-    case gemini31FlashLiteDirect = "gemini-3.1-flash-lite"
-    case gemini31FlashLitePreview = "gemini-3.1-flash-lite-preview"
-    case gemini3FlashPreviewDirect = "gemini-3-flash-preview"
-    case gemini35FlashDirect = "gemini-3.5-flash"
+    case gemini36FlashDirect = "gemini-3.6-flash"
     case gemini38FlashDirect = "gemini-3.8-flash"
-    case gemini4ArgonDirect = "gemini-4-argon"
-    case gemini38Live = "gemini-3.8-live"
-    case gemini38LiveExtendedThinking = "gemini-3.8-live-extended-thinking"
-    case gemini31ProDirect = "gemini-3.1-pro-preview"
-    case gemini25ProDirect = "gemini-2.5-pro"
-    case gemini25FlashDirect = "gemini-2.5-flash"
-    case gemini25FlashLiteStableDirect = "gemini-2.5-flash-lite"
-    case gemini25FlashLiteDirect = "gemini-2.5-flash-lite-preview-06-17"
-    case gemini20FlashDirect = "gemini-2.0-flash"
-    case gemini20FlashLiteDirect = "gemini-2.0-flash-lite-preview-02-05"
-    case gemini15ProDirect = "gemini-1.5-pro"
-    case gemini15FlashDirect = "gemini-1.5-flash"
-    case gemma4_31BDirect = "gemma-4-31b-it"
-    case gemma4_26BDirect = "gemma-4-26b-a4b-it"
-    case gemma3_27BDirect = "gemma-3-27b-it"
+    case gemini4HydrogenDirect = "gemini-4-hydrogen"
     case gemini20FlashFree = "google/gemini-2.0-flash-exp:free"
     case groqLlama4Scout = "meta-llama/llama-4-scout-17b-16e-instruct"
     case groqLlama4Maverick = "meta-llama/llama-4-maverick-17b-128e-instruct"
@@ -318,28 +302,12 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
         case .pollinationsGPT54Nano:  return "GPT-5.4 Nano (Pollinations • Miễn phí 100%)"
         case .pollinationsGPT54Mini:  return "GPT-5.4 Mini (Pollinations • Miễn phí 100%)"
         case .pollinationsOpenAI:     return "GPT-4o Mini (Pollinations AI • Cần Pollen)"
-        case .gemini35FlashLiteDirect: return "Gemini 3.5 Flash Lite (Google AI • Siêu tốc 1.4s • Khuyên dùng)"
-        case .geminiFlashLiteLatest:   return "Gemini Flash Lite Latest (Google AI • Nhanh nhất 1.3s)"
-        case .gemini31FlashLiteDirect: return "Gemini 3.1 Flash Lite (Google AI • Tiết kiệm token • 3.1s)"
-        case .gemini31FlashLitePreview: return "Gemini 3.1 Flash Lite Preview (Google AI • 1.6s)"
-        case .gemini3FlashPreviewDirect: return "Gemini 3 Flash Preview (Google AI • Đa phương thức)"
-        case .gemini35FlashDirect:    return "Gemini 3.5 Flash (Google AI • Chuyên sâu)"
-        case .gemini38FlashDirect:     return "Gemini 3.8 Flash (Google AI • Nặng/Dự phòng)"
-        case .gemini4ArgonDirect:      return "Gemini 4 Argon (Google AI • Đỉnh cao suy luận 2026)"
-        case .gemini38Live:            return "Gemini 3.8 Live (Google AI • Realtime WebSocket Video)"
-        case .gemini38LiveExtendedThinking: return "Gemini 3.8 Live Extended Thinking (Google AI • Suy luận sâu)"
-        case .gemini31ProDirect:       return "Gemini 3.1 Pro Preview (Google AI • Chuyên gia Bố cục 3D)"
-        case .gemini25ProDirect:       return "Gemini 2.5 Pro (Google AI • Đã khai tử)"
-        case .gemini25FlashDirect:    return "Gemini 2.5 Flash (Google AI • Đã khai tử)"
-        case .gemini25FlashLiteStableDirect: return "Gemini 2.5 Flash Lite (Google AI • Đã khai tử)"
-        case .gemini25FlashLiteDirect:return "Gemini 2.5 Flash Lite Preview (Google AI • Đã khai tử)"
-        case .gemini20FlashDirect:    return "Gemini 2.0 Flash (Trực tiếp Google AI • Đã khai tử)"
-        case .gemini20FlashLiteDirect:return "Gemini 2.0 Flash Lite (Google AI • Đã khai tử)"
-        case .gemini15ProDirect:      return "Gemini 1.5 Pro (Google AI • Đã khai tử)"
-        case .gemini15FlashDirect:    return "Gemini 1.5 Flash (Google AI • Đã khai tử)"
-        case .gemma4_31BDirect:       return "Gemma 4 31B Vision IT (Google AI • Open Weights 2026)"
-        case .gemma4_26BDirect:       return "Gemma 4 26B A4B MoE Vision (Google AI • Siêu tốc)"
-        case .gemma3_27BDirect:       return "Gemma 3 27B Vision IT (Google AI • Nhẹ & Mượt)"
+        case .gemini35FlashLiteDirect: return "Gemini 3.5 Flash-Lite (Ổn định & nhanh ~2.5–4s · Free GA · Khuyên dùng)"
+        case .geminiFlashLiteLatest:   return "Gemini Flash-Lite Latest (Tự cập nhật lâu dài · Free)"
+        case .gemini31FlashLiteDirect: return "Gemini 3.1 Flash-Lite (Nhẹ & nhanh · Free GA)"
+        case .gemini36FlashDirect:     return "Gemini 3.6 Flash (Tọa độ chuẩn xác cao · Free GA)"
+        case .gemini38FlashDirect:     return "Gemini 3.8 Flash (Thế hệ 3.8 mới · Tư duy bố cục sâu · Free)"
+        case .gemini4HydrogenDirect:   return "Gemini 4 Hydrogen (Thử nghiệm · Tự dự phòng khi bận)"
         case .gemini20FlashFree:      return "Gemini 2.0 Flash (OpenRouter • Miễn phí)"
         case .groqLlama4Scout:        return "Llama 4 Scout 17B Vision (Groq LPU • Chuyên Ảnh • Free)"
         case .groqLlama4Maverick:     return "Llama 4 Maverick 17B Vision (Groq LPU • Siêu tốc • Free)"
@@ -400,28 +368,12 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
         case .pollinationsGPT54Nano:  return "GPT-5.4 Nano"
         case .pollinationsGPT54Mini:  return "GPT-5.4 Mini"
         case .pollinationsOpenAI:     return "GPT-4o Mini"
-        case .gemini35FlashLiteDirect:return "Gemini 3.5 Lite"
-        case .geminiFlashLiteLatest:  return "Gemini Lite Latest"
-        case .gemini31FlashLiteDirect:return "Gemini 3.1 Lite"
-        case .gemini31FlashLitePreview: return "Gemini 3.1 Lite Prev"
-        case .gemini3FlashPreviewDirect: return "Gemini 3 Flash"
-        case .gemini35FlashDirect:    return "Gemini 3.5 Flash"
-        case .gemini38FlashDirect:    return "Gemini 3.8 Flash"
-        case .gemini4ArgonDirect:     return "Gemini 4 Argon"
-        case .gemini38Live:           return "Gemini 3.8 Live"
-        case .gemini38LiveExtendedThinking: return "Gemini 3.8 Live Thinking"
-        case .gemini31ProDirect:      return "Gemini 3.1 Pro"
-        case .gemini25ProDirect:      return "Gemini 2.5 Pro"
-        case .gemini25FlashDirect:    return "Gemini 2.5 Flash"
-        case .gemini25FlashLiteStableDirect: return "Gemini 2.5 Lite"
-        case .gemini25FlashLiteDirect:return "Gemini 2.5 Lite Preview"
-        case .gemini20FlashDirect:    return "Gemini 2.0 Flash"
-        case .gemini20FlashLiteDirect:return "Gemini 2.0 Lite"
-        case .gemini15ProDirect:      return "Gemini 1.5 Pro"
-        case .gemini15FlashDirect:    return "Gemini 1.5 Flash"
-        case .gemma4_31BDirect:       return "Gemma 4 31B"
-        case .gemma4_26BDirect:       return "Gemma 4 26B MoE"
-        case .gemma3_27BDirect:       return "Gemma 3 27B"
+        case .gemini31FlashLiteDirect: return "Gemini 3.1 Lite"
+        case .gemini35FlashLiteDirect: return "Gemini 3.5 Lite"
+        case .geminiFlashLiteLatest:   return "Gemini Lite Latest"
+        case .gemini36FlashDirect:     return "Gemini 3.6 Flash"
+        case .gemini38FlashDirect:     return "Gemini 3.8 Flash"
+        case .gemini4HydrogenDirect:   return "Gemini 4 Hydrogen"
         case .gemini20FlashFree:      return "Gemini 2.0 Free"
         case .groqLlama4Scout:        return "Llama 4 Scout"
         case .groqLlama4Maverick:     return "Llama 4 Maverick"
@@ -483,8 +435,8 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
             return "Phân tích ảnh trực tiếp từ Pollinations AI — Miễn phí 100%, không tốn Pollen"
         case .pollinationsOpenAI:
             return "Phân tích ảnh qua GPT-4o Mini trên Pollinations AI (yêu cầu tài khoản có Pollen)"
-        case .gemini35FlashDirect, .gemini38FlashDirect, .gemini35FlashLiteDirect, .geminiFlashLiteLatest, .gemini31FlashLiteDirect, .gemini31FlashLitePreview, .gemini3FlashPreviewDirect, .gemini4ArgonDirect, .gemini38Live, .gemini38LiveExtendedThinking, .gemini31ProDirect, .gemini25FlashDirect, .gemini25FlashLiteDirect, .gemini20FlashDirect, .gemini20FlashLiteDirect, .gemini15FlashDirect:
-            return "Trực tiếp Google AI Studio — Chuyên gia Bố cục & Ánh sáng, miễn phí 1.500 lượt/ngày"
+        case .gemini31FlashLiteDirect, .gemini35FlashLiteDirect, .geminiFlashLiteLatest, .gemini36FlashDirect, .gemini38FlashDirect, .gemini4HydrogenDirect:
+            return "Trực tiếp Google AI Studio 2026 — Thị giác miễn phí & ổn định lâu dài"
         case .groqLlama4Scout, .groqLlama4Maverick, .groqQwen38:
             return "Groq LPU chip chuyên dụng — Nhận diện thị giác siêu tốc < 0.6 giây hoàn toàn miễn phí"
         case .groqLlama32_11BDirect, .groqLlama32_90BDirect:
@@ -538,12 +490,9 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
                 .gemini35FlashLiteDirect,
                 .geminiFlashLiteLatest,
                 .gemini31FlashLiteDirect,
-                .gemini31FlashLitePreview,
-                .gemini3FlashPreviewDirect,
-                .gemma4_26BDirect,
-                .gemini35FlashDirect,
+                .gemini36FlashDirect,
                 .gemini38FlashDirect,
-                .gemini4ArgonDirect
+                .gemini4HydrogenDirect
             ]
         case .groq:
             return [
@@ -615,8 +564,9 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
         [
             "gemini-3.5-flash-lite",
             "gemini-flash-lite-latest",
-            "gemini-3.1-flash-lite-preview",
-            "google/gemini-3.7-flash"
+            "gemini-3.1-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-3.8-flash"
         ]
     }
 
@@ -685,21 +635,24 @@ public enum AIVisionModel: String, CaseIterable, Identifiable {
                 cleanModel = String(cleanModel.dropFirst("google/".count))
             }
             cleanModel = cleanModel.replacingOccurrences(of: ":free", with: "")
-            // Tự động chuyển các model đã bị Google khai tử (1.5, 2.0, 2.5) hoặc "auto" sang Gemini 3.5 Flash Lite
-            if cleanModel.contains("1.5") || cleanModel.contains("2.0") || cleanModel.contains("2.5") || cleanModel == "auto" || cleanModel.isEmpty {
+            let lower = cleanModel.lowercased()
+            // Tự động chuyển các model đã khai tử / trả phí / lỗi 404 / preview cũ / "auto" sang Gemini 3.5 Flash-Lite (GA ổn định & nhanh)
+            if lower.contains("1.5") || lower.contains("2.0") || lower.contains("2.5") ||
+               lower.contains("argon") || lower.contains("neon") || lower.contains("carbon") ||
+               lower.contains("preview") || lower.contains("pro") || lower == "gemini-flash-latest" ||
+               lower == "gemini-3.5-flash" || lower == "gemini-3.7-flash" || lower.contains("gemma") ||
+               lower == "auto" || lower.isEmpty {
                 cleanModel = "gemini-3.5-flash-lite"
             }
 
-            // Chuỗi dự phòng các model Google AI Studio chuẩn 2026 đã được kiểm chứng hoạt động siêu tốc (< 2s) và trả JSON hợp lệ
+            // Chuỗi dự phòng 100% model Google AI Studio 2026 GA/Evergreen đã kiểm chứng HTTP 200 thực tế
             var chain = [cleanModel]
             let fallbacks = [
                 "gemini-3.5-flash-lite",
                 "gemini-flash-lite-latest",
-                "gemini-3.1-flash-lite-preview",
                 "gemini-3.1-flash-lite",
-                "gemma-4-26b-a4b-it",
-                "gemini-3-flash-preview",
-                "gemini-3.5-flash"
+                "gemini-3.6-flash",
+                "gemini-3.8-flash"
             ]
             for fb in fallbacks {
                 if !chain.contains(fb) {
@@ -861,15 +814,18 @@ public struct GeminiColorRecipe {
     )
 }
 
-// MARK: - Gemini Structured Output Models (Codable)
+// MARK: - Gemini Structured Output Models (Codable — Supports Both Lean 2026 0..1000 Schema & Legacy Fields)
 public struct GeminiStructuredFramingOutput: Codable {
-    public let target_x: Double
-    public let target_y: Double
-    public let suggested_zoom: Double
-    public let composition_rule: String
-    public let scene_type: String
-    public let explanation: String
-    public let recommended_preset: String
+    public let hero_box_2d: [Double]?
+    public let focal_point: [Double]?
+    public let frame_anchor: [Double]?
+    public let target_x: Double?
+    public let target_y: Double?
+    public let suggested_zoom: Double?
+    public let composition_rule: String?
+    public let scene_type: String?
+    public let explanation: String?
+    public let recommended_preset: String?
     public let preset_explanation: String?
     public let recommended_ev_bias: Double?
     public let lighting_scene: String?
@@ -887,18 +843,19 @@ public struct GeminiStructuredFramingOutput: Codable {
 
     public func toDictionary() -> [String: Any] {
         var dict: [String: Any] = [
-            "target_x": target_x,
-            "target_y": target_y,
-            "suggested_zoom": suggested_zoom,
-            "composition_rule": composition_rule,
-            "scene_type": scene_type,
-            "explanation": explanation,
-            "recommended_preset": recommended_preset
+            "suggested_zoom": suggested_zoom ?? 1.0,
+            "composition_rule": composition_rule ?? "golden_ratio",
+            "scene_type": scene_type ?? "general",
+            "explanation": explanation ?? "AI phân tích bố cục hoàn tất",
+            "recommended_preset": recommended_preset ?? ""
         ]
+        if let tx = target_x { dict["target_x"] = tx }
+        if let ty = target_y { dict["target_y"] = ty }
         if let pExp = preset_explanation { dict["preset_explanation"] = pExp }
         if let ev = recommended_ev_bias { dict["exposure_bias"] = ev }
         if let light = lighting_scene { dict["lighting_scene"] = light }
-        if let box = subject_box_2d, box.count == 4 {
+        if let box = hero_box_2d ?? subject_box_2d, box.count == 4 {
+            dict["hero_box_2d"] = box
             dict["subject_box_2d"] = box
             let scale: Double = (box.max() ?? 0) > 1.5 ? 1000.0 : 1.0
             let ymin = max(0.0, min(1.0, box[0] / scale))
@@ -909,8 +866,20 @@ public struct GeminiStructuredFramingOutput: Codable {
             let bh = max(0.04, ymax - ymin)
             dict["subject_w"] = bw
             dict["subject_h"] = bh
-            if subject_x == nil { dict["subject_x"] = xmin + bw * 0.5 }
-            if subject_y == nil { dict["subject_y"] = ymin + bh * 0.38 }
+            dict["subject_x"] = xmin + bw * 0.5
+            dict["subject_y"] = ymin + bh * 0.38
+        }
+        if let fp = focal_point, fp.count >= 2 {
+            dict["focal_point"] = fp
+            let scale: Double = (fp.max() ?? 0) > 1.5 ? 1000.0 : 1.0
+            dict["subject_y"] = max(0.0, min(1.0, fp[0] / scale))
+            dict["subject_x"] = max(0.0, min(1.0, fp[1] / scale))
+        }
+        if let fa = frame_anchor, fa.count >= 2 {
+            dict["frame_anchor"] = fa
+            let scale: Double = (fa.max() ?? 0) > 1.5 ? 1000.0 : 1.0
+            dict["composition_y"] = max(0.05, min(0.95, fa[0] / scale))
+            dict["composition_x"] = max(0.05, min(0.95, fa[1] / scale))
         }
         if let sx = subject_x { dict["subject_x"] = sx }
         if let sy = subject_y { dict["subject_y"] = sy }
@@ -975,6 +944,7 @@ public struct GeminiFramingResponse {
     public let compositionAnchorX: CGFloat
     public let compositionAnchorY: CGFloat
     public let estimatedSubjectSize: CGSize?
+    public let subjectBox: CGRect?
     public let shotScale: String
 
     public init(
@@ -996,6 +966,7 @@ public struct GeminiFramingResponse {
         compositionAnchorX: CGFloat = 0.5,
         compositionAnchorY: CGFloat = 0.5,
         estimatedSubjectSize: CGSize? = nil,
+        subjectBox: CGRect? = nil,
         shotScale: String = "medium_portrait"
     ) {
         self.targetX = targetX
@@ -1016,6 +987,7 @@ public struct GeminiFramingResponse {
         self.compositionAnchorX = compositionAnchorX
         self.compositionAnchorY = compositionAnchorY
         self.estimatedSubjectSize = estimatedSubjectSize
+        self.subjectBox = subjectBox
         self.shotScale = shotScale
     }
 
@@ -1273,7 +1245,12 @@ public final class GeminiService: ObservableObject {
                 clean = String(clean.dropFirst("google/".count))
             }
             clean = clean.replacingOccurrences(of: ":free", with: "")
-            if clean.contains("1.5") || clean.contains("2.0") || clean.contains("2.5") || clean == "auto" || clean.isEmpty {
+            let lower = clean.lowercased()
+            if lower.contains("1.5") || lower.contains("2.0") || lower.contains("2.5") ||
+               lower.contains("argon") || lower.contains("neon") || lower.contains("carbon") ||
+               lower.contains("preview") || lower.contains("pro") || lower == "gemini-flash-latest" ||
+               lower == "gemini-3.5-flash" || lower == "gemini-3.7-flash" || lower.contains("gemma") ||
+               lower == "auto" || lower.isEmpty {
                 clean = "gemini-3.5-flash-lite"
             }
             return clean
@@ -1370,7 +1347,6 @@ public final class GeminiService: ObservableObject {
             // Google AI Studio expects x-goog-api-key (and/or ?key= query parameter).
             // NEVER set "Authorization: Bearer" because Google evaluates it as an OAuth2 token and rejects API keys with HTTP 401.
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-            request.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
         case .anthropic:
             // Anthropic expects x-api-key and anthropic-version
             request.setValue(key, forHTTPHeaderField: "x-api-key")
@@ -1447,9 +1423,17 @@ public final class GeminiService: ObservableObject {
                     guard let rawName = m["name"] as? String else { continue }
                     let id = rawName.replacingOccurrences(of: "models/", with: "")
                     let lower = id.lowercased()
-                    // Exclude embedding-only, AQA, TTS, transcribe, and deprecated/unavailable models that do not accept multimodal image analysis
+                    // Chỉ giữ các model Gemini 2026 GA/Evergreen miễn phí hỗ trợ phân tích ảnh ổn định; loại bỏ toàn bộ model khai tử, trả phí (pro/neon/carbon), lỗi 404 (argon), preview ngắn hạn và non-vision
                     if selectedProvider == .googleGemini {
-                        if lower.contains("embedding") || lower.contains("aqa") || lower.contains("imagen") || lower.contains("veo") || lower.contains("tts") || lower.contains("whisper") || lower.contains("transcribe") || lower.contains("deep-research") || lower.contains("lyria") || lower.hasPrefix("gemini-2.5") || lower.hasPrefix("gemini-2.0") || lower.hasPrefix("gemini-1.5") || lower.contains("banana") || lower.contains("computer-use") {
+                        if lower.contains("embedding") || lower.contains("aqa") || lower.contains("imagen") ||
+                           lower.contains("veo") || lower.contains("tts") || lower.contains("whisper") ||
+                           lower.contains("transcribe") || lower.contains("deep-research") || lower.contains("lyria") ||
+                           lower.contains("omni") || lower.contains("banana") || lower.contains("computer-use") ||
+                           lower.contains("robotics") || lower.contains("image") || lower.contains("preview") ||
+                           lower.contains("pro") || lower.contains("argon") || lower.contains("neon") ||
+                           lower.contains("carbon") || lower.contains("gemma") || lower == "gemini-flash-latest" ||
+                           lower == "gemini-3.5-flash" || lower == "gemini-3.7-flash" ||
+                           lower.hasPrefix("gemini-2.5") || lower.hasPrefix("gemini-2.0") || lower.hasPrefix("gemini-1.5") {
                             continue
                         }
                     } else if lower.contains("embedding") || lower.contains("aqa") || lower.contains("imagen") || lower.contains("veo") || lower.contains("tts") || lower.contains("whisper") {
@@ -1469,13 +1453,10 @@ public final class GeminiService: ObservableObject {
                 let builtInGemini = [
                     "gemini-3.5-flash-lite",
                     "gemini-flash-lite-latest",
-                    "gemini-3.1-flash-lite-preview",
                     "gemini-3.1-flash-lite",
-                    "gemini-3-flash-preview",
-                    "gemma-4-26b-a4b-it",
-                    "gemini-3.5-flash",
+                    "gemini-3.6-flash",
                     "gemini-3.8-flash",
-                    "gemini-4-argon"
+                    "gemini-4-hydrogen"
                 ]
                 for b in builtInGemini where !ids.contains(b) {
                     ids.append(b)
@@ -1660,25 +1641,22 @@ public final class GeminiService: ObservableObject {
 
         let body: [String: Any]
         if selectedProvider == .googleGemini {
-            if useInteractions {
-                body = [
-                    "model": testModel,
-                    "input": "Hi"
-                ]
-            } else {
-                body = [
-                    "contents": [
-                        [
-                            "parts": [
-                                ["text": "Hi"]
-                            ]
-                        ]
-                    ],
-                    "generationConfig": [
-                        "maxOutputTokens": 10
-                    ]
-                ]
+            var genConfig: [String: Any] = [
+                "maxOutputTokens": 16
+            ]
+            if let lvl = Self.thinkingLevel(for: testModel) {
+                genConfig["thinkingConfig"] = ["thinkingLevel": lvl]
             }
+            body = [
+                "contents": [
+                    [
+                        "parts": [
+                            ["text": "Hi"]
+                        ]
+                    ]
+                ],
+                "generationConfig": genConfig
+            ]
         } else {
             body = [
                 "model": testModel,
@@ -1803,19 +1781,18 @@ public final class GeminiService: ObservableObject {
         )
     }
 
-    // MARK: - Image Downscaling & Optimization for AI Vision Analysis with ImageIO & Visual Grid (Set-of-Mark)
+    // MARK: - Clean High-Clarity Image Preparation for Cloud AI Vision (Zero Grid/Coordinate Overlays)
     public static func prepareImageForAnalysis(
         _ image: CGImage,
         maxDimension: CGFloat = 1280,
-        compressionQuality: CGFloat = 0.60,
-        overlayVisualGrid: Bool = true
+        compressionQuality: CGFloat = 0.85
     ) -> Data? {
         let net = NetworkMonitor.shared.checkConnection()
         let effectiveMaxDimension: CGFloat
         let effectiveQuality: CGFloat
         if !net.isConnected || net.isCellular {
-            effectiveMaxDimension = min(maxDimension, 960)
-            effectiveQuality = min(compressionQuality, 0.50)
+            effectiveMaxDimension = min(maxDimension, 1080)
+            effectiveQuality = min(compressionQuality, 0.78)
         } else {
             effectiveMaxDimension = maxDimension
             effectiveQuality = compressionQuality
@@ -1829,8 +1806,8 @@ public final class GeminiService: ObservableObject {
         let targetHeight: Int
         if maxOrig > effectiveMaxDimension {
             let scale = effectiveMaxDimension / maxOrig
-            targetWidth = max(1, Int(originalWidth * scale))
-            targetHeight = max(1, Int(originalHeight * scale))
+            targetWidth = max(1, Int(round(originalWidth * scale)))
+            targetHeight = max(1, Int(round(originalHeight * scale)))
         } else {
             targetWidth = Int(originalWidth)
             targetHeight = Int(originalHeight)
@@ -1848,11 +1825,8 @@ public final class GeminiService: ObservableObject {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
         ) {
             context.interpolationQuality = .high
+            // Render pure clean camera pixels with ZERO grid lines, crosses, or coordinate labels obstructing AI vision.
             context.draw(image, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
-
-            if overlayVisualGrid {
-                drawVisualGridOverlay(in: context, width: targetWidth, height: targetHeight)
-            }
 
             if let scaledCG = context.makeImage() {
                 let data = NSMutableData()
@@ -1874,84 +1848,17 @@ public final class GeminiService: ObservableObject {
         return uiImage.jpegData(compressionQuality: effectiveQuality)
     }
 
-    /// Vẽ lưới ô thị giác Set-of-Mark (Visual Grid Prompting) siêu mảnh, tinh tế, không làm mờ chi tiết chủ thể
-    private static func drawVisualGridOverlay(in context: CGContext, width: Int, height: Int) {
-        context.saveGState()
-        let w = CGFloat(width)
-        let h = CGFloat(height)
-
-        // 1. Lưới 10x10 ô chuẩn (10% increments) với đường nét hairline siêu mảnh (alpha 0.18)
-        context.setLineWidth(1.0)
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.18).cgColor)
-
-        for i in 1...9 {
-            let fraction = CGFloat(i) * 0.10
-            context.move(to: CGPoint(x: w * fraction, y: 0))
-            context.addLine(to: CGPoint(x: w * fraction, y: h))
-
-            context.move(to: CGPoint(x: 0, y: h * fraction))
-            context.addLine(to: CGPoint(x: w, y: h * fraction))
+    /// Optimal fast thinking level per Gemini 2026 model family for low-latency camera framing.
+    public static func thinkingLevel(for modelID: String) -> String? {
+        let lower = modelID.lowercased()
+        if lower.contains("gemma") { return nil }
+        if lower.contains("flash-lite") || lower.contains("3.6-flash") {
+            return "MINIMAL"
         }
-        context.strokePath()
-
-        // 2. Vạch chia phụ 20x20 (5% increments) ở viền biên để AI định vị cận cảnh
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.10).cgColor)
-        for i in 1...19 where i % 2 != 0 {
-            let fraction = CGFloat(i) * 0.05
-            context.move(to: CGPoint(x: w * fraction, y: 0))
-            context.addLine(to: CGPoint(x: w * fraction, y: 5))
-            context.move(to: CGPoint(x: w * fraction, y: h - 5))
-            context.addLine(to: CGPoint(x: w * fraction, y: h))
-
-            context.move(to: CGPoint(x: 0, y: h * fraction))
-            context.addLine(to: CGPoint(x: 5, y: h * fraction))
-            context.move(to: CGPoint(x: w - 5, y: h * fraction))
-            context.addLine(to: CGPoint(x: w, y: h * fraction))
+        if lower.contains("3.8-flash") || lower.contains("gemini-4") {
+            return "LOW"
         }
-        context.strokePath()
-
-        // 3. Đánh dấu chữ thập (+) tại các điểm mạnh bố cục Tỷ lệ vàng, 1/3 và Tâm khung hình
-        let powerPoints: [CGPoint] = [
-            CGPoint(x: 0.333, y: 0.333), CGPoint(x: 0.667, y: 0.333),
-            CGPoint(x: 0.333, y: 0.667), CGPoint(x: 0.667, y: 0.667),
-            CGPoint(x: 0.382, y: 0.382), CGPoint(x: 0.618, y: 0.382),
-            CGPoint(x: 0.382, y: 0.618), CGPoint(x: 0.618, y: 0.618),
-            CGPoint(x: 0.500, y: 0.500)
-        ]
-        context.setStrokeColor(UIColor.cyan.withAlphaComponent(0.35).cgColor)
-        context.setLineWidth(1.2)
-        let crossSize: CGFloat = 6.0
-        for p in powerPoints {
-            let cx = w * p.x
-            let cy = h * p.y
-            context.move(to: CGPoint(x: cx - crossSize, y: cy))
-            context.addLine(to: CGPoint(x: cx + crossSize, y: cy))
-            context.move(to: CGPoint(x: cx, y: cy - crossSize))
-            context.addLine(to: CGPoint(x: cx, y: cy + crossSize))
-        }
-        context.strokePath()
-
-        // 4. Ký hiệu chữ - số (A..J ở mép trên, 1..10 ở mép trái) định danh 100 ô thị giác SoM
-        let fontSize = max(8.0, min(11.0, w * 0.015))
-        let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
-        let textAttributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: UIColor.white.withAlphaComponent(0.50)
-        ]
-        let colLetters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
-        UIGraphicsPushContext(context)
-        for i in 0..<10 {
-            let colText = colLetters[i] as NSString
-            let colX = w * (CGFloat(i) * 0.10 + 0.05) - (fontSize * 0.3)
-            colText.draw(at: CGPoint(x: colX, y: 2), withAttributes: textAttributes)
-
-            let rowText = "\(i + 1)" as NSString
-            let rowY = h * (CGFloat(i) * 0.10 + 0.05) - (fontSize * 0.5)
-            rowText.draw(at: CGPoint(x: 2, y: rowY), withAttributes: textAttributes)
-        }
-        UIGraphicsPopContext()
-
-        context.restoreGState()
+        return "LOW"
     }
 
     // MARK: - Local Neural/Hardware Color Recipe Fallback (Offline & Zero-Quota Safety)
@@ -2025,6 +1932,7 @@ public final class GeminiService: ObservableObject {
         subjectRect: CGRect? = nil,
         faceRects: [CGRect] = [],
         preferredRule: CompositionRule = .dynamicAI,
+        includeColorGrading: Bool = false,
         completion: @escaping (Result<GeminiFramingResponse, GeminiError>) -> Void
     ) {
         let key = apiKey
@@ -2036,23 +1944,21 @@ public final class GeminiService: ObservableObject {
         let chain = AIVisionModel.fallbackChain(selected: selectedModel, customModelName: customModelName, provider: selectedProvider)
         let startTime = CACurrentMediaTime()
 
-        // Thực hiện nén ảnh JPEG 1280px sắc nét và trích xuất quang phổ màu trên luồng nền để không bao giờ gây khựng Main UI
+        // Nén ảnh JPEG sắc nét 1280px (không vẽ bất kỳ lưới/chữ tọa độ nào đè lên ảnh) trên luồng nền
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
-            guard let jpegData = Self.prepareImageForAnalysis(image, maxDimension: 1280, compressionQuality: 0.78, overlayVisualGrid: false) else {
+            guard let jpegData = Self.prepareImageForAnalysis(image, maxDimension: 1280, compressionQuality: 0.85) else {
                 DispatchQueue.main.async {
                     completion(.failure(.imageConversionFailed))
                 }
                 return
             }
             let base64Image = jpegData.base64EncodedString()
-            let metrics = colorMetrics ?? Self.extractColorMetrics(from: image)
+            let metrics = includeColorGrading ? (colorMetrics ?? Self.extractColorMetrics(from: image)) : nil
             let prompt = self.buildPrompt(
-                sceneContext: sceneContext,
                 colorMetrics: metrics,
-                subjectRect: subjectRect,
-                faceRects: faceRects,
-                preferredRule: preferredRule
+                preferredRule: preferredRule,
+                includeColorGrading: includeColorGrading
             )
 
             self.tryModelChain(
@@ -2061,6 +1967,7 @@ public final class GeminiService: ObservableObject {
                 base64Image: base64Image,
                 prompt: prompt,
                 key: key,
+                includeColorGrading: includeColorGrading,
                 lastErrorMsg: "",
                 startTime: startTime,
                 completion: completion
@@ -2075,7 +1982,7 @@ public final class GeminiService: ObservableObject {
         completion: @escaping (Result<GeminiColorRecipe, GeminiError>) -> Void
     ) {
         let metrics = colorMetrics ?? Self.extractColorMetrics(from: image)
-        analyzeForComposition(image: image, sceneContext: sceneType, colorMetrics: metrics) { result in
+        analyzeForComposition(image: image, sceneContext: sceneType, colorMetrics: metrics, includeColorGrading: true) { result in
             switch result {
             case .success(let response):
                 completion(.success(response.colorRecipe))
@@ -2105,7 +2012,7 @@ public final class GeminiService: ObservableObject {
             return
         }
 
-        analyzeForComposition(image: image, sceneContext: effectiveScene, colorMetrics: metrics) { result in
+        analyzeForComposition(image: image, sceneContext: effectiveScene, colorMetrics: metrics, includeColorGrading: true) { result in
             switch result {
             case .success(let framing):
                 let preset = framing.recommendedPreset
@@ -2168,6 +2075,7 @@ public final class GeminiService: ObservableObject {
         base64Image: String,
         prompt: String,
         key: String,
+        includeColorGrading: Bool,
         lastErrorMsg: String,
         startTime: Double,
         completion: @escaping (Result<GeminiFramingResponse, GeminiError>) -> Void
@@ -2189,6 +2097,7 @@ public final class GeminiService: ObservableObject {
                 base64Image: base64Image,
                 prompt: prompt,
                 key: key,
+                includeColorGrading: includeColorGrading,
                 lastErrorMsg: lastErrorMsg,
                 startTime: startTime,
                 completion: completion
@@ -2201,6 +2110,8 @@ public final class GeminiService: ObservableObject {
             base64Image: base64Image,
             prompt: prompt,
             key: key,
+            includeColorGrading: includeColorGrading,
+            hasFallback: index + 1 < chain.count,
             startTime: startTime
         ) { [weak self] result in
             guard let self = self else { return }
@@ -2244,6 +2155,7 @@ public final class GeminiService: ObservableObject {
                         base64Image: base64Image,
                         prompt: prompt,
                         key: key,
+                        includeColorGrading: includeColorGrading,
                         lastErrorMsg: error.localizedDescription,
                         startTime: startTime,
                         completion: completion
@@ -2261,6 +2173,8 @@ public final class GeminiService: ObservableObject {
         base64Image: String,
         prompt: String,
         key: String,
+        includeColorGrading: Bool,
+        hasFallback: Bool = false,
         startTime: Double,
         forceGenerateContent: Bool = false,
         completion: @escaping (Result<GeminiFramingResponse, GeminiError>) -> Void
@@ -2273,7 +2187,12 @@ public final class GeminiService: ObservableObject {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 15.0
+        // Nếu còn model Flash-Lite dự phòng phía sau, rút timeout xuống 9s để xoay sang model khỏe ngay khi Google quá tải
+        if selectedProvider == .googleGemini && hasFallback && modelID.lowercased().contains("flash-lite") {
+            request.timeoutInterval = 9.0
+        } else {
+            request.timeoutInterval = 15.0
+        }
         if modelID.hasSuffix(":free") || modelID == "openrouter/free" || modelID.contains("qwen") || modelID.contains("72b") || selectedProvider == .openRouter {
             request.timeoutInterval = 40.0
         }
@@ -2281,109 +2200,112 @@ public final class GeminiService: ObservableObject {
 
         var requestBody: [String: Any]
         if selectedProvider == .googleGemini {
-            let structuredSchema: [String: Any] = [
-                "type": "object",
-                "properties": [
-                    "subject_box_2d": [
-                        "type": "array",
-                        "items": ["type": "number"],
-                        "description": "Exact 2D bounding box of the primary hero subject in [ymin, xmin, ymax, xmax] normalized to 0..1000"
-                    ],
-                    "subject_x": ["type": "number", "description": "Normalized hero subject anchor X [0.0..1.0] (eye/face for person/animal, focal center for object/scene)"],
-                    "subject_y": ["type": "number", "description": "Normalized hero subject anchor Y [0.0..1.0] (eye/face for person/animal, focal center for object/scene)"],
-                    "subject_w": ["type": "number", "description": "Normalized hero subject width [0.0..1.0]"],
-                    "subject_h": ["type": "number", "description": "Normalized hero subject height [0.0..1.0]"],
-                    "composition_x": ["type": "number", "description": "Desired artistic placement X of the hero subject in the final composed frame [0.0..1.0] (e.g. 0.382, 0.618, 0.333, 0.667, 0.500)"],
-                    "composition_y": ["type": "number", "description": "Desired artistic placement Y of the hero subject in the final composed frame [0.0..1.0] (e.g. 0.382, 0.618, 0.333, 0.667, 0.500)"],
-                    "shot_scale": ["type": "string", "description": "extreme_wide, wide, full_body, medium_portrait, close_up, macro"],
-                    "suggested_zoom": ["type": "number", "description": "Optimal unconstrained continuous zoom multiplier from 0.5 to 6.0 decided 100% by AI"],
-                    "target_x": ["type": "number", "description": "Optical aim point X [0.0..1.0]: subject_x - (composition_x - 0.5) / suggested_zoom"],
-                    "target_y": ["type": "number", "description": "Optical aim point Y [0.0..1.0]: subject_y - (composition_y - 0.5) / suggested_zoom"],
-                    "composition_rule": ["type": "string", "description": "golden_ratio, rule_of_thirds, center_symmetry, golden_spiral, leading_lines, negative_space, framing, diagonal"],
-                    "scene_type": ["type": "string", "description": "portrait, landscape, street, macro, architecture, night, pet, food"],
-                    "lighting_scene": ["type": "string", "description": "normal, backlit, golden_hour, night, high_contrast, overcast, indoor_warm"],
-                    "recommended_ev_bias": ["type": "number", "description": "Recommended EV exposure bias [-2.0..2.0]"],
-                    "recommended_preset": ["type": "string", "description": "Exact preset name selected from the 65+ available film presets catalog"],
-                    "preset_explanation": ["type": "string", "description": "Vietnamese explanation of why this film preset matches the lighting and mood"],
-                    "explanation": ["type": "string", "description": "Vietnamese Director of Photography explanation of subject, composition placement, and zoom choice"],
-                    "color_recipe": [
-                        "type": "object",
-                        "properties": [
-                            "exposure_ev": ["type": "number"],
-                            "contrast": ["type": "number"],
-                            "highlights": ["type": "number"],
-                            "shadows": ["type": "number"],
-                            "warmth": ["type": "number"],
-                            "tint": ["type": "number"],
-                            "saturation": ["type": "number"],
-                            "vibrance": ["type": "number"],
-                            "sharpness": ["type": "number"],
-                            "vignette": ["type": "number"]
-                        ],
-                        "required": ["exposure_ev", "contrast", "highlights", "shadows", "warmth", "tint", "saturation"]
-                    ]
+            var schemaProps: [String: Any] = [
+                "hero_box_2d": [
+                    "type": "ARRAY",
+                    "items": ["type": "INTEGER"],
+                    "description": "Tight 2D bounding box of the main story subject as [ymin, xmin, ymax, xmax] in 0..1000"
                 ],
-                "propertyOrdering": [
-                    "subject_box_2d", "subject_x", "subject_y", "subject_w", "subject_h",
-                    "scene_type", "shot_scale", "composition_rule", "composition_x", "composition_y",
-                    "suggested_zoom", "target_x", "target_y",
-                    "lighting_scene", "recommended_ev_bias", "recommended_preset", "preset_explanation",
-                    "color_recipe", "explanation"
+                "focal_point": [
+                    "type": "ARRAY",
+                    "items": ["type": "INTEGER"],
+                    "description": "Primary visual anchor [y, x] in 0..1000 (dominant eye/face for people or pets, key focal anchor for objects/architecture/scenes)"
                 ],
-                "required": [
-                    "subject_box_2d", "subject_x", "subject_y", "subject_w", "subject_h",
-                    "composition_x", "composition_y", "shot_scale", "suggested_zoom",
-                    "target_x", "target_y", "composition_rule", "scene_type",
-                    "lighting_scene", "recommended_ev_bias", "recommended_preset",
-                    "preset_explanation", "explanation", "color_recipe"
+                "frame_anchor": [
+                    "type": "ARRAY",
+                    "items": ["type": "INTEGER"],
+                    "description": "Desired artistic destination [y, x] in 80..920 where focal_point should sit in the final composed frame"
+                ],
+                "suggested_zoom": [
+                    "type": "NUMBER",
+                    "description": "Continuous optical zoom factor between 1.0 and 5.0"
+                ],
+                "composition_rule": [
+                    "type": "STRING",
+                    "description": "One of: golden_ratio, rule_of_thirds, center_symmetry, golden_spiral, leading_lines, negative_space, frame_in_frame, diagonal, looking_room"
+                ],
+                "scene_type": [
+                    "type": "STRING",
+                    "description": "One of: portrait, landscape, street, macro, architecture, night, pet, food, foliage, sky, water, general"
+                ],
+                "shot_scale": [
+                    "type": "STRING",
+                    "description": "One of: extreme_wide, wide, full_body, medium_portrait, close_up, macro"
+                ],
+                "explanation": [
+                    "type": "STRING",
+                    "description": "Concise 1-sentence Vietnamese explanation of subject, framing choice, and zoom"
                 ]
             ]
+            var requiredKeys = [
+                "hero_box_2d", "focal_point", "frame_anchor", "suggested_zoom",
+                "composition_rule", "scene_type", "shot_scale", "explanation"
+            ]
+            var propertyOrder = requiredKeys
 
-            if useInteractions {
-                requestBody = [
-                    "model": modelID,
-                    "input": [
-                        [
-                            "type": "image",
-                            "mime_type": "image/jpeg",
-                            "data": base64Image
-                        ],
-                        [
-                            "type": "text",
-                            "text": prompt
-                        ]
+            if includeColorGrading {
+                schemaProps["lighting_scene"] = ["type": "STRING", "description": "normal, backlit, golden_hour, night, high_contrast, overcast, indoor_warm"]
+                schemaProps["recommended_ev_bias"] = ["type": "NUMBER", "description": "EV exposure bias in [-1.5..1.5]"]
+                schemaProps["recommended_preset"] = ["type": "STRING", "description": "Exact preset name from the film presets catalog"]
+                schemaProps["preset_explanation"] = ["type": "STRING", "description": "Short Vietnamese reason for choosing this film preset"]
+                schemaProps["color_recipe"] = [
+                    "type": "OBJECT",
+                    "properties": [
+                        "exposure_ev": ["type": "NUMBER"],
+                        "contrast": ["type": "NUMBER"],
+                        "highlights": ["type": "NUMBER"],
+                        "shadows": ["type": "NUMBER"],
+                        "warmth": ["type": "NUMBER"],
+                        "tint": ["type": "NUMBER"],
+                        "saturation": ["type": "NUMBER"],
+                        "vibrance": ["type": "NUMBER"],
+                        "sharpness": ["type": "NUMBER"],
+                        "vignette": ["type": "NUMBER"]
                     ],
-                    "response_format": [
-                        "type": "text",
-                        "mime_type": "application/json",
-                        "schema": structuredSchema
-                    ]
+                    "required": ["exposure_ev", "contrast", "highlights", "shadows", "warmth", "tint", "saturation"]
                 ]
-            } else {
-                requestBody = [
-                    "contents": [
-                        [
-                            "parts": [
-                                [
-                                    "inlineData": [
-                                        "mimeType": "image/jpeg",
-                                        "data": base64Image
-                                    ]
-                                ],
-                                [
-                                    "text": prompt
+                let colorKeys = ["lighting_scene", "recommended_ev_bias", "recommended_preset", "preset_explanation", "color_recipe"]
+                requiredKeys.append(contentsOf: colorKeys)
+                propertyOrder.append(contentsOf: colorKeys)
+            }
+
+            let structuredSchema: [String: Any] = [
+                "type": "OBJECT",
+                "properties": schemaProps,
+                "propertyOrdering": propertyOrder,
+                "required": requiredKeys
+            ]
+
+            var genConfig: [String: Any] = [
+                "responseMimeType": "application/json",
+                "responseSchema": structuredSchema,
+                "mediaResolution": "MEDIA_RESOLUTION_MEDIUM",
+                "temperature": 0.25,
+                "topP": 0.90,
+                "maxOutputTokens": includeColorGrading ? 768 : 512
+            ]
+            if let lvl = Self.thinkingLevel(for: modelID) {
+                genConfig["thinkingConfig"] = ["thinkingLevel": lvl]
+            }
+
+            requestBody = [
+                "contents": [
+                    [
+                        "parts": [
+                            [
+                                "inlineData": [
+                                    "mimeType": "image/jpeg",
+                                    "data": base64Image
                                 ]
+                            ],
+                            [
+                                "text": prompt
                             ]
                         ]
-                    ],
-                    "generationConfig": [
-                        "responseMimeType": "application/json",
-                        "responseSchema": structuredSchema,
-                        "temperature": 0.20,
-                        "topP": 0.90
                     ]
-                ]
-            }
+                ],
+                "generationConfig": genConfig
+            ]
         } else {
             requestBody = [
                 "model": modelID,
@@ -2404,9 +2326,9 @@ public final class GeminiService: ObservableObject {
                         ]
                     ]
                 ],
-                "temperature": 0.20,
+                "temperature": 0.25,
                 "top_p": 0.90,
-                "max_tokens": 1000
+                "max_tokens": includeColorGrading ? 700 : 320
             ]
             let lowerModel = modelID.lowercased()
             if (selectedProvider == .openAI || selectedProvider == .groq) &&
@@ -2446,6 +2368,8 @@ public final class GeminiService: ObservableObject {
                         base64Image: base64Image,
                         prompt: prompt,
                         key: key,
+                        includeColorGrading: includeColorGrading,
+                        hasFallback: hasFallback,
                         startTime: startTime,
                         forceGenerateContent: true,
                         completion: completion
@@ -2497,12 +2421,16 @@ public final class GeminiService: ObservableObject {
                         }
                     }
                 }
-                // 2. Google Gemini generateContent API (candidates -> content -> parts -> text)
+                // 2. Google Gemini generateContent API (candidates -> content -> parts -> non-thought text)
                 if responseText == nil, let candidates = json["candidates"] as? [[String: Any]],
                    let firstCand = candidates.first,
                    let content = firstCand["content"] as? [String: Any],
                    let parts = content["parts"] as? [[String: Any]] {
-                    responseText = parts.compactMap { $0["text"] as? String }.joined()
+                    let nonThought = parts.compactMap { part -> String? in
+                        if (part["thought"] as? Bool) == true { return nil }
+                        return part["text"] as? String
+                    }.joined()
+                    responseText = nonThought.isEmpty ? parts.compactMap { $0["text"] as? String }.joined() : nonThought
                 }
                 // 3. OpenAI-compatible choices (OpenRouter, Groq, Pollinations, OpenAI, Anthropic, Custom)
                 if responseText == nil, let choices = json["choices"] as? [[String: Any]],
@@ -2626,8 +2554,18 @@ public final class GeminiService: ObservableObject {
         var x = parseCGFloat(json["subject_x"], defaultVal: parseCGFloat(json["target_x"], defaultVal: .nan))
         var y = parseCGFloat(json["subject_y"], defaultVal: parseCGFloat(json["target_y"], defaultVal: .nan))
 
+        if (!x.isFinite || !y.isFinite), let fp = json["focal_point"] as? [Any], fp.count >= 2 {
+            let fy = parseCGFloat(fp[0], defaultVal: .nan)
+            let fx = parseCGFloat(fp[1], defaultVal: .nan)
+            if fx.isFinite && fy.isFinite {
+                let scale: CGFloat = max(fx, fy) > 1.5 ? 1000.0 : 1.0
+                x = fx / scale
+                y = fy / scale
+            }
+        }
+
         if !x.isFinite || !y.isFinite {
-            if let box = json["subject_box_2d"] as? [Any], box.count == 4 {
+            if let box = (json["hero_box_2d"] as? [Any]) ?? (json["subject_box_2d"] as? [Any]), box.count == 4 {
                 let rawVals = box.map { parseCGFloat($0, defaultVal: 0) }
                 let scale: CGFloat = (rawVals.max() ?? 0) > 1.5 ? 1000.0 : 1.0
                 let ymin = rawVals[0] / scale
@@ -2911,93 +2849,70 @@ public final class GeminiService: ObservableObject {
         )
     }
 
-    // MARK: - Prompt with Native 2D Spatial Grounding & 100% Autonomous DoP Decision
+    // MARK: - Unshackled Creative Director-of-Photography Prompt (Native 0..1000 Spatial Grounding)
 
     private func buildPrompt(
-        sceneContext: DetectedSceneType? = nil,
         colorMetrics: ImageColorMetrics? = nil,
-        subjectRect: CGRect? = nil,
-        faceRects: [CGRect] = [],
-        preferredRule: CompositionRule = .dynamicAI
+        preferredRule: CompositionRule = .dynamicAI,
+        includeColorGrading: Bool = false
     ) -> String {
-        var telemetryParts: [String] = []
-        if let m = colorMetrics {
-            telemetryParts.append(String(format: "luma=%.2f, warmth=%.2f, tint=%.2f, contrast=%.2f (%@)", m.averageLuma, m.warmthCast, m.tintCast, m.contrastScore, m.lightingSummary))
-        }
-        if let scene = sceneContext {
-            telemetryParts.append("sensor_scene_hint=\(scene.rawValue)")
-        }
-        if let rect = subjectRect, rect.width > 0.01, rect.height > 0.01 {
-            telemetryParts.append(String(format: "sensor_subject_hint=[x:%.2f, y:%.2f, w:%.2f, h:%.2f]", rect.minX, rect.minY, rect.width, rect.height))
-        }
-        if let firstFace = faceRects.first, firstFace.width > 0.01, firstFace.height > 0.01 {
-            telemetryParts.append(String(format: "sensor_face_hint=[x:%.2f, y:%.2f, w:%.2f, h:%.2f]", firstFace.minX, firstFace.minY, firstFace.width, firstFace.height))
-        }
-        let telemetry = telemetryParts.isEmpty ? "standard daylight" : telemetryParts.joined(separator: " | ")
-
-        let presetsCatalog = """
-        AVAILABLE FILM & COLOR PRESETS (Choose the single best match for the scene lighting, skin tone, and mood):
-        - Fuji: Classic Chrome (muted documentary tone), Fuji Pro 400H (soft cool pastel greens, flattering skintones), Fuji Velvia 50 (ultra vivid landscape saturation), Classic Neg (nostalgic high-contrast street film), Astia 100F (soft portrait gradation), Neopan Acros (rich monochrome, fine grain)
-        - Kodak: Kodak Portra 400 (warm golden skintones, smooth highlight rolloff), Kodak Gold 200 (warm summer amber warmth), Kodak ColorPlus (everyday warm vintage tint), Kodak Ektar 100 (ultra-fine grain, saturated blues & reds), Kodak Tri-X 400 (iconic gritty black & white journalism), Kodak 500D (cinematic movie film Vision3 latitude)
-        - CCD Digicam: CCD1 (early 2000s Sony Cyber-shot punchy colors), D-CCD (warm flash party digicam), BlueSK (cool Nordic CCD daylight highlights), MangaCam (Japanese anime bright pastel tones), G-CCD (golden hour sunset glow), InstaLite (party flash direct high contrast)
-        - Vintage Cam: 1998 (disposable 90s snapshot), LOMO LC-A (strong vignette, quirky saturation), 120LG (medium format dreamy blur), FXN 35 (sharp 70s rangefinder), Toy K (plastic toy camera charm), CineStill 800T (night street cine film with tungsten halation), 1998 Street (gritty 90s street snap), Cyanotype (historic Prussian blue monochrome)
-        - Vintage Phone: Nokia Symbian (early Carl Zeiss N-series smartphone), Motorola V3 (Y2K Razr metallic warmth), iPhone 3GS (2009 soft analog-like phone aesthetic), Blackberry Q10 (cool corporate business tone), Keitai 88 (Japanese flip phone porcelain skin), Sony K800 (Cyber-shot phone natural crisp tone)
-        - Ricoh: GR3 Positive (high contrast, vivid sky blues), GR Negative (street film negative, deep shadows), GR High-B&W (dramatic high-contrast black & white street), GR F (legendary 28mm street snapshot tone), GR Street (urban candid snapshot), Caplio R (raw early digicam), Theta Doc (documentary everyday warmth)
-        - Canon: PowerShot G (prosumer CCD warm rosy skin), Canon IXUS (trendy Y2K pocket digicam), Canon EOS 5D (legendary 5D classic queen skin rendition), Canon SureShot (joyful family point-and-shoot 35mm), Canon F-1 (accurate professional mechanical SLR colors), Canon Pro1 (L-lens red-ring rich CCD tone)
-        - DV Video: MiniDV 4:3 (2000s consumer camcorder video), Hi8 (90s analog home video tape warmth), DCR-DVD (early family DVD camcorder), DVX100 (24p indie cinema broadcast tone), VHS-C (warm 80s tape texture), HDV 1080i (early HD television broadcast)
-        - Instant: POLA 600 (classic Polaroid 600 contrast), SX-70 (warm artistic buttery highlights), MINI 7 (Instax Mini bright glowing skin), WIDE 300 (natural wide format instant film), SQ10 (sharp hybrid instant contrast), Spectra (rich widescreen Polaroid depth)
-        - Clean & Modern: Original Clean (neutral true-to-life maximum dynamic range), Studio Natural (soft balanced natural studio contrast), Teal & Orange (Hollywood cinematic complementary contrast), Sunset Glow (warm golden hour magic), Tokyo Clean (airy minimalist Japanese highlight glow), HK Cinema 90s (moody emerald green shadows and warm tungsten practicals), Leica Monochrom (pure silver grayscale gradation), Noir High Contrast (dramatic artistic shadows)
-        - Trending: FUJI X (modern Fuji X-series film simulation), NOKIA (retro green matrix LCD aesthetic), 8800 (warm premium titanium metal contrast), Kambo (Japanese toy camera clarity), CPM35 (Canon 35mm everyday travel film), Bleach Bypass (desaturated silver retention high contrast film process)
-        """
-
-        let ruleDirective: String = {
+        let ruleGuidance: String = {
             if preferredRule == .dynamicAI {
                 return """
-                   - Context-aware Auto Selection: evaluate gaze direction, architectural symmetry, receding leading lines, natural doorways/arches (frame-in-frame), calm empty negative space, diagonal motion/energy, Fibonacci organic flow, golden ratio harmony, or horizon 1/3.
-                   - Do NOT lazily default to `rule_of_thirds`; select the genuinely best rule among all 9 rules for this exact visual context:
+                - Choose the composition that genuinely elevates THIS exact frame—do not default mechanically to rule_of_thirds or golden_ratio.
+                - Read the scene freely: eye/gaze direction (looking_room), architectural or mirrored balance (center_symmetry), converging roads/corridors/lines (leading_lines), natural doorways/arches/windows (frame_in_frame), calm empty expanse (negative_space), dynamic tilted motion or geometry (diagonal), curved organic flow (golden_spiral), harmonious off-center balance (golden_ratio), or classic horizon balance (rule_of_thirds).
                 """
             }
             return """
-                   - USER-SELECTED RULE PRIORITY: the photographer explicitly chose `\(preferredRule.rawValue)` (\(preferredRule.displayNameVietnamese)). Compose specifically to honor this rule unless doing so would clip a face or primary subject, and return it in `composition_rule`. Available rules:
+            - The photographer explicitly selected `\(preferredRule.rawValue)` (\(preferredRule.displayNameVietnamese)). Compose creatively to fulfill this rule without clipping a face or main subject, and output `\(preferredRule.rawValue)` in `composition_rule`.
             """
         }()
 
-        return """
-        You are an autonomous Academy-Award-Winning Director of Photography (DoP) and Spatial Vision Architect.
-        Analyze the raw camera frame directly using your own visual intelligence. Sensor hints (\(telemetry)) are non-binding references only—you have 100% aesthetic authority to decide:
-        1. HERO SUBJECT & 2D SPATIAL GROUNDING:
-           - Identify the true hero subject or visual focal center of the story.
-           - Output its exact 2D bounding box `subject_box_2d: [ymin, xmin, ymax, xmax]` in 0..1000 coordinates, normalized `subject_w, subject_h` in [0.04..0.98], and `subject_x, subject_y` in [0.0..1.0] (top-left is 0.0,0.0; bottom-right is 1.0,1.0).
-           - For portraits/people/animals: anchor `(subject_x, subject_y)` on the dominant eye or upper-face focal point (inside `subject_box_2d`). For objects/food/architecture/landscapes: anchor on the primary structural focal point.
-        2. 3D GAZE, LEAD ROOM & ARTISTIC COMPOSITION DESTINATION (`composition_x, composition_y`):
-           - Evaluate the subject's 3D gaze/facing direction, movement vectors, body posture, horizon lines, leading lines, negative space, symmetry, and framing elements.
-        \(ruleDirective)
-             * golden_ratio (0.382 or 0.618)
-             * rule_of_thirds (0.333 or 0.667)
-             * center_symmetry (0.500)
-             * golden_spiral
-             * leading_lines
-             * diagonal
-             * frame_in_frame
-             * negative_space
-             * looking_room
-           - Place `composition_x, composition_y` in [0.05..0.95] so the hero subject lands at this artistic anchor after framing. Ensure generous Lead Room in front of their gaze and ample headroom.
-        3. CONTINUOUS OPTICAL ZOOM 1.0x TO 5.0x (`suggested_zoom`):
-           - Choose any continuous float strictly between `1.0` and `5.0`, e.g. `1.0`, `1.2`, `1.5`, `2.0`, `2.5`, `3.0`, `3.5`, `4.0`, `4.5`, `5.0`.
-           - Zoom in decisively up to `5.0` when the hero subject is small, distant, or surrounded by heavy edge clutter; keep `1.0` when grand architecture, interior depth, or vast landscape context is essential. Never suggest below `1.0` or above `5.0`.
-        4. COLOR HARMONY & EXPOSURE:
-           - Select the single best `recommended_preset` from the catalog below matching scene mood and skin tones.
-           - Provide `recommended_ev_bias` (-1.5 to +1.5) and a tailored `color_recipe`.
-           (Note: Target aim point projection is calculated automatically by the camera's high-precision optical engine; you do not need to perform floating-point arithmetic).
+        let corePrompt = """
+        You are a master photographer and cinematographer looking directly at a clean camera viewfinder frame. Use your full visual intelligence—no pre-baked hints or rigid templates.
 
-        \(presetsCatalog)
+        Coordinate system: integers in 0..1000 with [0, 0] at top-left and [1000, 1000] at bottom-right.
 
-        Return ONLY ONE valid JSON object (Vietnamese explanations, NO complex calculations needed):
-        {"subject_box_2d":[210,340,680,620],"subject_x":0.48,"subject_y":0.36,"subject_w":0.28,"subject_h":0.47,"composition_x":0.382,"composition_y":0.382,"target_x":0.534,"target_y":0.348,"shot_scale":"medium_portrait","suggested_zoom":1.8,"recommended_ev_bias":0.0,"lighting_scene":"normal","scene_type":"portrait","composition_rule":"golden_ratio","recommended_preset":"Classic Chrome","preset_explanation":"Tôn da tự nhiên, giữ chi tiết vùng sáng và chiều sâu điện ảnh","explanation":"Khóa nét mắt chủ thể chính, mở khoảng thở Lead Room theo hướng nhìn về điểm mạnh Tỷ lệ vàng 0.382 với mức zoom 1.8x","color_recipe":{"exposure_ev":0.0,"contrast":1.04,"highlights":0.92,"shadows":0.04,"warmth":5500,"tint":0.0,"saturation":1.04,"vibrance":1.03,"sharpness":1.02,"vignette":0.02}}
+        1. SEE THE STORY (`hero_box_2d`, `focal_point`):
+           - Find the true hero subject or visual centerpiece of the frame (person, face, pet, product, food, architecture, vanishing point, light pocket, or landscape anchor).
+           - `hero_box_2d`: tight `[ymin, xmin, ymax, xmax]` around the primary subject in 0..1000.
+           - `focal_point`: exact `[y, x]` anchor inside `hero_box_2d` (dominant eye/upper face for people/animals; strongest structural focal point for objects/architecture/scenes).
+
+        2. COMPOSE FREELY (`frame_anchor`, `composition_rule`):
+        \(ruleGuidance)
+           - `frame_anchor`: `[y, x]` in 80..920 specifying where `focal_point` should land in the FINAL framed photograph. Place it freely wherever balance, gaze lead room, headroom, and visual tension feel strongest. The camera computes the optical aim vector automatically from `focal_point`, `frame_anchor`, and `suggested_zoom`.
+
+        3. DECIDE FOCAL LENGTH / ZOOM (`suggested_zoom`, range `1.0` to `5.0`):
+           - Choose any continuous zoom multiplier from `1.0` to `5.0`:
+             * Small, distant, or edge-cluttered subject -> zoom decisively (`2.0` to `5.0`) to isolate the subject cleanly without cropping heads/faces.
+             * Medium subject needing tighter compression -> `1.2` to `2.2`.
+             * Grand architecture, vast landscape, intimate wide story, or already well-filled subject -> keep `1.0`.
+
+        4. OUTPUT:
+           - Return ONLY valid JSON matching the schema. Keep `explanation` ultra-concise in Vietnamese (strictly 10-16 words max describing what you saw, why that framing works, and why that zoom was chosen).
         """
+
+        guard includeColorGrading else {
+            return corePrompt
+        }
+
+        let lightNote = colorMetrics.map {
+            String(format: "Light meter: luma=%.2f, warmth=%.2f, tint=%.2f, contrast=%.2f (%@).", $0.averageLuma, $0.warmthCast, $0.tintCast, $0.contrastScore, $0.lightingSummary)
+        } ?? ""
+
+        let presetsCatalog = """
+        5. COLOR & FILM PRESET (\(lightNote)):
+           Select `recommended_preset`, `recommended_ev_bias` (-1.5..1.5), `lighting_scene`, `preset_explanation` (Vietnamese), and `color_recipe` from:
+           - Fuji: Classic Chrome, Fuji Pro 400H, Fuji Velvia 50, Classic Neg, Astia 100F, Neopan Acros
+           - Kodak: Kodak Portra 400, Kodak Gold 200, Kodak ColorPlus, Kodak Ektar 100, Kodak Tri-X 400, Kodak 500D
+           - CCD/Vintage: CCD1, D-CCD, BlueSK, MangaCam, G-CCD, InstaLite, 1998, LOMO LC-A, 120LG, FXN 35, Toy K, CineStill 800T, 1998 Street, Cyanotype
+           - Ricoh/Canon/Instant/Clean: GR3 Positive, GR Negative, GR High-B&W, GR F, GR Street, PowerShot G, Canon IXUS, Canon EOS 5D, POLA 600, SX-70, MINI 7, Original Clean, Studio Natural, Teal & Orange, Sunset Glow, Tokyo Clean, HK Cinema 90s, Leica Monochrom, Noir High Contrast, FUJI X, CPM35, Bleach Bypass
+        """
+
+        return corePrompt + "\n\n" + presetsCatalog
     }
 
-    // MARK: - 100% Gemini-Driven Framing & Zoom Geometry (No Local Clamping or Overriding)
+    // MARK: - 100% Cloud-AI-Driven Framing & Zoom Geometry (Trusts Gemini's Own Box First)
     public static func computeOptimalFramingGeometry(
         rawSubjectPoint: CGPoint,
         rawCompositionPoint: CGPoint?,
@@ -3007,15 +2922,16 @@ public final class GeminiService: ObservableObject {
         compositionRule: CompositionRule,
         sensorSubjectRect: CGRect?,
         sensorFaceRects: [CGRect],
-        aiEstimatedSize: CGSize?
+        aiEstimatedSize: CGSize?,
+        aiSubjectBox: CGRect? = nil
     ) -> (subjectAnchor: CGPoint, compositionAnchor: CGPoint, cameraAimPoint: CGPoint, optimalZoom: CGFloat) {
-        // 1. Giữ nguyên 100% tọa độ chủ thể do Gemini quyết định
+        // 1. Giữ nguyên 100% tọa độ chủ thể do Cloud AI quyết định
         let sPoint = CGPoint(
             x: max(0.02, min(0.98, rawSubjectPoint.x.isFinite ? rawSubjectPoint.x : 0.5)),
             y: max(0.02, min(0.98, rawSubjectPoint.y.isFinite ? rawSubjectPoint.y : 0.5))
         )
 
-        // 2. Giữ nguyên 100% điểm bố cục đích G do Gemini quyết định
+        // 2. Giữ nguyên 100% điểm bố cục đích G do Cloud AI quyết định
         let gPoint: CGPoint
         if let comp = rawCompositionPoint,
            comp.x.isFinite, comp.y.isFinite,
@@ -3025,7 +2941,7 @@ public final class GeminiService: ObservableObject {
             gPoint = sPoint
         }
 
-        // 3. Mức zoom liên tục 1.0x - 5.0x do Cloud AI quyết định, có kiểm tra chéo với biên khuôn mặt/chủ thể để không cắt mặt
+        // 3. Mức zoom liên tục 1.0x - 5.0x do Cloud AI quyết định
         var finalZoom: CGFloat
         if rawZoom.isFinite && rawZoom >= 1.0 {
             finalZoom = max(1.0, min(5.0, (rawZoom * 100.0).rounded() / 100.0))
@@ -3033,30 +2949,42 @@ public final class GeminiService: ObservableObject {
             finalZoom = 1.0
         }
 
-        // 4. Giải bài toán chiếu quang học chính xác C_aim = S - (G - 0.5) / Z:
-        var effZ = max(0.5, finalZoom)
+        // 4. Giải bài toán chiếu quang học chính xác C_aim = S - (G - 0.5) / Z
+        var effZ = max(1.0, finalZoom)
         let opticalAimX = sPoint.x - (gPoint.x - 0.5) / effZ
         let opticalAimY = sPoint.y - (gPoint.y - 0.5) / effZ
 
         var rawAimX: CGFloat = opticalAimX
         var rawAimY: CGFloat = opticalAimY
         if rawTargetPoint.x.isFinite && rawTargetPoint.y.isFinite {
-            // Tôn trọng target AI tính toán nếu nằm trong khoảng dung sai quang học hợp lý (<= 0.05)
             if hypot(rawTargetPoint.x - opticalAimX, rawTargetPoint.y - opticalAimY) <= 0.05 {
                 rawAimX = rawTargetPoint.x
                 rawAimY = rawTargetPoint.y
             }
         }
 
-        // 5. Bảo vệ Headroom & Biên Khuôn mặt/Chủ thể khi zoom lớn
+        // 5. Bảo vệ Headroom & Biên Chủ thể ưu tiên theo chính hero_box_2d do Cloud AI nhìn thấy
+        // (không để hộp Vision cục bộ yếu/lệch bóp nghẹt mức zoom của Cloud AI!)
         let scaleLower = shotScale.lowercased()
         let isTightMacroOrCloseUp = scaleLower.contains("macro") || scaleLower.contains("close")
         if !isTightMacroOrCloseUp && effZ > 1.05 {
-            let validFaces = sensorFaceRects.filter {
-                $0.width > 0.01 && $0.height > 0.01 &&
-                $0.minX.isFinite && $0.minY.isFinite && $0.maxX.isFinite && $0.maxY.isFinite
-            }
             let protectRect: CGRect? = {
+                if let aiBox = aiSubjectBox,
+                   aiBox.width > 0.02, aiBox.height > 0.02,
+                   aiBox.minX.isFinite, aiBox.minY.isFinite, aiBox.maxX.isFinite, aiBox.maxY.isFinite,
+                   aiBox.width * aiBox.height < 0.78 {
+                    let isPortraitBox = aiBox.height > aiBox.width * 1.15 && aiBox.height > 0.35
+                    return CGRect(
+                        x: aiBox.minX,
+                        y: aiBox.minY,
+                        width: aiBox.width,
+                        height: isPortraitBox ? aiBox.height * 0.58 : aiBox.height
+                    )
+                }
+                let validFaces = sensorFaceRects.filter {
+                    $0.width > 0.01 && $0.height > 0.01 &&
+                    $0.minX.isFinite && $0.minY.isFinite && $0.maxX.isFinite && $0.maxY.isFinite
+                }
                 if !validFaces.isEmpty {
                     return validFaces.dropFirst().reduce(validFaces[0]) { $0.union($1) }
                 }
@@ -3067,7 +2995,7 @@ public final class GeminiService: ObservableObject {
                 return nil
             }()
             if let rect = protectRect {
-                let margin: CGFloat = 0.04
+                let margin: CGFloat = 0.035
                 let spanX = max(abs(rect.minX - rawAimX), abs(rect.maxX - rawAimX))
                 let spanY = max(abs(rect.minY - rawAimY), abs(rect.maxY - rawAimY))
                 let maxSpan = max(spanX, spanY)
@@ -3140,7 +3068,8 @@ public final class GeminiService: ObservableObject {
         var boxMinY: CGFloat = .nan
         var boxMaxY: CGFloat = .nan
 
-        if let box = json["subject_box_2d"] as? [Any], box.count == 4 {
+        var parsedSubjectBox: CGRect? = nil
+        if let box = (json["hero_box_2d"] as? [Any]) ?? (json["subject_box_2d"] as? [Any]), box.count == 4 {
             let rawVals = box.map { parseCGFloat($0, defaultVal: .nan) }
             if rawVals.allSatisfy({ $0.isFinite }) {
                 let scale: CGFloat = (rawVals.max() ?? 0) > 1.5 ? 1000.0 : 1.0
@@ -3156,6 +3085,31 @@ public final class GeminiService: ObservableObject {
                 boxHeight = max(0.04, ymax - ymin)
                 boxCenterX = xmin + boxWidth * 0.5
                 boxCenterY = ymin + boxHeight * 0.38
+                parsedSubjectBox = CGRect(x: xmin, y: ymin, width: boxWidth, height: boxHeight)
+            }
+        }
+
+        var focalFromPairX: CGFloat = .nan
+        var focalFromPairY: CGFloat = .nan
+        if let fp = json["focal_point"] as? [Any], fp.count >= 2 {
+            let fy = parseCGFloat(fp[0], defaultVal: .nan)
+            let fx = parseCGFloat(fp[1], defaultVal: .nan)
+            if fx.isFinite && fy.isFinite {
+                let scale: CGFloat = max(fx, fy) > 1.5 ? 1000.0 : 1.0
+                focalFromPairX = max(0.0, min(1.0, fx / scale))
+                focalFromPairY = max(0.0, min(1.0, fy / scale))
+            }
+        }
+
+        var anchorFromPairX: CGFloat = .nan
+        var anchorFromPairY: CGFloat = .nan
+        if let fa = json["frame_anchor"] as? [Any], fa.count >= 2 {
+            let ay = parseCGFloat(fa[0], defaultVal: .nan)
+            let ax = parseCGFloat(fa[1], defaultVal: .nan)
+            if ax.isFinite && ay.isFinite {
+                let scale: CGFloat = max(ax, ay) > 1.5 ? 1000.0 : 1.0
+                anchorFromPairX = max(0.05, min(0.95, ax / scale))
+                anchorFromPairY = max(0.05, min(0.95, ay / scale))
             }
         }
 
@@ -3167,7 +3121,10 @@ public final class GeminiService: ObservableObject {
         }
 
         if !rawTargetX.isFinite || !rawTargetY.isFinite {
-            if boxCenterX.isFinite && boxCenterY.isFinite {
+            if focalFromPairX.isFinite && focalFromPairY.isFinite {
+                rawTargetX = focalFromPairX
+                rawTargetY = focalFromPairY
+            } else if boxCenterX.isFinite && boxCenterY.isFinite {
                 rawTargetX = boxCenterX
                 rawTargetY = boxCenterY
             } else if let rect = json["sub_area_rect_norm"] as? [Any], rect.count == 4 {
@@ -3192,13 +3149,13 @@ public final class GeminiService: ObservableObject {
                 rawTargetY = parseCGFloat(json["subject_y"], defaultVal: 0.5)
             }
         }
-        var subjectX = parseCGFloat(json["subject_x"], defaultVal: boxCenterX.isFinite ? boxCenterX : rawTargetX)
-        var subjectY = parseCGFloat(json["subject_y"], defaultVal: boxCenterY.isFinite ? boxCenterY : rawTargetY)
+        var subjectX = focalFromPairX.isFinite ? focalFromPairX : parseCGFloat(json["subject_x"], defaultVal: boxCenterX.isFinite ? boxCenterX : rawTargetX)
+        var subjectY = focalFromPairY.isFinite ? focalFromPairY : parseCGFloat(json["subject_y"], defaultVal: boxCenterY.isFinite ? boxCenterY : rawTargetY)
         if subjectX > 1.5 || subjectY > 1.5 {
             subjectX /= 1000.0
             subjectY /= 1000.0
         }
-        // Nếu có subject_box_2d hợp lệ mà subject_x/y bị lệch ra ngoài khung bao chủ thể, neo lại vào trong subject_box_2d
+        // Nếu có hero_box_2d / subject_box_2d hợp lệ mà focal_point lệch hẳn ra ngoài khung chủ thể, neo lại vào trong box
         if boxCenterX.isFinite && boxCenterY.isFinite && boxMinX.isFinite && boxMaxX.isFinite && boxMinY.isFinite && boxMaxY.isFinite {
             let marginX = max(0.01, boxWidth * 0.08)
             let marginY = max(0.01, boxHeight * 0.08)
@@ -3209,8 +3166,8 @@ public final class GeminiService: ObservableObject {
                 subjectY = boxCenterY
             }
         }
-        var compX = parseCGFloat(json["composition_x"], defaultVal: parseCGFloat(json["composition_anchor_x"], defaultVal: subjectX))
-        var compY = parseCGFloat(json["composition_y"], defaultVal: parseCGFloat(json["composition_anchor_y"], defaultVal: subjectY))
+        var compX = anchorFromPairX.isFinite ? anchorFromPairX : parseCGFloat(json["composition_x"], defaultVal: parseCGFloat(json["composition_anchor_x"], defaultVal: subjectX))
+        var compY = anchorFromPairY.isFinite ? anchorFromPairY : parseCGFloat(json["composition_y"], defaultVal: parseCGFloat(json["composition_anchor_y"], defaultVal: subjectY))
         if compX > 1.5 || compY > 1.5 {
             compX /= 1000.0
             compY /= 1000.0
@@ -3292,6 +3249,7 @@ public final class GeminiService: ObservableObject {
             compositionAnchorX: max(0.02, min(0.98, compX)),
             compositionAnchorY: max(0.02, min(0.98, compY)),
             estimatedSubjectSize: estSize,
+            subjectBox: parsedSubjectBox,
             shotScale: shotScale
         )
     }

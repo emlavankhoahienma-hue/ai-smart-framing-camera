@@ -1676,7 +1676,7 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "self.isQRScannerEnabled = true",
             "self.isAutoZoomEnabled = true",
             "self.isUltraSharpEnabled = false",
-            "self.isMasterWatermarkEnabled = false",
+            'defaults.bool(forKey: "isMasterWatermarkEnabled")',
             "self.isZoomDebugOverlayEnabled = false",
             "self.isTrackingPerfHUDEnabled = false",
             "self.isAIFullColorEnabled = false",
@@ -1793,6 +1793,64 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "Kalman",
         ]:
             self.assertNotIn(secret, settings, f"Confidential algorithm/model secret leaked in SettingsSheetView: {secret}")
+
+    def test_33_launch_loader_master_frame_unlock_and_cloud_gemini_2026(self):
+        # 1. Minimal Monochrome Cold-Launch Loading Screen & Black LaunchCanvas
+        main_view = source("Views/CameraMainView.swift")
+        self.assertIn("private struct AppLaunchLoadingView: View", main_view)
+        self.assertIn("scheduleLaunchLoaderLifecycle()", main_view)
+        self.assertIn("dismissLaunchLoaderIfReady()", main_view)
+        info_plist = (ROOT / "Info.plist").read_text(encoding="utf-8")
+        self.assertIn("<string>LaunchCanvas</string>", info_plist)
+        self.assertTrue((ROOT / "Assets.xcassets" / "LaunchCanvas.colorset" / "Contents.json").exists())
+
+        # 2. Master Frame Settings Toggle directly enables Master Frame & removes stale hidden-button gates
+        settings = source("Views/SettingsSheetView.swift")
+        self.assertIn('Toggle("", isOn: $viewModel.isMasterWatermarkEnabled)', settings)
+        video_preview = source("Views/VideoPreviewSheetView.swift")
+        self.assertNotIn("!viewModel.isDualCameraActive", video_preview)
+        gate = source("Models/CameraFeatureGate.swift")
+        self.assertNotIn("ctx.isUltraSharpEnabled", gate)
+        vm = source("ViewModels/CameraViewModel.swift")
+        for helper in [
+            "public func exitDualCameraIfNeeded(",
+            "public func toggleHorizonLockSmart()",
+            "public func cycleAspectRatioSmart()",
+            "public func toggleWindowedZoomSmart()",
+            "public func toggleLivePhotoSmart()",
+            "public func prepareForFilmOrStyles()",
+        ]:
+            self.assertIn(helper, vm)
+
+        # 3. Cloud AI Compose (Gemini 2026 live-verified free models, AQ. key support, zero grid overlay, lean 0..1000 schema)
+        gemini = source("Services/GeminiService.swift")
+        self.assertIn('clean.hasPrefix("AQ.")', gemini)
+        self.assertNotIn("drawVisualGridOverlay", gemini)
+        self.assertNotIn("overlayVisualGrid", gemini)
+        self.assertIn("public static func thinkingLevel(for modelID: String)", gemini)
+        self.assertIn('"hero_box_2d"', gemini)
+        self.assertIn('"focal_point"', gemini)
+        self.assertIn('"frame_anchor"', gemini)
+        self.assertIn("includeColorGrading: Bool = false", gemini)
+        for live_model in [
+            'case gemini31FlashLiteDirect = "gemini-3.1-flash-lite"',
+            'case gemini35FlashLiteDirect = "gemini-3.5-flash-lite"',
+            'case geminiFlashLiteLatest = "gemini-flash-lite-latest"',
+            'case gemini36FlashDirect = "gemini-3.6-flash"',
+            'case gemini38FlashDirect = "gemini-3.8-flash"',
+        ]:
+            self.assertIn(live_model, gemini)
+        for removed_model in [
+            'case gemini4ArgonDirect',
+            'case gemini31ProDirect',
+            'case gemini25ProDirect',
+            'case gemini20FlashDirect',
+            'case gemini15ProDirect',
+            'case gemini31FlashLitePreview',
+            'case gemini3FlashPreviewDirect',
+            'case gemini38Live',
+        ]:
+            self.assertNotIn(removed_model, gemini)
 
 
 if __name__ == "__main__":

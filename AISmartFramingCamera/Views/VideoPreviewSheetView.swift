@@ -300,9 +300,7 @@ public struct VideoPreviewSheetView: View {
 
     private var shouldAutoApplyMasterFrame: Bool {
         !isAlreadySavedInPhotos &&
-        viewModel.isMasterWatermarkEnabled &&
-        viewModel.isVideoMasterFrameEnabled &&
-        !viewModel.isDualCameraActive
+        viewModel.isMasterWatermarkEnabled
     }
 
     public var body: some View {
@@ -1125,8 +1123,8 @@ public struct VideoPreviewSheetView: View {
         guard !isProcessingVideo,
               motionMode == .idle || motionMode == .previewing else { return }
 
-        // Trong không gian Motion Tracking hoặc khi người dùng tắt cử chỉ 5 chạm -> giữ phát/tạm dừng tức thì
-        guard motionMode == .idle, viewModel.isMasterFrameFiveTapEnabled else {
+        // Trong không gian Motion Tracking -> giữ phát/tạm dừng tức thì; ở chế độ xem bình thường luôn hỗ trợ chạm 5 lần Khung Master
+        guard motionMode == .idle else {
             stageTapTracker.cancelAll()
             playback.togglePlayPause()
             triggerPlayPulse()
@@ -1137,7 +1135,7 @@ public struct VideoPreviewSheetView: View {
         stageTapTracker.pendingSingleTapTask?.cancel()
         stageTapTracker.pendingSingleTapTask = nil
 
-        if (now - stageTapTracker.lastTapTime) <= 0.36 {
+        if (now - stageTapTracker.lastTapTime) <= 0.50 {
             stageTapTracker.tapCount += 1
         } else {
             stageTapTracker.tapCount = 1
@@ -1147,7 +1145,7 @@ public struct VideoPreviewSheetView: View {
         switch stageTapTracker.tapCount {
         case 1:
             stageTapTracker.pendingSingleTapTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 240_000_000)
+                try? await Task.sleep(nanoseconds: 310_000_000)
                 guard !Task.isCancelled else { return }
                 stageTapTracker.cancelAll()
                 playback.togglePlayPause()

@@ -118,6 +118,9 @@ public struct CameraMainView: View {
     @StateObject private var viewModel = CameraViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @State private var isBlinkingRed: Bool = false
+    @State private var isShowingLaunchLoader: Bool = !CameraMainView.isUISnapshotMode
+    @State private var launchMinFloorElapsed: Bool = false
+    @State private var hasScheduledLaunchTimers: Bool = false
 
     public init() {}
 
@@ -548,6 +551,13 @@ public struct CameraMainView: View {
                     CameraFunctionDrawerView(viewModel: viewModel)
                         .zIndex(601)
                 }
+
+                // Minimal Monochrome Cold-Launch Loading Screen (shown once on app startup)
+                if isShowingLaunchLoader && !Self.isUISnapshotMode {
+                    AppLaunchLoadingView()
+                        .transition(.opacity)
+                        .zIndex(950)
+                }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
@@ -607,13 +617,21 @@ public struct CameraMainView: View {
         .onAppear {
             CameraLogger.lifecycle("VIEW_APPEAR", detail: "CameraMainView", category: .general)
             if Self.isUISnapshotMode {
+                isShowingLaunchLoader = false
                 viewModel.applyUISnapshotState(screen: Self.snapshotScreen)
             } else {
                 viewModel.evaluatePermissionsOnLaunch()
+                scheduleLaunchLoaderLifecycle()
             }
         }
         .onDisappear {
             CameraLogger.lifecycle("VIEW_DISAPPEAR", detail: "CameraMainView", category: .general)
+        }
+        .onChangeCompatible(of: viewModel.isCameraReady) { _ in
+            dismissLaunchLoaderIfReady()
+        }
+        .onChangeCompatible(of: viewModel.isShowingPermissionGate) { _ in
+            dismissLaunchLoaderIfReady()
         }
         .onChangeCompatible(of: viewModel.isRecordingVideo) { isRecording in
             if isRecording {
@@ -628,6 +646,36 @@ public struct CameraMainView: View {
             if !Self.isUISnapshotMode {
                 viewModel.handleScenePhaseChange(newPhase)
             }
+        }
+    }
+
+    // MARK: - Cold-Launch Loader Lifecycle
+    private func scheduleLaunchLoaderLifecycle() {
+        guard isShowingLaunchLoader, !hasScheduledLaunchTimers else { return }
+        hasScheduledLaunchTimers = true
+
+        // Minimum anti-flicker floor so launch feels calm & intentional without flashing 1 frame
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            launchMinFloorElapsed = true
+            dismissLaunchLoaderIfReady()
+        }
+
+        // Hard safety ceiling so slow hardware init can never trap the user on the launch screen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            if isShowingLaunchLoader {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    isShowingLaunchLoader = false
+                }
+            }
+        }
+    }
+
+    private func dismissLaunchLoaderIfReady() {
+        guard isShowingLaunchLoader, launchMinFloorElapsed else { return }
+        let ready = viewModel.isCameraReady || viewModel.isShowingPermissionGate || !viewModel.hasCameraPermission
+        guard ready else { return }
+        withAnimation(.easeOut(duration: 0.28)) {
+            isShowingLaunchLoader = false
         }
     }
 
@@ -650,6 +698,62 @@ public struct CameraMainView: View {
                 .fill(.ultraThinMaterial)
                 .overlay(Capsule().fill(Color.black.opacity(0.42)))
         )
+    }
+}
+
+// MARK: - Minimal Monochrome Cold-Launch Loading Screen
+private struct AppLaunchLoadingView: View {
+    @State private var sweepOffset: CGFloat = -1.0
+
+    private var appIconImage: UIImage? {
+        UIImage(named: "AppLogo")
+            ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "AppLogo", ofType: "png") ?? "")
+    }
+
+    var body: some View {
+        ZStack {
+            AlignTheme.studioCanvas
+                .ignoresSafeArea()
+
+            VStack(spacing: 16) {
+                if let icon = appIconImage {
+                    Image(uiImage: icon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 68, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(AlignTheme.studioSurface)
+                        .frame(width: 68, height: 68)
+                }
+
+                Text("Align")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.92))
+                    .tracking(0.3)
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.10))
+                        .frame(width: 88, height: 2.5)
+
+                    Capsule()
+                        .fill(Color.white.opacity(0.75))
+                        .frame(width: 30, height: 2.5)
+                        .offset(x: sweepOffset * 58)
+                }
+                .frame(width: 88, height: 2.5)
+                .clipShape(Capsule())
+                .padding(.top, 2)
+            }
+        }
+        .onAppear {
+            sweepOffset = -0.52
+            withAnimation(.easeInOut(duration: 0.95).repeatForever(autoreverses: true)) {
+                sweepOffset = 1.0
+            }
+        }
     }
 }
 
@@ -743,16 +847,6 @@ struct TopCameraBar: View {
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(AlignTheme.studioInkPrimary)
                 }
-
-                if viewModel.isUltraSharpEnabled && !viewModel.visualCaptureMode.isVideo && !viewModel.isVisualProPhotoSelected {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.18))
-                        .frame(width: 0.7, height: 10)
-
-                    Text("US")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                }
             }
             .padding(.horizontal, 10)
             .frame(height: 28)
@@ -827,12 +921,7 @@ struct TopCameraBar: View {
                 let windowedAvail = viewModel.featureAvailability(.windowedZoom)
                 HStack(spacing: 6) {
                     Button(action: {
-                        viewModel.attemptFeature(.livePhoto) {
-                            let generator = UIImpactFeedbackGenerator(style: .light)
-                            generator.prepare()
-                            generator.impactOccurred()
-                            viewModel.isLivePhotoEnabled.toggle()
-                        }
+                        viewModel.toggleLivePhotoSmart()
                     }) {
                         Image(systemName: (liveAvail.isAvailable && viewModel.isLivePhotoEnabled) ? "livephoto" : "livephoto.slash")
                             .font(.system(size: 14, weight: .medium))
@@ -848,17 +937,7 @@ struct TopCameraBar: View {
                     .accessibilityLabel("Chế độ Live Photo")
 
                     Button(action: {
-                        viewModel.attemptFeature(.windowedZoom) {
-                            let generator = UIImpactFeedbackGenerator(style: .light)
-                            generator.prepare()
-                            generator.impactOccurred()
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                                viewModel.isWindowedZoomActive.toggle()
-                                if viewModel.isWindowedZoomActive && viewModel.windowedZoomFocalLength <= 24.5 {
-                                    viewModel.windowedZoomFocalLength = 50.0
-                                }
-                            }
-                        }
+                        viewModel.toggleWindowedZoomSmart()
                     }) {
                         Image(systemName: viewModel.isWindowedZoomActive ? "viewfinder.circle.fill" : "viewfinder")
                             .font(.system(size: 14.5, weight: .medium))
@@ -1985,7 +2064,7 @@ struct CameraFunctionDrawerView: View {
                             isActive: viewModel.isWindowedZoomActive,
                             availability: viewModel.featureAvailability(.aspectRatio),
                             onBlocked: handleBlocked,
-                            action: { viewModel.cycleAspectRatio() }
+                            action: { viewModel.cycleAspectRatioSmart() }
                         ) { color in
                             AlignRatioIcon(label: viewModel.windowedZoomAspectRatio.rawValue, color: color)
                         }
@@ -1995,7 +2074,7 @@ struct CameraFunctionDrawerView: View {
                             isActive: viewModel.isHorizonLockEnabled,
                             availability: viewModel.featureAvailability(.horizonLock),
                             onBlocked: handleBlocked,
-                            action: { viewModel.toggleHorizonLock() }
+                            action: { viewModel.toggleHorizonLockSmart() }
                         ) { color in
                             AlignHorizonLockIcon(isOn: viewModel.isHorizonLockEnabled, color: color)
                         }
@@ -2018,7 +2097,7 @@ struct CameraFunctionDrawerView: View {
                             isActive: viewModel.isWindowedZoomActive,
                             availability: viewModel.featureAvailability(.aspectRatio),
                             onBlocked: handleBlocked,
-                            action: { viewModel.cycleAspectRatio() }
+                            action: { viewModel.cycleAspectRatioSmart() }
                         ) { color in
                             AlignRatioIcon(label: viewModel.windowedZoomAspectRatio.rawValue, color: color)
                         }
@@ -2067,7 +2146,7 @@ struct CameraFunctionDrawerView: View {
                             isActive: viewModel.isHorizonLockEnabled,
                             availability: viewModel.featureAvailability(.horizonLock),
                             onBlocked: handleBlocked,
-                            action: { viewModel.toggleHorizonLock() }
+                            action: { viewModel.toggleHorizonLockSmart() }
                         ) { color in
                             AlignHorizonLockIcon(isOn: viewModel.isHorizonLockEnabled, color: color)
                         }
@@ -2133,6 +2212,7 @@ struct CameraFunctionDrawerView: View {
         if viewModel.isFilmSimulationActive {
             viewModel.disableFilmSimulation()
         } else {
+            viewModel.prepareForFilmOrStyles()
             withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                 viewModel.isFunctionDrawerOpen = false
                 viewModel.isShowingFilmDrawer = true

@@ -92,9 +92,6 @@ public enum CameraFeatureGate {
             if ctx.isVideo {
                 return .disabled(shortHint: "Chỉ chế độ Ảnh", detailReason: "AI Bố cục chỉ hỗ trợ chế độ Ảnh")
             }
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để dùng AI Bố cục")
-            }
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Đang quay", detailReason: "Dừng quay video để dùng AI Bố cục")
             }
@@ -104,14 +101,8 @@ public enum CameraFeatureGate {
             if ctx.isVideo {
                 return .disabled(shortHint: "Chỉ chế độ Ảnh", detailReason: "Live Photo chỉ hỗ trợ chế độ Ảnh")
             }
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để bật Live Photo")
-            }
-            if ctx.selectedPhotoFormat == .dng {
-                return .disabled(shortHint: "Không dùng RAW", detailReason: "Đổi khỏi RAW DNG để bật Live Photo")
-            }
-            if ctx.isUltraSharpEnabled {
-                return .disabled(shortHint: "Tắt Ultra Sharp", detailReason: "Tắt Ultra Sharp để bật Live Photo")
+            if ctx.isRecordingVideo {
+                return .disabled(shortHint: "Đang quay", detailReason: "Dừng quay video để đổi Live Photo")
             }
             return .available
 
@@ -119,14 +110,8 @@ public enum CameraFeatureGate {
             if ctx.isVideo {
                 return .disabled(shortHint: "Chỉ chế độ Ảnh", detailReason: "Ultra Sharp chỉ hỗ trợ chế độ Ảnh")
             }
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để bật Ultra Sharp")
-            }
             if ctx.isFrontCamera {
                 return .disabled(shortHint: "Cần Cam sau", detailReason: "Chuyển sang Camera sau để bật Ultra Sharp")
-            }
-            if ctx.selectedPhotoFormat == .dng {
-                return .disabled(shortHint: "Đổi khỏi RAW", detailReason: "Đổi định dạng khỏi RAW DNG để bật Ultra Sharp")
             }
             return .available
 
@@ -146,20 +131,11 @@ public enum CameraFeatureGate {
             return .available
 
         case .horizonLeveler:
-            if ctx.isAISessionActive {
-                return .disabled(shortHint: "Đang chạy AI", detailReason: "Tắt AI Bố cục để bật/tắt thước cân bằng")
-            }
             return .available
 
         case .horizonLock:
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Dừng quay", detailReason: "Dừng quay video để bật/tắt Khóa chân trời")
-            }
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để bật Khóa chân trời 360°")
-            }
-            if ctx.isWindowedZoomActive {
-                return .disabled(shortHint: "Tắt Zoom khung", detailReason: "Tắt Windowed Zoom để bật Khóa chân trời 360°")
             }
             return .available
 
@@ -170,32 +146,15 @@ public enum CameraFeatureGate {
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Dừng quay", detailReason: "Dừng quay video để bật/tắt Dual Cam")
             }
-            if !ctx.isDualCameraActive {
-                if ctx.isWindowedZoomActive {
-                    return .disabled(shortHint: "Tắt Zoom khung", detailReason: "Tắt Windowed Zoom trước khi bật Dual Cam")
-                }
-                if ctx.isUltraSharpEnabled && !ctx.isVideo {
-                    return .disabled(shortHint: "Tắt Ultra Sharp", detailReason: "Tắt Ultra Sharp trước khi bật Dual Cam")
-                }
-                if ctx.isHorizonLockEnabled {
-                    return .disabled(shortHint: "Tắt Chân trời", detailReason: "Tắt Khóa chân trời trước khi bật Dual Cam")
-                }
-            }
             return .available
 
         case .windowedZoom:
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để dùng Windowed Zoom")
-            }
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Dừng quay", detailReason: "Dừng quay để bật/tắt chế độ khung cửa sổ")
             }
             return .available
 
         case .aspectRatio:
-            if ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để đổi tỷ lệ khung")
-            }
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Dừng quay", detailReason: "Dừng quay video để đổi tỷ lệ khung")
             }
@@ -226,12 +185,6 @@ public enum CameraFeatureGate {
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Dừng quay", detailReason: "Dừng quay video để bật/tắt Khung Master")
             }
-            if !ctx.isVideo && ctx.selectedPhotoFormat == .dng {
-                return .disabled(shortHint: "Không dùng RAW", detailReason: "Khung Master không áp dụng cho file RAW DNG")
-            }
-            if ctx.isVideo && ctx.isDualCameraActive {
-                return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để dùng Khung Master cho Video")
-            }
             return .available
 
         case .videoQualityAndCodec:
@@ -244,20 +197,14 @@ public enum CameraFeatureGate {
             return .available
 
         case .filmColor:
-            if !ctx.isVideo && ctx.selectedPhotoFormat == .dng {
-                return .disabled(shortHint: "Không dùng RAW", detailReason: "File RAW DNG giữ màu cảm biến nguyên bản")
-            }
             if ctx.isRecordingVideo {
-                return .disabled(shortHint: "Đang quay", detailReason: "Dừng quay video để đổi bộ lọc màu")
+                return .disabled(shortHint: "Dừng quay", detailReason: "Dừng quay video để đổi bộ lọc màu")
             }
             return .available
 
         case .photographicStyles:
             if ctx.isVideo {
                 return .disabled(shortHint: "Chỉ chế độ Ảnh", detailReason: "Photographic Styles chỉ hỗ trợ chế độ Ảnh & Pro để khớp 100% màu ảnh xuất ra")
-            }
-            if ctx.selectedPhotoFormat == .dng {
-                return .disabled(shortHint: "Không dùng RAW", detailReason: "Đổi khỏi RAW DNG để dùng Photographic Styles")
             }
             if ctx.isRecordingVideo {
                 return .disabled(shortHint: "Đang quay", detailReason: "Dừng quay video để chỉnh Photographic Styles")

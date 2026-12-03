@@ -2454,9 +2454,20 @@ public final class CameraViewModel: ObservableObject {
     @Published public var activeSunExposureBias: Float = 0.0
 
     // MARK: - Khung Chữ Ký Master (Master Watermark Frame cho Ảnh & Video)
-    // Mặc định tắt tự động gắn khi chụp — người dùng chạm 5 lần lên ảnh/video sau khi chụp để bật/tắt tức thì
+    // Bật trong Cài đặt -> tự động gắn cho cả Ảnh & Video; đồng thời chạm 5 lần lên ảnh/video sau khi chụp luôn bật/tắt nhanh được.
     @Published public var isMasterWatermarkEnabled: Bool = false {
-        didSet { UserDefaults.standard.set(isMasterWatermarkEnabled, forKey: "isMasterWatermarkEnabled") }
+        didSet {
+            UserDefaults.standard.set(isMasterWatermarkEnabled, forKey: "isMasterWatermarkEnabled")
+            if isMasterWatermarkEnabled {
+                if !isVideoMasterFrameEnabled {
+                    isVideoMasterFrameEnabled = true
+                }
+                if !captureMode.isVideo && selectedPhotoFormat == .dng {
+                    selectedPhotoFormat = .heif
+                    showHUDNotice("Đã chuyển sang HEIF để gắn Khung Master")
+                }
+            }
+        }
     }
     @Published public var isMasterFrameFiveTapEnabled: Bool = true {
         didSet { UserDefaults.standard.set(isMasterFrameFiveTapEnabled, forKey: "isMasterFrameFiveTapEnabled") }
@@ -2847,6 +2858,10 @@ public final class CameraViewModel: ObservableObject {
                 }
             }
         } else {
+            // Tự động tắt các chế độ xung đột (Chân trời 360° / Windowed Zoom / Ultra Sharp) thay vì chặn báo lỗi bắt tắt tay
+            if isHorizonLockEnabled { isHorizonLockEnabled = false }
+            if isWindowedZoomActive { isWindowedZoomActive = false }
+            if isUltraSharpEnabled { isUltraSharpEnabled = false }
             cameraService.currentDualCameraPIPCorner = dualCameraPIPCorner
             cameraService.currentDualCameraPIPScale = dualCameraPIPScale
             cameraService.isDualCameraSwapped = isDualCameraSwapped
@@ -3195,6 +3210,106 @@ public final class CameraViewModel: ObservableObject {
         case .disabled(_, let detailReason):
             haptics.triggerError()
             showHUDNotice(detailReason)
+        }
+    }
+
+    // MARK: - 1-Tap Auto-Resolution Helpers (Tự hóa giải xung đột như Camera gốc Apple, không bắt tắt tay nút ẩn)
+
+    public func exitDualCameraIfNeeded(then action: @escaping () -> Void) {
+        guard isDualCameraActive else {
+            action()
+            return
+        }
+        guard !isDualCameraTransitionInFlight else { return }
+        isDualCameraTransitionInFlight = true
+        modeTransitionVeilTask?.cancel()
+        withAnimation(.easeOut(duration: 0.10)) {
+            isModeTransitionVeilVisible = true
+        }
+        cameraService.stopDualCamera(primaryPreviewLayer: self.previewLayer) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isDualCameraTransitionInFlight = false
+                self.isDualCameraActive = false
+                self.isDualCameraSwapped = false
+                self.isCameraReady = true
+                self.updateFrameProcessingConfiguration()
+                self.previewContainerView?.syncDualCameraPrimaryLayer(
+                    nil,
+                    isDualActive: false,
+                    singleSession: self.cameraService.captureSession
+                )
+                self.previewContainerView?.updateMetalPreviewState(
+                    isActive: self.shouldShowLiveFilmPreview,
+                    isDualCamera: false,
+                    preset: self.selectedFilmPreset,
+                    intensity: Float(self.filmSimulationIntensity)
+                )
+                self.scheduleModeTransitionVeilDismiss()
+                action()
+            }
+        }
+    }
+
+    public func toggleHorizonLockSmart() {
+        attemptFeature(.horizonLock) {
+            if !self.isHorizonLockEnabled && self.isWindowedZoomActive {
+                self.isWindowedZoomActive = false
+            }
+            self.exitDualCameraIfNeeded { [weak self] in
+                self?.toggleHorizonLock()
+            }
+        }
+    }
+
+    public func cycleAspectRatioSmart() {
+        attemptFeature(.aspectRatio) {
+            self.exitDualCameraIfNeeded { [weak self] in
+                self?.cycleAspectRatio()
+            }
+        }
+    }
+
+    public func toggleWindowedZoomSmart() {
+        attemptFeature(.windowedZoom) {
+            self.exitDualCameraIfNeeded { [weak self] in
+                guard let self else { return }
+                let generator = UIImpactFeedbackGenerator(style: .light)
+                generator.prepare()
+                generator.impactOccurred()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                    if !self.isWindowedZoomActive && self.isHorizonLockEnabled {
+                        self.isHorizonLockEnabled = false
+                    }
+                    self.isWindowedZoomActive.toggle()
+                    if self.isWindowedZoomActive && self.windowedZoomFocalLength <= 24.5 {
+                        self.windowedZoomFocalLength = 50.0
+                    }
+                }
+            }
+        }
+    }
+
+    public func toggleLivePhotoSmart() {
+        attemptFeature(.livePhoto) {
+            if !self.isLivePhotoEnabled && self.selectedPhotoFormat == .dng {
+                self.selectedPhotoFormat = .heif
+                self.showHUDNotice("Đã chuyển sang HEIF cho Live Photo")
+            }
+            self.exitDualCameraIfNeeded { [weak self] in
+                guard let self else { return }
+                let generator = UIImpactFeedbackGenerator(style: .light)
+                generator.prepare()
+                generator.impactOccurred()
+                self.isLivePhotoEnabled.toggle()
+            }
+        }
+    }
+
+    public func prepareForFilmOrStyles() {
+        if !captureMode.isVideo && selectedPhotoFormat == .dng {
+            selectedPhotoFormat = .heif
+            showHUDNotice("Đã chuyển sang HEIF để áp màu")
         }
     }
     @Published public var captureTimerSeconds: Int = 0 // 0s, 3s, 10s
@@ -4165,7 +4280,11 @@ public final class CameraViewModel: ObservableObject {
         self.isQRScannerEnabled = true
         self.isAutoZoomEnabled = true
         self.isUltraSharpEnabled = false
-        self.isMasterWatermarkEnabled = false
+        if defaults.object(forKey: "isMasterWatermarkEnabled") != nil {
+            self.isMasterWatermarkEnabled = defaults.bool(forKey: "isMasterWatermarkEnabled")
+        } else {
+            self.isMasterWatermarkEnabled = false
+        }
         self.isZoomDebugOverlayEnabled = false
         self.isTrackingPerfHUDEnabled = false
         self.isAIFullColorEnabled = false
@@ -5391,6 +5510,12 @@ public final class CameraViewModel: ObservableObject {
             category: .ai
         )
         if isCameraHibernating { return }
+        if isDualCameraActive {
+            exitDualCameraIfNeeded { [weak self] in
+                self?.startAISession()
+            }
+            return
+        }
         if captureMode.isVideo { selectCaptureMode(.photo) }
         if isShutterPressing { isShutterPressing = false }
         if aiSessionState != .idle && aiSessionState != .done {
@@ -5489,20 +5614,63 @@ public final class CameraViewModel: ObservableObject {
 
         if shouldUseCloud {
             activeModelUsedName = geminiService.activeModelID
-            // Keep the exact camera frame and CoreMotion pose used by Gemini.
-            requestFreshAIFrame(generation: requestGeneration, requestedAt: requestedAt) { [weak self] frame, buffer, context, pose in
-                guard let self else { return }
+            // Fast-path: nếu bộ đệm camera vừa có khung hình sắc nét trong < 0.18s gần nhất và máy không rung mạnh,
+            // gửi thẳng ngay lên Cloud AI (< 30ms) thay vì đợi callback chậm 0.4s-1.1s.
+            let instantSnap = self.frameProcessor.latestTrackingFrameSnapshot()
+            let instantFresh = instantSnap.map { (requestedAt - $0.1.timestamp) <= 0.18 } ?? false
+            if instantFresh, let (snapBuffer, snapContext) = instantSnap {
+                let snapPose = SpatialTrackingEngine.shared.pose(at: snapContext.timestamp)
+                    ?? SpatialTrackingEngine.shared.latestPose()
+                    ?? simd_quatd(ix: 0, iy: 0, iz: 0, r: 1)
+                self.isOneShotCaptured = true
+                self.visionEngine.captureNextFrameForGemini = false
+                self.visionEngine.onFrameCapturedForAIWithSource = nil
                 let nearbyDetection = self.latestSubjectDetectionResult
-                self.cloudTrackingSource = AITrackingSource(buffer: buffer, frame: context, pose: pose,
+                self.cloudTrackingSource = AITrackingSource(
+                    buffer: snapBuffer,
+                    frame: snapContext,
+                    pose: snapPose,
                     subjectRect: nearbyDetection?.dominantSubjectRect,
-                    faceRects: nearbyDetection?.faceRectangles ?? [])
+                    faceRects: nearbyDetection?.faceRectangles ?? []
+                )
                 self.localTrackingSource = nil
-                self.callGeminiAnalysis(frame: frame)
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    let ci = CIImage(cvPixelBuffer: snapBuffer)
+                    let cg = Self.windowedSharpnessCIContext.createCGImage(ci, from: ci.extent.integral)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.aiSessionGeneration == requestGeneration,
+                              self.aiSessionState == .analyzing else { return }
+                        if let cg {
+                            self.callGeminiAnalysis(frame: cg)
+                        } else {
+                            self.isOneShotCaptured = false
+                            self.requestFreshAIFrame(generation: requestGeneration, requestedAt: requestedAt) { [weak self] frame, buffer, context, pose in
+                                guard let self else { return }
+                                self.cloudTrackingSource = AITrackingSource(buffer: buffer, frame: context, pose: pose,
+                                    subjectRect: self.latestSubjectDetectionResult?.dominantSubjectRect,
+                                    faceRects: self.latestSubjectDetectionResult?.faceRectangles ?? [])
+                                self.localTrackingSource = nil
+                                self.callGeminiAnalysis(frame: frame)
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Keep the exact camera frame and CoreMotion pose used by Gemini.
+                requestFreshAIFrame(generation: requestGeneration, requestedAt: requestedAt) { [weak self] frame, buffer, context, pose in
+                    guard let self else { return }
+                    let nearbyDetection = self.latestSubjectDetectionResult
+                    self.cloudTrackingSource = AITrackingSource(buffer: buffer, frame: context, pose: pose,
+                        subjectRect: nearbyDetection?.dominantSubjectRect,
+                        faceRects: nearbyDetection?.faceRectangles ?? [])
+                    self.localTrackingSource = nil
+                    self.callGeminiAnalysis(frame: frame)
+                }
             }
 
-            // Fast 1.1s frame-delivery watchdog for Cloud AI: if VisionFramingEngine missed or throttled the callback,
-            // grab the latest camera pixelBuffer snapshot immediately so Cloud AI starts without waiting 5s.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
+            // Fast 0.45s frame-delivery watchdog for Cloud AI: if VisionFramingEngine missed or throttled the callback,
+            // grab the latest camera pixelBuffer snapshot immediately so Cloud AI starts without waiting.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                 guard let self, self.aiSessionGeneration == requestGeneration,
                       self.aiSessionState == .analyzing, !self.isOneShotCaptured,
                       !self.isGeminiAnalyzing else { return }
@@ -5865,15 +6033,11 @@ public final class CameraViewModel: ObservableObject {
         isGeminiAnalyzing = true
         let requestGeneration = self.aiSessionGeneration
 
-        let subjectRect = normalizedSubjectRect(cloudTrackingSource?.subjectRect)
-        let faceRects = cloudTrackingSource?.faceRects ?? []
-
+        // Không truyền tọa độ/box dự đoán cục bộ vào prompt Cloud AI để AI nhìn ảnh gốc sạch và phát huy tối đa sức mạnh nhận diện
         geminiService.analyzeForComposition(
             image: frame,
-            sceneContext: self.detectedScene,
-            subjectRect: subjectRect,
-            faceRects: faceRects,
-            preferredRule: self.activeCompositionRule
+            preferredRule: self.activeCompositionRule,
+            includeColorGrading: self.isAIFullColorEnabled
         ) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
@@ -5904,7 +6068,7 @@ public final class CameraViewModel: ObservableObject {
         let rawCompY = response.compositionAnchorY.isFinite ? response.compositionAnchorY : rawSubjY
         let rawZoom = (response.suggestedZoom.isFinite && response.suggestedZoom >= 0.5) ? response.suggestedZoom : 1.0
 
-        // 100% do Gemini quyết định target và mức zoom phù hợp (kết hợp bảo vệ không cắt khuôn mặt/chủ thể từ cảm biến)
+        // 100% do Cloud AI quyết định chủ thể, bố cục và mức zoom 1x-5x (ưu tiên chính hero_box_2d do Cloud AI nhìn thấy)
         let solved = GeminiService.computeOptimalFramingGeometry(
             rawSubjectPoint: CGPoint(x: rawSubjX, y: rawSubjY),
             rawCompositionPoint: CGPoint(x: rawCompX, y: rawCompY),
@@ -5914,7 +6078,8 @@ public final class CameraViewModel: ObservableObject {
             compositionRule: response.compositionRule,
             sensorSubjectRect: normalizedSubjectRect(cloudTrackingSource?.subjectRect),
             sensorFaceRects: cloudTrackingSource?.faceRects ?? [],
-            aiEstimatedSize: response.estimatedSubjectSize
+            aiEstimatedSize: response.estimatedSubjectSize,
+            aiSubjectBox: response.subjectBox
         )
 
         let subjectAnchor = solved.subjectAnchor
@@ -5957,9 +6122,18 @@ public final class CameraViewModel: ObservableObject {
             self.geminiColorRecipe = nil
         }
 
-        // Ưu tiên tuyệt đối bounding box 2D do Gemini trả về (subject_box_2d / estimatedSubjectSize)
+        // Ưu tiên tuyệt đối bounding box 2D chính xác do Cloud AI trả về (hero_box_2d / subject_box_2d)
         let effectiveRect: CGRect
-        if let aiSize = response.estimatedSubjectSize, aiSize.width > 0.02, aiSize.height > 0.02 {
+        if let aiBox = response.subjectBox, aiBox.width > 0.02, aiBox.height > 0.02 {
+            let w = max(0.06, min(0.94, aiBox.width))
+            let h = max(0.06, min(0.94, aiBox.height))
+            effectiveRect = CGRect(
+                x: max(0.01, min(0.99 - w, aiBox.minX)),
+                y: max(0.01, min(0.99 - h, aiBox.minY)),
+                width: w,
+                height: h
+            )
+        } else if let aiSize = response.estimatedSubjectSize, aiSize.width > 0.02, aiSize.height > 0.02 {
             let w = max(0.06, min(0.92, aiSize.width))
             let h = max(0.06, min(0.92, aiSize.height))
             effectiveRect = CGRect(

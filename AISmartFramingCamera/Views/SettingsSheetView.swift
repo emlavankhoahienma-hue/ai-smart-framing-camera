@@ -301,7 +301,7 @@ public struct SettingsSheetView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(isMasterExpanded ? "Thu gọn tùy biến Khung Master" : "Mở rộng tùy biến Khung Master")
 
-                Toggle("", isOn: $viewModel.isMasterFrameFiveTapEnabled)
+                Toggle("", isOn: $viewModel.isMasterWatermarkEnabled)
                     .labelsHidden()
                     .toggleStyle(AlignCleanToggleStyle())
             }

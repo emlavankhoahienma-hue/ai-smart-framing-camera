@@ -1905,10 +1905,10 @@ public struct CapturedPhotoPreviewView: View {
 
     private func handleHeroCanvasTap(at location: CGPoint, in size: CGSize) {
         let now = CACurrentMediaTime()
-        let withinWindow = (now - touchTracker.lastTapTime) <= 0.36
+        let withinWindow = (now - touchTracker.lastTapTime) <= 0.50
         let withinRadius: Bool = {
             guard let prev = touchTracker.lastTapLocation else { return false }
-            return hypot(location.x - prev.x, location.y - prev.y) <= 44.0
+            return hypot(location.x - prev.x, location.y - prev.y) <= 72.0
         }()
 
         touchTracker.pendingDoubleTapTask?.cancel()
@@ -1922,8 +1922,7 @@ public struct CapturedPhotoPreviewView: View {
         touchTracker.lastTapTime = now
         touchTracker.lastTapLocation = location
 
-        let fiveTapAllowed = (viewModel?.isMasterFrameFiveTapEnabled ?? true)
-            && !isEditDrawerOpen
+        let fiveTapAllowed = !isEditDrawerOpen
             && !isSplitCompareMode
             && !isActivelyCropping
             && liftedTarget == nil
@@ -1937,7 +1936,7 @@ public struct CapturedPhotoPreviewView: View {
                 handleDoubleTap(at: location, in: size)
             } else {
                 touchTracker.pendingDoubleTapTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 260_000_000)
+                    try? await Task.sleep(nanoseconds: 340_000_000)
                     guard !Task.isCancelled else { return }
                     touchTracker.cancelPendingMultiTap()
                     handleDoubleTap(at: location, in: size)

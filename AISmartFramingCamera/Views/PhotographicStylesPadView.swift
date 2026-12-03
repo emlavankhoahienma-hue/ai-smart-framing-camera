@@ -101,6 +101,7 @@ public struct PhotographicStyleQuickTriggerButton: View {
 
         Button(action: {
             viewModel.attemptFeature(.photographicStyles) {
+                viewModel.prepareForFilmOrStyles()
                 HapticFeedbackService.shared.triggerLight()
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                     viewModel.isShowingPhotographicStylePad.toggle()
