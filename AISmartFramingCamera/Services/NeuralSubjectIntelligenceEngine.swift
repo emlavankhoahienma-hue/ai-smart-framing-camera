@@ -634,23 +634,39 @@ private final class SemanticCropRanker: @unchecked Sendable {
         guard !scores.isEmpty else { return nil }
         let hasHuman = candidates.contains { $0.category == .human || $0.category == .face }
         let hasAnimal = candidates.contains { $0.category == .animal }
-        let familyScores: [(DetectedSceneType, Double)] = [
-            (.architecture, ["building", "architecture_facade", "architecture_symmetry"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.street, ["street", "street_perspective"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.night, ["night_city"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.sunset, ["sunset", "golden_hour"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.sky, ["sky", "horizon_sky", "dramatic_clouds", "clear_blue_sky"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.water, ["water", "ocean_beach", "water_reflection"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.landscape, ["landscape", "mountain_vista", "person_scenery"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.portrait, hasHuman ? (["portrait_closeup", "portrait_fullbody", "person", "group"].compactMap { scores[$0] }.max() ?? -1.0) : -1.0),
-            (.pet, (hasAnimal || (scores["pet_portrait"] ?? 0.0) >= 0.036) ? (["pet_portrait", "animal"].compactMap { scores[$0] }.max() ?? -1.0) : -1.0),
-            (.macro, ["flower_closeup", "flower", "macro"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.foliage, ["foliage", "foliage_garden", "forest_woods"].compactMap { scores[$0] }.max() ?? -1.0),
-            (.food, ["food", "food_spread", "coffee_drink"].compactMap { scores[$0] }.max() ?? -1.0),
-        ].filter { $0.1 > 0.0 }.sorted { $0.1 > $1.1 }
 
-        guard let best = familyScores.first, best.1 >= 0.024 else { return nil }
-        let margin = familyScores.count >= 2 ? (best.1 - familyScores[1].1) : best.1
+        func familyMax(_ keys: [String]) -> Double {
+            var best = -1.0
+            for key in keys {
+                if let val = scores[key], val > best {
+                    best = val
+                }
+            }
+            return best
+        }
+
+        var familyScores: [(DetectedSceneType, Double)] = []
+        familyScores.reserveCapacity(12)
+        familyScores.append((.architecture, familyMax(["building", "architecture_facade", "architecture_symmetry"])))
+        familyScores.append((.street, familyMax(["street", "street_perspective"])))
+        familyScores.append((.night, familyMax(["night_city"])))
+        familyScores.append((.sunset, familyMax(["sunset", "golden_hour"])))
+        familyScores.append((.sky, familyMax(["sky", "horizon_sky", "dramatic_clouds", "clear_blue_sky"])))
+        familyScores.append((.water, familyMax(["water", "ocean_beach", "water_reflection"])))
+        familyScores.append((.landscape, familyMax(["landscape", "mountain_vista", "person_scenery"])))
+        if hasHuman {
+            familyScores.append((.portrait, familyMax(["portrait_closeup", "portrait_fullbody", "person", "group"])))
+        }
+        if hasAnimal || (scores["pet_portrait"] ?? 0.0) >= 0.036 {
+            familyScores.append((.pet, familyMax(["pet_portrait", "animal"])))
+        }
+        familyScores.append((.macro, familyMax(["flower_closeup", "flower", "macro"])))
+        familyScores.append((.foliage, familyMax(["foliage", "foliage_garden", "forest_woods"])))
+        familyScores.append((.food, familyMax(["food", "food_spread", "coffee_drink"])))
+
+        let ranked = familyScores.filter { $0.1 > 0.0 }.sorted { $0.1 > $1.1 }
+        guard let best = ranked.first, best.1 >= 0.024 else { return nil }
+        let margin = ranked.count >= 2 ? (best.1 - ranked[1].1) : best.1
         if margin >= 0.004 || best.1 >= 0.048 {
             return best.0
         }

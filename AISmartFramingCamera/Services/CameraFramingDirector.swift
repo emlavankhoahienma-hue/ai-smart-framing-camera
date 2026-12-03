@@ -2783,8 +2783,12 @@ enum CameraFramingDirector {
                         }
                     }
 
-                    // Negative Space (enabled on BOTH portrait & landscape sensors when background is calm/open OR user selected)
-                    if (projW < 0.52 && projH < 0.66 && (negSpaceStrength >= 0.40 || isMinimalist)) || preferredRule == .negativeSpace {
+                    // Negative Space (enabled on BOTH portrait & landscape sensors for genuinely compact minimalist/open scenes,
+                    // never stealing from Looking Room when gaze is active)
+                    let canGenerateNegSpace = (!gazeActive && projW < 0.48 && projH < 0.60 &&
+                        (isMinimalist || blankMean >= 0.38 || (negSpaceInfo.openness >= 0.68 && projW < 0.38 && projH < 0.48))) ||
+                        preferredRule == .negativeSpace
+                    if canGenerateNegSpace {
                         let negY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : (isPortraitSensor ? 0.56 : 0.46)
                         styleDests.append((CGPoint(x: 0.333, y: negY), .negativeSpace))
                         styleDests.append((CGPoint(x: 0.667, y: negY), .negativeSpace))
@@ -2797,7 +2801,8 @@ enum CameraFramingDirector {
                     }
 
                     // Diagonal Dynamic (triggered by real Sobel diagonal flow OR dynamic subject role OR user selected)
-                    if ((isDynamicRole || fullDiagFlow >= 0.44) && projW < 0.58 && projH < 0.60) || preferredRule == .diagonal {
+                    let diagSizeOK = fullDiagFlow >= 0.46 ? (projW < 0.68 && projH < 0.68) : (projW < 0.58 && projH < 0.60)
+                    if ((isDynamicRole || fullDiagFlow >= 0.44) && diagSizeOK) || preferredRule == .diagonal {
                         let diagTopY = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : 0.382
                         styleDests.append((CGPoint(x: 0.382, y: diagTopY), .diagonalDynamic))
                         styleDests.append((CGPoint(x: 0.618, y: diagTopY), .diagonalDynamic))
@@ -3066,7 +3071,7 @@ enum CameraFramingDirector {
                     let gazeWrong = wantLeft ? (Double(cand.destG.x) > 0.52) : (Double(cand.destG.x) < 0.48)
                     if gazeGood {
                         styleFit += 0.36 + 0.12 * exp(-36.0 * dxGaze * dxGaze)
-                        if cand.style == .lookingRoom { styleFit += 0.12 }
+                        if cand.style == .lookingRoom { styleFit += 0.22 }
                     } else if gazeWrong {
                         styleFit -= 0.26
                     } else {
@@ -3107,7 +3112,10 @@ enum CameraFramingDirector {
                         styleFit += 0.32 * min(1.0, vpStrength) + envBoost
                     }
                 case .negativeSpace, .openHeadroom:
-                    if negSpaceStrength >= 0.42 && bw * relZ < 0.52 {
+                    let trueNegSpaceContext = !gazeActive &&
+                        bw * relZ < 0.48 && bh * relZ < 0.60 &&
+                        (isMinimalist || blankMean >= 0.38 || (negSpaceInfo.openness >= 0.68 && bw * relZ < 0.38 && bh * relZ < 0.48))
+                    if trueNegSpaceContext && negSpaceStrength >= 0.42 {
                         let dirAlignment = max(0.0, openMatch * 1.5)
                         styleFit += 0.34 * min(1.0, negSpaceStrength) + 0.08 * min(1.0, dirAlignment)
                     }
@@ -3136,7 +3144,9 @@ enum CameraFramingDirector {
                         styleFit += 0.04
                     }
                 case .symmetry:
-                    if viewSym >= 0.56 || archSymAff > 0.032 {
+                    if archSymAff > 0.032 || isWaterReflection {
+                        styleFit += 0.24
+                    } else if viewSym >= 0.56 {
                         styleFit += 0.16
                     }
                 default:
@@ -3248,7 +3258,7 @@ enum CameraFramingDirector {
                 }
                 if apertureStrength >= 0.32 { return .frameInFrame }
                 if vpStrength >= 0.34 && (role == .street || role == .architecture) { return .leadingLines }
-                if negSpaceStrength >= 0.50 && bw < 0.48 { return .negativeSpace }
+                if !gazeActive && negSpaceStrength >= 0.50 && bw < 0.46 && bh < 0.58 && (isMinimalist || blankMean >= 0.38) { return .negativeSpace }
                 if fullDiagFlow >= 0.48 && abs(Double(smoothedDest.x) - 0.5) > 0.08 && abs(Double(smoothedDest.y) - 0.5) > 0.08 {
                     return .diagonalDynamic
                 }
