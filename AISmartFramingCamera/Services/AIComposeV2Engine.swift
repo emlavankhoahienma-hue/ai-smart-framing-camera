@@ -177,7 +177,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             }
             var label = "subject"
             var vnName = "Chủ thể"
-            var isPortrait = matchedFace != nil
+            let isPortrait = matchedFace != nil
             var isAnimal = false
             if isPortrait {
                 label = "person"
