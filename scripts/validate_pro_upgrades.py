@@ -1853,9 +1853,9 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             self.assertNotIn(removed_model, gemini)
 
     def test_34_pura_ai_zoom_shader_v3_choreography(self):
-        metal = read_text("AISmartFramingCamera/Services/PuraAIZoomShader.metal")
-        overlay = read_text("AISmartFramingCamera/Views/ARFramingOverlayView.swift")
-        vm = read_text("AISmartFramingCamera/ViewModels/CameraViewModel.swift")
+        metal = source("Services/PuraAIZoomShader.metal")
+        overlay = source("Views/ARFramingOverlayView.swift")
+        vm = source("ViewModels/CameraViewModel.swift")
 
         # Phase 1a-1b fits strictly inside previewWaveHoldDuration=0.62s so border impact bloom & 2x snap fully play
         self.assertIn("float waveT = max(0.0f, (totalAge - 0.03f) / 0.36f);", metal)
