@@ -98,27 +98,61 @@ public enum AIComposeV2GeometryAnalyzer {
         let normBackslash = diagBackslashEnergy / safeTotal
         let normSlash = diagSlashEnergy / safeTotal
 
-        // 2. Dominant horizon line Y (only if horizontal energy is strong & peaks sharply)
+        // 2. Dominant horizon line Y: detects BOTH sharp geometric horizons (sea/sky)
+        // and natural soft sky-to-ground brightness transitions (hills/sunset/clouds).
         let dominantHorizonY: Double? = {
-            guard normHoriz >= 0.28 else { return nil }
             let startRow = Int(Double(side) * 0.16)
             let endRow = Int(Double(side) * 0.84)
-            var bestRow = -1
-            var bestVal: Double = 0
+
+            // 2a. Sharp horizontal edge band peak
+            var bestEdgeRow = -1
+            var bestEdgeVal: Double = 0
             var sumBand: Double = 0
             for r in startRow..<endRow {
                 let smooth = (rowHorizEnergy[r - 1] + 2.0 * rowHorizEnergy[r] + rowHorizEnergy[r + 1]) * 0.25
                 sumBand += smooth
-                if smooth > bestVal {
-                    bestVal = smooth
-                    bestRow = r
+                if smooth > bestEdgeVal {
+                    bestEdgeVal = smooth
+                    bestEdgeRow = r
                 }
             }
             let meanBand = sumBand / Double(max(1, endRow - startRow))
-            guard bestRow >= 0, bestVal > meanBand * 2.15, bestVal > Double(side) * 0.032 else {
-                return nil
+            if normHoriz >= 0.24 && bestEdgeRow >= 0 && bestEdgeVal > meanBand * 1.60 && bestEdgeVal > Double(side) * 0.024 {
+                return Double(bestEdgeRow) / Double(side)
             }
-            return Double(bestRow) / Double(side)
+
+            // 2b. Natural sky-over-ground vertical luminance step (handles clouds/mountains/trees)
+            var rowMeanLuma = [Double](repeating: 0, count: side)
+            for y in 0..<side {
+                let row = y * side
+                var s: Double = 0
+                for x in (side / 10)..<(side * 9 / 10) { s += luma[row + x] }
+                rowMeanLuma[y] = s / Double(max(1, side * 8 / 10))
+            }
+            var bestStepRow = -1
+            var bestStepScore: Double = 0
+            let win = max(6, side / 12)
+            for r in max(win, startRow)..<min(side - win, endRow) {
+                var above: Double = 0
+                var below: Double = 0
+                for k in 1...win {
+                    above += rowMeanLuma[r - k]
+                    below += rowMeanLuma[r + k]
+                }
+                let diff = (above - below) / Double(win)
+                // Sky brighter than foreground/terrain + moderate horizontal structure
+                if diff > 0.16 {
+                    let score = diff + (rowHorizEnergy[r] / Double(side)) * 0.8
+                    if score > bestStepScore {
+                        bestStepScore = score
+                        bestStepRow = r
+                    }
+                }
+            }
+            if bestStepRow >= 0 && normHoriz >= 0.20 {
+                return Double(bestStepRow) / Double(side)
+            }
+            return nil
         }()
 
         // 3. Left-right mirror symmetry (blends luma & edge symmetry)

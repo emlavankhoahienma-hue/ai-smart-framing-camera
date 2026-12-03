@@ -188,6 +188,14 @@ enum AIComposeV2RegressionTests {
         )
         check(tiltDown.instruction.contains("Hạ máy"), "Subject too low instructs tilting camera DOWN (got: \(tiltDown.instruction))")
 
+        // Bottom-clipped food/object MUST NOT say "cắt chân" (only portraits/animals have feet!)
+        let clippedDish = AIComposeV2Engine.evaluateLiveCoaching(
+            liveSubjectRect: CGRect(x: 0.32, y: 0.64, width: 0.34, height: 0.35),
+            plan: plan, currentZoom: 1.0, rollDegrees: 0, alignedHoldDuration: 0
+        )
+        check(!clippedDish.instruction.contains("cắt chân"),
+              "Bottom-clipped inanimate object uses natural phrasing, never 'cắt chân' (got: \(clippedDish.instruction))")
+
         // Aligned onto 1/3 vertical line: short hold = not yet ready, >= 0.35s hold = ready!
         let alignedRect = CGRect(x: 0.21, y: 0.36, width: 0.24, height: 0.28) // midX = 0.33, midY = 0.50
         let briefHold = AIComposeV2Engine.evaluateLiveCoaching(

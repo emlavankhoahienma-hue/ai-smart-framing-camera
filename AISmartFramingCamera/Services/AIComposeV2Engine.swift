@@ -137,7 +137,12 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             }
         }
 
-        // Proactively trim heavy neural caches so RAM returns to safe capture reserve immediately
+        // Proactively release heavy one-shot CoreML models after planning so live 20Hz tracking
+        // and subsequent photo capture / Live Photo have maximum clean RAM headroom on 4–8GB iPhones.
+        depthRenderer.releaseDepthModel()
+        OpenWorldSubjectDetector.shared.releaseCachedModel()
+        CharmPhotographicModel.clearCache()
+        PhotographicCompositionModel.clearCache()
         _ = CompositionMemoryBudget.trimForReserve()
 
         let elapsedMs = max(0.1, (Self.monotonicTime() - startTime) * 1000.0)
@@ -323,10 +328,17 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 confidence: det.confidence,
                 isPortrait: isPerson
             )
-            // Named open-world object beats generic foreground mask slightly when similar size
-            let labelBonus: Double = (det.domain == .foregroundMask) ? 0.06 : 0.18
+            // Named open-world object strongly outranks generic foreground blobs (especially huge
+            // foreground masks covering >42% of landscape terrain!)
+            let isGenericMask = (det.domain == .foregroundMask)
+            let giantBlobPenalty: Double = (isGenericMask && area > 0.42) ? -0.32 : 0.0
+            let labelBonus: Double = isGenericMask ? (0.04 + giantBlobPenalty) : 0.22
             candidates.append((subj, subjectProminence(subj) + labelBonus))
         }
+
+        // Release OpenWorld YOLOE immediately after Stage 1 so Stage 2 (DepthAnythingV2) and
+        // Stage 3 (GAIC + SAMP + Charm) never overlap its weights in RAM.
+        OpenWorldSubjectDetector.shared.releaseCachedModel()
 
         // 4. Fallback Apple Vision Objectness Saliency if nothing concrete was found
         if candidates.isEmpty, let salientRect = detectSalientSubjectRect(cgImage: cgImage) {
@@ -345,13 +357,15 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 
     private func subjectProminence(_ s: AIComposeV2Subject) -> Double {
         let idealAreaScore: Double = {
-            if s.area < 0.012 { return s.area / 0.012 * 0.4 }
-            if s.area <= 0.45 { return 0.65 + 0.35 * min(1.0, s.area / 0.24) }
-            return max(0.25, 1.0 - (s.area - 0.45) * 1.4)
+            if s.area < 0.010 { return s.area / 0.010 * 0.45 }
+            if s.area <= 0.36 { return 0.70 + 0.30 * min(1.0, s.area / 0.18) }
+            // Penalize huge background/terrain blobs (> 45% area) so tight real objects win
+            return max(0.18, 1.0 - (s.area - 0.36) * 1.65)
         }()
         let centerDist = hypot(Double(s.rect.midX) - 0.5, Double(s.rect.midY) - 0.5)
-        let centerScore = max(0.0, 1.0 - centerDist * 1.35)
-        return 0.45 * s.confidence + 0.33 * idealAreaScore + 0.22 * centerScore
+        let centerScore = max(0.0, 1.0 - centerDist * 1.25)
+        let unclippedBonus: Double = s.clippedEdges.isEmpty ? 0.07 : 0.0
+        return 0.46 * s.confidence + 0.30 * idealAreaScore + 0.17 * centerScore + unclippedBonus
     }
 
     private func synthesizeFallbackSceneSubject(from sig: AIComposeV2SceneSignature) -> AIComposeV2Subject {
@@ -398,104 +412,120 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 
         let subjCenter = subject.visualAnchor
         let isVerticalSubject = subject.aspectRatio < 0.85 || subject.isPortrait
-        let isWideSubject = subject.aspectRatio > 1.25
-        let isPureScene = subject.rawLabel == "scene"
+        let isWideSubject = subject.aspectRatio > 1.22
+        let isFoodOrDish = subject.displayNameVietnamese == "Món ăn" || subject.displayNameVietnamese == "Ly nước"
+        let isGenericLargeForeground = (subject.rawLabel == "foreground_instance" || subject.rawLabel == "salient_object") && subject.area > 0.34
+        let isPureScene = subject.rawLabel == "scene" || isGenericLargeForeground
 
-        // --- A. Vertical Single-Line & Thirds Rules (1/3 Vertical, 2/3 Vertical, Center Vertical) ---
-        let preferLeftThird = (subject.gazeDirectionX > 0.14)
+        // --- A. Vertical Single-Line & Golden Spiral Rules (1/3 Vertical, 2/3 Vertical, Golden Spiral) ---
+        let preferLeftThird = (subject.gazeDirectionX > 0.12)
             || (subject.clippedEdges.contains(.left))
-            || (subjCenter.x < 0.45 && signature.openSpaceRight >= signature.openSpaceLeft - 0.08)
-        let preferRightThird = (subject.gazeDirectionX < -0.14)
+            || (subjCenter.x < 0.46 && signature.openSpaceRight >= signature.openSpaceLeft - 0.08)
+        let preferRightThird = (subject.gazeDirectionX < -0.12)
             || (subject.clippedEdges.contains(.right))
-            || (subjCenter.x > 0.55 && signature.openSpaceLeft >= signature.openSpaceRight - 0.08)
+            || (subjCenter.x > 0.54 && signature.openSpaceLeft >= signature.openSpaceRight - 0.08)
 
-        if preferLeftThird {
-            let boost = (subject.gazeDirectionX > 0.14 ? 0.18 : 0.0)
-                + (subject.clippedEdges.contains(.left) ? 0.16 : 0.0)
+        if preferLeftThird && !isPureScene {
+            let boost = (subject.gazeDirectionX > 0.12 ? 0.18 : 0.0)
+                + (subject.clippedEdges.contains(.left) ? 0.14 : 0.0)
                 + (signature.openSpaceRight * 0.14)
-                + (isVerticalSubject ? 0.12 : 0.06)
-            add(.oneThirdVertical, .normal, 0.56 + boost)
-            add(.goldenSpiral, .flipHorizontal, 0.48 + boost * 0.8)
+                + (isVerticalSubject ? 0.10 : 0.05)
+            add(.oneThirdVertical, .normal, 0.54 + boost)
+            add(.goldenSpiral, .flipHorizontal, 0.52 + boost * 0.85)
         }
-        if preferRightThird {
-            let boost = (subject.gazeDirectionX < -0.14 ? 0.18 : 0.0)
-                + (subject.clippedEdges.contains(.right) ? 0.16 : 0.0)
+        if preferRightThird && !isPureScene {
+            let boost = (subject.gazeDirectionX < -0.12 ? 0.18 : 0.0)
+                + (subject.clippedEdges.contains(.right) ? 0.14 : 0.0)
                 + (signature.openSpaceLeft * 0.14)
-                + (isVerticalSubject ? 0.12 : 0.06)
-            add(.twoThirdsVertical, .normal, 0.56 + boost)
-            add(.goldenSpiral, .normal, 0.48 + boost * 0.8)
+                + (isVerticalSubject ? 0.10 : 0.05)
+            add(.twoThirdsVertical, .normal, 0.54 + boost)
+            add(.goldenSpiral, .normal, 0.52 + boost * 0.85)
         }
 
-        // Center Vertical / Cross / Circle / Diamond when centered or symmetrical
-        let centerProximity = max(0.0, 1.0 - abs(Double(subjCenter.x) - 0.5) * 3.0)
-        if signature.symmetryScore >= 0.54 || (centerProximity >= 0.58 && abs(subject.gazeDirectionX) < 0.15) {
-            let symPrior = 0.42 + signature.symmetryScore * 0.34 + centerProximity * 0.16
-            add(.centerVertical, .normal, symPrior + (isVerticalSubject ? 0.08 : 0.0))
-            if subject.area >= 0.12 && subject.area <= 0.52 && signature.depthSeparation >= 0.42 {
-                add(.circle, .normal, symPrior + 0.06)
+        // Center Vertical / Cross / Circle / Diamond — reserved for genuine symmetry or tight centered heroes
+        // (never auto-inflated for wide landscapes or huge generic blobs!)
+        let centerProximity = max(0.0, 1.0 - abs(Double(subjCenter.x) - 0.5) * 3.2)
+        if !isPureScene && (signature.symmetryScore >= 0.64 || (centerProximity >= 0.68 && subject.area < 0.38 && abs(subject.gazeDirectionX) < 0.12)) {
+            let symPrior = 0.36 + signature.symmetryScore * 0.30 + centerProximity * 0.14
+            if isFoodOrDish {
+                add(.circle, .normal, symPrior + 0.18)
+                add(.goldenSpiral, .normal, symPrior + 0.12)
+            } else {
+                add(.centerVertical, .normal, symPrior + (isVerticalSubject ? 0.06 : 0.0))
+                if subject.area >= 0.10 && subject.area <= 0.45 && signature.depthSeparation >= 0.40 {
+                    add(.circle, .normal, symPrior + 0.10)
+                }
             }
             if signature.horizontalLineEnergy >= 0.25 && signature.verticalLineEnergy >= 0.25 {
-                add(.cross, .normal, symPrior)
+                add(.cross, .normal, symPrior + 0.04)
             }
+        } else if isFoodOrDish {
+            add(.circle, .normal, 0.60)
+            add(.goldenSpiral, .normal, 0.58)
+            add(.phiGrid, .normal, 0.58)
         }
 
         // --- B. Horizontal Bands (Landscapes, Horizons, Wide Subjects) ---
         if let hY = signature.dominantHorizonY {
-            if hY < 0.43 {
-                add(.oneThirdHorizontal, .normal, 0.62 + signature.horizontalLineEnergy * 0.30)
-            } else if hY > 0.57 {
-                add(.twoThirdsHorizontal, .normal, 0.62 + signature.horizontalLineEnergy * 0.30)
+            let sceneBoost: Double = isPureScene ? 0.14 : 0.04
+            if hY < 0.44 {
+                add(.oneThirdHorizontal, .normal, 0.62 + signature.horizontalLineEnergy * 0.28 + sceneBoost)
+            } else if hY > 0.56 {
+                add(.twoThirdsHorizontal, .normal, 0.62 + signature.horizontalLineEnergy * 0.28 + sceneBoost)
             } else {
-                add(.centerHorizontal, .normal, 0.54 + signature.symmetryScore * 0.32)
+                add(.centerHorizontal, .normal, 0.56 + signature.symmetryScore * 0.30 + sceneBoost)
             }
-            add(.horizontalThirds, .normal, 0.50 + signature.horizontalLineEnergy * 0.25)
-        } else if isWideSubject {
-            let hRule: CompositionGuideline = subjCenter.y < 0.5 ? .oneThirdHorizontal : .twoThirdsHorizontal
-            add(hRule, .normal, 0.52 + signature.horizontalLineEnergy * 0.22)
+            add(.horizontalThirds, .normal, 0.54 + signature.horizontalLineEnergy * 0.24 + sceneBoost * 0.7)
+        } else if isWideSubject || isPureScene {
+            let hRule: CompositionGuideline = signature.openSpaceTop >= signature.openSpaceBottom
+                ? .twoThirdsHorizontal
+                : .oneThirdHorizontal
+            add(hRule, .normal, 0.56 + signature.horizontalLineEnergy * 0.26)
+            add(.phiGrid, .normal, 0.56 + signature.openSpaceTop * 0.12)
         }
 
         // --- C. Diagonals & Triangles ---
         let maxDiag = max(signature.diagonalBackslashEnergy, signature.diagonalSlashEnergy)
-        if maxDiag >= 0.22 {
+        if maxDiag >= 0.20 {
             if signature.diagonalSlashEnergy >= signature.diagonalBackslashEnergy {
-                add(.goldenTriangle, .normal, 0.50 + maxDiag * 0.52)
-                add(.diagonalBottomLeft, .normal, 0.46 + maxDiag * 0.48)
-                add(.baroqueDiagonal, .normal, 0.44 + maxDiag * 0.46)
+                add(.goldenTriangle, .normal, 0.52 + maxDiag * 0.52)
+                add(.diagonalBottomLeft, .normal, 0.48 + maxDiag * 0.48)
+                add(.baroqueDiagonal, .normal, 0.46 + maxDiag * 0.46)
             } else {
-                add(.goldenTriangle, .flipHorizontal, 0.50 + maxDiag * 0.52)
-                add(.diagonalTopLeft, .normal, 0.46 + maxDiag * 0.48)
-                add(.harmoniousTriangle, .flipHorizontal, 0.44 + maxDiag * 0.44)
+                add(.goldenTriangle, .flipHorizontal, 0.52 + maxDiag * 0.52)
+                add(.diagonalTopLeft, .normal, 0.48 + maxDiag * 0.48)
+                add(.harmoniousTriangle, .flipHorizontal, 0.46 + maxDiag * 0.44)
             }
         }
-        if signature.diagonalBackslashEnergy >= 0.18 && signature.diagonalSlashEnergy >= 0.18 {
-            add(.triangleV, .normal, 0.48 + (signature.diagonalBackslashEnergy + signature.diagonalSlashEnergy) * 0.45)
-            add(.xDiagonal, .normal, 0.44 + signature.symmetryScore * 0.35)
+        if signature.diagonalBackslashEnergy >= 0.16 && signature.diagonalSlashEnergy >= 0.16 {
+            add(.triangleV, .normal, 0.50 + (signature.diagonalBackslashEnergy + signature.diagonalSlashEnergy) * 0.46)
+            add(.xDiagonal, .normal, 0.46 + signature.symmetryScore * 0.32)
         }
 
         // --- D. Converging Lines & Radial Depth ---
-        if signature.convergingStrength >= 0.36, let vp = signature.convergingPoint {
-            add(.convergingLines, .normal, 0.54 + signature.convergingStrength * 0.42)
+        if signature.convergingStrength >= 0.30, let vp = signature.convergingPoint {
+            add(.convergingLines, .normal, 0.56 + signature.convergingStrength * 0.42)
             let radialGuide = Self.matchingRadialGuideline(for: vp)
-            add(radialGuide, .normal, 0.50 + signature.radialStrength * 0.42)
-        } else if signature.radialStrength >= 0.44, let vp = signature.convergingPoint {
-            add(Self.matchingRadialGuideline(for: vp), .normal, 0.50 + signature.radialStrength * 0.40)
+            add(radialGuide, .normal, 0.52 + signature.radialStrength * 0.42)
+        } else if signature.radialStrength >= 0.38, let vp = signature.convergingPoint {
+            add(Self.matchingRadialGuideline(for: vp), .normal, 0.52 + signature.radialStrength * 0.40)
         }
 
         // --- E. Frame in Frame, L-Arrangement, S-Curve ---
-        if signature.frameInFrameScore >= 0.34 {
-            add(.frameInFrame, .normal, 0.54 + signature.frameInFrameScore * 0.44)
+        if signature.frameInFrameScore >= 0.30 {
+            add(.frameInFrame, .normal, 0.56 + signature.frameInFrameScore * 0.44)
         }
-        if signature.sCurveScore >= 0.30 {
-            add(.compoundCurve, .normal, 0.52 + signature.sCurveScore * 0.42)
+        if signature.sCurveScore >= 0.28 {
+            add(.compoundCurve, .normal, 0.54 + signature.sCurveScore * 0.42)
         }
-        if !isPureScene && ((subjCenter.x < 0.42 && subjCenter.y > 0.52) || (subjCenter.x > 0.58 && subjCenter.y > 0.52)) {
+        if !isPureScene && ((subjCenter.x < 0.44 && subjCenter.y > 0.50) || (subjCenter.x > 0.56 && subjCenter.y > 0.50)) {
             let orient: CompositionGuidelineOrientation = subjCenter.x > 0.5 ? .flipHorizontal : .normal
-            add(.lArrangement, orient, 0.52 + signature.verticalLineEnergy * 0.18 + signature.horizontalLineEnergy * 0.18)
+            add(.lArrangement, orient, 0.54 + signature.verticalLineEnergy * 0.18 + signature.horizontalLineEnergy * 0.18)
         }
 
-        // --- F. Balanced Universal Baselines (Phi Grid & Rule of Thirds — no artificial inflation!) ---
-        add(.phiGrid, .normal, 0.50 + signature.depthSeparation * 0.14)
-        add(.ruleOfThirds, .normal, 0.46 + (isPureScene ? 0.08 : 0.04))
+        // --- F. Balanced Universal Baselines (Phi Grid & Rule of Thirds) ---
+        add(.phiGrid, .normal, 0.54 + signature.depthSeparation * 0.14)
+        add(.ruleOfThirds, .normal, 0.50 + (isPureScene ? 0.08 : 0.04))
 
         // If user explicitly chose a specific guideline in the picker, honor it with a strong prior
         if let pref = preferredGuideline, pref.isVisible {
@@ -727,12 +757,16 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         // Preliminary ranking combining GAIC + Geometry Prior
         var prelimOrder: [(index: Int, prelim: Double)] = []
         prelimOrder.reserveCapacity(candidates.count)
+        let needsZoomRelief = subject.clippedEdges.isEmpty && subject.area < 0.11
         for i in 0..<candidates.count {
             let c = candidates[i]
-            // Gentle zoom regularization so zoom only increases when crop quality genuinely improves
             let relZoom = Double(c.recommendedZoom / max(1.0, currentZoom))
-            let zoomReg = relZoom > 1.05 ? min(0.065, (relZoom - 1.0) * 0.018) : 0.0
-            let prelim = 0.52 * gaicScores[i] + 0.48 * c.geometryPrior - zoomReg
+            // Only lightly regularize zoom on already well-sized subjects; reward sensible zoom
+            // when the subject is genuinely tiny/distant (< 11% frame area)!
+            let zoomAdj: Double = needsZoomRelief
+                ? (relZoom > 1.15 ? min(0.055, (relZoom - 1.0) * 0.024) : 0.0)
+                : (relZoom > 1.05 ? -min(0.055, (relZoom - 1.0) * 0.015) : 0.0)
+            let prelim = 0.52 * gaicScores[i] + 0.48 * c.geometryPrior + zoomAdj
             prelimOrder.append((i, prelim))
         }
         prelimOrder.sort { $0.prelim > $1.prelim }
@@ -794,8 +828,10 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             let sScore = sampScores[idx] ?? gScore
             let chScore = charmScores[idx] ?? gScore
             let relZoom = Double(c.recommendedZoom / max(1.0, currentZoom))
-            let zoomCost = relZoom > 1.05 ? min(0.055, (relZoom - 1.0) * 0.015) : 0.0
-            let composite = 0.32 * gScore + 0.24 * sScore + 0.22 * chScore + 0.22 * c.geometryPrior - zoomCost
+            let zoomAdj: Double = needsZoomRelief
+                ? (relZoom > 1.15 ? min(0.045, (relZoom - 1.0) * 0.018) : 0.0)
+                : (relZoom > 1.05 ? -min(0.045, (relZoom - 1.0) * 0.014) : 0.0)
+            let composite = 0.32 * gScore + 0.24 * sScore + 0.22 * chScore + 0.22 * c.geometryPrior + zoomAdj
 
             let coachingText = Self.composeCoachingSentence(
                 subject: subject,
@@ -938,7 +974,10 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             return "Nâng máy lên nhẹ để lấy trọn \(nameLower) theo \(guidePhrase)."
         }
         if subject.clippedEdges.contains(.bottom) {
-            return "Hạ máy xuống nhẹ để không cắt chân \(nameLower) theo \(guidePhrase)."
+            if subject.isPortrait || subject.isAnimal {
+                return "Hạ máy xuống nhẹ để không cắt chân \(nameLower) theo \(guidePhrase)."
+            }
+            return "Hạ máy xuống nhẹ để lấy trọn phần dưới \(nameLower) theo \(guidePhrase)."
         }
 
         // 2. Primary pan / tilt directional instruction
