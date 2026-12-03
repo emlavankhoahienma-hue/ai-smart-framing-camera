@@ -2785,8 +2785,9 @@ enum CameraFramingDirector {
 
                     // Negative Space (enabled on BOTH portrait & landscape sensors for genuinely compact minimalist/open scenes,
                     // never stealing from Looking Room when gaze is active)
-                    let canGenerateNegSpace = (!gazeActive && projW < 0.48 && projH < 0.60 &&
-                        (isMinimalist || blankMean >= 0.38 || (negSpaceInfo.openness >= 0.68 && projW < 0.38 && projH < 0.48))) ||
+                    let minimalNegFit = (isMinimalist || blankMean >= 0.38) && projW <= 0.56 && projH <= 0.62
+                    let openNegFit = negSpaceInfo.openness >= 0.68 && projW < 0.38 && projH < 0.48
+                    let canGenerateNegSpace = (!gazeActive && (minimalNegFit || openNegFit)) ||
                         preferredRule == .negativeSpace
                     if canGenerateNegSpace {
                         let negY: Double = (role == .portrait || role == .environmentalPortrait) ? portraitSafeY : (isPortraitSensor ? 0.56 : 0.46)
@@ -3112,9 +3113,9 @@ enum CameraFramingDirector {
                         styleFit += 0.32 * min(1.0, vpStrength) + envBoost
                     }
                 case .negativeSpace, .openHeadroom:
-                    let trueNegSpaceContext = !gazeActive &&
-                        bw * relZ < 0.48 && bh * relZ < 0.60 &&
-                        (isMinimalist || blankMean >= 0.38 || (negSpaceInfo.openness >= 0.68 && bw * relZ < 0.38 && bh * relZ < 0.48))
+                    let minimalNegFit = (isMinimalist || blankMean >= 0.38) && bw * relZ <= 0.56 && bh * relZ <= 0.62
+                    let openNegFit = negSpaceInfo.openness >= 0.68 && bw * relZ < 0.38 && bh * relZ < 0.48
+                    let trueNegSpaceContext = !gazeActive && (minimalNegFit || openNegFit)
                     if trueNegSpaceContext && negSpaceStrength >= 0.42 {
                         let dirAlignment = max(0.0, openMatch * 1.5)
                         styleFit += 0.34 * min(1.0, negSpaceStrength) + 0.08 * min(1.0, dirAlignment)
