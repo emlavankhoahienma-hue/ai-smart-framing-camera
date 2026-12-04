@@ -336,7 +336,8 @@ public:
     /// Advances state to `ts`. For stationary subjects, angular velocity smoothly decays to zero
     /// so the target NEVER overshoots or drifts away!
     void predict(double ts) {
-        if (!initialized_) return;
+        if (!initialized_ || !std::isfinite(ts)) return;
+        if (ts <= lastTimestamp_) return;
         const double dt = clampd(ts - lastTimestamp_, 0.0, 0.15);
         lastTimestamp_ = ts;
         if (dt <= 1e-5) return;
