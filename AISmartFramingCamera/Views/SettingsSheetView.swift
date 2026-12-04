@@ -1868,6 +1868,8 @@ public struct CompositionRuleSettingsView: View {
 public struct AIComposeV2SettingsView: View {
     @ObservedObject var viewModel: CameraViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var isTestingCloud: Bool = false
+    @State private var cloudDiagnostic: AIComposeV2CloudDiagnosticResult? = nil
 
     private let canvasColor = Color.black
     private let surfaceColor = Color(white: 0.105)
@@ -1991,16 +1993,32 @@ public struct AIComposeV2SettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
                         }
 
-                        // 3. Optical Zoom Behavior (1x–5x)
+                        // 3. Optical Zoom & Live Score HUD Behavior
                         VStack(alignment: .leading, spacing: 8) {
-                            sectionTitle("Thu phóng quang học (1x–5x)")
-                            VStack(alignment: .leading, spacing: 6) {
+                            sectionTitle("Thu phóng & hiển thị kính ngắm")
+                            VStack(spacing: 0) {
                                 Toggle(isOn: $viewModel.aiComposeV2AutoOpticalZoom) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text("Tự động trượt tới tiêu cự đề xuất")
                                             .font(.system(size: 15, weight: .regular))
                                             .foregroundColor(.white.opacity(0.92))
-                                        Text("Tắt để xem khung xem trước trước khi chạm chuyển tiêu cự.")
+                                        Text("Tắt để giữ toàn khung không che tầm nhìn, chạm nút tiêu cự dưới thanh điều khiển khi muốn thu phóng.")
+                                            .font(.system(size: 12, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.46))
+                                    }
+                                }
+                                .tint(Color.white.opacity(0.85))
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+
+                                rowHairline
+
+                                Toggle(isOn: $viewModel.aiComposeV2ShowLiveScore) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Điểm bố cục trực tiếp (0–100)")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.92))
+                                        Text("Hiển thị vòng điểm cân bằng quang học gọn nhẹ trên thanh điều khiển dưới.")
                                             .font(.system(size: 12, weight: .regular))
                                             .foregroundColor(.white.opacity(0.46))
                                     }
@@ -2012,43 +2030,109 @@ public struct AIComposeV2SettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
                         }
 
-                        // 4. Dedicated Cloud Model Override (Shown only when Cloud is enabled & Google Gemini active)
-                        if viewModel.aiComposeV2EngineMode != .localOnly && viewModel.geminiService.selectedProvider == .googleGemini {
-                            VStack(alignment: .leading, spacing: 8) {
-                                sectionTitle("Model Cloud riêng cho AI Compose 2")
-                                VStack(spacing: 0) {
-                                    ForEach(Array(geminiOverrideOptions.enumerated()), id: \.element.id) { idx, opt in
-                                        let isSelected = viewModel.aiComposeV2CloudModelID == opt.id
-                                        Button {
-                                            UISelectionFeedbackGenerator().selectionChanged()
-                                            viewModel.aiComposeV2CloudModelID = opt.id
-                                        } label: {
-                                            HStack(spacing: 12) {
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(opt.title)
-                                                        .font(.system(size: 14.5, weight: isSelected ? .medium : .regular))
-                                                        .foregroundColor(.white.opacity(isSelected ? 0.96 : 0.80))
-                                                    Text(opt.subtitle)
-                                                        .font(.system(size: 12, weight: .regular))
-                                                        .foregroundColor(.white.opacity(0.44))
+                        // 4. Dedicated Cloud Model Override & 1-Tap Connection Self-Test
+                        if viewModel.aiComposeV2EngineMode != .localOnly {
+                            if viewModel.geminiService.selectedProvider == .googleGemini {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    sectionTitle("Model Cloud riêng cho AI Compose 2")
+                                    VStack(spacing: 0) {
+                                        ForEach(Array(geminiOverrideOptions.enumerated()), id: \.element.id) { idx, opt in
+                                            let isSelected = viewModel.aiComposeV2CloudModelID == opt.id
+                                            Button {
+                                                UISelectionFeedbackGenerator().selectionChanged()
+                                                viewModel.aiComposeV2CloudModelID = opt.id
+                                            } label: {
+                                                HStack(spacing: 12) {
+                                                    VStack(alignment: .leading, spacing: 2) {
+                                                        Text(opt.title)
+                                                            .font(.system(size: 14.5, weight: isSelected ? .medium : .regular))
+                                                            .foregroundColor(.white.opacity(isSelected ? 0.96 : 0.80))
+                                                        Text(opt.subtitle)
+                                                            .font(.system(size: 12, weight: .regular))
+                                                            .foregroundColor(.white.opacity(0.44))
+                                                    }
+                                                    Spacer(minLength: 8)
+                                                    if isSelected {
+                                                        Image(systemName: "checkmark")
+                                                            .font(.system(size: 13.5, weight: .semibold))
+                                                            .foregroundColor(.white)
+                                                    }
                                                 }
-                                                Spacer(minLength: 8)
-                                                if isSelected {
-                                                    Image(systemName: "checkmark")
-                                                        .font(.system(size: 13.5, weight: .semibold))
-                                                        .foregroundColor(.white)
-                                                }
+                                                .padding(.horizontal, 16)
+                                                .padding(.vertical, 10)
+                                                .frame(minHeight: 52, alignment: .leading)
+                                                .contentShape(Rectangle())
                                             }
-                                            .padding(.horizontal, 16)
-                                            .padding(.vertical, 10)
-                                            .frame(minHeight: 52, alignment: .leading)
-                                            .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
+                                            .buttonStyle(.plain)
 
-                                        if idx < geminiOverrideOptions.count - 1 {
-                                            rowHairline
+                                            if idx < geminiOverrideOptions.count - 1 {
+                                                rowHairline
+                                            }
                                         }
+                                    }
+                                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
+                                }
+                            }
+
+                            // 1-Tap Honest Cloud Health Diagnostic
+                            VStack(alignment: .leading, spacing: 8) {
+                                sectionTitle("Kiểm tra kết nối Cloud")
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Button {
+                                        guard !isTestingCloud else { return }
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        isTestingCloud = true
+                                        cloudDiagnostic = nil
+                                        let cfg = viewModel.aiComposeV2Config
+                                        Task {
+                                            let res = await AIComposeV2CloudAdvisor.shared.runConnectionSelfTest(config: cfg)
+                                            await MainActor.run {
+                                                cloudDiagnostic = res
+                                                isTestingCloud = false
+                                            }
+                                        }
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(isTestingCloud ? "Đang kiểm tra API Cloud…" : "Kiểm tra kết nối Cloud ngay")
+                                                    .font(.system(size: 15, weight: .medium))
+                                                    .foregroundColor(.white.opacity(0.94))
+                                                Text("Nhà cung cấp: \(viewModel.geminiService.selectedProvider.displayName)")
+                                                    .font(.system(size: 12, weight: .regular))
+                                                    .foregroundColor(.white.opacity(0.46))
+                                            }
+                                            Spacer()
+                                            if isTestingCloud {
+                                                ProgressView()
+                                                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                                    .scaleEffect(0.75)
+                                            } else {
+                                                Image(systemName: "arrow.triangle.2.circlepath")
+                                                    .font(.system(size: 14, weight: .medium))
+                                                    .foregroundColor(.white.opacity(0.72))
+                                            }
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 12)
+                                        .frame(minHeight: 52)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if let diag = cloudDiagnostic {
+                                        rowHairline
+                                        HStack(alignment: .top, spacing: 8) {
+                                            Image(systemName: diag.success ? "checkmark.circle" : "exclamationmark.triangle")
+                                                .font(.system(size: 13.5, weight: .medium))
+                                                .foregroundColor(.white.opacity(diag.success ? 0.90 : 0.72))
+                                                .padding(.top, 1)
+                                            Text(diag.messageVietnamese)
+                                                .font(.system(size: 12.5, weight: .regular))
+                                                .foregroundColor(.white.opacity(diag.success ? 0.88 : 0.68))
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 11)
                                     }
                                 }
                                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))

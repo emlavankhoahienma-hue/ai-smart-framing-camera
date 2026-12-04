@@ -41,6 +41,10 @@ enum AIComposeV2RegressionTests {
         testGeometryAnalyzerOnSyntheticScenes()
         testAIComposeV2EngineEndToEnd()
         testAIComposeV2CloudProtocolAndValidator()
+        testSceneClassifierTwelveGenresAndGroupIntegrity()
+        testShotArchitectAnatomyAndDistractionElimination()
+        testDirectorService3DConvergenceAndScoreMeter()
+        testCloudPromptsAndHybridSATRefinement()
 
         print("=== Summary: \(passed) passed, \(failed) failed ===")
         if failed > 0 {
@@ -509,6 +513,299 @@ enum AIComposeV2RegressionTests {
                   "Automatically synthesizes a contrasting alternative when Cloud only returns 1 shot")
         } else {
             check(false, "Failed to parse clipped-edge Cloud JSON")
+        }
+    }
+
+    // MARK: - 9. 12-Genre Scene Classifier & Group Portrait Integrity
+
+    private static func testSceneClassifierTwelveGenresAndGroupIntegrity() {
+        // A. Group portrait with 2 companions -> must detect .groupPortrait and compute union hull
+        let personA = AIComposeV2Subject(
+            rect: CGRect(x: 0.16, y: 0.24, width: 0.26, height: 0.52),
+            rawLabel: "person", displayNameVietnamese: "Người", confidence: 0.94, isPortrait: true
+        )
+        let personB = AIComposeV2Subject(
+            rect: CGRect(x: 0.54, y: 0.26, width: 0.26, height: 0.50),
+            rawLabel: "person", displayNameVietnamese: "Người", confidence: 0.92, isPortrait: true
+        )
+        let groupEntities = AIComposeV2PerceivedEntities(
+            primarySubject: personA,
+            allSubjects: [personA, personB],
+            faceCount: 2, humanCount: 2, animalCount: 0, userLockedRect: nil
+        )
+        let groupScene = AIComposeV2SceneClassifier.classify(
+            entities: groupEntities,
+            nativeVision: .neutral,
+            horizonAngleDegrees: 0.4
+        )
+        check(groupScene.genre == .groupPortrait, "Classifies 2 companion people cleanly as .groupPortrait")
+        if let hull = groupScene.groupBoundingRect {
+            check(hull.minX <= 0.17 && hull.maxX >= 0.79,
+                  "Group portrait hull preserves both companions horizontally (got [\(hull.minX)..\(hull.maxX)])")
+        } else {
+            check(false, "Expected non-nil groupBoundingRect for 2-person portrait")
+        }
+        check(groupScene.cloudGroundingSummary.contains("GroupHull="), "Cloud grounding summary exports GroupHull coordinates")
+
+        // B. Culinary food classification
+        let dish = AIComposeV2Subject(
+            rect: CGRect(x: 0.30, y: 0.34, width: 0.38, height: 0.32),
+            rawLabel: "pizza", displayNameVietnamese: "Món ăn", confidence: 0.91
+        )
+        let foodScene = AIComposeV2SceneClassifier.classify(
+            entities: AIComposeV2PerceivedEntities(primarySubject: dish, allSubjects: [dish], faceCount: 0, humanCount: 0, animalCount: 0, userLockedRect: nil),
+            nativeVision: .neutral,
+            horizonAngleDegrees: 0.0
+        )
+        check(foodScene.genre == .foodCulinary, "Classifies dish/coffee cleanly as .foodCulinary")
+
+        // C. Street perspective classification from C++20 Vision Lab converging VP
+        var streetNative = NCV2SceneAnalysisC.neutral
+        streetNative.detectedSegmentCount = 14
+        streetNative.strongDiagonalCount = 6
+        streetNative.vanishingPointX = 0.50
+        streetNative.vanishingPointY = 0.36
+        streetNative.convergingStrength = 0.62
+        streetNative.radialStrength = 0.50
+        let streetScene = AIComposeV2SceneClassifier.classify(
+            entities: AIComposeV2PerceivedEntities(primarySubject: nil, allSubjects: [], faceCount: 0, humanCount: 0, animalCount: 0, userLockedRect: nil),
+            nativeVision: streetNative,
+            horizonAngleDegrees: 1.0
+        )
+        check(streetScene.genre == .streetPerspective && streetScene.hasStrongPerspective,
+              "Classifies strong converging corridor cleanly as .streetPerspective")
+
+        // D. Natural Frame-in-Frame portal classification
+        var portalNative = NCV2SceneAnalysisC.neutral
+        portalNative.frameInFrameScore = 0.58
+        let portalScene = AIComposeV2SceneClassifier.classify(
+            entities: AIComposeV2PerceivedEntities(primarySubject: nil, allSubjects: [], faceCount: 0, humanCount: 0, animalCount: 0, userLockedRect: nil),
+            nativeVision: portalNative,
+            horizonAngleDegrees: 0.0
+        )
+        check(portalScene.genre == .framedPortal && portalScene.hasNaturalPortal,
+              "Classifies doorway/arch portal cleanly as .framedPortal")
+
+        // E. CIE L*a*b* directional side lighting classification
+        var sideLitNative = NCV2SceneAnalysisC.neutral
+        sideLitNative.lightingDramaticScore = 0.52
+        sideLitNative.lightDirectionX = -0.45
+        let lightProfile = AIComposeV2LightingProfile.classify(from: sideLitNative)
+        check(lightProfile.character == .sideLitLeft, "Classifies strong left-side CIE Lab illumination as .sideLitLeft")
+    }
+
+    // MARK: - 10. ShotArchitect Portrait Anatomy, SAT Clutter Elimination & 3D World Aim Math
+
+    private static func testShotArchitectAnatomyAndDistractionElimination() {
+        // A. Exact 3D worldAimPoint mathematical sign verification:
+        //    Subject currently at right (x=0.72), want subject at left-third (x=0.33) on 1.0x frame ->
+        //    Photographer must pan RIGHT (+dx = +0.39), so worldAimPoint MUST sit RIGHT of center (~0.89)!
+        let aimRight = AIComposeV2Plan.deriveWorldAimPoint(
+            subjectAnchor: CGPoint(x: 0.72, y: 0.50),
+            targetAnchor: CGPoint(x: 0.33, y: 0.50),
+            idealCropRect: CGRect(x: 0, y: 0, width: 1, height: 1)
+        )
+        check(aimRight.x > 0.80 && abs(aimRight.y - 0.50) < 0.01,
+              "1x worldAimPoint sits RIGHT of center when subject must move LEFT onto 1/3 line (got x=\(aimRight.x))")
+
+        //    2.0x crop centered at (0.62, 0.44) -> worldAimPoint MUST equal exact crop center (0.62, 0.44)!
+        let aimZoomCrop = AIComposeV2Plan.deriveWorldAimPoint(
+            subjectAnchor: CGPoint(x: 0.58, y: 0.40),
+            targetAnchor: CGPoint(x: 0.42, y: 0.42),
+            idealCropRect: CGRect(x: 0.37, y: 0.19, width: 0.50, height: 0.50)
+        )
+        check(abs(aimZoomCrop.x - 0.62) < 0.005 && abs(aimZoomCrop.y - 0.44) < 0.005,
+              "Zoomed crop worldAimPoint equals exact idealCropRect center (got \(aimZoomCrop))")
+
+        // B. ShotArchitect with real C++20 Vision Lab SAT on cluttered-border scene
+        if let clutteredImg = makeTestImage(width: 240, height: 320, draw: { ctx, w, h in
+            ctx.setFillColor(CGColor(red: 0.16, green: 0.18, blue: 0.22, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            // Bright noisy clutter strictly on the far-left strip
+            ctx.setFillColor(CGColor(red: 0.96, green: 0.96, blue: 0.96, alpha: 1))
+            for y in stride(from: 0.0, to: Double(h), by: 10.0) {
+                ctx.fill(CGRect(x: 0, y: y, width: w * 0.16, height: 5))
+            }
+            // Clean warm portrait hero sitting unclipped at center-right
+            ctx.setFillColor(CGColor(red: 0.86, green: 0.52, blue: 0.34, alpha: 1))
+            ctx.fill(CGRect(x: w * 0.46, y: h * 0.26, width: w * 0.26, height: h * 0.46))
+        }) {
+            let hero = AIComposeV2Subject(
+                rect: CGRect(x: 0.46, y: 0.28, width: 0.26, height: 0.46),
+                rawLabel: "person", displayNameVietnamese: "Người", confidence: 0.95,
+                isPortrait: true, gazeDirectionX: -0.35
+            )
+            let labBundle = AIComposeV2GeometryAnalyzer.analyzeWithVisionLab(
+                cgImage: clutteredImg,
+                subjectRect: hero.rect
+            )
+            let entities = AIComposeV2PerceivedEntities(
+                primarySubject: hero, allSubjects: [hero],
+                faceCount: 1, humanCount: 1, animalCount: 0, userLockedRect: nil
+            )
+            let understanding = AIComposeV2SceneClassifier.classify(
+                entities: entities,
+                nativeVision: labBundle.nativeAnalysis,
+                horizonAngleDegrees: 0.0
+            )
+            let candidates = AIComposeV2ShotArchitect.buildCandidates(
+                understanding: understanding,
+                visionLab: labBundle.lab,
+                currentZoom: 1.0,
+                maxZoom: 5.0,
+                preferredGuideline: nil,
+                style: .portraitTele
+            )
+            check(candidates.count >= 8, "ShotArchitect synthesizes rich multi-prime candidate pool (got \(candidates.count))")
+            let hasTele = candidates.contains { $0.recommendedZoom >= 1.8 }
+            check(hasTele, "PortraitTele ShotArchitect includes telephoto compression candidates (>= 1.8x)")
+            check(candidates.allSatisfy { $0.worldAimPoint.x >= 0.06 && $0.worldAimPoint.x <= 0.94 && $0.opticalScore > 0.05 },
+                  "All candidates carry valid 3D worldAimPoint and C++20 SAT opticalScore")
+        }
+    }
+
+    // MARK: - 11. End-to-End 3D DirectorService + LiveCoach 0..100 Score Meter
+
+    private static func testDirectorService3DConvergenceAndScoreMeter() {
+        let director = AIComposeV2DirectorService()
+        defer { director.shutdownCompletely() }
+
+        let optics = NCV2OpticsCalibrationC(fovLongDegrees: 68.0, aspectWidthOverHeight: 0.75, displayZoom: 1.0)
+        // Push initial identity pose at t=1.0s
+        director.pushPose(qw: 1.0, qx: 0.0, qy: 0.0, qz: 0.0, timestampSec: 1.0, rollDegrees: 0.2)
+
+        let subject = AIComposeV2Subject(
+            rect: CGRect(x: 0.56, y: 0.30, width: 0.24, height: 0.38),
+            rawLabel: "person", displayNameVietnamese: "Chân dung", confidence: 0.95, isPortrait: true
+        )
+        let plan = AIComposeV2Plan(
+            guideline: .oneThirdVertical,
+            orientation: .normal,
+            subject: subject,
+            targetAnchor: CGPoint(x: 0.333, y: 0.38),
+            worldAimPoint: CGPoint(x: 0.72, y: 0.46),
+            idealCropRect: CGRect(x: 0, y: 0, width: 1, height: 1),
+            recommendedZoom: 1.0,
+            styleTagVietnamese: "Toàn cảnh 24mm",
+            initialCoachingText: "Chừa khoảng thở theo hướng nhìn",
+            genre: .portraitFullBody,
+            shotRole: .editorialPrimary,
+            opticalScore: 0.82,
+            gaicScore: 0.85, sampScore: 0.84, charmScore: 0.83, geometryScore: 0.86, compositeScore: 0.85
+        )
+
+        let initialState = director.anchorSession(
+            plan: plan,
+            captureTimestamp: 1.0,
+            captureOptics: optics,
+            initialPixelBuffer: nil,
+            currentZoom: 1.0,
+            rollDegrees: 0.2,
+            onTick: { _ in }
+        )
+        check(initialState.aimErrorNorm > 0.15, "DirectorService starts off-center when worldAimPoint=(0.72, 0.46)")
+
+        let tickBefore = director.evaluateNow(rollDegrees: 0.2)
+        check(tickBefore != nil && (tickBefore?.coachingUpdate.scoreBreakdown.totalScore ?? 100) < 88,
+              "Live Composition Score starts below 88 before aiming at target")
+
+        // Switch to a centered plan at (0.50, 0.50) and hold steady for 0.45s -> score rises >= 88 & ready!
+        let centeredPlan = AIComposeV2Plan(
+            guideline: .centerVertical,
+            orientation: .normal,
+            subject: subject,
+            targetAnchor: CGPoint(x: 0.50, y: 0.40),
+            worldAimPoint: CGPoint(x: 0.50, y: 0.50),
+            idealCropRect: CGRect(x: 0, y: 0, width: 1, height: 1),
+            recommendedZoom: 1.0,
+            styleTagVietnamese: "Đối xứng 24mm",
+            initialCoachingText: "Nhấn bố cục đối xứng tối giản",
+            genre: .minimalistCenter,
+            shotRole: .creativeGeometry,
+            opticalScore: 0.88,
+            gaicScore: 0.88, sampScore: 0.88, charmScore: 0.88, geometryScore: 0.88, compositeScore: 0.88
+        )
+        director.switchPlan(centeredPlan, currentZoom: 1.0, rollDegrees: 0.2)
+        var t = 1.0
+        for _ in 0..<95 {
+            t += 0.005
+            director.pushPose(qw: 1.0, qx: 0.0, qy: 0.0, qz: 0.0, timestampSec: t, rollDegrees: 0.2)
+            _ = director.evaluateNow(rollDegrees: 0.2)
+        }
+        if let tickReady = director.evaluateNow(rollDegrees: 0.2) {
+            check(tickReady.coachingUpdate.isAligned && tickReady.coachingUpdate.isReadyToCapture,
+                  "DirectorService transitions smoothly to locked & ready on centered target")
+            check(tickReady.coachingUpdate.scoreBreakdown.totalScore >= 85,
+                  "Live Composition Score rises to >= 85 when aligned & level (got \(tickReady.coachingUpdate.scoreBreakdown.totalScore))")
+        } else {
+            check(false, "Expected non-nil tick after switchPlan and hold")
+        }
+    }
+
+    // MARK: - 12. Cloud Prompts Genre Grounding & C++20 SAT Hybrid Post-Refinement
+
+    private static func testCloudPromptsAndHybridSATRefinement() {
+        guard let img = makeTestImage(width: 200, height: 260, draw: { ctx, w, h in
+            ctx.setFillColor(CGColor(red: 0.14, green: 0.16, blue: 0.20, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            // Bright noisy clutter along far-left border
+            ctx.setFillColor(CGColor(red: 0.98, green: 0.98, blue: 0.98, alpha: 1))
+            for y in stride(from: 0.0, to: Double(h), by: 8.0) {
+                ctx.fill(CGRect(x: 0, y: y, width: w * 0.14, height: 4))
+            }
+            ctx.setFillColor(CGColor(red: 0.88, green: 0.48, blue: 0.26, alpha: 1))
+            ctx.fill(CGRect(x: w * 0.36, y: h * 0.32, width: w * 0.30, height: h * 0.36))
+        }) else { return }
+
+        let grounding = AIComposeV2Engine.shared.extractQuickGrounding(cgImage: img)
+        check(grounding.visionLab != nil && grounding.understanding != nil,
+              "Quick grounding populates both C++20 VisionLab and 12-Genre SceneUnderstanding")
+
+        let prompt = AIComposeV2CloudPrompts.buildPrompt(
+            currentZoom: 1.0,
+            maxZoom: 5.0,
+            lockedMainSubjectRect: nil,
+            preferredGuideline: nil,
+            config: AIComposeV2Config(engineMode: .cloudPreferred, framingStyle: .editorial),
+            grounding: grounding
+        )
+        check(prompt.contains("aim_point_1000"), "Next-gen Cloud prompt includes explicit 3D aim_point_1000 contract")
+        check(prompt.contains("OPTICAL & LIGHTING TELEMETRY"), "Cloud prompt injects real C++20 CIE Lab & geometry telemetry")
+
+        let mockJSON = """
+        {
+          "subject_vi": "Đồ vật",
+          "is_portrait": false,
+          "subject_box_1000": [320, 360, 680, 660],
+          "focus_point_1000": [500, 510],
+          "clipped_edges": [],
+          "shots": [{
+            "guideline": "phi_grid",
+            "orientation": "normal",
+            "crop_1000": [240, 120, 740, 620],
+            "aim_point_1000": [490, 370],
+            "pan_shift_1000": [0, 0],
+            "style_tag_vi": "Cận 50mm",
+            "note_vi": "Gọn nền rối, nổi rõ chủ thể"
+          }]
+        }
+        """
+        if let parsed = AIComposeV2CloudProtocol.parseCloudJSON(
+            rawText: mockJSON,
+            currentZoom: 1.0,
+            maxZoom: 5.0,
+            lockedMainSubjectRect: nil,
+            grounding: grounding,
+            modelID: "gemini-3.6-flash",
+            elapsedMs: 880
+        ) {
+            check(parsed.usedModels.contains("NativeComposeV2VisionLab"),
+                  "Cloud parse records hybrid C++20 VisionLab SAT post-verification")
+            check(parsed.primaryPlan.worldAimPoint.x >= 0.06 && parsed.primaryPlan.worldAimPoint.x <= 0.94,
+                  "Parsed Cloud plan carries valid 3D worldAimPoint")
+            check(parsed.primaryPlan.opticalScore > 0.1, "Parsed Cloud plan carries C++20 SAT opticalScore")
+        } else {
+            check(false, "Failed to parse hybrid-grounded Cloud JSON")
         }
     }
 

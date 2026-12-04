@@ -20,6 +20,8 @@ SUITES=(
   "cpp-video-motion"
   "cpp-horizon-lock"
   "cpp-main-subject"
+  "cpp-compose-v2-director"
+  "cpp-compose-v2-vision"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -102,6 +104,22 @@ run_suite() {
           tests/NativeMainSubjectTrackerRegression.cpp \
           -o "${RUNNER_TEMP}/native-main-subject-regressions"
         "${RUNNER_TEMP}/native-main-subject-regressions"
+        ;;
+
+      cpp-compose-v2-director)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeComposeV2Director.cpp \
+          tests/NativeComposeV2DirectorRegression.cpp \
+          -o "${RUNNER_TEMP}/native-compose-v2-director-regressions"
+        "${RUNNER_TEMP}/native-compose-v2-director-regressions"
+        ;;
+
+      cpp-compose-v2-vision)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeComposeV2Vision.cpp \
+          tests/NativeComposeV2VisionRegression.cpp \
+          -o "${RUNNER_TEMP}/native-compose-v2-vision-regressions"
+        "${RUNNER_TEMP}/native-compose-v2-vision-regressions"
         ;;
 
       video-motion-tracking)
@@ -189,8 +207,16 @@ run_suite() {
         xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
           AISmartFramingCamera/Services/NativeMainSubjectTracker.cpp \
           -o "${RUNNER_TEMP}/NativeMainSubjectTracker_v2.o"
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeComposeV2Director.cpp \
+          -o "${RUNNER_TEMP}/NativeComposeV2Director_v2.o"
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeComposeV2Vision.cpp \
+          -o "${RUNNER_TEMP}/NativeComposeV2Vision_v2.o"
         xcrun swiftc -Onone -warnings-as-errors \
           "${RUNNER_TEMP}/NativeMainSubjectTracker_v2.o" \
+          "${RUNNER_TEMP}/NativeComposeV2Director_v2.o" \
+          "${RUNNER_TEMP}/NativeComposeV2Vision_v2.o" \
           -lc++ \
           AISmartFramingCamera/Services/CameraLogger.swift \
           AISmartFramingCamera/Services/CompositionTuning.swift \
@@ -206,12 +232,18 @@ run_suite() {
           AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift \
           AISmartFramingCamera/Services/CameraFramingDirector.swift \
           AISmartFramingCamera/Models/CompositionGuidelineModels.swift \
+          AISmartFramingCamera/Services/NativeComposeV2Bridge.swift \
           AISmartFramingCamera/Models/AIComposeV2Models.swift \
           AISmartFramingCamera/Services/NativeMainSubjectBridge.swift \
           AISmartFramingCamera/Services/MainSubjectLockTracker.swift \
           AISmartFramingCamera/Services/LiveSubjectDetectorEngine.swift \
           AISmartFramingCamera/Services/AIComposeV2GeometryAnalyzer.swift \
+          AISmartFramingCamera/Services/AIComposeV2SceneClassifier.swift \
+          AISmartFramingCamera/Services/AIComposeV2ShotArchitect.swift \
+          AISmartFramingCamera/Services/AIComposeV2LiveCoach.swift \
+          AISmartFramingCamera/Services/AIComposeV2DirectorService.swift \
           AISmartFramingCamera/Services/AIComposeV2Engine.swift \
+          AISmartFramingCamera/Services/AIComposeV2CloudPrompts.swift \
           AISmartFramingCamera/Services/AIComposeV2CloudAdvisor.swift \
           tests/AIComposeV2RegressionTests.swift \
           -o "${RUNNER_TEMP}/ai-compose-v2-regressions"
@@ -222,8 +254,16 @@ run_suite() {
         xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
           AISmartFramingCamera/Services/NativeMainSubjectTracker.cpp \
           -o "${RUNNER_TEMP}/NativeMainSubjectTracker_bm.o"
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeComposeV2Director.cpp \
+          -o "${RUNNER_TEMP}/NativeComposeV2Director_bm.o"
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeComposeV2Vision.cpp \
+          -o "${RUNNER_TEMP}/NativeComposeV2Vision_bm.o"
         xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
           "${RUNNER_TEMP}/NativeMainSubjectTracker_bm.o" \
+          "${RUNNER_TEMP}/NativeComposeV2Director_bm.o" \
+          "${RUNNER_TEMP}/NativeComposeV2Vision_bm.o" \
           -lc++ \
           AISmartFramingCamera/Services/CameraLogger.swift \
           AISmartFramingCamera/Services/CompositionTuning.swift \
@@ -239,10 +279,15 @@ run_suite() {
           AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift \
           AISmartFramingCamera/Services/CameraFramingDirector.swift \
           AISmartFramingCamera/Models/CompositionGuidelineModels.swift \
+          AISmartFramingCamera/Services/NativeComposeV2Bridge.swift \
           AISmartFramingCamera/Models/AIComposeV2Models.swift \
           AISmartFramingCamera/Services/NativeMainSubjectBridge.swift \
           AISmartFramingCamera/Services/MainSubjectLockTracker.swift \
           AISmartFramingCamera/Services/AIComposeV2GeometryAnalyzer.swift \
+          AISmartFramingCamera/Services/AIComposeV2SceneClassifier.swift \
+          AISmartFramingCamera/Services/AIComposeV2ShotArchitect.swift \
+          AISmartFramingCamera/Services/AIComposeV2LiveCoach.swift \
+          AISmartFramingCamera/Services/AIComposeV2DirectorService.swift \
           AISmartFramingCamera/Services/AIComposeV2Engine.swift \
           tests/AIComposeV2RealPhotoBenchmark.swift \
           -o "${RUNNER_TEMP}/ai-compose-v2-real-photo-benchmark"

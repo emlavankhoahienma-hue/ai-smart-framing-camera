@@ -50,7 +50,7 @@ public final class HorizonLock360Engine: @unchecked Sendable {
     private let lock = NSLock()
     private var cppHandle: UnsafeMutableRawPointer? = nil
     private var activeFlag: Bool = false
-    private var constant360Flag: Bool = true
+    private var constant360Flag: Bool = false
     private var subscriptionID: UUID? = nil
     private var lastHUDPublishTime: CFTimeInterval = 0
 
@@ -72,9 +72,9 @@ public final class HorizonLock360Engine: @unchecked Sendable {
     }
 
     /// Enables or disables 360-degree Horizon Lock.
-    /// `useConstant360Scale` should be `true` when Ultra-Wide 0.5x is active (zero zoom breathing across full 360° spins),
-    /// or `false` on single-lens devices to preserve maximum FOV when holding upright while still guaranteeing 0 black pixels.
-    public func setEnabled(_ enabled: Bool, useConstant360Scale: Bool = true) {
+    /// Defaults to tight dynamic zero-black inscribed zoom (`useConstant360Scale = false`) so upright shooting
+    /// stays at ~1.00x (zero unwanted zoom-in!) while smoothly expanding only when actually tilting (0px black borders).
+    public func setEnabled(_ enabled: Bool, useConstant360Scale: Bool = false) {
         var oldSubID: UUID? = nil
         var shouldSubscribe = false
 

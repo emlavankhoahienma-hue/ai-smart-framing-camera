@@ -2,16 +2,15 @@
 //  AIComposeV2CloudAdvisor.swift
 //  AISmartFramingCamera
 //
-//  Redesigned Cloud AI Compose 2 Vision Advisor — 100% isolated from AI Compose 1 (`GeminiService.swift`).
-//  Fixes every critical failure of the previous Cloud v2 path:
-//    1. Proper model normalization & multi-model fallback chain (no more `models/auto` 404!).
-//    2. Gemini 3.5/3.6/3.8 `thinkingConfig` (`MINIMAL`/`LOW`), `maxOutputTokens: 900`, and `thought` part filtering.
-//    3. Native `0..1000` `[ymin, xmin, ymax, xmax]` spatial grounding + uniform-aspect `crop_1000` per shot,
-//       deriving optical zoom (`1.0x..5.0x`) and `targetAnchor` mathematically with zero directional hallucination.
-//    4. Injects instant (~12ms) local Apple Vision face/gaze/horizon grounding into the text prompt while keeping
-//       the uploaded 1280px JPEG 100% clean (zero drawn boxes/grid lines).
-//    5. Returns 2–3 genuinely contrasting editorial shots (e.g. tight 50–77mm tele vs wide 24mm storytelling)
-//       with short natural Vietnamese photographic notes (robotic "dịch máy sang trái/phải" text strictly stripped).
+//  Next-Gen Hybrid-Grounded Cloud AI Compose 2 Vision Advisor — 100% isolated from AI Compose 1.
+//  Upgrades:
+//    1. Dedicated genre/lighting/CV grounded prompt library (`AIComposeV2CloudPrompts`) with
+//       exact 0..1000 `subject_box_1000`, `focus_point_1000`, `crop_1000`, and `aim_point_1000`.
+//    2. C++20 Vision Lab O(1) SAT post-verification: scores Cloud's proposed crop + 4 gentle micro-nudges
+//       (±3.5%) to eliminate accidental bright/busy edge slivers while preserving Cloud's exact artistic intent.
+//    3. Exact 3D `worldAimPoint` synthesis for rock-solid aiming on `NativeComposeV2Director`.
+//    4. Gemini 3.5/3.6/3.8 `thinkingConfig`, thought-part filtering, and multi-provider normalization.
+//    5. Built-in 1-tap `runConnectionSelfTest(config:)` for real on-device diagnostics in Settings.
 //
 
 import Foundation
@@ -20,10 +19,10 @@ import CoreGraphics
 import QuartzCore
 #endif
 
-// MARK: - Pure Cross-Platform Cloud Prompt, Extraction & Geometric Validation (Unit-Tested on macOS CI + iOS)
+// MARK: - Pure Cross-Platform Cloud Protocol, Extraction & Geometric Validation (Unit-Tested on macOS CI + iOS)
 
 public enum AIComposeV2CloudProtocol {
-    /// Dedicated AI Compose 2 Master Photographer prompt (completely independent of AI Compose 1).
+    /// Delegates to `AIComposeV2CloudPrompts` while keeping public call-site compatibility.
     public static func buildPrompt(
         currentZoom: CGFloat,
         maxZoom: CGFloat,
@@ -32,93 +31,14 @@ public enum AIComposeV2CloudProtocol {
         config: AIComposeV2Config = .default,
         grounding: AIComposeV2QuickGrounding = .empty
     ) -> String {
-        let validIDs = CompositionGuideline.allVisibleCases.map(\.rawValue).joined(separator: ", ")
-
-        let styleDirective: String = {
-            switch config.framingStyle {
-            case .editorial:
-                return "STYLE: Editorial Balanced — pick the single strongest magazine framing (wide context or tight tele compression depending on real clutter and distance)."
-            case .portraitTele:
-                return "STYLE: Portrait & Telephoto Compression — strongly favor clean 1.8x–3.5x (50mm–85mm) background isolation, eye-line upper-third placement, and generous gaze looking room when subject is unclipped."
-            case .geometric:
-                return "STYLE: Creative Architectural & Geometric — actively look for Golden Spiral, Golden Triangle, Frame-in-Frame, Converging Lines, S-Curve, Circle, and bold symmetry."
-            }
-        }()
-
-        var hints: [String] = []
-        if let rect = lockedMainSubjectRect {
-            let ymin = Int((rect.minY * 1000).rounded())
-            let xmin = Int((rect.minX * 1000).rounded())
-            let ymax = Int((rect.maxY * 1000).rounded())
-            let xmax = Int((rect.maxX * 1000).rounded())
-            hints.append("USER LOCKED HERO SUBJECT (MANDATORY — keep this exact subject as primary): [ymin=\(ymin), xmin=\(xmin), ymax=\(ymax), xmax=\(xmax)] in 0..1000 scale.")
-        } else if let gRect = grounding.primarySubjectRect {
-            let ymin = Int((gRect.minY * 1000).rounded())
-            let xmin = Int((gRect.minX * 1000).rounded())
-            let ymax = Int((gRect.maxY * 1000).rounded())
-            let xmax = Int((gRect.maxX * 1000).rounded())
-            let gazeHint: String = grounding.gazeDirectionX > 0.14
-                ? ", facing viewer-right (leave looking room on right)"
-                : (grounding.gazeDirectionX < -0.14 ? ", facing viewer-left (leave looking room on left)" : "")
-            let name = grounding.labelVietnamese ?? "subject"
-            hints.append("ON-DEVICE VISION HINT (verify visually, override if a stronger story hero exists): detected '\(name)' near [\(ymin), \(xmin), \(ymax), \(xmax)]\(gazeHint).")
-        }
-        if abs(grounding.horizonAngleDegrees) > 2.5 {
-            hints.append(String(format: "HORIZON SENSOR HINT: frame is currently tilted by %.1f deg.", grounding.horizonAngleDegrees))
-        }
-        if let pref = preferredGuideline, pref.isVisible {
-            hints.append("USER ACTIVE GUIDELINE: '\(pref.rawValue)' — prefer it for Shot 1 if visually natural, otherwise offer a stronger composition.")
-        }
-        let hintBlock = hints.isEmpty ? "" : ("\n" + hints.joined(separator: "\n"))
-
-        return """
-        You are Align Studio's Master Editorial Photographer & Cinematographer evaluating a live iPhone viewfinder frame.
-        Current optical zoom: \(String(format: "%.1fx", Double(currentZoom))) | Allowed optical zoom: 1.0x–\(String(format: "%.1fx", Double(maxZoom))).
-        \(styleDirective)\(hintBlock)
-
-        COORDINATE SYSTEM (STRICT 0..1000 INTEGER SCALE):
-        - Origin is TOP-LEFT: y=0 top, x=0 left, y=1000 bottom, x=1000 right.
-        - Boxes use [ymin, xmin, ymax, xmax]. Points use [y, x].
-        - Every shot's `crop_1000` represents the EXACT finished photograph inside this frame with the SAME aspect ratio (i.e. normalized span `ymax - ymin == xmax - xmin`, so optical zoom = `1000 / span`):
-          * 1.0x full frame (24mm): [0, 0, 1000, 1000]
-          * 1.5x street crop (35mm): span ~667
-          * 2.0x portrait crop (50mm): span ~500
-          * 3.0x telephoto isolation (77mm): span ~333
-          * 4.0x–5.0x distant detail (96–120mm): span 200–250
-        - ANTI-CLIPPING LAW: If the hero subject is cut off by a frame border (`clipped_edges` non-empty), DO NOT zoom tighter; set `crop_1000` to [0, 0, 1000, 1000] and set `pan_shift_1000: [dy, dx]` (-240..+240) toward the clipped border to recover the whole subject.
-        - If the current 1.0x framing is already clean and balanced, set `pan_shift_1000: [0, 0]` honestly!
-
-        PHOTOGRAPHIC CRAFT RULES:
-        1. Choose exact `guideline` IDs from these 31 geometries matching what ACTUALLY exists inside `crop_1000` (NEVER default lazily to `rule_of_thirds` or `triangle_v`!):
-           [\(validIDs)]
-        2. Set `orientation` to `"normal"`, `"flip_h"`, `"flip_v"`, or `"rot_180"` so asymmetric guides (golden_spiral, golden_triangle, l_arrangement, compound_curve) flow naturally with the scene.
-        3. Design 2 to 3 GENUINELY CONTRASTING shots in `shots`:
-           - Shot 1: Single strongest editorial frame (boldly use 1.5x–4.0x whenever distant subject or cluttered background improves dramatically!).
-           - Shot 2: Contrasting focal length (if Shot 1 is wide <=1.4x and subject is unclipped, make Shot 2 a crisp tight tele crop 1.8x–3.5x; if Shot 1 is tight >=1.7x, make Shot 2 a clean wide storytelling 1.0x–1.3x frame).
-           - Shot 3 (optional): Distinct geometric structure from another category.
-        4. `style_tag_vi`: ultra-short 2–3 word Vietnamese label (e.g. "Bán thân 50mm", "Toàn cảnh 24mm", "Tele 77mm", "Xoắn ốc 35mm").
-        5. `note_vi`: calm, natural Vietnamese editorial insight (4–8 words MAX). NEVER write robotic camera commands like "dịch máy sang trái/phải" or "nâng máy lên/hạ xuống" (the live optical crosshair shows 2D aim visually!). Write why the shot looks great, e.g.:
-           "Gọn nền rối, nổi rõ chủ thể" | "Chừa khoảng thở theo hướng nhìn" | "Tận dụng đường dẫn chiều sâu" | "Mở rộng trái lấy trọn chủ thể" | "Bố cục cân bằng, ánh sáng đẹp".
-
-        Return STRICT JSON ONLY (no markdown, no prose outside JSON):
-        {
-          "subject_vi": "<1-2 word Vietnamese noun>",
-          "is_portrait": true,
-          "subject_box_1000": [ymin, xmin, ymax, xmax],
-          "focus_point_1000": [fy, fx],
-          "clipped_edges": [],
-          "shots": [
-            {
-              "guideline": "<exact id from 31 list>",
-              "orientation": "normal",
-              "crop_1000": [ymin, xmin, ymax, xmax],
-              "pan_shift_1000": [0, 0],
-              "style_tag_vi": "<2-3 words>",
-              "note_vi": "<4-8 words editorial Vietnamese insight>"
-            }
-          ]
-        }
-        """
+        AIComposeV2CloudPrompts.buildPrompt(
+            currentZoom: currentZoom,
+            maxZoom: maxZoom,
+            lockedMainSubjectRect: lockedMainSubjectRect,
+            preferredGuideline: preferredGuideline,
+            config: config,
+            grounding: grounding
+        )
     }
 
     /// Extracts clean non-thought text from Google Gemini `generateContent` JSON response.
@@ -129,7 +49,6 @@ public enum AIComposeV2CloudProtocol {
               let parts = content["parts"] as? [[String: Any]] else {
             return nil
         }
-        // Filter out Gemini 3.6/3.8 internal thinking parts (`"thought": true`) so JSON parsing stays clean!
         let nonThought = parts.compactMap { part -> String? in
             if let isThought = part["thought"] as? Bool, isThought { return nil }
             return part["text"] as? String
@@ -169,7 +88,7 @@ public enum AIComposeV2CloudProtocol {
         return nil
     }
 
-    /// Parses and geometrically verifies Cloud AI Compose 2 JSON (supports new multi-shot `0..1000` schema + legacy fallback).
+    /// Parses, geometrically verifies, and C++20-SAT post-refines Cloud AI Compose 2 JSON.
     public static func parseCloudJSON(
         rawText: String,
         currentZoom: CGFloat,
@@ -264,7 +183,10 @@ public enum AIComposeV2CloudProtocol {
             clippedEdges: clipped
         )
 
-        // 2. Parse multi-shot array (`shots: [...]`) with full geometric validation
+        let resolvedGenre = grounding.understanding?.genre
+            ?? (isPortrait ? (subject.area >= 0.24 ? .portraitCloseup : .portraitFullBody) : .generalScene)
+
+        // 2. Parse multi-shot array (`shots: [...]`) with geometric validation + C++20 SAT post-scoring
         var parsedPlans: [AIComposeV2Plan] = []
         if let shots = obj["shots"] as? [[String: Any]], !shots.isEmpty {
             for (idx, shot) in shots.prefix(3).enumerated() {
@@ -272,6 +194,8 @@ public enum AIComposeV2CloudProtocol {
                     shot: shot,
                     rankIndex: idx,
                     subject: subject,
+                    genre: resolvedGenre,
+                    grounding: grounding,
                     currentZoom: safeCurrentZoom,
                     maxZoom: safeMaxZoom,
                     modelID: modelID
@@ -281,7 +205,7 @@ public enum AIComposeV2CloudProtocol {
             }
         }
 
-        // Legacy single-shot fallback support (if a third-party OpenRouter/Groq model responds with flat keys)
+        // Legacy single-shot fallback support
         if parsedPlans.isEmpty {
             let legacyShot: [String: Any] = [
                 "guideline": (obj["guideline"] as? String) ?? "phi_grid",
@@ -294,6 +218,8 @@ public enum AIComposeV2CloudProtocol {
                 shot: legacyShot,
                 rankIndex: 0,
                 subject: subject,
+                genre: resolvedGenre,
+                grounding: grounding,
                 currentZoom: safeCurrentZoom,
                 maxZoom: safeMaxZoom,
                 modelID: modelID
@@ -304,12 +230,13 @@ public enum AIComposeV2CloudProtocol {
 
         guard let primary = parsedPlans.first else { return nil }
 
-        // Guarantee at least 2 genuinely contrasting photographic choices (Wide <-> Tele counterpart) if Cloud returned only 1 shot
+        // Guarantee at least 2 genuinely contrasting photographic choices (Wide <-> Tele counterpart)
         var alternatives = Array(parsedPlans.dropFirst())
         if alternatives.isEmpty {
             if let synthesizedAlt = synthesizeContrastingCloudAlternative(
                 primary: primary,
                 subject: subject,
+                genre: resolvedGenre,
                 currentZoom: safeCurrentZoom,
                 maxZoom: safeMaxZoom,
                 modelID: modelID
@@ -318,7 +245,7 @@ public enum AIComposeV2CloudProtocol {
             }
         }
 
-        let sceneSig = AIComposeV2SceneSignature(
+        let sceneSig = grounding.understanding?.signature ?? AIComposeV2SceneSignature(
             horizonAngleDegrees: grounding.horizonAngleDegrees,
             dominantHorizonY: nil,
             horizontalLineEnergy: 0.25,
@@ -339,21 +266,29 @@ public enum AIComposeV2CloudProtocol {
             borderClutterScore: 0.25
         )
 
+        var models = ["Cloud:\(modelID)"]
+        if grounding.visionLab != nil {
+            models.append("NativeComposeV2VisionLab")
+        }
+
         return AIComposeV2Result(
             primaryPlan: primary,
             alternativePlans: alternatives,
             sceneSignature: sceneSig,
+            genre: resolvedGenre,
             analysisDurationMs: elapsedMs,
-            usedModels: ["Cloud:\(modelID)"]
+            usedModels: models
         )
     }
 
-    // MARK: - Shot Geometric Validator
+    // MARK: - Shot Geometric Validator + C++20 Vision Lab SAT Border-Cleanliness Refinement
 
     private static func buildValidatedShotPlan(
         shot: [String: Any],
         rankIndex: Int,
         subject: AIComposeV2Subject,
+        genre: AIComposeV2Genre,
+        grounding: AIComposeV2QuickGrounding,
         currentZoom: CGFloat,
         maxZoom: CGFloat,
         modelID: String
@@ -362,45 +297,48 @@ public enum AIComposeV2CloudProtocol {
         let guideline = CompositionGuideline.match(from: rawGuide)
         let orientation = parseOrientation((shot["orientation"] as? String) ?? "normal")
 
-        // Determine uniform-aspect crop & optical zoom cleanly from `crop_1000` (or `recommended_zoom`)
         let parsedCrop = parseYMinXMinYMaxXMax(shot["crop_1000"])
+        let parsedAim = parseYXPoint(shot["aim_point_1000"])
         let panShift = parseSignedYXShift(shot["pan_shift_1000"])
+        let groupRect = grounding.understanding?.groupBoundingRect
 
         let resolvedZoom: CGFloat
-        let uniformCrop: CGRect
+        var uniformCrop: CGRect
 
         if !subject.clippedEdges.isEmpty {
-            // Iron anti-clipping rule: never zoom tighter on an edge-clipped subject
             resolvedZoom = AIComposeV2FocalOptics.cleanZoomStop(currentZoom, maxZoom: maxZoom)
             uniformCrop = CGRect(x: 0, y: 0, width: 1, height: 1)
         } else if let rawCrop = parsedCrop {
-            // Normalize to uniform aspect ratio (`cropSize = max(w, h)`) so zoom maps 1:1 to optical lens FOV.
-            // Portraits deliberately allow half-body / bust framing (requiring shoulder width + eye focus, not feet!),
-            // whereas inanimate objects & animals keep their full bounding box inside the crop.
             let rawSpan = max(rawCrop.width, rawCrop.height)
             let safeMinSpan = 1.0 / max(1.0, maxZoom / max(1.0, currentZoom))
-            let subjectMinSpan: CGFloat = subject.isPortrait
-                ? max(subject.rect.width * 1.15, subject.rect.height * 0.52)
-                : max(subject.rect.width, subject.rect.height) * 1.14
+            let subjectMinSpan: CGFloat = {
+                if let grp = groupRect {
+                    return max(grp.width, grp.height) * 1.12
+                }
+                if subject.isPortrait {
+                    return max(subject.rect.width * 1.15, subject.rect.height * 0.52)
+                }
+                return max(subject.rect.width, subject.rect.height) * 1.14
+            }()
             let span = max(min(1.0, max(safeMinSpan, subjectMinSpan)), min(1.0, rawSpan))
             let cx = max(span * 0.5, min(1.0 - span * 0.5, rawCrop.midX))
             let cy = max(span * 0.5, min(1.0 - span * 0.5, rawCrop.midY))
             var rect = CGRect(x: cx - span * 0.5, y: cy - span * 0.5, width: span, height: span)
 
-            // Keep horizontal subject width unclipped; vertically keep full object or portrait head/eyes + headroom
-            if subject.rect.width <= span * 0.94 {
-                if subject.rect.minX < rect.minX { rect.origin.x = max(0, subject.rect.minX - 0.015) }
-                if subject.rect.maxX > rect.maxX { rect.origin.x = min(1 - span, subject.rect.maxX - span + 0.015) }
+            let protect = groupRect ?? subject.rect
+            if protect.width <= span * 0.94 {
+                if protect.minX < rect.minX { rect.origin.x = max(0, protect.minX - 0.015) }
+                if protect.maxX > rect.maxX { rect.origin.x = min(1 - span, protect.maxX - span + 0.015) }
             }
-            if subject.isPortrait {
+            if subject.isPortrait && groupRect == nil {
                 let minTop = max(0, subject.rect.minY - 0.02)
                 if minTop < rect.minY { rect.origin.y = minTop }
                 if subject.visualAnchor.y > rect.maxY - span * 0.18 {
                     rect.origin.y = min(1 - span, subject.visualAnchor.y - span * 0.55)
                 }
-            } else if subject.rect.height <= span * 0.94 {
-                if subject.rect.minY < rect.minY { rect.origin.y = max(0, subject.rect.minY - 0.015) }
-                if subject.rect.maxY > rect.maxY { rect.origin.y = min(1 - span, subject.rect.maxY - span + 0.015) }
+            } else if protect.height <= span * 0.94 {
+                if protect.minY < rect.minY { rect.origin.y = max(0, protect.minY - 0.015) }
+                if protect.maxY > rect.maxY { rect.origin.y = min(1 - span, protect.maxY - span + 0.015) }
             }
 
             let rawZoom = currentZoom / max(0.2, span)
@@ -419,29 +357,53 @@ public enum AIComposeV2CloudProtocol {
             uniformCrop = CGRect(x: cx, y: cy, width: span, height: span)
         }
 
-        // Derive exact `targetAnchor` in final viewfinder space directly from `uniformCrop` + `panShift`!
+        // C++20 Vision Lab O(1) SAT post-verification: gently nudge away bright/busy edge slivers
+        // without changing Cloud's zoom or cutting the subject!
+        var opticalScore = 0.78
+        if let lab = grounding.visionLab, uniformCrop.width < 0.93 && uniformCrop.height < 0.93 {
+            let d = uniformCrop.width * 0.035
+            let variants: [CGRect] = [
+                uniformCrop,
+                clampedCropShift(uniformCrop, dx: d, dy: 0, subject: subject, groupRect: groupRect),
+                clampedCropShift(uniformCrop, dx: -d, dy: 0, subject: subject, groupRect: groupRect),
+                clampedCropShift(uniformCrop, dx: 0, dy: d, subject: subject, groupRect: groupRect),
+                clampedCropShift(uniformCrop, dx: 0, dy: -d, subject: subject, groupRect: groupRect)
+            ]
+            let scores = lab.scoreCrops(variants, subjectRect: subject.rect)
+            if let base = scores.first {
+                opticalScore = Double(base.overallOpticalScore)
+                var bestIdx = 0
+                var bestVal = base.overallOpticalScore
+                for i in 1..<scores.count {
+                    // Only nudge if it improves optical cleanliness meaningfully (+0.035+)
+                    if scores[i].overallOpticalScore > bestVal + 0.035 {
+                        bestVal = scores[i].overallOpticalScore
+                        bestIdx = i
+                    }
+                }
+                uniformCrop = variants[bestIdx]
+                opticalScore = Double(bestVal)
+            }
+        }
+
+        // Derive exact `targetAnchor` in final viewfinder space directly from `uniformCrop` + `panShift`
         let derivedAnchor: CGPoint = {
             if uniformCrop.width < 0.96 {
-                // Where subject sits inside the chosen crop window:
                 let u = (subject.visualAnchor.x - uniformCrop.minX) / max(0.01, uniformCrop.width)
                 let v = (subject.visualAnchor.y - uniformCrop.minY) / max(0.01, uniformCrop.height)
                 let cropAnchor = CGPoint(x: max(0.14, min(0.86, u)), y: max(0.14, min(0.86, v)))
-                // Snap lightly onto the chosen guideline if very close (< 0.065), else preserve exact crop intent
                 let nearest = CompositionGuidelineGeometry.nearestAnchor(to: cropAnchor, guideline: guideline, orientation: orientation)
                 if hypot(nearest.x - cropAnchor.x, nearest.y - cropAnchor.y) <= 0.065 {
                     return nearest
                 }
                 return cropAnchor
             }
-            // Full-frame 1.0x shot: apply `panShift` (panning camera right by +dx moves subject left by -dx)
             if abs(panShift.x) > 0.01 || abs(panShift.y) > 0.01 {
-                let shifted = CGPoint(
+                return CGPoint(
                     x: max(0.16, min(0.84, subject.visualAnchor.x - panShift.x)),
                     y: max(0.16, min(0.84, subject.visualAnchor.y - panShift.y))
                 )
-                return shifted
             }
-            // Explicit target_anchor fallback (legacy)
             if let pt = shot["target_anchor"] as? [Any], pt.count >= 2 {
                 let vals = pt.compactMap { ($0 as? NSNumber)?.doubleValue }
                 if vals.count >= 2 {
@@ -449,7 +411,6 @@ public enum AIComposeV2CloudProtocol {
                     return CGPoint(x: max(0.14, min(0.86, vals[0] / s)), y: max(0.14, min(0.86, vals[1] / s)))
                 }
             }
-            // Snap cleanly to the nearest true anchor on the chosen guideline
             return CompositionGuidelineGeometry.nearestAnchor(
                 to: subject.visualAnchor,
                 guideline: guideline,
@@ -457,24 +418,49 @@ public enum AIComposeV2CloudProtocol {
             )
         }()
 
-        let defaultTag = AIComposeV2Engine.composeStyleTag(
+        // Derive exact 3D world aim point in original captured frame (cross-checking explicit `aim_point_1000`)
+        let geometricAim = AIComposeV2Plan.deriveWorldAimPoint(
+            subjectAnchor: subject.visualAnchor,
+            targetAnchor: derivedAnchor,
+            idealCropRect: uniformCrop,
+            clippedEdges: subject.clippedEdges
+        )
+        let worldAimPoint: CGPoint = {
+            if let explicitAim = parsedAim,
+               subject.clippedEdges.isEmpty,
+               hypot(explicitAim.x - geometricAim.x, explicitAim.y - geometricAim.y) <= 0.16 {
+                return CGPoint(
+                    x: max(0.06, min(0.94, explicitAim.x)),
+                    y: max(0.06, min(0.94, explicitAim.y))
+                )
+            }
+            return geometricAim
+        }()
+
+        let defaultTag = AIComposeV2LiveCoach.composeStyleTag(
             subject: subject,
+            genre: genre,
             guideline: guideline,
             recommendedZoom: resolvedZoom
         )
         let rawTag = ((shot["style_tag_vi"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let styleTag = rawTag.isEmpty ? defaultTag : String(rawTag.prefix(20))
 
-        let fallbackNote = AIComposeV2Engine.composeEditorialInsight(
+        let fallbackNote = AIComposeV2LiveCoach.composeEditorialInsight(
             subject: subject,
+            genre: genre,
             guideline: guideline,
             targetAnchor: derivedAnchor,
             currentZoom: currentZoom,
             recommendedZoom: resolvedZoom,
-            signature: .neutral
+            signature: grounding.understanding?.signature ?? .neutral
         )
         let rawNote = (shot["note_vi"] as? String) ?? (shot["coaching_vi"] as? String) ?? ""
         let cleanNote = AIComposeV2Engine.sanitizeEditorialNote(rawNote, fallback: fallbackNote)
+
+        let shotRole: AIComposeV2ShotRole = rankIndex == 0
+            ? .editorialPrimary
+            : (rankIndex == 1 ? .focalCounterpart : .creativeGeometry)
 
         let baseScore = max(0.72, 0.90 - Double(rankIndex) * 0.06)
         return AIComposeV2Plan(
@@ -482,10 +468,14 @@ public enum AIComposeV2CloudProtocol {
             orientation: orientation,
             subject: subject,
             targetAnchor: derivedAnchor,
+            worldAimPoint: worldAimPoint,
             idealCropRect: uniformCrop,
             recommendedZoom: resolvedZoom,
             styleTagVietnamese: styleTag,
             initialCoachingText: cleanNote,
+            genre: genre,
+            shotRole: shotRole,
+            opticalScore: opticalScore,
             gaicScore: baseScore,
             sampScore: baseScore,
             charmScore: baseScore,
@@ -495,9 +485,31 @@ public enum AIComposeV2CloudProtocol {
         )
     }
 
+    private static func clampedCropShift(
+        _ crop: CGRect,
+        dx: CGFloat,
+        dy: CGFloat,
+        subject: AIComposeV2Subject,
+        groupRect: CGRect?
+    ) -> CGRect {
+        let protect = groupRect ?? subject.rect
+        var nx = max(0, min(1 - crop.width, crop.minX + dx))
+        var ny = max(0, min(1 - crop.height, crop.minY + dy))
+        if protect.width <= crop.width * 0.92 {
+            if protect.minX < nx + 0.015 { nx = max(0, protect.minX - 0.015) }
+            if protect.maxX > nx + crop.width - 0.015 { nx = min(1 - crop.width, protect.maxX - crop.width + 0.015) }
+        }
+        if (!subject.isPortrait || groupRect != nil) && protect.height <= crop.height * 0.92 {
+            if protect.minY < ny + 0.015 { ny = max(0, protect.minY - 0.015) }
+            if protect.maxY > ny + crop.height - 0.015 { ny = min(1 - crop.height, protect.maxY - crop.height + 0.015) }
+        }
+        return CGRect(x: nx, y: ny, width: crop.width, height: crop.height)
+    }
+
     private static func synthesizeContrastingCloudAlternative(
         primary: AIComposeV2Plan,
         subject: AIComposeV2Subject,
+        genre: AIComposeV2Genre,
         currentZoom: CGFloat,
         maxZoom: CGFloat,
         modelID: String
@@ -519,9 +531,10 @@ public enum AIComposeV2CloudProtocol {
         let cropX = max(0, min(1 - span, subject.visualAnchor.x - anchor.x * span))
         let cropY = max(0, min(1 - span, subject.visualAnchor.y - anchor.y * span))
         let crop = CGRect(x: cropX, y: cropY, width: span, height: span)
-        let tag = AIComposeV2Engine.composeStyleTag(subject: subject, guideline: altGuideline, recommendedZoom: altZoom)
-        let note = AIComposeV2Engine.composeEditorialInsight(
+        let tag = AIComposeV2LiveCoach.composeStyleTag(subject: subject, genre: genre, guideline: altGuideline, recommendedZoom: altZoom)
+        let note = AIComposeV2LiveCoach.composeEditorialInsight(
             subject: subject,
+            genre: genre,
             guideline: altGuideline,
             targetAnchor: anchor,
             currentZoom: currentZoom,
@@ -537,6 +550,9 @@ public enum AIComposeV2CloudProtocol {
             recommendedZoom: altZoom,
             styleTagVietnamese: tag,
             initialCoachingText: note,
+            genre: genre,
+            shotRole: .focalCounterpart,
+            opticalScore: 0.78,
             gaicScore: 0.80,
             sampScore: 0.80,
             charmScore: 0.80,
@@ -594,7 +610,7 @@ public enum AIComposeV2CloudProtocol {
     }
 }
 
-// MARK: - Live iOS Multi-Provider Cloud Network Advisor
+// MARK: - Live iOS Multi-Provider Cloud Network Advisor + Built-In Settings Self-Test
 
 #if canImport(UIKit)
 public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
@@ -609,8 +625,7 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         self.session = URLSession(configuration: config)
     }
 
-    /// Requests a multi-shot V2 editorial framing plan from the user's configured Cloud Vision provider
-    /// using full model normalization, `thinkingConfig`, local Vision grounding, and automatic model rotation.
+    /// Requests a multi-shot V2 editorial framing plan grounded with Vision + C++20 Vision Lab telemetry.
     /// Returns `nil` cleanly on offline / auth / quota failure so caller falls back seamlessly to local AI Compose 2.
     public func analyze(
         cgImage: CGImage,
@@ -630,10 +645,13 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         let customEndpoint = gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let startTime = Self.monotonicTime()
 
-        // 1. Run instant (~12ms) local Vision grounding (face/gaze/animal/horizon) without marking the JPEG
-        let grounding = AIComposeV2Engine.shared.extractQuickGrounding(cgImage: cgImage)
+        // 1. Run instant (~18ms) Apple Vision + C++20 Vision Lab grounding (0 CoreML RAM, clean JPEG)
+        let grounding = AIComposeV2Engine.shared.extractQuickGrounding(
+            cgImage: cgImage,
+            lockedMainSubjectRect: lockedMainSubjectRect
+        )
 
-        // 2. Encode crisp 1280px clean JPEG (zero overlay clutter)
+        // 2. Encode crisp 1280px clean JPEG (zero drawn overlay clutter)
         guard let jpegData = GeminiService.prepareImageForAnalysis(
             cgImage,
             maxDimension: 1280,
@@ -652,7 +670,7 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             grounding: grounding
         )
 
-        // 3. Build verified normalized fallback chain (fixes old `models/auto` 404 bug!)
+        // 3. Build verified normalized fallback chain
         let overrideModel = config.preferredCloudModelID.trimmingCharacters(in: .whitespacesAndNewlines)
         let effectiveCustom = overrideModel.isEmpty ? gemini.customModelName : overrideModel
         let rawChain = AIVisionModel.fallbackChain(
@@ -705,11 +723,9 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
                     continue
                 }
 
-                // Stop immediately on invalid API key (401/403) instead of burning fallback calls
                 if http.statusCode == 401 || http.statusCode == 403 {
                     return nil
                 }
-                // Rotate cleanly to next healthy model on 404/429/5xx
             } catch {
                 if Task.isCancelled { return nil }
                 continue
@@ -718,7 +734,129 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         return nil
     }
 
-    // MARK: - Multi-Provider Request Builder (With Gemini 3.5/3.6/3.8 `thinkingConfig`)
+    /// Lightweight 1-tap Cloud Vision health check invoked from `AIComposeV2SettingsView`.
+    /// Sends a minimal text-only JSON ping to verify API key, active provider, resolved model, and round-trip latency.
+    public func runConnectionSelfTest(config: AIComposeV2Config) async -> AIComposeV2CloudDiagnosticResult {
+        let gemini = GeminiService.shared
+        let provider = gemini.selectedProvider
+        let providerName = provider.displayName
+
+        guard NetworkMonitor.shared.checkConnection().isConnected else {
+            return AIComposeV2CloudDiagnosticResult(
+                success: false,
+                providerName: providerName,
+                modelID: "-",
+                httpStatus: 0,
+                latencyMs: 0,
+                messageVietnamese: "Không có kết nối mạng (AI sẽ tự chạy cục bộ)"
+            )
+        }
+        let apiKey = gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard gemini.hasAPIKey, !apiKey.isEmpty else {
+            return AIComposeV2CloudDiagnosticResult(
+                success: false,
+                providerName: providerName,
+                modelID: "-",
+                httpStatus: 0,
+                latencyMs: 0,
+                messageVietnamese: "Chưa nhập API Key trong mục AI Cloud"
+            )
+        }
+
+        let overrideModel = config.preferredCloudModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveCustom = overrideModel.isEmpty ? gemini.customModelName : overrideModel
+        let chain = AIVisionModel.fallbackChain(
+            selected: gemini.selectedModel,
+            customModelName: effectiveCustom,
+            provider: provider
+        )
+        let targetModel = chain.first ?? provider.defaultModelID
+        let customEndpoint = gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = Self.monotonicTime()
+
+        guard let request = buildPingRequest(
+            provider: provider,
+            modelID: targetModel,
+            apiKey: apiKey,
+            customEndpoint: customEndpoint
+        ) else {
+            return AIComposeV2CloudDiagnosticResult(
+                success: false,
+                providerName: providerName,
+                modelID: targetModel,
+                httpStatus: 0,
+                latencyMs: 0,
+                messageVietnamese: "Endpoint Cloud không hợp lệ"
+            )
+        }
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            let latency = max(1, Int(((Self.monotonicTime() - start) * 1000.0).rounded()))
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (200...299).contains(status) {
+                return AIComposeV2CloudDiagnosticResult(
+                    success: true,
+                    providerName: providerName,
+                    modelID: targetModel,
+                    httpStatus: status,
+                    latencyMs: latency,
+                    messageVietnamese: "Kết nối tốt · \(targetModel) · \(latency)ms"
+                )
+            }
+            if status == 401 || status == 403 {
+                return AIComposeV2CloudDiagnosticResult(
+                    success: false,
+                    providerName: providerName,
+                    modelID: targetModel,
+                    httpStatus: status,
+                    latencyMs: latency,
+                    messageVietnamese: "API Key không hợp lệ hoặc hết hạn (HTTP \(status))"
+                )
+            }
+            if status == 429 {
+                return AIComposeV2CloudDiagnosticResult(
+                    success: false,
+                    providerName: providerName,
+                    modelID: targetModel,
+                    httpStatus: status,
+                    latencyMs: latency,
+                    messageVietnamese: "Hết hạn mức tạm thời (HTTP 429) · Thử lại sau"
+                )
+            }
+            if status == 404 {
+                return AIComposeV2CloudDiagnosticResult(
+                    success: false,
+                    providerName: providerName,
+                    modelID: targetModel,
+                    httpStatus: status,
+                    latencyMs: latency,
+                    messageVietnamese: "Model '\(targetModel)' không tồn tại (HTTP 404)"
+                )
+            }
+            _ = data
+            return AIComposeV2CloudDiagnosticResult(
+                success: false,
+                providerName: providerName,
+                modelID: targetModel,
+                httpStatus: status,
+                latencyMs: latency,
+                messageVietnamese: "Lỗi phản hồi Cloud (HTTP \(status))"
+            )
+        } catch {
+            let latency = max(1, Int(((Self.monotonicTime() - start) * 1000.0).rounded()))
+            return AIComposeV2CloudDiagnosticResult(
+                success: false,
+                providerName: providerName,
+                modelID: targetModel,
+                httpStatus: 0,
+                latencyMs: latency,
+                messageVietnamese: "Hết thời gian kết nối (\(latency)ms)"
+            )
+        }
+    }
+
+    // MARK: - Multi-Provider Request Builders
 
     private func buildURLRequest(
         provider: AICloudProvider,
@@ -730,11 +868,7 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
     ) -> URLRequest? {
         switch provider {
         case .googleGemini:
-            let cleanModel = modelID
-                .replacingOccurrences(of: "models/", with: "")
-                .replacingOccurrences(of: "google/", with: "")
-                .replacingOccurrences(of: ":free", with: "")
-            let finalModel = cleanModel.isEmpty || cleanModel == "auto" ? "gemini-3.5-flash-lite" : cleanModel
+            let finalModel = normalizeGeminiModelID(modelID)
             var comps = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(finalModel):generateContent")
             comps?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
             guard let url = comps?.url else { return nil }
@@ -746,7 +880,7 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
 
             var genConfig: [String: Any] = [
                 "temperature": 0.25,
-                "maxOutputTokens": 900,
+                "maxOutputTokens": 960,
                 "responseMimeType": "application/json"
             ]
             if let thinkLevel = GeminiService.thinkingLevel(for: finalModel) {
@@ -773,7 +907,7 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
             let body: [String: Any] = [
                 "model": modelID.isEmpty ? provider.defaultModelID : modelID,
-                "max_tokens": 900,
+                "max_tokens": 960,
                 "temperature": 0.25,
                 "messages": [[
                     "role": "user",
@@ -798,7 +932,7 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             let body: [String: Any] = [
                 "model": modelID.isEmpty ? provider.defaultModelID : modelID,
                 "temperature": 0.25,
-                "max_tokens": 900,
+                "max_tokens": 960,
                 "messages": [[
                     "role": "user",
                     "content": [
@@ -810,6 +944,77 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
             return req
         }
+    }
+
+    private func buildPingRequest(
+        provider: AICloudProvider,
+        modelID: String,
+        apiKey: String,
+        customEndpoint: String
+    ) -> URLRequest? {
+        let pingText = "Reply ONLY with JSON: {\"ok\":true}"
+        switch provider {
+        case .googleGemini:
+            let finalModel = normalizeGeminiModelID(modelID)
+            var comps = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(finalModel):generateContent")
+            comps?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
+            guard let url = comps?.url else { return nil }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            var genConfig: [String: Any] = ["maxOutputTokens": 24, "responseMimeType": "application/json"]
+            if let thinkLevel = GeminiService.thinkingLevel(for: finalModel) {
+                genConfig["thinkingConfig"] = ["thinkingLevel": thinkLevel]
+            }
+            let body: [String: Any] = [
+                "contents": [["parts": [["text": pingText]]]],
+                "generationConfig": genConfig
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            return req
+
+        case .anthropic:
+            guard let url = URL(string: provider.defaultChatCompletionsURL) else { return nil }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            let body: [String: Any] = [
+                "model": modelID.isEmpty ? provider.defaultModelID : modelID,
+                "max_tokens": 24,
+                "messages": [["role": "user", "content": pingText]]
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            return req
+
+        default:
+            let urlStr = (provider == .custom && !customEndpoint.isEmpty)
+                ? customEndpoint
+                : provider.defaultChatCompletionsURL
+            guard let url = URL(string: urlStr) else { return nil }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            let body: [String: Any] = [
+                "model": modelID.isEmpty ? provider.defaultModelID : modelID,
+                "max_tokens": 24,
+                "messages": [["role": "user", "content": pingText]]
+            ]
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            return req
+        }
+    }
+
+    private func normalizeGeminiModelID(_ modelID: String) -> String {
+        let cleanModel = modelID
+            .replacingOccurrences(of: "models/", with: "")
+            .replacingOccurrences(of: "google/", with: "")
+            .replacingOccurrences(of: ":free", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (cleanModel.isEmpty || cleanModel == "auto") ? "gemini-3.5-flash-lite" : cleanModel
     }
 
     private static func monotonicTime() -> CFTimeInterval {

@@ -144,6 +144,14 @@
 		B20000000000000000000908 /* CompositionGuidelinesPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */; };
 		B20000000000000000000909 /* AIComposeV2OverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000909 /* AIComposeV2OverlayView.swift */; };
 		B20000000000000000000912 /* NativeMainSubjectTracker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000912 /* NativeMainSubjectTracker.cpp */; };
+		B20000000000000000000922 /* NativeComposeV2Director.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000922 /* NativeComposeV2Director.cpp */; };
+		B20000000000000000000924 /* NativeComposeV2Vision.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000924 /* NativeComposeV2Vision.cpp */; };
+		B20000000000000000000925 /* NativeComposeV2Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000925 /* NativeComposeV2Bridge.swift */; };
+		B20000000000000000000926 /* AIComposeV2DirectorService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000926 /* AIComposeV2DirectorService.swift */; };
+		B20000000000000000000927 /* AIComposeV2SceneClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000927 /* AIComposeV2SceneClassifier.swift */; };
+		B20000000000000000000928 /* AIComposeV2ShotArchitect.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000928 /* AIComposeV2ShotArchitect.swift */; };
+		B20000000000000000000929 /* AIComposeV2LiveCoach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000929 /* AIComposeV2LiveCoach.swift */; };
+		B20000000000000000000930 /* AIComposeV2CloudPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000930 /* AIComposeV2CloudPrompts.swift */; };
 		B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000913 /* NativeMainSubjectBridge.swift */; };
 		B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */; };
 		B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */; };
@@ -296,6 +304,16 @@
 		B10000000000000000000909 /* AIComposeV2OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2OverlayView.swift; sourceTree = "<group>"; };
 		B10000000000000000000911 /* NativeMainSubjectTracker.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeMainSubjectTracker.h; sourceTree = "<group>"; };
 		B10000000000000000000912 /* NativeMainSubjectTracker.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeMainSubjectTracker.cpp; sourceTree = "<group>"; };
+		B10000000000000000000921 /* NativeComposeV2Director.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeComposeV2Director.h; sourceTree = "<group>"; };
+		B10000000000000000000922 /* NativeComposeV2Director.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeComposeV2Director.cpp; sourceTree = "<group>"; };
+		B10000000000000000000923 /* NativeComposeV2Vision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeComposeV2Vision.h; sourceTree = "<group>"; };
+		B10000000000000000000924 /* NativeComposeV2Vision.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeComposeV2Vision.cpp; sourceTree = "<group>"; };
+		B10000000000000000000925 /* NativeComposeV2Bridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeComposeV2Bridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000926 /* AIComposeV2DirectorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2DirectorService.swift; sourceTree = "<group>"; };
+		B10000000000000000000927 /* AIComposeV2SceneClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2SceneClassifier.swift; sourceTree = "<group>"; };
+		B10000000000000000000928 /* AIComposeV2ShotArchitect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2ShotArchitect.swift; sourceTree = "<group>"; };
+		B10000000000000000000929 /* AIComposeV2LiveCoach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2LiveCoach.swift; sourceTree = "<group>"; };
+		B10000000000000000000930 /* AIComposeV2CloudPrompts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2CloudPrompts.swift; sourceTree = "<group>"; };
 		B10000000000000000000913 /* NativeMainSubjectBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainSubjectBridge.swift; sourceTree = "<group>"; };
 		B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectDetectorEngine.swift; sourceTree = "<group>"; };
 		B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectBoxesOverlayView.swift; sourceTree = "<group>"; };
@@ -369,6 +387,16 @@
 			children = (
 				B10000000000000000000911 /* NativeMainSubjectTracker.h */,
 				B10000000000000000000912 /* NativeMainSubjectTracker.cpp */,
+				B10000000000000000000921 /* NativeComposeV2Director.h */,
+				B10000000000000000000922 /* NativeComposeV2Director.cpp */,
+				B10000000000000000000923 /* NativeComposeV2Vision.h */,
+				B10000000000000000000924 /* NativeComposeV2Vision.cpp */,
+				B10000000000000000000925 /* NativeComposeV2Bridge.swift */,
+				B10000000000000000000926 /* AIComposeV2DirectorService.swift */,
+				B10000000000000000000927 /* AIComposeV2SceneClassifier.swift */,
+				B10000000000000000000928 /* AIComposeV2ShotArchitect.swift */,
+				B10000000000000000000929 /* AIComposeV2LiveCoach.swift */,
+				B10000000000000000000930 /* AIComposeV2CloudPrompts.swift */,
 				B10000000000000000000913 /* NativeMainSubjectBridge.swift */,
 				B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */,
 				B10000000000000000000916 /* NativeHorizonLockCore.h */,
@@ -622,6 +650,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				B20000000000000000000912 /* NativeMainSubjectTracker.cpp in Sources */,
+				B20000000000000000000922 /* NativeComposeV2Director.cpp in Sources */,
+				B20000000000000000000924 /* NativeComposeV2Vision.cpp in Sources */,
+				B20000000000000000000925 /* NativeComposeV2Bridge.swift in Sources */,
+				B20000000000000000000926 /* AIComposeV2DirectorService.swift in Sources */,
+				B20000000000000000000927 /* AIComposeV2SceneClassifier.swift in Sources */,
+				B20000000000000000000928 /* AIComposeV2ShotArchitect.swift in Sources */,
+				B20000000000000000000929 /* AIComposeV2LiveCoach.swift in Sources */,
+				B20000000000000000000930 /* AIComposeV2CloudPrompts.swift in Sources */,
 				B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */,
 				B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */,
 				B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */,

@@ -603,10 +603,21 @@ private final class CameraFrameProcessor: @unchecked Sendable {
         stateLock.unlock()
 
         // Zero-cost O(1) gate when idle; drives C++20 Gyro-Predicted Pyramidal ZNCC tracker
-        // when user double-taps Main Subject or during AI Compose 2 Beta live coaching.
+        // when user double-taps Main Subject.
         MainSubjectLockTracker.shared.processFrameIfActive(
             pixelBuffer: pixelBuffer,
             zoom: SpatialTrackingEngine.shared.currentDisplayZoom
+        )
+
+        // Zero-cost O(1) gate when idle; feeds 15Hz Multi-Cue RGB anti-hijack verification &
+        // live 0–100 frame aesthetics into AI Compose 2's C++20 3D World-Locked Optical Director.
+        AIComposeV2DirectorService.shared.ingestLivePixelBuffer(
+            pixelBuffer,
+            timestamp: frame?.timestamp ?? now,
+            fovLongDegrees: SpatialTrackingEngine.shared.currentCameraFOV,
+            aspectWidthOverHeight: SpatialTrackingEngine.shared.currentBufferAspect,
+            displayZoom: SpatialTrackingEngine.shared.currentDisplayZoom,
+            rollDegrees: Double(DeviceMotionService.shared.horizonRollAngle) * 180.0 / .pi
         )
 
         guard !snapshot.isSettingsVisible else { return }
@@ -2185,7 +2196,21 @@ public final class CameraViewModel: ObservableObject {
 
     // Camera Parameters
     @Published public var currentZoom: CGFloat = 1.0
-    @Published public var displayZoom: CGFloat = 1.0
+    @Published public var displayZoom: CGFloat = 1.0 {
+        didSet {
+            if isAIComposeV2SessionActive && abs(displayZoom - oldValue) > 0.005 {
+                AIComposeV2DirectorService.shared.updateLiveOptics(
+                    fovLongDegrees: Double(cameraService.effectiveVideoFieldOfView),
+                    aspectWidthOverHeight: Double(SpatialTrackingEngine.shared.currentBufferAspect),
+                    displayZoom: Double(displayZoom)
+                )
+                if let activePlan = aiComposeV2OverlayState.activePlan,
+                   abs(activePlan.recommendedZoom - displayZoom) < 0.18 {
+                    aiComposeV2OverlayState.markZoomApplied()
+                }
+            }
+        }
+    }
     @Published public var selectedZoomPreset: CGFloat = 1.0
     @Published public var isSimulatedUltraWideActive: Bool = false
     @Published public var simulatedUltraWideFactor: CGFloat = 1.0
@@ -2520,9 +2545,8 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Khóa Đường Chân Trời 360° (Samsung S26 Ultra-Grade C++20 Horizon Lock)
+    // MARK: - Khóa Đường Chân Trời 360° (Gimbal-Grade C++20 Horizon Lock — Zero Shake, 1.00x Upright)
     public let horizonLockHUDState = HorizonLockHUDState()
-    private var preHorizonLockDisplayZoom: CGFloat? = nil
     private var isRestoringInitialSettings: Bool = true
 
     @Published public var isHorizonLockEnabled: Bool = false {
@@ -2532,24 +2556,13 @@ public final class CameraViewModel: ObservableObject {
             cameraService.isHorizonLockActive = isHorizonLockEnabled
             EffectVideoAssetRecorder.shared.isHorizonLock = isHorizonLockEnabled
 
-            let hasPhysicalUltraWide = (!isFrontCamera && !isDualCameraActive && cameraService.hasUltraWideLens)
-            HorizonLock360Engine.shared.setEnabled(isHorizonLockEnabled, useConstant360Scale: hasPhysicalUltraWide)
+            // Tight dynamic zero-black inscribed zoom: stays ~1.00x when upright (NEVER forces 2.15x zoom-in
+            // or hijacks the user's chosen lens!), and expands smoothly only as tilt increases (0px black borders).
+            HorizonLock360Engine.shared.setEnabled(isHorizonLockEnabled, useConstant360Scale: false)
             if !isHorizonLockEnabled {
                 horizonLockHUDState.reset()
             }
-
-            // Auto-leverage physical Ultra-Wide 0.5x optical lens on multi-lens iPhones (like Samsung S26 Ultra)
-            // so 360-degree constant inscribed crop delivers a crisp ~1.0x wide FOV with 0px black borders.
-            guard !isRestoringInitialSettings, isHorizonLockEnabled != oldValue else { return }
-            if isHorizonLockEnabled {
-                if hasPhysicalUltraWide && displayZoom > 0.58 {
-                    preHorizonLockDisplayZoom = displayZoom
-                    setZoom(0.5)
-                }
-            } else if let restoreZoom = preHorizonLockDisplayZoom {
-                preHorizonLockDisplayZoom = nil
-                setZoom(max(minAvailableDisplayZoom, min(maxAvailableDisplayZoom, restoreZoom)))
-            }
+            _ = isRestoringInitialSettings
         }
     }
 
@@ -3248,6 +3261,7 @@ public final class CameraViewModel: ObservableObject {
             if !isAIComposeV2BetaEnabled && isAIComposeV2SessionActive {
                 cancelAIComposeV2Session()
             }
+            AIComposeV2DirectorService.shared.setPosePrebufferEnabled(isAIComposeV2BetaEnabled && !isCameraHibernating)
         }
     }
 
@@ -3276,12 +3290,20 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    @Published public var aiComposeV2ShowLiveScore: Bool = true {
+        didSet {
+            UserDefaults.standard.set(aiComposeV2ShowLiveScore, forKey: "aiComposeV2_showLiveScore")
+            aiComposeV2OverlayState.showLiveScoreMeter = aiComposeV2ShowLiveScore
+        }
+    }
+
     public var aiComposeV2Config: AIComposeV2Config {
         AIComposeV2Config(
             engineMode: aiComposeV2EngineMode,
             framingStyle: aiComposeV2FramingStyle,
             autoOpticalZoom: aiComposeV2AutoOpticalZoom,
-            preferredCloudModelID: aiComposeV2CloudModelID
+            preferredCloudModelID: aiComposeV2CloudModelID,
+            showLiveScoreMeter: aiComposeV2ShowLiveScore
         )
     }
 
@@ -3300,7 +3322,6 @@ public final class CameraViewModel: ObservableObject {
     private var mainSubjectToastDismissTask: Task<Void, Never>? = nil
     private var aiComposeV2Task: Task<Void, Never>? = nil
     private var aiComposeV2Generation: UInt64 = 0
-    private var aiComposeV2AlignedSince: CFTimeInterval? = nil
     private var aiComposeV2DidTriggerReadyHaptic: Bool = false
     private var aiComposeV2DidAutoCapture: Bool = false
     private var userExplicitlyLockedMainSubject: Bool = false
@@ -3451,9 +3472,7 @@ public final class CameraViewModel: ObservableObject {
         let wasLocked = mainSubjectOverlayState.isLocked || userExplicitlyLockedMainSubject
         userExplicitlyLockedMainSubject = false
         mainSubjectOverlayState.clear()
-        if !isAIComposeV2SessionActive {
-            MainSubjectLockTracker.shared.stopAndRelease()
-        }
+        MainSubjectLockTracker.shared.stopAndRelease()
         if showToast && wasLocked {
             showMainSubjectToast("Main subject cleared")
         }
@@ -3463,43 +3482,6 @@ public final class CameraViewModel: ObservableObject {
         if mainSubjectOverlayState.isLocked {
             mainSubjectOverlayState.updateTracked(rect: rect, confidence: confidence, isOccluded: isOccluded)
         }
-        if isAIComposeV2SessionActive, let plan = aiComposeV2OverlayState.activePlan {
-            let now = CACurrentMediaTime()
-            let roll = HorizonLevelerService.shared.cardinalDeviationDegrees
-            let prelim = AIComposeV2Engine.evaluateLiveCoaching(
-                liveSubjectRect: rect,
-                plan: plan,
-                currentZoom: displayZoom,
-                rollDegrees: roll,
-                alignedHoldDuration: 0
-            )
-            if prelim.isAligned {
-                if aiComposeV2AlignedSince == nil {
-                    aiComposeV2AlignedSince = now
-                }
-            } else {
-                aiComposeV2AlignedSince = nil
-                aiComposeV2DidTriggerReadyHaptic = false
-            }
-            let hold = aiComposeV2AlignedSince.map { max(0, now - $0) } ?? 0
-            let finalUpdate = AIComposeV2Engine.evaluateLiveCoaching(
-                liveSubjectRect: rect,
-                plan: plan,
-                currentZoom: displayZoom,
-                rollDegrees: roll,
-                alignedHoldDuration: hold
-            )
-            aiComposeV2OverlayState.updateLiveTracking(rect: rect, update: finalUpdate)
-
-            if finalUpdate.isReadyToCapture && !aiComposeV2DidTriggerReadyHaptic {
-                aiComposeV2DidTriggerReadyHaptic = true
-                haptics.triggerSelectionChange()
-                if isAutoCaptureOnAlignEnabled && !aiComposeV2DidAutoCapture && !isShutterPressing {
-                    aiComposeV2DidAutoCapture = true
-                    takePhotoManual()
-                }
-            }
-        }
     }
 
     private func handleMainSubjectTrackLost() {
@@ -3508,12 +3490,9 @@ public final class CameraViewModel: ObservableObject {
             mainSubjectOverlayState.clear()
             showMainSubjectToast("Main subject cleared")
         }
-        if isAIComposeV2SessionActive {
-            cancelAIComposeV2Session()
-        }
     }
 
-    // MARK: - AI Compose 2 (Beta) Isolated Session Lifecycle
+    // MARK: - AI Compose 2 (Next-Gen 3D World-Locked Optical Director) Session Lifecycle
 
     public func startAIComposeV2Session() {
         if isAIComposeV2SessionActive {
@@ -3534,19 +3513,29 @@ public final class CameraViewModel: ObservableObject {
 
         guard let pixelBuffer = frameProcessor.latestPixelBufferSnapshot() else { return }
 
+        // Ensure 200Hz CoreMotion SLERP pose buffer is active BEFORE async analysis runs!
+        AIComposeV2DirectorService.shared.setPosePrebufferEnabled(true)
+        let captureTimestamp = AIComposeV2DirectorService.shared.currentPoseTimestamp()
+
         aiComposeV2Task?.cancel()
         aiComposeV2Generation &+= 1
         let gen = aiComposeV2Generation
-        aiComposeV2AlignedSince = nil
         aiComposeV2DidTriggerReadyHaptic = false
         aiComposeV2DidAutoCapture = false
 
         isAIComposeV2SessionActive = true
-        aiComposeV2OverlayState.beginAnalyzing()
+        aiComposeV2OverlayState.beginAnalyzing(showLiveScoreMeter: aiComposeV2ShowLiveScore)
         haptics.triggerSelectionChange()
 
         let currentZoomSnapshot = max(1.0, displayZoom)
         let maxZoomSnapshot = min(5.0, maxAvailableDisplayZoom)
+        let captureOptics = NCV2OpticsCalibrationC(
+            fovLongDegrees: Double(cameraService.effectiveVideoFieldOfView),
+            aspectWidthOverHeight: Double(SpatialTrackingEngine.shared.currentBufferAspect),
+            displayZoom: Double(currentZoomSnapshot),
+            cx: 0.5,
+            cy: 0.5
+        )
         let lockedRectSnapshot: CGRect? = mainSubjectOverlayState.isLocked ? mainSubjectOverlayState.normalizedRect : nil
         let preferredGuidelineSnapshot: CompositionGuideline? = activeGuideline.isVisible ? activeGuideline : nil
         let configSnapshot = aiComposeV2Config
@@ -3609,14 +3598,22 @@ public final class CameraViewModel: ObservableObject {
                     return
                 }
                 self.aiComposeV2OverlayState.presentResult(finalResult, initialZoom: self.displayZoom)
-                let liveFOV = max(12.0, Double(self.cameraService.effectiveVideoFieldOfView) / max(0.5, Double(self.displayZoom)))
-                let liveAspect = Double(SpatialTrackingEngine.shared.currentBufferAspect)
-                MainSubjectLockTracker.shared.updateCameraOptics(fovVerticalDeg: liveFOV, aspectWidthOverHeight: liveAspect)
-                MainSubjectLockTracker.shared.startTracking(
-                    normalizedRect: finalResult.primaryPlan.subject.rect,
+                let rollDeg = Double(DeviceMotionService.shared.horizonRollAngle) * 180.0 / .pi
+
+                // Anchor directly onto the 3D world sphere S^2 using the exact SLERP pose at `captureTimestamp`!
+                _ = AIComposeV2DirectorService.shared.anchorSession(
+                    plan: finalResult.primaryPlan,
+                    captureTimestamp: captureTimestamp,
+                    captureOptics: captureOptics,
                     initialPixelBuffer: pbBox.value,
-                    zoom: self.displayZoom
-                )
+                    currentZoom: self.displayZoom,
+                    rollDegrees: rollDeg
+                ) { [weak self] tick in
+                    DispatchQueue.main.async { [weak self] in
+                        self?.handleAIComposeV2DirectorTick(tick, expectedGeneration: gen)
+                    }
+                }
+
                 if configSnapshot.autoOpticalZoom &&
                    abs(finalResult.primaryPlan.recommendedZoom - self.displayZoom) >= 0.22 {
                     self.applyAIComposeV2RecommendedZoom(finalResult.primaryPlan.recommendedZoom)
@@ -3626,39 +3623,69 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    private func handleAIComposeV2DirectorTick(_ tick: AIComposeV2DirectorTick, expectedGeneration: UInt64) {
+        guard isAIComposeV2SessionActive, aiComposeV2Generation == expectedGeneration else { return }
+        aiComposeV2OverlayState.updateLiveDirector(
+            rect: tick.directorState.subjectRect,
+            update: tick.coachingUpdate
+        )
+        if tick.didJustLock {
+            haptics.triggerSelectionChange()
+        }
+        if tick.didJustBecomeReady && !aiComposeV2DidTriggerReadyHaptic {
+            aiComposeV2DidTriggerReadyHaptic = true
+            haptics.triggerSelectionChange()
+            if isAutoCaptureOnAlignEnabled && !aiComposeV2DidAutoCapture && !isShutterPressing {
+                aiComposeV2DidAutoCapture = true
+                takePhotoManual()
+            }
+        } else if !tick.coachingUpdate.isAligned {
+            aiComposeV2DidTriggerReadyHaptic = false
+        }
+    }
+
     public func cancelAIComposeV2Session() {
         aiComposeV2Task?.cancel()
         aiComposeV2Task = nil
         aiComposeV2Generation &+= 1
-        aiComposeV2AlignedSince = nil
         aiComposeV2DidTriggerReadyHaptic = false
         aiComposeV2DidAutoCapture = false
         isAIComposeV2SessionActive = false
         aiComposeV2OverlayState.reset()
-        if !userExplicitlyLockedMainSubject {
-            MainSubjectLockTracker.shared.stopAndRelease()
-        }
+        AIComposeV2DirectorService.shared.stopSession()
     }
 
     public func selectAIComposeV2Plan(at index: Int) {
         guard isAIComposeV2SessionActive else { return }
-        aiComposeV2AlignedSince = nil
         aiComposeV2DidTriggerReadyHaptic = false
         aiComposeV2DidAutoCapture = false
         aiComposeV2OverlayState.selectPlan(at: index, currentZoom: displayZoom)
-        if aiComposeV2AutoOpticalZoom,
-           let plan = aiComposeV2OverlayState.activePlan,
-           abs(plan.recommendedZoom - displayZoom) >= 0.22 {
-            applyAIComposeV2RecommendedZoom(plan.recommendedZoom)
+        if let plan = aiComposeV2OverlayState.activePlan {
+            let rollDeg = Double(DeviceMotionService.shared.horizonRollAngle) * 180.0 / .pi
+            AIComposeV2DirectorService.shared.switchPlan(
+                plan,
+                currentZoom: displayZoom,
+                rollDegrees: rollDeg
+            )
+            if aiComposeV2AutoOpticalZoom && abs(plan.recommendedZoom - displayZoom) >= 0.22 {
+                applyAIComposeV2RecommendedZoom(plan.recommendedZoom)
+            }
         }
     }
 
     public func cycleAIComposeV2AlternativePlan() {
         guard isAIComposeV2SessionActive else { return }
-        aiComposeV2AlignedSince = nil
         aiComposeV2DidTriggerReadyHaptic = false
         aiComposeV2DidAutoCapture = false
         aiComposeV2OverlayState.cycleAlternativePlan(currentZoom: displayZoom)
+        if let plan = aiComposeV2OverlayState.activePlan {
+            let rollDeg = Double(DeviceMotionService.shared.horizonRollAngle) * 180.0 / .pi
+            AIComposeV2DirectorService.shared.switchPlan(
+                plan,
+                currentZoom: displayZoom,
+                rollDegrees: rollDeg
+            )
+        }
     }
 
     public func applyAIComposeV2RecommendedZoom(_ targetZoom: CGFloat) {
@@ -3666,9 +3693,11 @@ public final class CameraViewModel: ObservableObject {
         let clamped = max(minAvailableDisplayZoom, min(min(5.0, maxAvailableDisplayZoom), targetZoom))
         aiComposeV2OverlayState.markZoomApplied()
         setZoom(clamped)
-        let nextFOV = max(12.0, Double(cameraService.effectiveVideoFieldOfView) / max(0.5, Double(clamped)))
-        let liveAspect = Double(SpatialTrackingEngine.shared.currentBufferAspect)
-        MainSubjectLockTracker.shared.updateCameraOptics(fovVerticalDeg: nextFOV, aspectWidthOverHeight: liveAspect)
+        AIComposeV2DirectorService.shared.updateLiveOptics(
+            fovLongDegrees: Double(cameraService.effectiveVideoFieldOfView),
+            aspectWidthOverHeight: Double(SpatialTrackingEngine.shared.currentBufferAspect),
+            displayZoom: Double(clamped)
+        )
     }
 
     // MARK: - Hệ thống Kiểm soát Điều kiện Khả dụng (Capability Gating)
@@ -4324,6 +4353,7 @@ public final class CameraViewModel: ObservableObject {
             if nextHibernating {
                 clearMainSubjectLock(showToast: false)
                 cancelAIComposeV2Session()
+                AIComposeV2DirectorService.shared.shutdownCompletely()
                 LiveSubjectDetectorEngine.shared.reset()
                 liveSubjectBoxesState.clear()
                 HorizonLock360Engine.shared.setEnabled(false)
@@ -4416,9 +4446,9 @@ public final class CameraViewModel: ObservableObject {
             }
             DeviceMotionService.shared.setHorizonTrackingActive(isHorizonLockEnabled)
             if isHorizonLockEnabled {
-                let hasUW = (!isFrontCamera && !isDualCameraActive && cameraService.hasUltraWideLens)
-                HorizonLock360Engine.shared.setEnabled(true, useConstant360Scale: hasUW)
+                HorizonLock360Engine.shared.setEnabled(true, useConstant360Scale: false)
             }
+            AIComposeV2DirectorService.shared.setPosePrebufferEnabled(isAIComposeV2BetaEnabled)
             syncHorizonLevelerLifecycle()
             SpatialTrackingEngine.shared.prepare()
             previewContainerView?.setHibernating(false)
@@ -4844,6 +4874,11 @@ public final class CameraViewModel: ObservableObject {
         if let cloudModel = defaults.string(forKey: "aiComposeV2_cloudModelID") {
             self.aiComposeV2CloudModelID = cloudModel
         }
+        if defaults.object(forKey: "aiComposeV2_showLiveScore") != nil {
+            self.aiComposeV2ShowLiveScore = defaults.bool(forKey: "aiComposeV2_showLiveScore")
+        }
+        self.aiComposeV2OverlayState.showLiveScoreMeter = self.aiComposeV2ShowLiveScore
+        AIComposeV2DirectorService.shared.setPosePrebufferEnabled(self.isAIComposeV2BetaEnabled)
         self.setupMainSubjectTrackerCallbacks()
         if defaults.object(forKey: "isVideoMasterFrameEnabled") != nil {
             self.isVideoMasterFrameEnabled = defaults.bool(forKey: "isVideoMasterFrameEnabled")
@@ -4894,8 +4929,7 @@ public final class CameraViewModel: ObservableObject {
             self.isHorizonLockEnabled = defaults.bool(forKey: "isHorizonLockEnabled")
             DeviceMotionService.shared.setHorizonTrackingActive(self.isHorizonLockEnabled)
             if self.isHorizonLockEnabled {
-                let hasUW = (!self.isFrontCamera && !self.isDualCameraActive && self.cameraService.hasUltraWideLens)
-                HorizonLock360Engine.shared.setEnabled(true, useConstant360Scale: hasUW)
+                HorizonLock360Engine.shared.setEnabled(true, useConstant360Scale: false)
             }
         }
         self.isRestoringInitialSettings = false
@@ -5528,12 +5562,7 @@ public final class CameraViewModel: ObservableObject {
             SpatialTrackingEngine.shared.updateCameraFieldOfView(self.cameraService.effectiveVideoFieldOfView)
             SpatialTrackingEngine.shared.updateZoomFactor(self.displayZoom)
             if self.isHorizonLockEnabled {
-                let hasUW = (!self.isFrontCamera && !self.isDualCameraActive && self.cameraService.hasUltraWideLens)
-                HorizonLock360Engine.shared.updateConstant360Mode(hasUW)
-                if hasUW && self.displayZoom > 0.58 {
-                    self.preHorizonLockDisplayZoom = self.displayZoom
-                    self.setZoom(0.5)
-                }
+                HorizonLock360Engine.shared.updateConstant360Mode(false)
             }
             guard !self.isAppInBackground && self.cameraFreezeTier != .deepFreeze else { return }
             self.cameraService.start { [weak self] running in
@@ -5960,7 +5989,7 @@ public final class CameraViewModel: ObservableObject {
                 if success {
                     self.currentCameraPosition = self.cameraService.currentCameraPosition
                     if self.isHorizonLockEnabled {
-                        HorizonLock360Engine.shared.updateConstant360Mode(!self.isFrontCamera && !self.isDualCameraActive && self.cameraService.hasUltraWideLens)
+                        HorizonLock360Engine.shared.updateConstant360Mode(false)
                     }
                     self.proVideoService.syncHardwareCapabilities()
                     if self.isProPhotoModeEnabled {
