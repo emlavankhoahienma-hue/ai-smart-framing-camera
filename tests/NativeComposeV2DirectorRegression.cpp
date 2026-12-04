@@ -220,18 +220,20 @@ static void testDelayedCloudSLERPCompensation() {
     check(ok, "Anchors 1.5s delayed Cloud response via SLERP pose lookup");
 
     const NCV2DirectorState sDrifted = ncv2_director_evaluate(dir, 2.00, 0.0f, false);
-    // Since camera drifted +10 deg RIGHT, original world point now lies ~10 deg to the LEFT (< 0.30)!
-    check(sDrifted.rawAimX < 0.32f, "SLERP pose lookup accurately projects 1.5s-old world aim to the left after rightward hand drift");
+    // Exact pinhole ground truth for +10 deg yaw right @68deg/0.75 aspect: 0.500 - 0.9884 * tan(10 deg) = 0.3257
+    check(sDrifted.rawAimX > 0.31f && sDrifted.rawAimX < 0.34f,
+          "SLERP pose lookup accurately projects 1.5s-old world aim to the left (~0.326) after rightward hand drift");
     check(std::fabs(sDrifted.aimErrorDegrees - 10.0f) < 0.8f, "Recovered 3D drift angle matches 10.0 deg within 0.8 deg");
 
-    // Pan camera back to yaw = 0 deg -> diamond glides straight back to center (0.50, 0.50)!
-    for (int i = 1; i <= 60; ++i) {
+    // Pan camera back to yaw = 0 deg with continuous live evaluation + brief 50ms settle -> glides cleanly to (0.50, 0.50)!
+    NCV2DirectorState sRecovered{};
+    for (int i = 1; i <= 70; ++i) {
         t += 0.005;
-        const double u = static_cast<double>(i) / 60.0;
+        const double u = std::min(1.0, static_cast<double>(i) / 60.0);
         const Q q = cameraPoseYawPitch(10.0 * kDegToRad * (1.0 - u), 0.0);
         ncv2_director_push_pose(dir, q.w, q.x, q.y, q.z, t);
+        sRecovered = ncv2_director_evaluate(dir, t, 0.0f, false);
     }
-    const NCV2DirectorState sRecovered = ncv2_director_evaluate(dir, t, 0.0f, false);
     check(sRecovered.aimErrorNorm < 0.005f, "Returning to original pose centers 1.5s-delayed Cloud aim within < 0.005");
     std::printf("  [INFO] Delayed SLERP: driftErr=%.2f deg (rawAimX=%.3f) -> recoveredErr=%.5f\n",
                 sDrifted.aimErrorDegrees, sDrifted.rawAimX, sRecovered.aimErrorNorm);

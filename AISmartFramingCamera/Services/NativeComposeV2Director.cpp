@@ -737,6 +737,8 @@ struct ComposeV2DirectorCore {
 
     // Adaptive One-Euro screen filter + C2 magnetic well velocity state
     bool hasFilteredAim = false;
+    double prevRawVisX = 0.5;
+    double prevRawVisY = 0.5;
     double filteredAimX = 0.5;
     double filteredAimY = 0.5;
     double aimVelX = 0.0;
@@ -932,19 +934,25 @@ struct ComposeV2DirectorCore {
         const double clampedVisX = clampd(rawX, -0.5, 1.5);
         const double clampedVisY = clampd(rawY, -0.5, 1.5);
         if (!hasFilteredAim || !aimInFront) {
+            prevRawVisX = clampedVisX;
+            prevRawVisY = clampedVisY;
             filteredAimX = clampedVisX;
             filteredAimY = clampedVisY;
             aimVelX = 0.0;
             aimVelY = 0.0;
             hasFilteredAim = true;
         } else {
-            const double rawVx = (clampedVisX - filteredAimX) / dt;
-            const double rawVy = (clampedVisY - filteredAimY) / dt;
-            const double dAlpha = lowPassAlpha(10.0, dt);
+            // True One-Euro input derivative low-passed at 2.2Hz: averages oscillatory 6-15Hz
+            // hand tremor to ~0 while opening bandwidth instantaneously on genuine directional pans.
+            const double rawVx = (clampedVisX - prevRawVisX) / dt;
+            const double rawVy = (clampedVisY - prevRawVisY) / dt;
+            prevRawVisX = clampedVisX;
+            prevRawVisY = clampedVisY;
+            const double dAlpha = lowPassAlpha(2.2, dt);
             aimVelX += dAlpha * (rawVx - aimVelX);
             aimVelY += dAlpha * (rawVy - aimVelY);
             const double speedNorm = std::hypot(aimVelX, aimVelY);
-            const double cutoffHz = clampd(3.2 + 22.0 * speedNorm, 3.2, 65.0);
+            const double cutoffHz = clampd(1.8 + 26.0 * speedNorm + 18.0 * speedNorm * speedNorm, 1.8, 70.0);
             const double alpha = lowPassAlpha(cutoffHz, dt);
             filteredAimX += alpha * (clampedVisX - filteredAimX);
             filteredAimY += alpha * (clampedVisY - filteredAimY);
