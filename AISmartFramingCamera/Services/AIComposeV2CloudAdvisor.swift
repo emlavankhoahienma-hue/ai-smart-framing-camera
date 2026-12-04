@@ -374,22 +374,31 @@ public enum AIComposeV2CloudProtocol {
             resolvedZoom = AIComposeV2FocalOptics.cleanZoomStop(currentZoom, maxZoom: maxZoom)
             uniformCrop = CGRect(x: 0, y: 0, width: 1, height: 1)
         } else if let rawCrop = parsedCrop {
-            // Normalize to uniform aspect ratio (`cropSize = max(w, h)`) so zoom maps 1:1 to optical lens FOV
+            // Normalize to uniform aspect ratio (`cropSize = max(w, h)`) so zoom maps 1:1 to optical lens FOV.
+            // Portraits deliberately allow half-body / bust framing (requiring shoulder width + eye focus, not feet!),
+            // whereas inanimate objects & animals keep their full bounding box inside the crop.
             let rawSpan = max(rawCrop.width, rawCrop.height)
             let safeMinSpan = 1.0 / max(1.0, maxZoom / max(1.0, currentZoom))
-            // Guard against over-cropping tighter than the subject itself
-            let subjectMinSpan = max(subject.rect.width, subject.rect.height) * 1.18
+            let subjectMinSpan: CGFloat = subject.isPortrait
+                ? max(subject.rect.width * 1.15, subject.rect.height * 0.52)
+                : max(subject.rect.width, subject.rect.height) * 1.14
             let span = max(min(1.0, max(safeMinSpan, subjectMinSpan)), min(1.0, rawSpan))
             let cx = max(span * 0.5, min(1.0 - span * 0.5, rawCrop.midX))
             let cy = max(span * 0.5, min(1.0 - span * 0.5, rawCrop.midY))
             var rect = CGRect(x: cx - span * 0.5, y: cy - span * 0.5, width: span, height: span)
 
-            // Gently nudge crop inside [0, 1] so hero subject stays unclipped if it fits
+            // Keep horizontal subject width unclipped; vertically keep full object or portrait head/eyes + headroom
             if subject.rect.width <= span * 0.94 {
                 if subject.rect.minX < rect.minX { rect.origin.x = max(0, subject.rect.minX - 0.015) }
                 if subject.rect.maxX > rect.maxX { rect.origin.x = min(1 - span, subject.rect.maxX - span + 0.015) }
             }
-            if subject.rect.height <= span * 0.94 {
+            if subject.isPortrait {
+                let minTop = max(0, subject.rect.minY - 0.02)
+                if minTop < rect.minY { rect.origin.y = minTop }
+                if subject.visualAnchor.y > rect.maxY - span * 0.18 {
+                    rect.origin.y = min(1 - span, subject.visualAnchor.y - span * 0.55)
+                }
+            } else if subject.rect.height <= span * 0.94 {
                 if subject.rect.minY < rect.minY { rect.origin.y = max(0, subject.rect.minY - 0.015) }
                 if subject.rect.maxY > rect.maxY { rect.origin.y = min(1 - span, subject.rect.maxY - span + 0.015) }
             }
