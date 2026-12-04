@@ -1000,11 +1000,7 @@ struct TopCameraBar: View {
             let fps = Int(round(viewModel.selectedVideoFormatOption.fps))
             return w >= 3840 ? "4K·\(fps)" : "1080·\(fps)"
         }
-        switch viewModel.selectedPhotoFormat {
-        case .dng: return "RAW"
-        case .heif, .heic: return "HEIF"
-        case .jpeg: return "JPG"
-        }
+        return viewModel.activePhotoFormatBadge
     }
 }
 
@@ -1138,7 +1134,9 @@ private struct PuraZoomSelectorItemView: View {
                     if showAIRing {
                         Group {
                             if zoomState.phase != .idle {
-                                TimelineView(.animation) { timeline in
+                                // 30fps cap on the 34pt spinning ring avoids burning CoreAnimation shadow passes
+                                // during high-FPS Metal AI Zoom on A12-A19 GPUs while remaining visually fluid.
+                                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                                     let deg = (timeline.date.timeIntervalSinceReferenceDate * 54.0)
                                         .truncatingRemainder(dividingBy: 360.0)
                                     Circle()
@@ -1148,10 +1146,10 @@ private struct PuraZoomSelectorItemView: View {
                                                 center: .center,
                                                 angle: .degrees(135.0 + deg)
                                             ),
-                                            lineWidth: 2.6
+                                            lineWidth: 2.5
                                         )
                                         .frame(width: 33.8, height: 33.8)
-                                        .shadow(color: Color(red: 1.00, green: 0.72, blue: 0.30).opacity(0.42), radius: 3.8)
+                                        .shadow(color: Color(red: 1.00, green: 0.72, blue: 0.30).opacity(0.30), radius: 1.8)
                                 }
                             } else {
                                 Circle()
@@ -2006,11 +2004,11 @@ struct CameraFunctionDrawerView: View {
     }
 
     private var shortPhotoFormatBadge: String {
-        switch viewModel.selectedPhotoFormat {
-        case .dng: return "DNG"
-        case .heif, .heic: return "HEIF"
-        case .jpeg: return "JPEG"
-        }
+        viewModel.activePhotoFormatBadge
+    }
+
+    private var shortPhotoFormatIconLabel: String {
+        viewModel.selectedPhotoFormat == .dng ? "RAW" : "HEIF"
     }
 
     private var gridTitle: String {
@@ -2153,7 +2151,7 @@ struct CameraFunctionDrawerView: View {
                             onBlocked: handleBlocked,
                             action: { viewModel.togglePhotoFormat() }
                         ) { color in
-                            AlignFormatBadgeIcon(label: shortPhotoFormatBadge, color: color)
+                            AlignFormatBadgeIcon(label: shortPhotoFormatIconLabel, color: color)
                         }
 
                         AlignDrawerCircleTile(

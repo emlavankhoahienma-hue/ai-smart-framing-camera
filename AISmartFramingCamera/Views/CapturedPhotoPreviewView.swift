@@ -1736,15 +1736,20 @@ public struct CapturedPhotoPreviewView: View {
     ) -> URL? {
         let tempDir = FileManager.default.temporaryDirectory
         if let data = rawPhotoData {
-            let ext = saveFormat == .jpeg ? "jpg" : "heic"
+            let ext: String
+            if saveFormat == .dng {
+                ext = "dng"
+            } else {
+                ext = RAWCaptureCapabilityEngine.detectCompanionImageType(data: data).fileExtension
+            }
             let url = tempDir.appendingPathComponent("AlignAI_Original_\(itemID.uuidString).\(ext)")
             if (try? data.write(to: url, options: .atomic)) != nil {
                 return url
             }
         }
-        let isHEIC = saveFormat == .heif || saveFormat == .heic
-        let ext = isHEIC ? "heic" : "jpg"
-        let utType = isHEIC ? UTType.heic : UTType.jpeg
+        let isLegacyJPEG = (saveFormat == .jpeg)
+        let ext = isLegacyJPEG ? "jpg" : "heic"
+        let utType = isLegacyJPEG ? UTType.jpeg : UTType.heic
         let fileURL = tempDir.appendingPathComponent("AlignAI_Studio_\(itemID.uuidString).\(ext)")
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data as CFMutableData, utType.identifier as CFString, 1, nil) else {

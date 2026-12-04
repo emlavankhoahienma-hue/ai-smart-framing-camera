@@ -26,6 +26,7 @@ SUITES=(
   "composition"
   "zoom-transition"
   "capture-transition"
+  "raw-capability-format"
   "camera-freeze-lifecycle"
   "photo-darkroom"
   "ai-compose-v2"
@@ -180,6 +181,14 @@ run_suite() {
           tests/CaptureTransitionRegression.swift \
           -o "${RUNNER_TEMP}/capture-transition-regressions"
         "${RUNNER_TEMP}/capture-transition-regressions"
+        ;;
+
+      raw-capability-format)
+        xcrun swiftc -Onone -warnings-as-errors \
+          AISmartFramingCamera/Services/RAWCaptureCapabilityEngine.swift \
+          tests/RAWCapabilityAndFormatRegression.swift \
+          -o "${RUNNER_TEMP}/raw-capability-format-regressions"
+        "${RUNNER_TEMP}/raw-capability-format-regressions"
         ;;
 
       camera-freeze-lifecycle)

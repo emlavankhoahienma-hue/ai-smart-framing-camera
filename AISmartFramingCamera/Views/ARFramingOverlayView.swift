@@ -1359,6 +1359,8 @@ private struct PuraAIZoomChoreographyOverlay: View {
 
     private struct ShaderFrameParams {
         let isVisible: Bool
+        let shaderW: CGFloat
+        let shaderH: CGFloat
         let cx: Float
         let cy: Float
         let hw: Float
@@ -1378,6 +1380,8 @@ private struct PuraAIZoomChoreographyOverlay: View {
             TimelineView(.animation) { _ in
                 let params = computeShaderParams(now: CACurrentMediaTime())
                 if params.isVisible {
+                    // Tightly clip the Metal fragment pass to the active crop box + halo padding
+                    // (cuts GPU fragment fillrate 3x-9x during Phase 1 & early Phase 2 on iPhone XS -> 18 Pro Max).
                     Rectangle()
                         .fill(Color.white)
                         .colorEffect(
@@ -1387,7 +1391,8 @@ private struct PuraAIZoomChoreographyOverlay: View {
                                 .float4(params.dotPitchPt, params.borderHalfW, params.borderHaloSigma, params.arrivalAge)
                             )
                         )
-                        .frame(width: size.width, height: size.height)
+                        .frame(width: params.shaderW, height: params.shaderH)
+                        .position(x: size.width * 0.5, y: size.height * 0.5)
                         .allowsHitTesting(false)
                 }
             }
@@ -1412,9 +1417,9 @@ private struct PuraAIZoomChoreographyOverlay: View {
         switch zoomState.phase {
         case .idle:
             return ShaderFrameParams(
-                isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
+                isVisible: false, shaderW: 0, shaderH: 0, cx: 0, cy: 0, hw: 0, hh: 0,
                 totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
-                dotPitchPt: 4.40, borderHalfW: 1.02, borderHaloSigma: 2.60, arrivalAge: -1.0
+                dotPitchPt: 4.40, borderHalfW: 1.02, borderHaloSigma: 2.35, arrivalAge: -1.0
             )
 
         case .previewFrame:
@@ -1443,18 +1448,19 @@ private struct PuraAIZoomChoreographyOverlay: View {
             boxFrac = 1.0
             logProg = 1.0
             arrivalAgeParam = Float(arrivalAge)
-            // 0.32s liquid-gold/coral cascade + unhurried living orbiting rim hold through 1.65s + silky 0.75s dissolve
-            arrivalFade = arrivalAge <= 1.65
+            // Crisp hardware-decisive ending (0.48s total): tight lock flash (0..0.09s) + rapid beam retraction
+            // (0.08..0.44s) + clean cut-off (0.34..0.48s) — zero lingering 2.4s soft AI rainbow dissolve.
+            arrivalFade = arrivalAge <= 0.34
                 ? 1.0
-                : (1.0 - Self.smoothstep(1.65, 2.40, arrivalAge))
+                : (1.0 - Self.smoothstep(0.34, 0.48, arrivalAge))
         }
 
         let masterAlpha = appear * arrivalFade
         guard masterAlpha > 0.004 else {
             return ShaderFrameParams(
-                isVisible: false, cx: 0, cy: 0, hw: 0, hh: 0,
+                isVisible: false, shaderW: 0, shaderH: 0, cx: 0, cy: 0, hw: 0, hh: 0,
                 totalAge: 0, logProg: 0, arrivalFade: 0, cornerRadius: 0,
-                dotPitchPt: 4.30, borderHalfW: 1.05, borderHaloSigma: 2.60, arrivalAge: -1.0
+                dotPitchPt: 4.30, borderHalfW: 1.02, borderHaloSigma: 2.35, arrivalAge: -1.0
             )
         }
 
@@ -1468,6 +1474,21 @@ private struct PuraAIZoomChoreographyOverlay: View {
         let h = maxH * boxFrac
         let safeCorner = max(2.0, min(boxCorner, min(w, h) * 0.45))
 
+        // In Phase 1 (.previewFrame), the crop box is static so a tight clipped Metal frame cuts
+        // fragment count 3x-9x with ZERO per-frame backing-store reallocation.
+        // In Phase 2/3 (.expanding/.arrivalRim), keep constant full viewfinder bounds so SwiftUI
+        // never reallocates the shader backing texture mid-ramp while the shader's early-out culls empty pixels.
+        let haloPad: CGFloat = 24.0
+        let shaderW: CGFloat
+        let shaderH: CGFloat
+        if zoomState.phase == .previewFrame {
+            shaderW = ceil(min(size.width, w + haloPad * 2.0))
+            shaderH = ceil(min(size.height, h + haloPad * 2.0))
+        } else {
+            shaderW = size.width
+            shaderH = size.height
+        }
+
         // Measured 1:1 lattice scale from 60fps 1440x2560 reference (7.55px / 687px vfWidth -> ~4.29pt on 390pt),
         // adapting gently down to 3.6pt for tight 4x-5x crop boxes so the 2x constellation stays jewel-crisp.
         let basePitch = size.width * 0.0110
@@ -1476,8 +1497,10 @@ private struct PuraAIZoomChoreographyOverlay: View {
 
         return ShaderFrameParams(
             isVisible: true,
-            cx: Float(size.width * 0.5),
-            cy: Float(size.height * 0.5),
+            shaderW: shaderW,
+            shaderH: shaderH,
+            cx: Float(shaderW * 0.5),
+            cy: Float(shaderH * 0.5),
             hw: Float(w * 0.5),
             hh: Float(h * 0.5),
             totalAge: Float(totalAge),
@@ -1485,8 +1508,8 @@ private struct PuraAIZoomChoreographyOverlay: View {
             arrivalFade: Float(arrivalFade),
             cornerRadius: Float(safeCorner),
             dotPitchPt: dotPitchPt,
-            borderHalfW: 1.05,
-            borderHaloSigma: 2.60,
+            borderHalfW: 1.02,
+            borderHaloSigma: 2.35,
             arrivalAge: arrivalAgeParam
         )
     }

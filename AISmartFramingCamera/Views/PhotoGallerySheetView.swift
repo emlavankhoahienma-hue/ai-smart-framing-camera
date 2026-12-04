@@ -806,16 +806,21 @@ public struct PhotoGallerySheetView: View {
                 guard let fullImage = AppPhotoStorageService.shared.loadFullImage(for: record) else {
                     return nil
                 }
-                let photoData = try? Data(contentsOf: AppPhotoStorageService.shared.photoURL(for: record))
+                let photoURL = AppPhotoStorageService.shared.photoURL(for: record)
+                let photoData = try? Data(contentsOf: photoURL)
+                let fileExt = photoURL.pathExtension.lowercased()
+                let resolvedFormat: PhotoSaveFormat = record.isDNG
+                    ? .dng
+                    : ((fileExt == "jpg" || fileExt == "jpeg") ? .jpeg : .heif)
                 let preDisplayUI = CapturedPhotoItem.makeDownsampledDisplayImage(fullImage, maxSide: 1440)
                 let preMiniUI = CapturedPhotoItem.makeDownsampledDisplayImage(fullImage, maxSide: 220)
                 return CapturedPhotoItem(
                     originalImage: fullImage,
                     processedImage: fullImage,
                     rawPhotoData: photoData,
-                    saveFormat: record.isDNG ? .dng : .jpeg,
+                    saveFormat: resolvedFormat,
                     preservesOriginalFile: true,
-                    rawLocalFileURL: record.isDNG ? AppPhotoStorageService.shared.photoURL(for: record) : nil,
+                    rawLocalFileURL: record.isDNG ? photoURL : nil,
                     sceneType: .general,
                     appliedPreset: .standard,
                     compositionRule: .ruleOfThirds,

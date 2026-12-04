@@ -17,9 +17,12 @@ public struct ProPhotoTelemetryHUDView: View {
 
     private var formatBadgeText: String {
         switch viewModel.selectedPhotoFormat {
-        case .dng: return viewModel.isSuperResolutionRAWEnabled ? "RAW·\(pro.maxPhotoMegapixels)M" : "RAW"
-        case .heif, .heic: return "HEIF"
-        case .jpeg: return "JPG"
+        case .dng:
+            let base = viewModel.activePhotoFormatBadge
+            let effectiveMP = viewModel.activeRAWCaptureTier.supportsHighRes48MPDNG ? pro.maxPhotoMegapixels : min(12, pro.maxPhotoMegapixels)
+            return (viewModel.isSuperResolutionRAWEnabled && effectiveMP > 12) ? "\(base)·\(effectiveMP)M" : base
+        case .heif, .heic, .jpeg:
+            return "HEIF"
         }
     }
 
@@ -397,11 +400,7 @@ private struct ProPhotoParameterBar: View {
             }
             return viewModel.filmTuning.isIdentity ? "GỐC" : "TÙY"
         case .hardware:
-            switch viewModel.selectedPhotoFormat {
-            case .dng: return "RAW"
-            case .heif, .heic: return "HEIF"
-            case .jpeg: return "JPG"
-            }
+            return viewModel.activePhotoFormatBadge
         }
     }
 }
@@ -901,7 +900,7 @@ private struct ProPhotoAdjustmentDrawer: View {
 
             if !pro.isHardwareCustomWBSupported {
                 Text(viewModel.selectedPhotoFormat == .dng
-                     ? "Ống kính đa tiêu cự: Khóa AWB phần cứng; Kelvin/Tint GPU áp dụng cho JPG/HEIF (RAW giữ cảm biến gốc)."
+                     ? "Ống kính đa tiêu cự: Khóa AWB phần cứng; Kelvin/Tint GPU áp dụng cho HEIF (RAW giữ cảm biến gốc)."
                      : "Ống kính đa tiêu cự: Khóa AWB phần cứng · Chỉnh Kelvin/Tint GPU theo thời gian thực.")
                     .font(.system(size: 8.8, weight: .regular))
                     .foregroundColor(AlignTheme.studioInkTertiary)
@@ -1141,13 +1140,9 @@ private struct ProPhotoAdjustmentDrawer: View {
 
     // MARK: - 6. Apple Pro Hardware Assists Panel
     private var hardwarePanel: some View {
-        let formatLabel: String = {
-            switch viewModel.selectedPhotoFormat {
-            case .dng: return "RAW DNG"
-            case .heif, .heic: return "HEIF"
-            case .jpeg: return "JPEG"
-            }
-        }()
+        let formatLabel = viewModel.activePhotoFormatBadge
+        let supportsHighResInActiveFormat = (viewModel.selectedPhotoFormat != .dng || viewModel.activeRAWCaptureTier.supportsHighRes48MPDNG) && pro.maxPhotoMegapixels > 12
+        let highResLabel = (viewModel.isSuperResolutionRAWEnabled && supportsHighResInActiveFormat) ? "\(pro.maxPhotoMegapixels)MP" : "12MP"
 
         let torchText: String = pro.torchLevel < 0.05
             ? "Tắt"
@@ -1170,12 +1165,16 @@ private struct ProPhotoAdjustmentDrawer: View {
             hardwareTile(
                 icon: "camera.metering.matrix",
                 title: "Phân giải cao",
-                value: viewModel.isSuperResolutionRAWEnabled ? "\(pro.maxPhotoMegapixels)MP" : "12MP",
-                isActive: viewModel.isSuperResolutionRAWEnabled,
-                isSupported: pro.maxPhotoMegapixels > 12,
+                value: highResLabel,
+                isActive: viewModel.isSuperResolutionRAWEnabled && supportsHighResInActiveFormat,
+                isSupported: supportsHighResInActiveFormat,
                 action: {
                     HapticFeedbackService.shared.triggerSelectionChange()
-                    viewModel.isSuperResolutionRAWEnabled.toggle()
+                    if supportsHighResInActiveFormat {
+                        viewModel.isSuperResolutionRAWEnabled.toggle()
+                    } else if viewModel.selectedPhotoFormat == .dng && pro.maxPhotoMegapixels > 12 {
+                        viewModel.showHUDNotice("Bayer RAW giới hạn 12MP bởi phần cứng Apple — 48MP khả dụng trên HEIF / ProRAW")
+                    }
                 }
             )
 

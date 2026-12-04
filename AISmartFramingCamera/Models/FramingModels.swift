@@ -1756,7 +1756,7 @@ public struct CapturedPhotoItem: Identifiable, @unchecked Sendable {
         processedImage: CGImage,
         rawPhotoData: Data? = nil,
         processedCompanionData: Data? = nil,
-        saveFormat: PhotoSaveFormat = .jpeg,
+        saveFormat: PhotoSaveFormat = .heif,
         preservesOriginalFile: Bool = false,
         rawLocalFileURL: URL? = nil,
         livePhotoMovieURL: URL? = nil,
@@ -1848,13 +1848,23 @@ public struct SubjectDetectionResult {
 
 // MARK: - Photo Save Format
 public enum PhotoSaveFormat: String, CaseIterable, Identifiable, Sendable {
+    /// Legacy decode-only case for older gallery items saved prior to HEIF-only migration; never user-selectable.
     case jpeg = "JPEG"
     case heif = "HEIF"
     case dng = "DNG"
     case heic = "HEIC"
 
+    /// User-selectable capture formats: HEIF (default) and RAW DNG. JPG capture mode has been removed.
     public static var allCases: [PhotoSaveFormat] {
-        [.jpeg, .heif, .dng]
+        [.heif, .dng]
+    }
+
+    /// Migrates any legacy persisted format (e.g. "JPEG" or "HEIC") cleanly onto supported capture formats.
+    public var normalizedForCapture: PhotoSaveFormat {
+        switch self {
+        case .dng: return .dng
+        case .heif, .heic, .jpeg: return .heif
+        }
     }
 
     public var id: String { rawValue }

@@ -119,7 +119,14 @@ public final class CameraService: NSObject {
     private var activeCamera: AVCaptureDevice?
     private var wideCameraDevice: AVCaptureDevice?
     private var telephotoCameraDevice: AVCaptureDevice?
+    private var ultraWideCameraDevice: AVCaptureDevice?
     private var multiCameraDevice: AVCaptureDevice?
+    private var wantsDNGPhotoMode: Bool = false
+    private var rearVirtualSupportsAppleProRAW: Bool = false
+    private var cachedUltraWideSupportsBayerRAW: Bool? = nil
+    public private(set) var activeRAWCaptureTier: RAWCaptureModeTier = .unsupportedFallbackHEIF
+    public var onRAWCapabilityUpdated: ((RAWCaptureModeTier, String?) -> Void)?
+    public var onRAWFallbackToHEIFNotice: ((String) -> Void)?
     private var zoomObservation: NSKeyValueObservation?
     private var constituentObservation: NSKeyValueObservation?
     public var onLiveZoomFactorChanged: ((CGFloat) -> Void)?
@@ -800,6 +807,7 @@ public final class CameraService: NSObject {
             self.activeCamera = camera
             self.currentCameraPosition = .back
             self.wideCameraDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+            self.ultraWideCameraDevice = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
             let teleDiscovery = AVCaptureDevice.DiscoverySession(
                 deviceTypes: [.builtInTelephotoCamera],
                 mediaType: .video,
@@ -989,9 +997,15 @@ public final class CameraService: NSObject {
                 if self.captureSession.canAddOutput(self.photoOutput) {
                     self.captureSession.addOutput(self.photoOutput)
                     self.photoOutput.maxPhotoQualityPrioritization = .quality
+                    if self.isVirtualMultiCameraDevice(camera) {
+                        self.rearVirtualSupportsAppleProRAW = self.photoOutput.isAppleProRAWSupported
+                    }
+                    let enableProRAWNow = self.wantsDNGPhotoMode && !self.desiredCaptureMode.isVideo && self.photoOutput.isAppleProRAWSupported
+                    if self.photoOutput.isLivePhotoCaptureSupported {
+                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode && !self.wantsDNGPhotoMode && !enableProRAWNow
+                    }
                     if self.photoOutput.isAppleProRAWSupported {
-                        // Pure RAW: Mac dinh tat isAppleProRAWEnabled de sensor xuat Pure Bayer RAW thuan tuy
-                        self.photoOutput.isAppleProRAWEnabled = false
+                        self.photoOutput.isAppleProRAWEnabled = enableProRAWNow
                     }
                     self.updateMaxPhotoDimensions(for: camera)
 
@@ -1014,10 +1028,9 @@ public final class CameraService: NSObject {
                     }
 
                     if self.photoOutput.isLivePhotoCaptureSupported {
-                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode
                         CameraLogger.lifecycle(
                             "PHOTO_OUTPUT_LIVEPHOTO_CONFIG",
-                            detail: "supported=true enabled=\(self.photoOutput.isLivePhotoCaptureEnabled)",
+                            detail: "supported=true enabled=\(self.photoOutput.isLivePhotoCaptureEnabled) proRAW=\(self.photoOutput.isAppleProRAWEnabled)",
                             category: .capture
                         )
                     } else {
@@ -1189,6 +1202,7 @@ public final class CameraService: NSObject {
                         camera.unlockForConfiguration()
                     }
                 }
+                self.reconcilePhotoFormatHardwareInternal(emitNotice: false)
                 DispatchQueue.main.async { completion(true) }
             } catch {
                 self.captureSession.commitConfiguration()
@@ -1791,9 +1805,12 @@ public final class CameraService: NSObject {
             self.secondaryDeviceInput = secondaryInput
             self.secondaryPreviewLayer = pipLayer
             self.isDualCameraActive = true
+            self.activeRAWCaptureTier = .unsupportedFallbackHEIF
             self.publishSessionRunning(multiSession.isRunning && !multiSession.isInterrupted, force: true)
 
+            let dualNotice = self.wantsDNGPhotoMode ? "Dual Cam không hỗ trợ RAW DNG — ảnh sẽ lưu ở định dạng HEIF." : nil
             DispatchQueue.main.async {
+                self.onRAWCapabilityUpdated?(.unsupportedFallbackHEIF, dualNotice)
                 self.onDualCameraStateChanged?(true)
                 completion(true)
             }
@@ -1906,6 +1923,7 @@ public final class CameraService: NSObject {
             self.reattachSingleSessionInput()
             self.savedPrimaryActiveFormat = nil
             self.savedSingleSessionCamera = nil
+            self.reconcilePhotoFormatHardwareInternal(emitNotice: false)
 
             if !self.captureSession.isRunning && self.wantsSessionRunning {
                 self.captureSession.startRunning()
@@ -1956,7 +1974,7 @@ public final class CameraService: NSObject {
     }
 
     /// Chụp ảnh tức thì từ luồng video MultiCam khi đang bật Dual Camera (lồng ghép PIP cam trước lên cam sau theo góc người dùng đã chọn).
-    private func captureDualCameraStill(isHEIF: Bool) {
+    private func captureDualCameraStill(wantsDNGFallbackNotice: Bool = false) {
         multiCamFrameLock.lock()
         var pixelBuffer = latestMultiCamPixelBuffer
         var frontBuffer = latestFrontMultiCamPixelBuffer
@@ -1988,7 +2006,6 @@ public final class CameraService: NSObject {
         let isoVal = camera?.iso ?? 100
         let expDuration = camera.map { CMTimeGetSeconds($0.exposureDuration) } ?? (1.0 / 60.0)
         let shutterVal = (expDuration.isFinite && expDuration > 0) ? expDuration : (1.0 / 60.0)
-        let format: PhotoSaveFormat = isHEIF ? .heif : .jpeg
         let corner = currentDualCameraPIPCorner
         let pipScale = currentDualCameraPIPScale
         let swapped = isDualCameraSwapped
@@ -1997,6 +2014,9 @@ public final class CameraService: NSObject {
         DispatchQueue.main.async {
             AudioServicesPlaySystemSound(1108) // Shutter click
             HapticFeedbackService.shared.triggerShutterClick()
+            if wantsDNGFallbackNotice {
+                self.onRAWFallbackToHEIFNotice?("Dual Cam không hỗ trợ RAW DNG — đã chụp HEIF chất lượng cao")
+            }
         }
 
         photoProcessingQueue.async { [weak self] in
@@ -2051,8 +2071,27 @@ public final class CameraService: NSObject {
                 return
             }
 
-            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-            let jpegData = self.sharedPhotoContext.jpegRepresentation(of: finalCI, colorSpace: colorSpace, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.94])
+            let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)
+                ?? CGColorSpace(name: CGColorSpace.sRGB)
+                ?? CGColorSpaceCreateDeviceRGB()
+            let qualityOpts: [CIImageRepresentationOption: Any] = [
+                kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.94
+            ]
+            let heifData = self.sharedPhotoContext.heifRepresentation(
+                of: finalCI,
+                format: .RGBA8,
+                colorSpace: colorSpace,
+                options: qualityOpts
+            )
+            let encodedData: Data?
+            let resolvedFormat: PhotoSaveFormat
+            if let heifData {
+                encodedData = heifData
+                resolvedFormat = .heif
+            } else {
+                encodedData = self.sharedPhotoContext.jpegRepresentation(of: finalCI, colorSpace: colorSpace, options: qualityOpts)
+                resolvedFormat = .heif
+            }
 
             self.sessionQueue.async {
                 self.isPhotoCaptureInFlight = false
@@ -2062,12 +2101,12 @@ public final class CameraService: NSObject {
                 self.delegate?.cameraService(
                     self,
                     didCapturePhoto: cgImage,
-                    rawData: jpegData,
-                    processedCompanionData: jpegData,
+                    rawData: encodedData,
+                    processedCompanionData: encodedData,
                     livePhotoMovieURL: nil,
                     iso: isoVal,
                     shutterSpeed: shutterVal,
-                    format: format,
+                    format: resolvedFormat,
                     requestedHighResolution: false
                 )
             }
@@ -2157,6 +2196,7 @@ public final class CameraService: NSObject {
 
                     if targetPosition == .back {
                         self.wideCameraDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+                        self.ultraWideCameraDevice = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .back)
                         let teleDiscovery = AVCaptureDevice.DiscoverySession(
                             deviceTypes: [.builtInTelephotoCamera],
                             mediaType: .video,
@@ -2227,9 +2267,15 @@ public final class CameraService: NSObject {
                     if let connection = self.photoOutput.connection(with: .video) {
                         self.configurePhotoConnection(connection)
                     }
+                    if targetPosition == .back && self.isVirtualMultiCameraDevice(newCamera) {
+                        self.rearVirtualSupportsAppleProRAW = self.photoOutput.isAppleProRAWSupported
+                    }
+                    let enableProRAWOnSwitch = targetPosition == .back && self.wantsDNGPhotoMode && !self.currentCaptureMode.isVideo && self.photoOutput.isAppleProRAWSupported
+                    if self.photoOutput.isLivePhotoCaptureSupported {
+                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode && !self.wantsDNGPhotoMode && !enableProRAWOnSwitch && !self.currentCaptureMode.isVideo
+                    }
                     if self.photoOutput.isAppleProRAWSupported {
-                        // Pure RAW: Mac dinh tat isAppleProRAWEnabled de sensor xuat Pure Bayer RAW thuan tuy
-                        self.photoOutput.isAppleProRAWEnabled = false
+                        self.photoOutput.isAppleProRAWEnabled = enableProRAWOnSwitch
                     }
                     self.updateMaxPhotoDimensions(for: newCamera)
                     let switchCfg = self.buildCurrentZoomHardwareConfig(for: newCamera)
@@ -2285,6 +2331,9 @@ public final class CameraService: NSObject {
             }
             if didSwitch && self.currentCaptureMode.isVideo {
                 self.configureVideoFormatInternal(option: self.selectedVideoFormatOption)
+            }
+            if didSwitch && !self.currentCaptureMode.isVideo {
+                self.reconcilePhotoFormatHardwareInternal(emitNotice: self.wantsDNGPhotoMode)
             }
             if restart { self.captureSession.startRunning() }
             self.publishSessionRunning(self.captureSession.isRunning && !self.captureSession.isInterrupted)
@@ -2416,16 +2465,35 @@ public final class CameraService: NSObject {
             }
 
             let effectiveTargetDisplay = decision.targetDisplayZoom
-            self.isSimulatedUltraWideActive = decision.usesSimulatedUltraWide
-            self.simulatedUltraWideFactor = decision.usesSimulatedUltraWide ? effectiveTargetDisplay : 1.0
+            let lockPhysicalBayerRAW = self.wantsDNGPhotoMode && !self.rearVirtualSupportsAppleProRAW && !self.currentCaptureMode.isVideo && !self.isFrontCamera && !self.isDualCameraActive
+            self.isSimulatedUltraWideActive = lockPhysicalBayerRAW ? false : decision.usesSimulatedUltraWide
+            self.simulatedUltraWideFactor = self.isSimulatedUltraWideActive ? effectiveTargetDisplay : 1.0
 
-            // 2. Physical lens switch (ONLY on non-Virtual-MultiCam back cameras when allowed & not recording)
+            // 2. Physical lens switch (on non-Virtual-MultiCam back cameras OR when non-Pro Bayer RAW requires physical single lens)
             if !self.isDualCameraActive && self.currentCameraPosition == .back {
                 let canSwitchDevice = self.recordingState == .idle && !self.movieFileOutput.isRecording && allowPhysicalSwitch
                 let targetLens = self.resolveOpticalLensTarget(for: effectiveTargetDisplay)
                 self.currentOpticalLensTarget = targetLens
 
-                if let virtualMultiCam = self.multiCameraDevice {
+                if lockPhysicalBayerRAW {
+                    // Non-Pro Bayer RAW mode (iPhone XS, 11, 11 Pro, 12-18 non-Pro):
+                    // Keep session bound to a physical single lens (NEVER switch back to virtual multi-cam which drops Bayer RAW!).
+                    let desiredPhysical: AVCaptureDevice?
+                    if effectiveTargetDisplay < 0.85,
+                       self.cachedUltraWideSupportsBayerRAW == true,
+                       let uwCam = self.ultraWideCameraDevice {
+                        desiredPhysical = uwCam
+                    } else if targetLens == .telephoto, let teleCamera = self.telephotoCameraDevice {
+                        desiredPhysical = teleCamera
+                    } else {
+                        desiredPhysical = self.wideCameraDevice ?? self.telephotoCameraDevice
+                    }
+                    if let physCam = desiredPhysical, self.activeCamera != physCam && canSwitchDevice {
+                        CameraLogger.info("CameraService: Bayer RAW physical lens switch -> \(physCam.localizedName) (\(effectiveTargetDisplay)x)", category: .capture)
+                        _ = self.switchInputDeviceInternal(to: physCam, initialDisplayZoom: effectiveTargetDisplay)
+                        self.refreshActiveRAWTierOnly()
+                    }
+                } else if let virtualMultiCam = self.multiCameraDevice {
                     if self.activeCamera != virtualMultiCam && canSwitchDevice {
                         let canUseMultiInCurrentMode: Bool = {
                             if self.currentCaptureMode.isVideo {
@@ -3948,12 +4016,18 @@ public final class CameraService: NSObject {
                 }
             }
 
-            if photoOutput.isAppleProRAWSupported { photoOutput.isAppleProRAWEnabled = false }
             pendingVideoFormatChange = false
             appliedVideoFormatOption = nil
         }
 
         currentCaptureMode = mode
+        if !mode.isVideo {
+            self.reconcilePhotoFormatHardwareInternal(emitNotice: false)
+        } else if photoOutput.isAppleProRAWSupported && photoOutput.isAppleProRAWEnabled {
+            captureSession.beginConfiguration()
+            photoOutput.isAppleProRAWEnabled = false
+            captureSession.commitConfiguration()
+        }
         if mode.isVideo {
             // Configure stereo AVAudioSession asynchronously off sessionQueue so CoreAudio IPC never stalls viewfinder switch
             self.configureAudioSessionForStereoCaptureAsync(cameraPosition: self.currentCameraPosition)
@@ -4004,15 +4078,230 @@ public final class CameraService: NSObject {
             guard let self = self else { return }
             self.isLivePhotoMode = enabled
             guard !self.isPhotoCaptureInFlight, !self.currentCaptureMode.isVideo else { return }
+            // Never enable Live Photo while Apple ProRAW / DNG mode is active (AVFoundation forbids simultaneous Live Photo + ProRAW).
+            let effectiveEnabled = enabled && !self.wantsDNGPhotoMode && !self.photoOutput.isAppleProRAWEnabled
             if self.photoOutput.isLivePhotoCaptureSupported {
-                if self.photoOutput.isLivePhotoCaptureEnabled != enabled {
+                if self.photoOutput.isLivePhotoCaptureEnabled != effectiveEnabled {
                     self.captureSession.beginConfiguration()
-                    self.photoOutput.isLivePhotoCaptureEnabled = enabled
+                    self.photoOutput.isLivePhotoCaptureEnabled = effectiveEnabled
                     self.captureSession.commitConfiguration()
                 }
-                CameraLogger.info("Chế độ Live Photo: \(enabled ? "BẬT" : "TẮT") (isLivePhotoCaptureEnabled = \(self.photoOutput.isLivePhotoCaptureEnabled))", category: .capture)
+                CameraLogger.info("Chế độ Live Photo: \(effectiveEnabled ? "BẬT" : "TẮT") (isLivePhotoCaptureEnabled = \(self.photoOutput.isLivePhotoCaptureEnabled))", category: .capture)
             } else {
                 CameraLogger.warning("Thiết bị không hỗ trợ Live Photo ở cấu hình này", category: .capture)
+            }
+        }
+    }
+
+    // MARK: - Dynamic DNG RAW Hardware Engine (iPhone XS -> iPhone 18 Pro Max+)
+
+    private func isVirtualMultiCameraDevice(_ device: AVCaptureDevice?) -> Bool {
+        guard let t = device?.deviceType else { return false }
+        return t == .builtInTripleCamera || t == .builtInDualCamera || t == .builtInDualWideCamera
+    }
+
+    private func buildRAWHardwareSnapshot(wantsHighResolution: Bool) -> RAWHardwareSnapshot {
+        let formats = self.photoOutput.availableRawPhotoPixelFormatTypes
+        let proRAWFormats = formats.filter { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }
+        let bayerRAWFormats = formats.filter { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
+        let supportedDims: [RAWPixelDimensions] = (self.activeCamera?.activeFormat.supportedMaxPhotoDimensions ?? []).map {
+            RAWPixelDimensions(width: $0.width, height: $0.height)
+        }
+        let outCap = RAWPixelDimensions(
+            width: self.photoOutput.maxPhotoDimensions.width,
+            height: self.photoOutput.maxPhotoDimensions.height
+        )
+        let currentDispZoom = Double(self.convertDeviceZoomToDisplayZoom(self.currentZoom))
+        return RAWHardwareSnapshot(
+            isFrontCamera: self.currentCameraPosition == .front,
+            isDualCameraActive: self.isDualCameraActive,
+            isVideoMode: self.currentCaptureMode.isVideo,
+            isActiveCameraVirtualMultiCam: self.isVirtualMultiCameraDevice(self.activeCamera),
+            isAppleProRAWSupportedOnVirtual: self.rearVirtualSupportsAppleProRAW,
+            isAppleProRAWSupportedOnCurrentOutput: self.photoOutput.isAppleProRAWSupported,
+            isAppleProRAWEnabled: self.photoOutput.isAppleProRAWEnabled,
+            availableProRAWFormats: proRAWFormats,
+            availableBayerRAWFormats: bayerRAWFormats,
+            hasVirtualMultiCam: self.multiCameraDevice != nil,
+            hasPhysicalWide: self.wideCameraDevice != nil,
+            hasPhysicalTelephoto: self.telephotoCameraDevice != nil,
+            hasPhysicalUltraWide: self.ultraWideCameraDevice != nil,
+            physicalUltraWideSupportsBayerRAW: self.cachedUltraWideSupportsBayerRAW ?? false,
+            requestedDisplayZoom: currentDispZoom,
+            telephotoOpticalDisplayZoom: self.telephotoOpticalDisplayZoom.map { Double($0) },
+            supportedMaxDimensions: supportedDims,
+            photoOutputMaxDimensions: outCap,
+            wantsHighResolution: wantsHighResolution,
+            availablePhotoCodecsContainHEVC: self.photoOutput.availablePhotoCodecTypes.contains(.hevc),
+            availableProcessedFileTypesContainHEIC: self.photoOutput.availablePhotoFileTypes.contains(.heic)
+        )
+    }
+
+    private func refreshActiveRAWTierOnly() {
+        let formats = self.photoOutput.availableRawPhotoPixelFormatTypes
+        let hasPro = self.photoOutput.isAppleProRAWEnabled && formats.contains(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
+        let hasBayer = formats.contains(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) })
+        let tier: RAWCaptureModeTier
+        if self.isFrontCamera || self.isDualCameraActive || self.currentCaptureMode.isVideo {
+            tier = .unsupportedFallbackHEIF
+        } else if hasPro {
+            tier = .appleProRAW
+        } else if hasBayer {
+            tier = .bayerRAWPhysical
+        } else {
+            tier = .unsupportedFallbackHEIF
+        }
+        self.activeRAWCaptureTier = tier
+        DispatchQueue.main.async { [weak self] in
+            self?.onRAWCapabilityUpdated?(tier, nil)
+        }
+    }
+
+    /// Reconciles `AVCaptureSession` lens input, `isAppleProRAWEnabled`, `isLivePhotoCaptureEnabled`,
+    /// and `maxPhotoDimensions` whenever user toggles HEIF <-> DNG or changes camera/mode.
+    @discardableResult
+    private func reconcilePhotoFormatHardwareInternal(emitNotice: Bool) -> String? {
+        guard !self.isPhotoCaptureInFlight,
+              self.recordingState == .idle,
+              !self.movieFileOutput.isRecording else {
+            return nil
+        }
+
+        if self.videoDeviceInput == nil && !self.isDualCameraActive {
+            return nil
+        }
+
+        // First-time dynamic probe of Ultra-Wide Bayer RAW support when user is zoomed <0.85x on a non-Pro multi-cam
+        if self.wantsDNGPhotoMode && !self.isFrontCamera && !self.isDualCameraActive && !self.currentCaptureMode.isVideo &&
+           !self.rearVirtualSupportsAppleProRAW && !self.photoOutput.isAppleProRAWSupported &&
+           self.cachedUltraWideSupportsBayerRAW == nil,
+           let uwCam = self.ultraWideCameraDevice,
+           Double(self.convertDeviceZoomToDisplayZoom(self.currentZoom)) < 0.85 {
+            if self.switchInputDeviceInternal(to: uwCam, initialDisplayZoom: 1.0) {
+                let uwSupportsBayer = self.photoOutput.availableRawPhotoPixelFormatTypes.contains {
+                    AVCapturePhotoOutput.isBayerRAWPixelFormat($0)
+                }
+                self.cachedUltraWideSupportsBayerRAW = uwSupportsBayer
+                CameraLogger.info("CameraService: Probed physical Ultra-Wide Bayer RAW support = \(uwSupportsBayer)", category: .capture)
+            } else {
+                self.cachedUltraWideSupportsBayerRAW = false
+            }
+        }
+
+        let snapshot = self.buildRAWHardwareSnapshot(wantsHighResolution: false)
+        let plan = RAWCaptureCapabilityEngine.resolveSessionPreparation(
+            snapshot: snapshot,
+            wantsDNG: self.wantsDNGPhotoMode
+        )
+
+        // 1. Perform virtual <-> physical lens switch if needed (e.g. non-Pro iPhone XS -> 18 Bayer RAW)
+        if plan.requiresLensSwitch && !self.isDualCameraActive && !self.currentCaptureMode.isVideo {
+            let desiredDevice: AVCaptureDevice?
+            let desiredDisplayZoom: CGFloat?
+            switch plan.targetLens {
+            case .virtualMultiCam:
+                desiredDevice = self.multiCameraDevice
+                desiredDisplayZoom = nil
+            case .physicalWide:
+                desiredDevice = self.wideCameraDevice
+                desiredDisplayZoom = max(1.0, self.convertDeviceZoomToDisplayZoom(self.currentZoom))
+            case .physicalTelephoto:
+                desiredDevice = self.telephotoCameraDevice ?? self.wideCameraDevice
+                desiredDisplayZoom = self.telephotoOpticalDisplayZoom ?? 2.0
+            case .physicalUltraWide:
+                desiredDevice = self.ultraWideCameraDevice ?? self.wideCameraDevice
+                desiredDisplayZoom = 1.0
+            case .keepCurrent:
+                desiredDevice = nil
+                desiredDisplayZoom = nil
+            }
+
+            if let targetDev = desiredDevice, self.activeCamera != targetDev {
+                // Before switching away from ProRAW/LivePhoto, disable conflicting flags safely
+                if self.photoOutput.isAppleProRAWSupported && self.photoOutput.isAppleProRAWEnabled && !plan.shouldEnableAppleProRAW {
+                    self.captureSession.beginConfiguration()
+                    self.photoOutput.isAppleProRAWEnabled = false
+                    self.captureSession.commitConfiguration()
+                }
+                _ = self.switchInputDeviceInternal(to: targetDev, initialDisplayZoom: desiredDisplayZoom)
+            }
+        }
+
+        // 2. Apply `isLivePhotoCaptureEnabled` -> `isAppleProRAWEnabled` -> `updateMaxPhotoDimensions` atomically
+        if !self.isDualCameraActive && !self.currentCaptureMode.isVideo, let activeCam = self.activeCamera {
+            let canEnableProRAW = plan.shouldEnableAppleProRAW && self.photoOutput.isAppleProRAWSupported
+            let desiredLivePhoto = self.isLivePhotoMode && !plan.shouldDisableLivePhoto && !canEnableProRAW && self.photoOutput.isLivePhotoCaptureSupported
+            let needsConfig = (self.photoOutput.isAppleProRAWSupported && self.photoOutput.isAppleProRAWEnabled != canEnableProRAW)
+                || (self.photoOutput.isLivePhotoCaptureSupported && self.photoOutput.isLivePhotoCaptureEnabled != desiredLivePhoto)
+
+            if needsConfig {
+                self.captureSession.beginConfiguration()
+                // Order matters on AVFoundation: disable Live Photo BEFORE enabling ProRAW; disable ProRAW BEFORE enabling Live Photo!
+                if !desiredLivePhoto && self.photoOutput.isLivePhotoCaptureSupported && self.photoOutput.isLivePhotoCaptureEnabled {
+                    self.photoOutput.isLivePhotoCaptureEnabled = false
+                }
+                if self.photoOutput.isAppleProRAWSupported && !canEnableProRAW && self.photoOutput.isAppleProRAWEnabled {
+                    self.photoOutput.isAppleProRAWEnabled = false
+                }
+                if self.photoOutput.isAppleProRAWSupported && canEnableProRAW && !self.photoOutput.isAppleProRAWEnabled {
+                    self.photoOutput.isAppleProRAWEnabled = true
+                }
+                if desiredLivePhoto && self.photoOutput.isLivePhotoCaptureSupported && !self.photoOutput.isLivePhotoCaptureEnabled {
+                    self.photoOutput.isLivePhotoCaptureEnabled = true
+                }
+                self.updateMaxPhotoDimensions(for: activeCam)
+                self.captureSession.commitConfiguration()
+            } else {
+                self.updateMaxPhotoDimensions(for: activeCam)
+            }
+
+            if self.isVirtualMultiCameraDevice(activeCam) {
+                self.rearVirtualSupportsAppleProRAW = self.photoOutput.isAppleProRAWSupported
+            }
+        }
+
+        // 3. Re-verify final live capability after session reconfiguration
+        let postFormats = self.photoOutput.availableRawPhotoPixelFormatTypes
+        let hasLiveProRAW = self.photoOutput.isAppleProRAWEnabled && postFormats.contains { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) }
+        let hasLiveBayer = postFormats.contains { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }
+        let finalTier: RAWCaptureModeTier
+        if !self.wantsDNGPhotoMode {
+            finalTier = self.rearVirtualSupportsAppleProRAW ? .appleProRAW : (self.isFrontCamera || self.isDualCameraActive ? .unsupportedFallbackHEIF : .bayerRAWPhysical)
+        } else if self.isFrontCamera || self.isDualCameraActive || self.currentCaptureMode.isVideo {
+            finalTier = .unsupportedFallbackHEIF
+        } else if hasLiveProRAW {
+            finalTier = .appleProRAW
+        } else if hasLiveBayer {
+            finalTier = .bayerRAWPhysical
+        } else {
+            finalTier = .unsupportedFallbackHEIF
+        }
+
+        self.activeRAWCaptureTier = finalTier
+        let noticeToPublish = emitNotice ? plan.statusNotice : nil
+        CameraLogger.info(
+            "CameraService: RAW hardware reconciled (wantsDNG=\(self.wantsDNGPhotoMode), tier=\(finalTier.rawValue), proRAW=\(self.photoOutput.isAppleProRAWEnabled), rawFmts=\(postFormats.count), cam=\(self.activeCamera?.localizedName ?? "none"))",
+            category: .capture
+        )
+        DispatchQueue.main.async { [weak self] in
+            self?.onRAWCapabilityUpdated?(finalTier, noticeToPublish)
+        }
+        return noticeToPublish
+    }
+
+    /// Configures camera hardware for HEIF vs DNG RAW (handles ProRAW on 12 Pro -> 18 Pro Max,
+    /// automatic physical single-lens Bayer RAW on XS -> 18 non-Pro, and clean virtual multi-cam restore on HEIF).
+    public func setPhotoFormatWantsDNG(_ wantsDNG: Bool, completion: ((RAWCaptureModeTier, String?) -> Void)? = nil) {
+        sessionQueue.async { [weak self] in
+            guard let self else {
+                if let completion { DispatchQueue.main.async { completion(.unsupportedFallbackHEIF, nil) } }
+                return
+            }
+            self.wantsDNGPhotoMode = wantsDNG
+            let notice = self.reconcilePhotoFormatHardwareInternal(emitNotice: wantsDNG)
+            let tier = self.activeRAWCaptureTier
+            if let completion {
+                DispatchQueue.main.async { completion(tier, notice) }
             }
         }
     }
@@ -4029,8 +4318,8 @@ public final class CameraService: NSObject {
         }
     }
 
-    // MARK: - Native photo capture
-    public func capturePhoto(isDNG: Bool = false, isHEIF: Bool = false,
+    // MARK: - Native photo capture (HEIF default + XS-to-18PM Adaptive DNG RAW)
+    public func capturePhoto(isDNG: Bool = false, isHEIF: Bool = true,
                              highResolution: Bool = false) {
         CameraLogger.checkpoint(
             "CAPTURE_TRIGGER",
@@ -4051,47 +4340,68 @@ public final class CameraService: NSObject {
                 guard self.multiCamSession?.isRunning == true, !self.currentCaptureMode.isVideo else {
                     reject(CameraServiceError.cameraNotReady); return
                 }
-                self.captureDualCameraStill(isHEIF: isHEIF)
+                self.captureDualCameraStill(wantsDNGFallbackNotice: isDNG)
                 return
             }
             let activeOutput = self.photoOutput
             let isRunning = self.captureSession.isRunning && !self.captureSession.isInterrupted
 
-            guard isRunning, !self.currentCaptureMode.isVideo, let camera = self.activeCamera,
+            guard isRunning, !self.currentCaptureMode.isVideo, self.activeCamera != nil,
                   let connection = activeOutput.connection(with: .video),
                   connection.isActive else {
                 reject(CameraServiceError.cameraNotReady); return
             }
-            self.configurePhotoConnection(connection)
-            let codec: AVVideoCodecType = isHEIF && activeOutput.availablePhotoCodecTypes.contains(.hevc)
-                ? .hevc : .jpeg
+
+            // Safety sync: if capturePhoto(isDNG: true) fired before setPhotoFormatWantsDNG finished reconciling,
+            // reconcile lens/ProRAW right now before building AVCapturePhotoSettings.
+            if isDNG && !self.wantsDNGPhotoMode && self.currentCameraPosition == .back {
+                self.wantsDNGPhotoMode = true
+                _ = self.reconcilePhotoFormatHardwareInternal(emitNotice: false)
+            }
+
+            guard let camera = self.activeCamera,
+                  let liveConnection = activeOutput.connection(with: .video),
+                  liveConnection.isActive else {
+                reject(CameraServiceError.cameraNotReady); return
+            }
+            self.configurePhotoConnection(liveConnection)
+
+            let snapshot = self.buildRAWHardwareSnapshot(wantsHighResolution: highResolution)
+            let plan = RAWCaptureCapabilityEngine.resolveShutterCapturePlan(
+                snapshot: snapshot,
+                wantsDNG: isDNG
+            )
+
             let settings: AVCapturePhotoSettings
             let actualFormat: PhotoSaveFormat
             let thermal = ProcessInfo.processInfo.thermalState
-            let isLiveCapture = (!isDNG && !highResolution && self.isLivePhotoMode &&
+            let isLiveCapture = (!plan.willCaptureDNG && !highResolution && self.isLivePhotoMode &&
                 activeOutput.isLivePhotoCaptureSupported && activeOutput.isLivePhotoCaptureEnabled &&
                 thermal != .critical)
-            if isDNG {
-                let formats = activeOutput.availableRawPhotoPixelFormatTypes
-                let bayer = formats.first(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) })
-                let proRAW = formats.first(where: { AVCapturePhotoOutput.isAppleProRAWPixelFormat($0) })
-                // Uu tien Pure Bayer RAW (100% du lieu tho goc tu cam bien, khong computational tone mapping, khong HDR GainTableMap)
-                guard let raw = (bayer ?? proRAW) ?? formats.first else {
-                    reject(CameraServiceError.rawUnavailable); return
+
+            if plan.willCaptureDNG, let rawFormat = plan.selectedRawPixelFormat {
+                if plan.companionUsesHEIF {
+                    settings = AVCapturePhotoSettings(
+                        rawPixelFormatType: rawFormat,
+                        rawFileType: .dng,
+                        processedFormat: [AVVideoCodecKey: AVVideoCodecType.hevc],
+                        processedFileType: .heic
+                    )
+                } else {
+                    settings = AVCapturePhotoSettings(
+                        rawPixelFormatType: rawFormat,
+                        rawFileType: .dng,
+                        processedFormat: [AVVideoCodecKey: AVVideoCodecType.jpeg],
+                        processedFileType: .jpg
+                    )
                 }
-                // Apple supplies a processed companion solely for display. The
-                // RAW callback's original fileDataRepresentation is what we save.
-                settings = AVCapturePhotoSettings(rawPixelFormatType: raw,
-                    rawFileType: .dng,
-                    processedFormat: [AVVideoCodecKey: AVVideoCodecType.jpeg],
-                    processedFileType: .jpg)
                 // Tuyet doi khong goi setPhotoQualityPrioritization tren settings khi chup RAW
                 // vi AVFoundation se nem NSInvalidArgumentException: Unsupported when capturing RAW
                 actualFormat = .dng
             } else {
+                // Standard capture & graceful RAW->HEIF fallback ALWAYS prefer HEIF (.hevc)
+                let codec: AVVideoCodecType = plan.usesHEVCCodec ? .hevc : .jpeg
                 settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: codec])
-                // Tránh ép Deep Fusion (.quality) cho mọi phát chụp 12MP thường hoặc khi bật Live Photo / máy ấm,
-                // giúp màn trập phản hồi tức thì ~100ms mượt như Apple Camera gốc.
                 if highResolution && thermal == .nominal {
                     settings.photoQualityPrioritization = activeOutput.maxPhotoQualityPrioritization
                 } else if thermal == .serious || thermal == .critical || isLiveCapture {
@@ -4107,31 +4417,22 @@ public final class CameraService: NSObject {
                     ]
                 }
                 actualFormat = codec == .hevc ? .heif : .jpeg
+                if plan.didFallbackFromRAWToHEIF, let notice = plan.fallbackNotice {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onRAWFallbackToHEIFNotice?(notice)
+                    }
+                }
             }
 
-            let supported = camera.activeFormat.supportedMaxPhotoDimensions.sorted {
-                Int64($0.width) * Int64($0.height) < Int64($1.width) * Int64($1.height)
-            }
-            let isProRAW = isDNG && AVCapturePhotoOutput.isAppleProRAWPixelFormat(settings.rawPhotoPixelFormatType)
-            let maxOutputDim = activeOutput.maxPhotoDimensions
-            let chosenDim: CMVideoDimensions
-            if let last = supported.last, let first = supported.first {
-                chosenDim = ((isProRAW || !isDNG) && highResolution) ? last : first
-            } else if maxOutputDim.width > 0 && maxOutputDim.height > 0 {
-                chosenDim = maxOutputDim
-            } else {
-                chosenDim = CMVideoDimensions(width: 4032, height: 3024)
-            }
-            let dimensions: CMVideoDimensions
-            if maxOutputDim.width > 0 && maxOutputDim.height > 0 && (chosenDim.width > maxOutputDim.width || chosenDim.height > maxOutputDim.height) {
-                dimensions = maxOutputDim
-            } else {
-                dimensions = chosenDim
-            }
+            let dimensions = CMVideoDimensions(
+                width: plan.resolvedPhotoDimensions.width,
+                height: plan.resolvedPhotoDimensions.height
+            )
             settings.maxPhotoDimensions = dimensions
 
-            if isDNG, let thumbnailCodec = settings.availableRawEmbeddedThumbnailPhotoCodecTypes.first(where: { $0 == .jpeg }) {
-                // Kích thước thumbnail nhúng trong tệp RAW DNG chuẩn sắc nét (512x384)
+            if plan.willCaptureDNG,
+               let thumbnailCodec = settings.availableRawEmbeddedThumbnailPhotoCodecTypes.first(where: { $0 == .jpeg })
+                ?? settings.availableRawEmbeddedThumbnailPhotoCodecTypes.first {
                 let isLandscape = dimensions.width >= dimensions.height
                 let thumbW = isLandscape ? 512 : 384
                 let thumbH = isLandscape ? 384 : 512
@@ -4144,7 +4445,6 @@ public final class CameraService: NSObject {
             if camera.isFlashAvailable && activeOutput.supportedFlashModes.contains(self.flashMode) {
                 settings.flashMode = self.flashMode
             }
-            // Maximum resolution and RAW deliberately use a still capture.
             if isLiveCapture {
                 settings.livePhotoMovieFileURL = FileManager.default.temporaryDirectory
                     .appendingPathComponent("livephoto_\(UUID().uuidString).mov")
@@ -4154,6 +4454,10 @@ public final class CameraService: NSObject {
             self.pendingPhoto = req
             self.inFlightPhotoRequests[settings.uniqueID] = req
             self.isPhotoCaptureInFlight = true
+            CameraLogger.info(
+                "CAPTURE_DISPATCH format=\(actualFormat.rawValue) tier=\(plan.tier.rawValue) proRAW=\(plan.isProRAWFormat ? 1 : 0) dim=\(dimensions.width)x\(dimensions.height) fallbackHEIF=\(plan.didFallbackFromRAWToHEIF ? 1 : 0)",
+                category: .capture
+            )
             activeOutput.capturePhoto(with: settings, delegate: self)
             let requestID = settings.uniqueID
             self.sessionQueue.asyncAfter(deadline: .now() + 30) { [weak self] in

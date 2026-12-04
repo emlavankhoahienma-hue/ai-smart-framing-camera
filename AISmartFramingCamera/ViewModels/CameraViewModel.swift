@@ -844,8 +844,8 @@ public final class LiveZoomVisualState: ObservableObject {
     private func scheduleArrivalDismiss() {
         arrivalDismissTask?.cancel()
         arrivalDismissTask = Task { @MainActor [weak self] in
-            // 0.32s liquid-gold/coral cascade + unhurried living orbiting rim through 1.65s + 0.75s silky dissolve -> clean unmount
-            try? await Task.sleep(nanoseconds: 2_440_000_000)
+            // Crisp hardware snap-out: 0.09s corner lock + 0.35s beam retraction + clean cut-off at 0.48s -> unmount at 0.52s
+            try? await Task.sleep(nanoseconds: 520_000_000)
             guard let self, !Task.isCancelled else { return }
             if self.phase == .arrivalRim {
                 self.phase = .idle
@@ -1784,10 +1784,12 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         let uiImg = UIImage(cgImage: stripCG)
-        guard let jpegData = uiImg.jpegData(compressionQuality: 0.96) else {
+        let heifData = Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
+        guard let outputData = heifData ?? uiImg.jpegData(compressionQuality: 0.96) else {
             completion(false)
             return
         }
+        let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
         PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
             Task { @MainActor [weak self] in
                 guard let self else {
@@ -1801,9 +1803,9 @@ public final class CameraViewModel: ObservableObject {
                 PHPhotoLibrary.shared().performChanges({
                     let req = PHAssetCreationRequest.forAsset()
                     let opts = PHAssetResourceCreationOptions()
-                    opts.uniformTypeIdentifier = UTType.jpeg.identifier
-                    opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).jpg"
-                    req.addResource(with: .photo, data: jpegData, options: opts)
+                    opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
+                    opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
+                    req.addResource(with: .photo, data: outputData, options: opts)
                 }) { [weak self] success, _ in
                     Task { @MainActor [weak self] in
                         guard let self else {
@@ -2053,19 +2055,39 @@ public final class CameraViewModel: ObservableObject {
             }
         }
     }
-    @Published public var selectedPhotoFormat: PhotoSaveFormat = .jpeg {
+    @Published public var selectedPhotoFormat: PhotoSaveFormat = .heif {
         didSet {
+            let normalized = selectedPhotoFormat.normalizedForCapture
+            if normalized != selectedPhotoFormat {
+                selectedPhotoFormat = normalized
+                return
+            }
             UserDefaults.standard.set(selectedPhotoFormat.rawValue, forKey: "selectedPhotoFormat")
             if selectedPhotoFormat == .dng {
                 if isUltraSharpEnabled { isUltraSharpEnabled = false }
                 if isLivePhotoEnabled { isLivePhotoEnabled = false }
                 if isShowingPhotographicStylePad { isShowingPhotographicStylePad = false }
             }
+            cameraService.setPhotoFormatWantsDNG(selectedPhotoFormat == .dng)
             FilmFilterEngine.shared.activePhotographicStyle = effectivePhotographicStyle
             FilmFilterEngine.shared.activeLightLeak = effectiveVintageLightLeak
             FilmFilterEngine.shared.activeDateStampStyle = effectiveVintageDateStampStyle
             syncProColorPassthroughPreset()
             pushLiveColorStateFastToPreview()
+        }
+    }
+    @Published public private(set) var activeRAWCaptureTier: RAWCaptureModeTier = .unsupportedFallbackHEIF
+
+    /// Honest UI badge for active photo capture format (HEIF / ProRAW / RAW / RAW·H fallback).
+    public var activePhotoFormatBadge: String {
+        switch selectedPhotoFormat {
+        case .dng:
+            if isFrontCamera || isDualCameraActive || activeRAWCaptureTier == .unsupportedFallbackHEIF {
+                return "RAW·H"
+            }
+            return activeRAWCaptureTier == .appleProRAW ? "ProRAW" : "RAW"
+        case .heif, .heic, .jpeg:
+            return "HEIF"
         }
     }
     @Published public var isSuperResolutionRAWEnabled: Bool = UserDefaults.standard.bool(forKey: "isSuperResolutionRAWEnabled") {
@@ -4837,7 +4859,13 @@ public final class CameraViewModel: ObservableObject {
             self.captureMode = mode == .proVideo ? .video : mode
         }
         if let photoFormatRaw = defaults.string(forKey: "selectedPhotoFormat"), let photoFormat = PhotoSaveFormat(rawValue: photoFormatRaw) {
-            self.selectedPhotoFormat = photoFormat
+            let migrated = photoFormat.normalizedForCapture
+            self.selectedPhotoFormat = migrated
+            if migrated != photoFormat {
+                defaults.set(migrated.rawValue, forKey: "selectedPhotoFormat")
+            }
+        } else {
+            self.selectedPhotoFormat = .heif
         }
         if defaults.object(forKey: "isSuperResolutionRAWEnabled") != nil {
             self.isSuperResolutionRAWEnabled = defaults.bool(forKey: "isSuperResolutionRAWEnabled")
@@ -5127,7 +5155,7 @@ public final class CameraViewModel: ObservableObject {
 
                     switch result {
                     case .success(let fusionResult):
-                        let outputFormat: PhotoSaveFormat = (self.selectedPhotoFormat == .dng) ? .heif : self.selectedPhotoFormat
+                        let outputFormat: PhotoSaveFormat = .heif
                         self.cameraService(
                             self.cameraService,
                             didCapturePhoto: fusionResult.outputImage,
@@ -5557,6 +5585,7 @@ public final class CameraViewModel: ObservableObject {
             }
             self.cameraService.updateCaptureMode(self.captureMode)
             self.cameraService.setLivePhotoCaptureEnabled(self.isLivePhotoEnabled)
+            self.cameraService.setPhotoFormatWantsDNG(self.selectedPhotoFormat == .dng)
             self.displayZoom = self.cameraService.defaultDisplayZoom
             self.currentZoom = self.cameraService.currentZoom
             SpatialTrackingEngine.shared.updateCameraFieldOfView(self.cameraService.effectiveVideoFieldOfView)
@@ -5741,7 +5770,6 @@ public final class CameraViewModel: ObservableObject {
 
         cameraService.onLiveZoomFactorChanged = { [weak self] zoom in
             guard let self = self else { return }
-            self.currentZoom = zoom
             let disp = self.cameraService.convertDeviceZoomToDisplayZoom(zoom)
             self.liveZoomFactorForReveal = disp
             let isTransitioning = self.cameraService.isZoomTransitioningOrSettling
@@ -5751,13 +5779,20 @@ public final class CameraViewModel: ObservableObject {
                 isTransitioning: isTransitioning,
                 now: CACurrentMediaTime()
             )
-            // 2. Keep `displayZoom` synced at milestone granularity during smooth ramps & exact on arrival/settle
+            // 2. Throttle @Published `currentZoom` & `displayZoom` together during smooth zoom ramps so
+            // CameraMainView/ARFramingOverlayView/TopCameraBar never suffer 120Hz full-tree SwiftUI invalidations
+            // (exact values sync immediately on arrival/settle and whenever `!isTransitioning`).
             let nearRevealTarget = self.isRevealingZoomTarget && abs(disp - self.pendingTargetZoomForReveal) <= 0.06
             let uiThreshold: CGFloat = (self.manualZoomRequestID != nil || self.isRevealingZoomTarget) && !self.isPinchingZoom
-                ? 0.065
-                : 0.008
+                ? 0.08
+                : 0.012
             if !isTransitioning || nearRevealTarget || abs(self.displayZoom - disp) >= uiThreshold {
-                self.displayZoom = disp
+                if abs(self.currentZoom - zoom) >= 0.0005 {
+                    self.currentZoom = zoom
+                }
+                if abs(self.displayZoom - disp) >= 0.0005 {
+                    self.displayZoom = disp
+                }
             }
             let closestPreset = self.resolveClosestZoomPreset(for: disp)
             if self.isPinchingZoom || self.isRevealingZoomTarget {
@@ -5833,23 +5868,36 @@ public final class CameraViewModel: ObservableObject {
                 photographicStyle: self.effectivePhotographicStyle
             )
         }
+        cameraService.onRAWCapabilityUpdated = { [weak self] tier, notice in
+            guard let self = self else { return }
+            self.activeRAWCaptureTier = tier
+            if let notice, !notice.isEmpty {
+                self.showHUDNotice(notice)
+            }
+        }
+
+        cameraService.onRAWFallbackToHEIFNotice = { [weak self] notice in
+            guard let self = self else { return }
+            self.showHUDNotice(notice)
+        }
     }
 
     public func togglePhotoFormat() {
         haptics.triggerSelectionChange()
         withAnimation(.easeInOut(duration: 0.2)) {
             switch selectedPhotoFormat {
-            case .jpeg:
-                selectedPhotoFormat = .heif
-            case .heif, .heic:
-                if isFrontCamera || isDualCameraActive {
-                    selectedPhotoFormat = .jpeg
-                    showHUDNotice("RAW DNG chỉ hỗ trợ Camera sau đơn")
+            case .heif, .heic, .jpeg:
+                if isFrontCamera {
+                    selectedPhotoFormat = .heif
+                    showHUDNotice("Camera trước không hỗ trợ RAW DNG — giữ HEIF")
+                } else if isDualCameraActive {
+                    selectedPhotoFormat = .heif
+                    showHUDNotice("Dual Cam không hỗ trợ RAW DNG — giữ HEIF")
                 } else {
                     selectedPhotoFormat = .dng
                 }
             case .dng:
-                selectedPhotoFormat = .jpeg
+                selectedPhotoFormat = .heif
             }
         }
     }
@@ -9381,9 +9429,11 @@ public final class CameraViewModel: ObservableObject {
         photoCapturePhase = .preparing
         hasTriggeredInstantShutterForCurrentCapture = false
         captureProcessingSettings = currentPhotoProcessingSettings()
-        cameraService.capturePhoto(isDNG: selectedPhotoFormat == .dng,
-            isHEIF: selectedPhotoFormat == .heif || selectedPhotoFormat == .heic,
-            highResolution: highResolution)
+        cameraService.capturePhoto(
+            isDNG: selectedPhotoFormat == .dng,
+            isHEIF: true,
+            highResolution: highResolution
+        )
     }
 
     private func activateScreenFlash(completion: @escaping @MainActor () -> Void) {
@@ -9458,12 +9508,25 @@ public final class CameraViewModel: ObservableObject {
         exif[kCGImagePropertyExifPixelYDimension as String] = image.height
         metadata[kCGImagePropertyExifDictionary as String] = exif
         metadata[kCGImageDestinationLossyCompressionQuality as String] = 0.96
-        let type = format == .jpeg ? UTType.jpeg : UTType.heic
+        let preferredType = (format == .jpeg) ? UTType.jpeg : UTType.heic
         let result = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(result as CFMutableData, type.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
-        return CGImageDestinationFinalize(destination) ? result as Data : nil
+        if let destination = CGImageDestinationCreateWithData(result as CFMutableData, preferredType.identifier as CFString, 1, nil) {
+            CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
+            if CGImageDestinationFinalize(destination) {
+                return result as Data
+            }
+        }
+        // Hardware safety fallback only if HEIC destination is unavailable on a stripped environment
+        if preferredType != .jpeg {
+            let fallback = NSMutableData()
+            if let destination = CGImageDestinationCreateWithData(fallback as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(destination, image, metadata as CFDictionary)
+                if CGImageDestinationFinalize(destination) {
+                    return fallback as Data
+                }
+            }
+        }
+        return nil
     }
 
     @discardableResult
@@ -9533,14 +9596,15 @@ public final class CameraViewModel: ObservableObject {
                     // DNG bytes are passed directly, without creating a UIImage.
                     request.addResource(with: .photo, data: mainData, options: options)
                     if item.saveFormat == .dng {
-                        // Dinh kem .alternatePhoto (full-resolution JPEG companion) cho anh RAW trong Apple Photos.
-                        // Giup Apple Photos hien thi net ngay lap tuc (0s delay, khong bi mang mo) ma van giu nguyen DNG tho goc.
+                        // Đính kèm .alternatePhoto (HEIF companion) cho ảnh RAW trong Apple Photos,
+                        // tự nhận diện đúng UTI thực tế của dữ liệu companion (HEIC hoặc JPEG fallback).
                         let companionData = item.processedCompanionData ??
-                            Self.encodeRenderedPhoto(item.originalImage, sourceData: nil, format: .jpeg)
+                            Self.encodeRenderedPhoto(item.originalImage, sourceData: nil, format: .heif)
                         if let companion = companionData {
+                            let companionType = RAWCaptureCapabilityEngine.detectCompanionImageType(data: companion)
                             let previewOptions = PHAssetResourceCreationOptions()
-                            previewOptions.uniformTypeIdentifier = UTType.jpeg.identifier
-                            previewOptions.originalFilename = "AlignAI_\(item.id.uuidString)_preview.jpg"
+                            previewOptions.uniformTypeIdentifier = companionType.utTypeIdentifier
+                            previewOptions.originalFilename = "AlignAI_\(item.id.uuidString)_preview.\(companionType.fileExtension)"
                             request.addResource(with: .alternatePhoto, data: companion, options: previewOptions)
                         }
                     }
