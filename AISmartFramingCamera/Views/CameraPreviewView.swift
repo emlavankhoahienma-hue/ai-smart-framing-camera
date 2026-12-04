@@ -297,6 +297,9 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         self.isHibernating = hibernating
         stateLock.unlock()
         if hibernating {
+            // Drain any in-progress command encoding on renderQueue before entering background
+            // so no commandBuffer.commit() can execute after background transition.
+            renderQueue.sync {}
             clearHeldBuffers()
         } else {
             resetPresentationDirtyState()
@@ -418,6 +421,13 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
 
         renderQueue.async { [weak self] in
             guard let self else {
+                semaphore.signal()
+                return
+            }
+            self.stateLock.lock()
+            let hibernatingNow = self.isHibernating
+            self.stateLock.unlock()
+            if hibernatingNow {
                 semaphore.signal()
                 return
             }
