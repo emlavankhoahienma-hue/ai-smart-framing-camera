@@ -337,6 +337,15 @@ public enum PhotoboothTimelapseExporter {
         guard writer.startWriting() else {
             throw ExportError.writerInitializationFailed(writer.error?.localizedDescription ?? "startWriting failed")
         }
+        var didCompleteSuccessfully = false
+        defer {
+            if !didCompleteSuccessfully {
+                if writer.status == .writing {
+                    writer.cancelWriting()
+                }
+                try? FileManager.default.removeItem(at: outputURL)
+            }
+        }
         writer.startSession(atSourceTime: .zero)
 
         guard let pool = adaptor.pixelBufferPool else {
@@ -427,7 +436,13 @@ public enum PhotoboothTimelapseExporter {
 
         func appendFrame(_ drawBlock: (CGContext) -> Void) async throws {
             while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else {
+                    throw ExportError.writerFinalizationFailed(writer.error?.localizedDescription ?? "writer stopped (status=\(writer.status.rawValue))")
+                }
                 try await Task.sleep(nanoseconds: 2_500_000)
+            }
+            guard writer.status == .writing else {
+                throw ExportError.writerFinalizationFailed(writer.error?.localizedDescription ?? "writer stopped (status=\(writer.status.rawValue))")
             }
             var pxBufOut: CVPixelBuffer?
             let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pxBufOut)
@@ -455,7 +470,9 @@ public enum PhotoboothTimelapseExporter {
             }
 
             let pts = CMTime(value: frameCursor, timescale: fps)
-            adaptor.append(pxBuf, withPresentationTime: pts)
+            guard adaptor.append(pxBuf, withPresentationTime: pts) else {
+                throw ExportError.writerFinalizationFailed(writer.error?.localizedDescription ?? "adaptor.append failed at frame \(frameCursor)")
+            }
             frameCursor += 1
 
             if frameCursor % 6 == 0 || Int(frameCursor) >= totalEstimatedFrames {
@@ -811,6 +828,7 @@ public enum PhotoboothTimelapseExporter {
             throw ExportError.writerFinalizationFailed(writer.error?.localizedDescription ?? "status=\(writer.status.rawValue)")
         }
 
+        didCompleteSuccessfully = true
         await progressHandler(1.0)
         return outputURL
     }
