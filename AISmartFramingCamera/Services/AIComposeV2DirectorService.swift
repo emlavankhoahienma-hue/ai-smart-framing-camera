@@ -210,8 +210,6 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
 
         var initialState: NCV2DirectorStateC = .idle
         if let h = cppHandle {
-            ncv2_director_set_optics(h, liveOptics.fovLongDegrees, liveOptics.aspectWidthOverHeight, liveOptics.displayZoom)
-
             let aim = plan.worldAimPoint
             let subj = plan.subject
             let anchored: Bool
@@ -244,6 +242,10 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
                     Float(plan.recommendedZoom),
                     nil, 0, 0
                 )
+            }
+            if anchored {
+                // Re-apply liveOptics AFTER anchor_shot so any zoom change during analysis is not overwritten by captureOptics.
+                ncv2_director_set_optics(h, liveOptics.fovLongDegrees, liveOptics.aspectWidthOverHeight, liveOptics.displayZoom)
             }
             isSessionAnchored = anchored
             let evalNow = latestMotionTimestamp > 0 ? latestMotionTimestamp : Self.monotonicNow()
