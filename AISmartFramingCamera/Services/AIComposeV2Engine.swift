@@ -71,6 +71,7 @@ public struct AIComposeV2QuickGrounding: Sendable {
 
 public final class AIComposeV2Engine: @unchecked Sendable {
     public static let shared = AIComposeV2Engine()
+    private let analyzeLock = NSLock()
     private let depthRenderer = CompositionImageRenderer()
 
     public init() {}
@@ -125,6 +126,9 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         config: AIComposeV2Config = .default,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> AIComposeV2Result? {
+        analyzeLock.lock()
+        defer { analyzeLock.unlock() }
+
         let startTime = Self.monotonicTime()
         let cancellation = CompositionAnalysisCancellation(softTimeoutSeconds: 2.8)
         if isCancelled() {
