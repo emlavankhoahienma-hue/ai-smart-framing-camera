@@ -1230,19 +1230,22 @@ static inline bool intersectLines2D(
 }
 
 static inline bool isConvexConsistentWinding(const QRVec2 q[4]) {
+    for (int i = 0; i < 4; ++i) {
+        if (!std::isfinite(q[i].x) || !std::isfinite(q[i].y)) return false;
+    }
     float firstSign = 0.0f;
     for (int i = 0; i < 4; ++i) {
         const QRVec2 e1 = qrSub(q[(i + 1) & 3], q[i]);
         const QRVec2 e2 = qrSub(q[(i + 2) & 3], q[(i + 1) & 3]);
         const float c = qrCross(e1, e2);
-        if (std::fabs(c) < 1e-2f) return false;
+        if (!std::isfinite(c) || std::fabs(c) < 1e-2f) return false;
         if (firstSign == 0.0f) {
             firstSign = c;
         } else if ((c > 0.0f) != (firstSign > 0.0f)) {
             return false;
         }
     }
-    return firstSign != 0.0f;
+    return std::isfinite(firstSign) && firstSign != 0.0f;
 }
 
 static inline void expandQuadQuietZone(
