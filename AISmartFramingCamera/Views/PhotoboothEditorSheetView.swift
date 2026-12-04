@@ -62,6 +62,10 @@ public struct PhotoboothEditorSheetView: View {
     @State private var slotSemanticMaps: [PhotoboothSlotSemanticMap] = []
     @State private var isSmartAnchorEnabled: Bool = true
     @State private var isAnalyzingFaces: Bool = false
+    @State private var visionAnchorTask: Task<Void, Never>? = nil
+    @State private var stripPreviewDebounceTask: Task<Void, Never>? = nil
+    @State private var lastVisionAnchorKey: String = ""
+    @State private var lastRenderedCaption: String = ""
 
     public init(viewModel: CameraViewModel) {
         self.viewModel = viewModel
@@ -175,7 +179,9 @@ public struct PhotoboothEditorSheetView: View {
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
-            .sheet(isPresented: $showShareSheet) {
+            .sheet(isPresented: $showShareSheet, onDismiss: {
+                shareImage = nil
+            }) {
                 if let shareImage {
                     PhotoboothShareSheet(items: [shareImage])
                 }
@@ -187,18 +193,35 @@ public struct PhotoboothEditorSheetView: View {
                 )
             }
             .onAppear {
+                lastRenderedCaption = viewModel.photoboothStripConfig.customCaption
                 rebuildBaseStripPreviewCache()
-                refreshVisionSlotAnchors()
+                refreshVisionSlotAnchors(force: true)
             }
-            .onChangeCompatible(of: viewModel.photoboothStripConfig) { _ in
+            .onDisappear {
+                visionAnchorTask?.cancel()
+                visionAnchorTask = nil
+                stripPreviewDebounceTask?.cancel()
+                stripPreviewDebounceTask = nil
+            }
+            .onChangeCompatible(of: viewModel.photoboothStripConfig) { newConfig in
                 justSavedStrip = false
-                rebuildBaseStripPreviewCache()
-                refreshVisionSlotAnchors()
+                let captionChanged = (newConfig.customCaption != lastRenderedCaption)
+                lastRenderedCaption = newConfig.customCaption
+                if captionChanged {
+                    scheduleDebouncedBaseStripPreviewRebuild()
+                } else {
+                    stripPreviewDebounceTask?.cancel()
+                    stripPreviewDebounceTask = nil
+                    rebuildBaseStripPreviewCache()
+                }
+                refreshVisionSlotAnchors(force: false)
             }
             .onChangeCompatible(of: baseStripRevision) { _ in
                 justSavedStrip = false
+                stripPreviewDebounceTask?.cancel()
+                stripPreviewDebounceTask = nil
                 rebuildBaseStripPreviewCache()
-                refreshVisionSlotAnchors()
+                refreshVisionSlotAnchors(force: true)
             }
         }
     }
@@ -1248,6 +1271,15 @@ public struct PhotoboothEditorSheetView: View {
 
     // MARK: - Interactive Logic Helpers
 
+    private func scheduleDebouncedBaseStripPreviewRebuild() {
+        stripPreviewDebounceTask?.cancel()
+        stripPreviewDebounceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard !Task.isCancelled else { return }
+            rebuildBaseStripPreviewCache()
+        }
+    }
+
     private func rebuildBaseStripPreviewCache() {
         // Kết xuất bản xem trước 960px để phóng to soi chi tiết tới 4.5x vẫn sắc nét và mượt 120Hz
         let stripCG = PhotoboothStripRenderer.renderStrip(
@@ -1262,15 +1294,22 @@ public struct PhotoboothEditorSheetView: View {
         }
     }
 
-    private func refreshVisionSlotAnchors() {
-        let currentSlots = viewModel.photoboothSlots
+    private func refreshVisionSlotAnchors(force: Bool = true) {
         let currentConfig = viewModel.photoboothStripConfig
+        let anchorKey = "\(baseStripRevision)|\(currentConfig.layout.rawValue)|\(Int((currentConfig.marginScale * 1000).rounded()))"
+        if !force && anchorKey == lastVisionAnchorKey {
+            return
+        }
+        lastVisionAnchorKey = anchorKey
+        let currentSlots = viewModel.photoboothSlots
+        visionAnchorTask?.cancel()
         isAnalyzingFaces = true
-        Task {
+        visionAnchorTask = Task {
             let maps = await PhotoboothSmartPlacementEngine.analyzeSlots(
                 slots: currentSlots,
                 config: currentConfig
             )
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 self.slotSemanticMaps = maps
                 self.isAnalyzingFaces = false
