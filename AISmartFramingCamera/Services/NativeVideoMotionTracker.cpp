@@ -19,10 +19,12 @@
 namespace {
 
 inline float clampf(float v, float lo, float hi) noexcept {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline double clampd(double v, double lo, double hi) noexcept {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
