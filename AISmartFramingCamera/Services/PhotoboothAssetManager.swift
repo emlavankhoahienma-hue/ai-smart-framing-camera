@@ -832,10 +832,15 @@ public final class PhotoboothAssetManager: ObservableObject {
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ctx = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: colorSpace, bitmapInfo: bitmapInfo) else {
-            return nil
+        let drewSource: Bool = pixels.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let ctx = CGContext(data: baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: colorSpace, bitmapInfo: bitmapInfo) else {
+                return false
+            }
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
         }
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard drewSource else { return nil }
 
         var bgMask = [Bool](repeating: false, count: w * h)
         var queue: [Int] = []
@@ -882,7 +887,14 @@ public final class PhotoboothAssetManager: ObservableObject {
             let o = i * 4
             pixels[o] = 0; pixels[o + 1] = 0; pixels[o + 2] = 0; pixels[o + 3] = 0
         }
-        guard let outCG = ctx.makeImage() else { return nil }
+        let outCG: CGImage? = pixels.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let outCtx = CGContext(data: baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: colorSpace, bitmapInfo: bitmapInfo) else {
+                return nil
+            }
+            return outCtx.makeImage()
+        }
+        guard let outCG else { return nil }
         return UIImage(cgImage: outCG)
     }
 
@@ -963,7 +975,11 @@ public final class PhotoboothAssetManager: ObservableObject {
         var buf = [UInt8](repeating: 0, count: sampleSide * sampleSide * 4)
         let cs = CGColorSpaceCreateDeviceRGB()
         let bi = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        if let ctx = CGContext(data: &buf, width: sampleSide, height: sampleSide, bitsPerComponent: 8, bytesPerRow: sampleSide * 4, space: cs, bitmapInfo: bi) {
+        buf.withUnsafeMutableBytes { rawBuf in
+            guard let baseAddress = rawBuf.baseAddress,
+                  let ctx = CGContext(data: baseAddress, width: sampleSide, height: sampleSide, bitsPerComponent: 8, bytesPerRow: sampleSide * 4, space: cs, bitmapInfo: bi) else {
+                return
+            }
             ctx.draw(first, in: CGRect(x: 0, y: 0, width: sampleSide, height: sampleSide))
         }
         var rSum = 0.0, gSum = 0.0, bSum = 0.0
