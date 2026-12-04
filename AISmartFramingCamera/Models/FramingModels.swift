@@ -2436,6 +2436,9 @@ public final class AppPhotoStorageService: @unchecked Sendable {
         let thumbURL = thumbsDirectory.appendingPathComponent(thumbFilename)
         let metaURL = metadataDirectory.appendingPathComponent("\(id.uuidString).json")
 
+        // Generate thumbnail JPEG off-lock so concurrent readers are not stalled during compression.
+        let thumbData = generateThumbnailData(from: image, maxPixelSize: 512)
+
         storageLock.lock()
         defer { storageLock.unlock() }
 
@@ -2446,7 +2449,7 @@ public final class AppPhotoStorageService: @unchecked Sendable {
             return nil
         }
 
-        if let thumbData = generateThumbnailData(from: image, maxPixelSize: 512) {
+        if let thumbData {
             do {
                 try thumbData.write(to: thumbURL, options: .atomic)
             } catch {
@@ -2476,6 +2479,9 @@ public final class AppPhotoStorageService: @unchecked Sendable {
             try metaData.write(to: metaURL, options: .atomic)
         } catch {
             CameraLogger.warning("AppPhotoStorageService: Khong the ghi metadata: \(error.localizedDescription)", category: .photoKit)
+            try? fileManager.removeItem(at: photoURL)
+            try? fileManager.removeItem(at: thumbURL)
+            return nil
         }
 
         return record
@@ -2483,6 +2489,8 @@ public final class AppPhotoStorageService: @unchecked Sendable {
 
     /// Fetch all saved records sorted by newest first
     public func fetchAllRecords() -> [StoredPhotoRecord] {
+        storageLock.lock()
+        defer { storageLock.unlock() }
         guard let metaFiles = try? fileManager.contentsOfDirectory(at: metadataDirectory, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles) else {
             return []
         }
