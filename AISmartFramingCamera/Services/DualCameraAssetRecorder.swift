@@ -345,20 +345,24 @@ public final class DualCameraAssetRecorder: @unchecked Sendable {
             self.videoInput?.markAsFinished()
             self.audioInput?.markAsFinished()
 
+            // Detach active writer references synchronously on recordQueue before async finishWriting
+            // so a subsequent startRecording() cannot have its new writer wiped by this completion.
+            self.stateLock.lock()
+            self.assetWriter = nil
+            self.videoInput = nil
+            self.videoAdaptor = nil
+            self.audioInput = nil
+            self.sessionStartTime = nil
+            self.lastVideoPTS = nil
+            self.currentOutputURL = nil
+            self.stateLock.unlock()
+
             writer.finishWriting { [weak self] in
-                guard let self else { return }
-                self.stateLock.lock()
-                self.assetWriter = nil
-                self.videoInput = nil
-                self.videoAdaptor = nil
-                self.audioInput = nil
-                self.sessionStartTime = nil
-                self.lastVideoPTS = nil
-                self.currentOutputURL = nil
-                self.stateLock.unlock()
-                self.recordQueue.async { [weak self] in
-                    guard let self, self.hasCreatedCIContext, !self.isRecording else { return }
-                    self.ciContext.clearCaches()
+                if let self {
+                    self.recordQueue.async { [weak self] in
+                        guard let self, self.hasCreatedCIContext, !self.isRecording else { return }
+                        self.ciContext.clearCaches()
+                    }
                 }
 
                 if writer.status == .failed {
