@@ -63,12 +63,23 @@ public final class HorizonLock360Engine: @unchecked Sendable {
     public init() {}
 
     deinit {
-        lock.withLock {
+        let subToRemove: UUID? = lock.withLock {
+            let old = subscriptionID
+            subscriptionID = nil
+            activeFlag = false
             if let h = cppHandle {
                 nhlc_destroy(h)
                 cppHandle = nil
             }
+            return old
         }
+        #if canImport(UIKit)
+        if let subToRemove {
+            DeviceMotionService.shared.unsubscribe(subToRemove)
+        }
+        #else
+        _ = subToRemove
+        #endif
     }
 
     public var isActive: Bool {
@@ -114,7 +125,7 @@ public final class HorizonLock360Engine: @unchecked Sendable {
                 self?.ingestMotionSample(sample)
             }
             let keep = lock.withLock { () -> Bool in
-                guard activeFlag else { return false }
+                guard activeFlag, subscriptionID == nil else { return false }
                 subscriptionID = subID
                 return true
             }
