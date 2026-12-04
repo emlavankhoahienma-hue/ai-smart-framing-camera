@@ -22,7 +22,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit e4df8de — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-002
 - Mức độ: CRITICAL
@@ -46,7 +46,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit dee72e1 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-003
 - Mức độ: CRITICAL
@@ -68,7 +68,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 08a7e7b — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-004
 - Mức độ: CRITICAL
@@ -93,7 +93,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 9a11490 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-005
 - Mức độ: CRITICAL
@@ -119,7 +119,7 @@ try await withTaskCancellationHandler {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 2f579ae — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-006
 - Mức độ: CRITICAL
@@ -144,7 +144,7 @@ try await withTaskCancellationHandler {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 4a47254 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-007
 - Mức độ: CRITICAL
@@ -169,7 +169,7 @@ try await withTaskCancellationHandler {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (can test GPU tiled 48MP tren iPhone that de xac nhan huong truc Y cua CIImageProcessorKernel metalTexture; khong doan bua tren Windows)
 
 ### F-008
 - Mức độ: CRITICAL
@@ -190,7 +190,7 @@ try await withTaskCancellationHandler {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit d9cd638 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-009
 - Mức độ: CRITICAL
@@ -212,7 +212,7 @@ try await withTaskCancellationHandler {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit e990493 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-010
 - Mức độ: CRITICAL
@@ -234,7 +234,7 @@ try await withTaskCancellationHandler {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit dfcefa1 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-011
 - Mức độ: CRITICAL
@@ -259,7 +259,7 @@ try await withTaskCancellationHandler {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit faee548 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-012
 - Mức độ: CRITICAL
@@ -286,7 +286,7 @@ private func rebuildBaseStripPreviewCache() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 81c2a05 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-013
 - Mức độ: CRITICAL
@@ -307,7 +307,7 @@ private func rebuildBaseStripPreviewCache() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 0d9b8e3 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-014
 - Mức độ: CRITICAL
@@ -324,7 +324,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (nam trong vung khoa SHA-256 tests/TrackingBoundary.json: CameraService.swift — can duyet mo khoa truoc khi sua)
 
 ### F-015
 - Mức độ: CRITICAL
@@ -343,7 +343,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (nam trong vung khoa SHA-256 tests/TrackingBoundary.json: CameraService.swift — can duyet mo khoa truoc khi sua)
 
 ### F-016
 - Mức độ: CRITICAL
@@ -364,7 +364,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (nam trong vung khoa SHA-256 tests/TrackingBoundary.json: CameraService.swift — can duyet mo khoa truoc khi sua)
 
 ### F-017
 - Mức độ: CRITICAL
@@ -384,7 +384,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (nam trong vung khoa SHA-256 tests/PhotographicDetectionBoundary.json: YOLODetectionEngine.swift — can duyet mo khoa truoc khi sua)
 
 ### F-018
 - Mức độ: HIGH
