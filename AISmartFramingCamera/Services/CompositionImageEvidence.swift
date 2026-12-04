@@ -296,19 +296,30 @@ final class CompositionImageRenderer: @unchecked Sendable {
 
     private let depthModelLock = NSLock()
     private var cachedDepthModel: MLModel?
+    #if canImport(UIKit)
+    private var memoryWarningObserver: NSObjectProtocol?
+    #endif
 
     init() {
         CompositionMemoryBudget.registerCacheEvictor(id: "DepthAnythingV2", priority: 30) { [weak self] in
             self?.releaseDepthModel() ?? false
         }
         #if canImport(UIKit)
-        _ = NotificationCenter.default.addObserver(
+        memoryWarningObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
             queue: nil
         ) { [weak self] _ in
             _ = self?.releaseDepthModel()
             Self.clearSharedCaches()
+        }
+        #endif
+    }
+
+    deinit {
+        #if canImport(UIKit)
+        if let obs = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
         #endif
     }
