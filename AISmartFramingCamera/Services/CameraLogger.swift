@@ -28,7 +28,12 @@ public enum CameraLogger {
     private static var isBootstrapped = false
     private static var sessionFD: Int32 = -1
     private static var crashFD: Int32 = -1
-    private static var cleanExitMarkerCPath = [CChar](repeating: 0, count: Int(PATH_MAX))
+    // Fixed raw C buffer (zero Swift Array COW/ARC) so POSIX signal handlers can safely unlink().
+    private static let cleanExitMarkerCPath: UnsafeMutablePointer<CChar> = {
+        let ptr = UnsafeMutablePointer<CChar>.allocate(capacity: Int(PATH_MAX))
+        ptr.initialize(repeating: 0, count: Int(PATH_MAX))
+        return ptr
+    }()
 
     // Fixed raw C buffer (never reallocated, zero Swift COW/ARC) updated on every trace/lifecycle event
     // so POSIX signal handlers can dump the exact last active step with zero heap/runtime locks.
@@ -449,7 +454,8 @@ public enum CameraLogger {
 
         if let markerURL = cleanExitMarkerURL {
             _ = markerURL.path.withCString { src in
-                strncpy(&cleanExitMarkerCPath, src, Int(PATH_MAX - 1))
+                strncpy(cleanExitMarkerCPath, src, Int(PATH_MAX - 1))
+                cleanExitMarkerCPath[Int(PATH_MAX - 1)] = 0
             }
         }
 
@@ -921,7 +927,7 @@ public enum CameraLogger {
     /// Writes signal code, last active checkpoint step, and native `backtrace_symbols_fd` frames to disk.
     public static func handleCrashSignal(_ sig: Int32) {
         if cleanExitMarkerCPath[0] != 0 {
-            _ = Darwin.unlink(&cleanExitMarkerCPath)
+            _ = Darwin.unlink(cleanExitMarkerCPath)
         }
         var header: (
             UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
