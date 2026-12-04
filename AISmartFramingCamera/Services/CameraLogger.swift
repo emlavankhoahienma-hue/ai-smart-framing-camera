@@ -467,8 +467,8 @@ public enum CameraLogger {
         }
 
         if let markerURL = cleanExitMarkerURL {
-            _ = markerURL.path.withCString { src in
-                strncpy(cleanExitMarkerCPath, src, Int(PATH_MAX - 1))
+            markerURL.path.withCString { src in
+                _ = strncpy(cleanExitMarkerCPath, src, Int(PATH_MAX - 1))
                 cleanExitMarkerCPath[Int(PATH_MAX - 1)] = 0
             }
         }
