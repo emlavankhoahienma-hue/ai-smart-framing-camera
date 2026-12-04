@@ -874,9 +874,8 @@ struct ComposeV2DirectorCore {
             ? Quat{1.0, 0.0, 0.0, 0.0}
             : poseRing.interpolate(captureTs);
         const Vec3 devAimRay = capOptics.unprojectDeviceRay(clampf(aimX, 0.04f, 0.96f), clampf(aimY, 0.04f, 0.96f));
-        // Preserve any real-world subject displacement already tracked by ESKF when switching plans
-        const Vec3 baseWorldAim = vecNormalize(quatRotate(qCapture, devAimRay));
-        worldAimRay = transportAimWithSubjectDelta(baseWorldAim);
+        // Store untransported world aim ray; currentWorldAimRay() applies transportAimWithSubjectDelta() dynamically.
+        worldAimRay = vecNormalize(quatRotate(qCapture, devAimRay));
 
         targetAnchorX = clampf(inTargetAnchorX, 0.10f, 0.90f);
         targetAnchorY = clampf(inTargetAnchorY, 0.10f, 0.90f);
