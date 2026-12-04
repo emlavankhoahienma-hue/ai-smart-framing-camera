@@ -343,7 +343,7 @@ void runDirectionalPass(
     if (!initDesc && detDescriptors && startAnchor.detIdx >= 0) {
         const int32_t base = frameDetOffsets[startFrame];
         const int32_t endOff = frameDetOffsets[startFrame + 1];
-        if (base + startAnchor.detIdx < endOff) {
+        if (base >= 0 && endOff >= base && base + startAnchor.detIdx < endOff) {
             initDesc = detDescriptors + static_cast<size_t>(base + startAnchor.detIdx) * NVMT_DESC_DIM;
         }
     }
@@ -402,7 +402,7 @@ void runDirectionalPass(
 
         const int32_t detBegin = frameDetOffsets[fIdx];
         const int32_t detEnd = frameDetOffsets[fIdx + 1];
-        const int32_t detCount = std::max<int32_t>(0, detEnd - detBegin);
+        const int32_t detCount = (detections && detBegin >= 0 && detEnd >= detBegin) ? (detEnd - detBegin) : 0;
 
         const float scaleNorm = std::max(0.06f, std::hypot(predW, predH));
         // Search gate widens gradually when coasting/lost so subject can re-acquire after occlusion.
