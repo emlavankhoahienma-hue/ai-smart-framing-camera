@@ -99,12 +99,26 @@ public enum CameraLogger {
     private static var activeSessionSummaryProvider: (@Sendable () -> String)?
     private static var latestSessionStateSummary: String = "ready"
 
+    private static let abnormalStateLock = NSLock()
+    private static var _didPreviousSessionExitUncleanly: Bool = false
+    private static var _previousSessionAbnormalSummary: String? = nil
+    private static var _latestArchivedCrashLogURL: URL? = nil
+
     /// `true` nếu phiên trước kết thúc mà không đi qua `didEnterBackground` / `willTerminate` (Jetsam OOM, SIGABRT, SIGSEGV, Watchdog).
-    public private(set) static var didPreviousSessionExitUncleanly: Bool = false
+    public private(set) static var didPreviousSessionExitUncleanly: Bool {
+        get { abnormalStateLock.withLock { _didPreviousSessionExitUncleanly } }
+        set { abnormalStateLock.withLock { _didPreviousSessionExitUncleanly = newValue } }
+    }
     /// Tóm tắt chẩn đoán phiên trước để hiển thị ngay khi mở lại app sau khi văng.
-    public private(set) static var previousSessionAbnormalSummary: String? = nil
+    public private(set) static var previousSessionAbnormalSummary: String? {
+        get { abnormalStateLock.withLock { _previousSessionAbnormalSummary } }
+        set { abnormalStateLock.withLock { _previousSessionAbnormalSummary = newValue } }
+    }
     /// URL bản sao crash mới nhất trong `Documents/CrashLogs/` (không bị ghi đè khi mở lại app).
-    public private(set) static var latestArchivedCrashLogURL: URL? = nil
+    public private(set) static var latestArchivedCrashLogURL: URL? {
+        get { abnormalStateLock.withLock { _latestArchivedCrashLogURL } }
+        set { abnormalStateLock.withLock { _latestArchivedCrashLogURL = newValue } }
+    }
     private static var didDismissAbnormalBannerThisLaunch: Bool = false
 
     #if canImport(UIKit)
