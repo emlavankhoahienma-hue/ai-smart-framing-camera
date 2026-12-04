@@ -20,6 +20,16 @@ private final class StudioVideoPlayerController: ObservableObject {
     private var endObserver: NSObjectProtocol? = nil
     private var activeURL: URL? = nil
     private var activeCompositionToken: UUID? = nil
+    private(set) var isInvalidated: Bool = false
+
+    func activate() {
+        isInvalidated = false
+    }
+
+    func invalidate() {
+        isInvalidated = true
+        teardown()
+    }
 
     func load(
         url: URL,
@@ -28,6 +38,7 @@ private final class StudioVideoPlayerController: ObservableObject {
         seekTo: Double? = nil,
         autoPlay: Bool
     ) {
+        guard !isInvalidated else { return }
         if activeURL == url && activeCompositionToken == compositionToken, let existing = player {
             if let seekSec = seekTo {
                 seek(to: seekSec)
@@ -342,6 +353,7 @@ public struct VideoPreviewSheetView: View {
                     : (isAlreadySavedInPhotos ? .off : VideoExportFrameStyle(from: viewModel.videoInfoFrameStyle))
                 activeFrameStyle = initialStyle
 
+                playback.activate()
                 if hasWindowedParams {
                     applyWindowedZoomCrop(autoSave: false)
                 } else if initialStyle != .off {
@@ -365,7 +377,7 @@ public struct VideoPreviewSheetView: View {
                 motionRecomputeTask?.cancel()
                 compareHoldTask?.cancel()
                 exportTask?.cancel()
-                playback.teardown()
+                playback.invalidate()
             }
         }
     }
@@ -1412,6 +1424,7 @@ public struct VideoPreviewSheetView: View {
                 }
 
                 await MainActor.run {
+                    guard !Task.isCancelled, !self.playback.isInvalidated else { return }
                     self.exportTask = nil
                     self.isProcessingVideo = false
                     self.exportProgress = 1.0
@@ -1461,6 +1474,7 @@ public struct VideoPreviewSheetView: View {
                         CameraLogger.error("HighFidelityVideoExporter thất bại: \(error.localizedDescription)", category: .photoKit)
                         self.exportErrorMessage = "Xuất video thất bại: \(error.localizedDescription)"
                     }
+                    guard !self.playback.isInvalidated else { return }
                     if let comp = self.activeMotionComposition, let tok = self.activeMotionCompositionToken, self.activeMotionTrackResult != nil {
                         self.playback.load(url: self.videoURL, videoComposition: comp, compositionToken: tok, autoPlay: true)
                     } else if self.playback.player == nil {
@@ -1764,6 +1778,7 @@ public struct VideoPreviewSheetView: View {
                 for: videoURL,
                 plan: result.exportPlan
             )
+            guard !Task.isCancelled, !self.playback.isInvalidated else { return }
             let token = UUID()
             self.activeMotionComposition = composition
             self.activeMotionCompositionToken = token
