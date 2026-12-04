@@ -1454,6 +1454,10 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         return mix(s, clamp(faded, 0.0f, 1.0f), clamp(fade, 0.0f, 1.0f));
     }
 
+    inline float sqr(float x) {
+        return x * x;
+    }
+
     // 8 Authentic Organic Analog Light Leak Patterns (35mm Cassette Seal Edge Burns & Corner Flares)
     inline float3 evaluateOrganicLightLeak(float2 uv, int patternIndex) {
         float w1 = sin(uv.y * 5.2f + uv.x * 2.1f) * 0.06f + cos(uv.y * 11.3f) * 0.025f;
@@ -1464,22 +1468,22 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         if (p == 0) {
             // Right-edge warm fiery orange-amber burn + crimson inner rim (classic Dazz 35mm leak)
             float edge = smoothstep(0.56f, 1.04f, uv.x + w1);
-            float vBand = exp(-pow((uv.y - 0.44f) / 0.46f, 2.0f));
-            float hotCore = smoothstep(0.80f, 1.02f, uv.x + w1 * 0.6f) * exp(-pow((uv.y - 0.36f) / 0.30f, 2.0f));
+            float vBand = exp(-sqr((uv.y - 0.44f) / 0.46f));
+            float hotCore = smoothstep(0.80f, 1.02f, uv.x + w1 * 0.6f) * exp(-sqr((uv.y - 0.36f) / 0.30f));
             leak += float3(1.00f, 0.28f, 0.05f) * edge * vBand * 0.95f;
             leak += float3(1.00f, 0.68f, 0.16f) * hotCore * 0.78f;
         } else if (p == 1) {
             // Left-edge ruby-crimson sprocket streak + golden amber wash
             float edge = 1.0f - smoothstep(-0.04f, 0.42f, uv.x + w1);
-            float vBand = exp(-pow((uv.y - 0.56f) / 0.48f, 2.0f));
-            float streak = exp(-pow((uv.x - 0.14f - w1 * 0.5f) / 0.075f, 2.0f)) * vBand;
+            float vBand = exp(-sqr((uv.y - 0.56f) / 0.48f));
+            float streak = exp(-sqr((uv.x - 0.14f - w1 * 0.5f) / 0.075f)) * vBand;
             leak += float3(0.95f, 0.16f, 0.08f) * edge * vBand * 0.90f;
             leak += float3(1.00f, 0.52f, 0.14f) * streak * 0.65f;
         } else if (p == 2) {
             // Top-right golden sun-flare + warm diagonal sweep
             float d = length((uv - float2(0.95f, 0.08f)) * float2(1.0f, 1.15f));
             float glow = exp(-d * d * 4.8f);
-            float diag = exp(-pow(((uv.x * 0.75f - uv.y * 0.65f) - 0.52f + w2) / 0.22f, 2.0f)) * smoothstep(0.30f, 0.98f, uv.x);
+            float diag = exp(-sqr(((uv.x * 0.75f - uv.y * 0.65f) - 0.52f + w2) / 0.22f)) * smoothstep(0.30f, 0.98f, uv.x);
             leak += float3(1.00f, 0.54f, 0.12f) * glow * 1.05f;
             leak += float3(0.98f, 0.26f, 0.10f) * diag * 0.55f;
         } else if (p == 3) {
@@ -1490,7 +1494,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
             leak += float3(0.88f, 0.14f, 0.36f) * exp(-d2 * d2 * 6.5f) * 0.58f;
         } else if (p == 4) {
             // Vertical cassette gap golden-amber ribbon + soft left red haze
-            float ribbon = exp(-pow((uv.x - 0.78f - w1 * 0.45f) / 0.11f, 2.0f)) * (0.45f + 0.55f * exp(-pow((uv.y - 0.50f) / 0.52f, 2.0f)));
+            float ribbon = exp(-sqr((uv.x - 0.78f - w1 * 0.45f) / 0.11f)) * (0.45f + 0.55f * exp(-sqr((uv.y - 0.50f) / 0.52f)));
             float leftRim = (1.0f - smoothstep(0.0f, 0.22f, uv.x - w1 * 0.4f)) * 0.45f;
             leak += float3(1.00f, 0.44f, 0.10f) * ribbon * 0.92f;
             leak += float3(0.94f, 0.18f, 0.12f) * leftRim;
@@ -1509,7 +1513,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
         } else {
             // Warm sunset amber-coral diagonal corner sweep (bottom-right)
             float d = length((uv - float2(0.92f, 0.88f)) * float2(0.90f, 1.10f));
-            float sweep = exp(-pow((uv.y - 0.74f + (1.0f - uv.x) * 0.26f + w2) / 0.18f, 2.0f)) * smoothstep(0.25f, 0.98f, uv.x);
+            float sweep = exp(-sqr((uv.y - 0.74f + (1.0f - uv.x) * 0.26f + w2) / 0.18f)) * smoothstep(0.25f, 0.98f, uv.x);
             leak += float3(1.00f, 0.46f, 0.10f) * exp(-d * d * 4.2f) * 0.96f;
             leak += float3(0.96f, 0.22f, 0.16f) * sweep * 0.56f;
         }
