@@ -587,6 +587,10 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                 threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1)
             )
             encoder.endEncoding()
+            commandBuffer.addCompletedHandler { _ in
+                _ = yRef
+                _ = uvRef
+            }
             return true
         } else if outFormat == kCVPixelFormatType_32BGRA {
             var outBGRARef: CVMetalTexture?
@@ -599,13 +603,19 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                   let outTex = CVMetalTextureGetTexture(ref) else {
                 return false
             }
-            return encodeFrameToTexture(
+            let ok = encodeFrameToTexture(
                 pixelBuffer: inputPixelBuffer,
                 outputTexture: outTex,
                 commandBuffer: commandBuffer,
                 params: params,
                 cache: cache
             )
+            if ok {
+                commandBuffer.addCompletedHandler { _ in
+                    _ = ref
+                }
+            }
+            return ok
         }
         return false
     }
@@ -687,6 +697,10 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                 threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1)
             )
             encoder.endEncoding()
+            commandBuffer.addCompletedHandler { _ in
+                _ = yRef
+                _ = uvRef
+            }
             return true
         } else if pixelFormat == kCVPixelFormatType_32BGRA {
             var bgraRef: CVMetalTexture?
@@ -713,6 +727,9 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                 threadsPerThreadgroup: MTLSize(width: tgW, height: tgH, depth: 1)
             )
             encoder.endEncoding()
+            commandBuffer.addCompletedHandler { _ in
+                _ = ref
+            }
             return true
         }
 
