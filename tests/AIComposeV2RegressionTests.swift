@@ -32,6 +32,8 @@ enum AIComposeV2RegressionTests {
         print("=== AI Compose 2, Main Subject & 31-Guideline Regression Suite ===")
         test31GuidelinesGeometry()
         testMainSubjectTrackerMath()
+        testMagneticReticleWellSmoothnessAndRelease()
+        testLiveMultiSubjectTrackerFacesPetsObjects()
         testLiveCoachingSignsAndReadiness()
         testGeometryAnalyzerOnSyntheticScenes()
         testAIComposeV2EngineEndToEnd()
@@ -129,6 +131,68 @@ enum AIComposeV2RegressionTests {
             candidates: [(bigRoom, "room"), (smallBag, "handbag")]
         )
         check(chosen?.label == "handbag", "Tightest candidate containing double-tap point wins over huge background box")
+    }
+
+    // MARK: - 2b. C2 Magnetic Reticle Well (Zero Discontinuity & Outward Pan Release)
+
+    private static func testMagneticReticleWellSmoothnessAndRelease() {
+        var prevR: CGFloat = 0
+        var maxSlope: CGFloat = 0
+        let step: CGFloat = 0.25
+        var r: CGFloat = step
+        while r <= 40.0 {
+            let mapped = MagneticReticleWell.mappedRadius(rawDistance: r, outwardSpeedPtsPerSec: 0)
+            let slope = (mapped - prevR) / step
+            check(mapped >= prevR - 1e-6, "Magnetic well is strictly monotonic at r=\(r)")
+            if slope > maxSlope { maxSlope = slope }
+            prevR = mapped
+            r += step
+        }
+        check(maxSlope <= 1.20, "C2 magnetic well has ultra-gentle peak slope (got \(String(format: "%.3f", Double(maxSlope)))x <= 1.20x)")
+
+        // Zero seam jump at outerWellRadius (20pt)
+        let atSeam = MagneticReticleWell.mappedRadius(rawDistance: MagneticReticleWell.outerWellRadius, outwardSpeedPtsPerSec: 0)
+        check(abs(atSeam - MagneticReticleWell.outerWellRadius) < 1e-5, "Exact seam continuity at r=20pt")
+
+        // Outward pan velocity releases pull completely so user never feels stuck
+        let stuck = MagneticReticleWell.mappedRadius(rawDistance: 10.0, outwardSpeedPtsPerSec: 0)
+        let released = MagneticReticleWell.mappedRadius(rawDistance: 10.0, outwardSpeedPtsPerSec: 125.0)
+        check(stuck < 9.3, "Gently pulls when steady close to center (10pt -> \(String(format: "%.2f", Double(stuck)))pt)")
+        check(abs(released - 10.0) < 1e-4, "Deliberate outward pan releases magnetic pull completely (10pt -> \(String(format: "%.2f", Double(released)))pt)")
+
+        // Hysteresis prevents lock flicker & fast escape immediately unlocks
+        check(MagneticReticleWell.evaluateLocked(rawDistance: 10.0, wasLocked: false, isAligned: false, isSnapped: false, isDocked: false),
+              "Locks when entering <= 10.5pt")
+        check(!MagneticReticleWell.evaluateLocked(rawDistance: 12.0, wasLocked: false, isAligned: false, isSnapped: false, isDocked: false),
+              "Does not lock prematurely at 12pt when approaching")
+        check(MagneticReticleWell.evaluateLocked(rawDistance: 12.0, wasLocked: true, isAligned: false, isSnapped: false, isDocked: false),
+              "Holds lock cleanly inside 13pt exit hysteresis")
+        check(!MagneticReticleWell.evaluateLocked(rawDistance: 9.0, wasLocked: true, isAligned: false, isSnapped: false, isDocked: false, outwardSpeedPtsPerSec: 110.0),
+              "Fast deliberate pan-away unlocks immediately")
+    }
+
+    // MARK: - 2c. Multi-Subject Live Detection (Faces + Pets + Objects Zero Flicker)
+
+    private static func testLiveMultiSubjectTrackerFacesPetsObjects() {
+        let tracker = LiveMultiSubjectTracker(maxVisibleBoxes: 4, ttlSeconds: 0.85)
+        let face = LiveSubjectBox(rect: CGRect(x: 0.38, y: 0.20, width: 0.14, height: 0.16), kind: .face, label: "Khuôn mặt", confidence: 0.92, lastSeen: 1.0)
+        let human = LiveSubjectBox(rect: CGRect(x: 0.28, y: 0.16, width: 0.34, height: 0.72), kind: .human, label: "Người", confidence: 0.88, lastSeen: 1.0)
+        let cat = LiveSubjectBox(rect: CGRect(x: 0.08, y: 0.56, width: 0.18, height: 0.22), kind: .animal, label: "Mèo", confidence: 0.85, lastSeen: 1.0)
+        let bag = LiveSubjectBox(rect: CGRect(x: 0.70, y: 0.52, width: 0.20, height: 0.24), kind: .object, label: "Túi", confidence: 0.78, lastSeen: 1.0)
+
+        let t1 = tracker.update(detections: [face, human, cat, bag], includedKinds: [.face, .animal, .human, .object], timestamp: 1.0)
+        check(t1.count == 4, "Preserves up to 4 distinct subjects simultaneously (got \(t1.count))")
+        check(t1.contains(where: { $0.kind == .face }), "Preserves Face box even inside overlapping Human box")
+        check(t1.contains(where: { $0.kind == .animal && $0.label == "Mèo" }), "Preserves Animal box")
+        check(t1.contains(where: { $0.kind == .object && $0.label == "Túi" }), "Preserves Object box")
+
+        // Fast Face+Animal-only pass 150ms later MUST NOT wipe out YOLO Human/Object boxes (fixes old 0.35s flicker bug!)
+        let t2 = tracker.update(detections: [face, cat], includedKinds: [.face, .animal], timestamp: 1.15)
+        check(t2.count == 4, "Fast pass keeps recent YOLO object boxes alive without flickering (got \(t2.count))")
+
+        // After > 0.85s without update, expired objects cleanly prune
+        let t3 = tracker.update(detections: [face], includedKinds: [.face, .animal], timestamp: 2.05)
+        check(t3.count == 1 && t3.first?.kind == .face, "Expired boxes cleanly prune after 0.85s TTL")
     }
 
     // MARK: - 3. Live Coaching Camera Movement Signs & Readiness Gate

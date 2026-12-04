@@ -36,13 +36,13 @@ public struct MainSubjectBoxOverlayView: View {
             let cx = max(clampedW * 0.5 + 2, min(size.width - clampedW * 0.5 - 2, screenRect.midX))
             let cy = max(clampedH * 0.5 + 2, min(size.height - clampedH * 0.5 - 2, screenRect.midY))
 
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(boxYellow, lineWidth: 1.65)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .stroke(boxYellow.opacity(state.isOccluded ? 0.55 : 0.96), lineWidth: 1.25)
                 .frame(width: clampedW, height: clampedH)
-                .shadow(color: Color.black.opacity(0.32), radius: 1.5, x: 0, y: 0.5)
+                .shadow(color: Color.black.opacity(0.28), radius: 1.2, x: 0, y: 0.4)
                 .position(x: cx, y: cy)
                 .allowsHitTesting(false)
-                .animation(.interactiveSpring(response: 0.14, dampingFraction: 0.90), value: screenRect)
+                .transaction { $0.animation = nil }
         }
     }
 }
@@ -68,7 +68,7 @@ public struct MainSubjectToastPill: View {
                     .fill(.ultraThinMaterial)
                     .overlay(
                         Capsule(style: .continuous)
-                            .fill(Color(red: 0.08, green: 0.08, blue: 0.09).opacity(0.62))
+                            .fill(Color.black.opacity(0.68))
                     )
             )
             .allowsHitTesting(false)

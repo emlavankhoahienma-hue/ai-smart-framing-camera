@@ -364,11 +364,19 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         params.simulatedUltraWideFactor = simUW ? Float(simFactor) : 1.0
         params.isHorizonLock = isHL
         if isHL {
-            let motion = DeviceMotionService.shared.currentHorizonParams()
-            params.horizonRoll = motion.roll
-            params.horizonZoom = motion.zoom
-            params.horizonShakeX = motion.shakeX
-            params.horizonShakeY = motion.shakeY
+            let srcW = CVPixelBufferGetWidth(pixelBuffer)
+            let srcH = CVPixelBufferGetHeight(pixelBuffer)
+            let motion = HorizonLock360Engine.shared.currentRenderParams(
+                srcWidth: srcW,
+                srcHeight: srcH,
+                dstWidth: Int(drawableSize.width),
+                dstHeight: Int(drawableSize.height),
+                isVideoAspectFit: videoAspectFit
+            )
+            params.horizonRoll = motion.rollRadians
+            params.horizonZoom = motion.zoomScale
+            params.horizonShakeX = motion.shakeNormX
+            params.horizonShakeY = motion.shakeNormY
         }
 
         // Bỏ qua render thừa khi camera đứng im (vd: 20fps trong tối) VÀ mọi tham số màu giống hệt frame vừa hiện

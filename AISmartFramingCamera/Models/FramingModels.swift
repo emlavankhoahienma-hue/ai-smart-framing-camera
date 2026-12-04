@@ -2240,19 +2240,18 @@ public struct AlignTheme {
     public static let opticalTargetColor = amberGold
     public static let opticalAlignedColor = Color(red: 0.19, green: 0.82, blue: 0.35) // #30D158 (ISO Green)
 
-    // 4. Unified Monochrome Hardware + Optical Cobalt Studio System (92% Neutral / 6% Brand / 2% Semantic):
-    // Brand accent derived directly from AppLogo.png Bottom-Left Optical Cobalt petal (#1DA2F2 -> matte #3588D8).
-    public static let studioCanvas = Color(red: 0.024, green: 0.024, blue: 0.028)         // #060607 True Darkroom Black
-    public static let studioSurface = Color(red: 0.075, green: 0.075, blue: 0.086)        // #131316 Matte Obsidian Deck
-    public static let studioElevated = Color(red: 0.129, green: 0.129, blue: 0.149)       // #212126 Graphite Control Circle
-    public static let studioGlassTint = Color(red: 0.055, green: 0.055, blue: 0.064)      // Smoked glass darkener
-    public static let studioHairline = Color.white.opacity(0.055)                         // Quiet anodized hairline
+    // 4. Pure OLED True-Black Camera Hardware Chrome (Zero Blue-Grey AI Tint Outside Liveview)
+    public static let studioCanvas = Color.black                                          // #000000 Pure OLED True Black
+    public static let studioSurface = Color(white: 0.095)                                 // #181818 Pure Neutral Control Surface
+    public static let studioElevated = Color(white: 0.165)                                // #2A2A2A Pure Neutral Active Control
+    public static let studioGlassTint = Color.black                                       // Neutral Smoked Glass Darkener
+    public static let studioHairline = Color.white.opacity(0.06)                          // Quiet hairline
     public static let studioHairlineSubtle = Color.white.opacity(0.08)                    // Subtle internal row divider only
-    public static let studioInkPrimary = Color(red: 0.96, green: 0.96, blue: 0.97)        // #F5F5F7 Snow White
+    public static let studioInkPrimary = Color(white: 0.96)                               // #F5F5F5 Crisp White
     public static let studioInkSecondary = Color.white.opacity(0.58)                      // Quiet label
     public static let studioInkTertiary = Color.white.opacity(0.36)                       // Subtle caption
-    public static let studioActivePillFill = Color(red: 0.96, green: 0.96, blue: 0.97)    // #F5F5F7 Pure White Active Tab/Pill
-    public static let studioActivePillInk = Color(red: 0.04, green: 0.04, blue: 0.05)     // #0A0A0D Jet Black Active Pill Ink
+    public static let studioActivePillFill = Color(white: 0.96)                           // Pure White Active Tab/Pill
+    public static let studioActivePillInk = Color.black                                   // Pure Black Active Pill Ink
     public static let studioSliderTrack = Color.white.opacity(0.18)                       // Quiet monochrome ruler baseline
     public static let studioSliderActive = Color.white.opacity(0.92)                      // Crisp white active ruler ticks
     public static let studioAccent = Color(red: 53.0 / 255.0, green: 136.0 / 255.0, blue: 216.0 / 255.0) // #3588D8 Matte Optical Cobalt

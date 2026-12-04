@@ -602,14 +602,24 @@ private final class CameraFrameProcessor: @unchecked Sendable {
         latestFrameContext = frame
         stateLock.unlock()
 
-        // Zero-cost O(1) gate when idle; drives lightweight 20Hz VNTrackObjectRequest when
-        // user double-taps Main Subject or during AI Compose 2 Beta live coaching.
+        // Zero-cost O(1) gate when idle; drives C++20 Gyro-Predicted Pyramidal ZNCC tracker
+        // when user double-taps Main Subject or during AI Compose 2 Beta live coaching.
         MainSubjectLockTracker.shared.processFrameIfActive(
             pixelBuffer: pixelBuffer,
             zoom: SpatialTrackingEngine.shared.currentDisplayZoom
         )
 
         guard !snapshot.isSettingsVisible else { return }
+
+        // Lightweight multi-subject live detection (Faces · Pets · YOLO Objects) when user enables
+        // "Khung nhận diện chủ thể" in Settings (0% CPU when disabled, video, or active AI).
+        if snapshot.showDetectionBoxes &&
+           !snapshot.isVideo &&
+           !snapshot.isDualCameraActive &&
+           !SpatialTrackingEngine.shared.isTrackingActive &&
+           !MainSubjectLockTracker.shared.isActive {
+            LiveSubjectDetectorEngine.shared.submitIfDue(pixelBuffer: pixelBuffer)
+        }
 
         if snapshot.isQRScannerActive {
             qrScanner.submitIfDue(pixelBuffer: pixelBuffer, now: now)
@@ -2510,13 +2520,36 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Khóa Đường Chân Trời 360° (360° Horizon Lock)
+    // MARK: - Khóa Đường Chân Trời 360° (Samsung S26 Ultra-Grade C++20 Horizon Lock)
+    public let horizonLockHUDState = HorizonLockHUDState()
+    private var preHorizonLockDisplayZoom: CGFloat? = nil
+    private var isRestoringInitialSettings: Bool = true
+
     @Published public var isHorizonLockEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(isHorizonLockEnabled, forKey: "isHorizonLockEnabled")
             DeviceMotionService.shared.setHorizonTrackingActive(isHorizonLockEnabled)
             cameraService.isHorizonLockActive = isHorizonLockEnabled
             EffectVideoAssetRecorder.shared.isHorizonLock = isHorizonLockEnabled
+
+            let hasPhysicalUltraWide = (!isFrontCamera && !isDualCameraActive && cameraService.hasUltraWideLens)
+            HorizonLock360Engine.shared.setEnabled(isHorizonLockEnabled, useConstant360Scale: hasPhysicalUltraWide)
+            if !isHorizonLockEnabled {
+                horizonLockHUDState.reset()
+            }
+
+            // Auto-leverage physical Ultra-Wide 0.5x optical lens on multi-lens iPhones (like Samsung S26 Ultra)
+            // so 360-degree constant inscribed crop delivers a crisp ~1.0x wide FOV with 0px black borders.
+            guard !isRestoringInitialSettings, isHorizonLockEnabled != oldValue else { return }
+            if isHorizonLockEnabled {
+                if hasPhysicalUltraWide && displayZoom > 0.58 {
+                    preHorizonLockDisplayZoom = displayZoom
+                    setZoom(0.5)
+                }
+            } else if let restoreZoom = preHorizonLockDisplayZoom {
+                preHorizonLockDisplayZoom = nil
+                setZoom(max(minAvailableDisplayZoom, min(maxAvailableDisplayZoom, restoreZoom)))
+            }
         }
     }
 
@@ -3224,6 +3257,7 @@ public final class CameraViewModel: ObservableObject {
     /// Isolated high-frequency overlay states (zero CameraMainView re-renders during 20-120Hz tracking)
     public let mainSubjectOverlayState = MainSubjectOverlayState()
     public let aiComposeV2OverlayState = AIComposeV2OverlayState()
+    public let liveSubjectBoxesState = LiveSubjectBoxesOverlayState()
 
     private var mainSubjectToastDismissTask: Task<Void, Never>? = nil
     private var aiComposeV2Task: Task<Void, Never>? = nil
@@ -3302,9 +3336,9 @@ public final class CameraViewModel: ObservableObject {
     }
 
     private func setupMainSubjectTrackerCallbacks() {
-        MainSubjectLockTracker.shared.onTrackUpdate = { [weak self] rect, conf in
+        MainSubjectLockTracker.shared.onTrackUpdate = { [weak self] rect, conf, isOccluded in
             Task { @MainActor [weak self] in
-                self?.handleMainSubjectTrackUpdate(rect: rect, confidence: conf)
+                self?.handleMainSubjectTrackUpdate(rect: rect, confidence: conf, isOccluded: isOccluded)
             }
         }
         MainSubjectLockTracker.shared.onTrackLost = { [weak self] in
@@ -3312,9 +3346,21 @@ public final class CameraViewModel: ObservableObject {
                 self?.handleMainSubjectTrackLost()
             }
         }
+        LiveSubjectDetectorEngine.shared.onBoxesUpdated = { [weak self] boxes in
+            Task { @MainActor [weak self] in
+                guard let self, self.showDetectionBoxes else { return }
+                self.liveSubjectBoxesState.update(boxes)
+            }
+        }
+        HorizonLock360Engine.shared.onHUDUpdate = { [weak self] deg, frozen in
+            Task { @MainActor [weak self] in
+                guard let self, self.isHorizonLockEnabled else { return }
+                self.horizonLockHUDState.sync(rollDegrees: deg, isOverheadFrozen: frozen)
+            }
+        }
     }
 
-    /// Double-tap on viewfinder object to lock/unlock Main Subject (low RAM/CPU/GPU VNTrackObjectRequest).
+    /// Double-tap on viewfinder object to lock/unlock Main Subject (C++20 Gyro+ZNCC 60/120fps tracker).
     public func handleDoubleTapMainSubject(at normalizedPoint: CGPoint) {
         guard !isCameraHibernating,
               !captureMode.isVideo,
@@ -3333,10 +3379,17 @@ public final class CameraViewModel: ObservableObject {
             return
         }
 
-        // Otherwise lock (or switch lock) onto the tapped object via one-shot snap + 20Hz tracker
-        let candidates: [(rect: CGRect, label: String?)] = heroDetectedEntities.map {
+        // Sync live optics FOV into C++20 SO(3) gyro predictor before locking
+        let liveFOV = max(12.0, Double(cameraService.effectiveVideoFieldOfView) / max(0.5, Double(displayZoom)))
+        let liveAspect = Double(SpatialTrackingEngine.shared.currentBufferAspect)
+        MainSubjectLockTracker.shared.updateCameraOptics(fovVerticalDeg: liveFOV, aspectWidthOverHeight: liveAspect)
+
+        // Merge fresh multi-subject detections (Faces/Pets/Objects) + hero entities for instant <0.5ms snap
+        var candidates: [(rect: CGRect, label: String?)] = liveSubjectBoxesState.boxes.map {
             ($0.rect, $0.label)
         }
+        candidates.append(contentsOf: heroDetectedEntities.map { ($0.rect, $0.label) })
+
         let latestBuffer = frameProcessor.latestPixelBufferSnapshot()
         let zoom = displayZoom
         haptics.triggerSelectionChange()
@@ -3368,9 +3421,9 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
-    private func handleMainSubjectTrackUpdate(rect: CGRect, confidence: Float) {
+    private func handleMainSubjectTrackUpdate(rect: CGRect, confidence: Float, isOccluded: Bool = false) {
         if mainSubjectOverlayState.isLocked {
-            mainSubjectOverlayState.updateTracked(rect: rect, confidence: confidence)
+            mainSubjectOverlayState.updateTracked(rect: rect, confidence: confidence, isOccluded: isOccluded)
         }
         if isAIComposeV2SessionActive, let plan = aiComposeV2OverlayState.activePlan {
             let now = CACurrentMediaTime()
@@ -3506,8 +3559,12 @@ public final class CameraViewModel: ObservableObject {
                     return
                 }
                 self.aiComposeV2OverlayState.presentResult(finalResult, initialZoom: self.displayZoom)
+                let liveFOV = max(12.0, Double(self.cameraService.effectiveVideoFieldOfView) / max(0.5, Double(self.displayZoom)))
+                let liveAspect = Double(SpatialTrackingEngine.shared.currentBufferAspect)
+                MainSubjectLockTracker.shared.updateCameraOptics(fovVerticalDeg: liveFOV, aspectWidthOverHeight: liveAspect)
                 MainSubjectLockTracker.shared.startTracking(
                     normalizedRect: finalResult.primaryPlan.subject.rect,
+                    initialPixelBuffer: pbBox.value,
                     zoom: self.displayZoom
                 )
                 self.haptics.triggerSelectionChange()
@@ -4197,6 +4254,9 @@ public final class CameraViewModel: ObservableObject {
             if nextHibernating {
                 clearMainSubjectLock(showToast: false)
                 cancelAIComposeV2Session()
+                LiveSubjectDetectorEngine.shared.reset()
+                liveSubjectBoxesState.clear()
+                HorizonLock360Engine.shared.setEnabled(false)
             }
         }
 
@@ -4285,6 +4345,10 @@ public final class CameraViewModel: ObservableObject {
                 proPhotoService.setPollingPaused(false)
             }
             DeviceMotionService.shared.setHorizonTrackingActive(isHorizonLockEnabled)
+            if isHorizonLockEnabled {
+                let hasUW = (!isFrontCamera && !isDualCameraActive && cameraService.hasUltraWideLens)
+                HorizonLock360Engine.shared.setEnabled(true, useConstant360Scale: hasUW)
+            }
             syncHorizonLevelerLifecycle()
             SpatialTrackingEngine.shared.prepare()
             previewContainerView?.setHibernating(false)
@@ -4503,8 +4567,10 @@ public final class CameraViewModel: ObservableObject {
     @Published public var showDetectionBoxes: Bool = false {
         didSet {
             UserDefaults.standard.set(showDetectionBoxes, forKey: "showDetectionBoxes")
-            if !showDetectionBoxes && !liveDetectedEntities.isEmpty {
-                liveDetectedEntities = []
+            if !showDetectionBoxes {
+                if !liveDetectedEntities.isEmpty { liveDetectedEntities = [] }
+                LiveSubjectDetectorEngine.shared.reset()
+                liveSubjectBoxesState.clear()
             }
             updateFrameProcessingConfiguration()
         }
@@ -4743,7 +4809,12 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isHorizonLockEnabled") != nil {
             self.isHorizonLockEnabled = defaults.bool(forKey: "isHorizonLockEnabled")
             DeviceMotionService.shared.setHorizonTrackingActive(self.isHorizonLockEnabled)
+            if self.isHorizonLockEnabled {
+                let hasUW = (!self.isFrontCamera && !self.isDualCameraActive && self.cameraService.hasUltraWideLens)
+                HorizonLock360Engine.shared.setEnabled(true, useConstant360Scale: hasUW)
+            }
         }
+        self.isRestoringInitialSettings = false
         if defaults.object(forKey: "gyroRollOffsetDegrees") != nil {
             self.gyroRollOffsetDegrees = defaults.double(forKey: "gyroRollOffsetDegrees")
         }
@@ -5372,6 +5443,14 @@ public final class CameraViewModel: ObservableObject {
             self.currentZoom = self.cameraService.currentZoom
             SpatialTrackingEngine.shared.updateCameraFieldOfView(self.cameraService.effectiveVideoFieldOfView)
             SpatialTrackingEngine.shared.updateZoomFactor(self.displayZoom)
+            if self.isHorizonLockEnabled {
+                let hasUW = (!self.isFrontCamera && !self.isDualCameraActive && self.cameraService.hasUltraWideLens)
+                HorizonLock360Engine.shared.updateConstant360Mode(hasUW)
+                if hasUW && self.displayZoom > 0.58 {
+                    self.preHorizonLockDisplayZoom = self.displayZoom
+                    self.setZoom(0.5)
+                }
+            }
             guard !self.isAppInBackground && self.cameraFreezeTier != .deepFreeze else { return }
             self.cameraService.start { [weak self] running in
                 self?.isCameraReady = running
@@ -5796,6 +5875,9 @@ public final class CameraViewModel: ObservableObject {
                 self.isSwitchingCamera = false
                 if success {
                     self.currentCameraPosition = self.cameraService.currentCameraPosition
+                    if self.isHorizonLockEnabled {
+                        HorizonLock360Engine.shared.updateConstant360Mode(!self.isFrontCamera && !self.isDualCameraActive && self.cameraService.hasUltraWideLens)
+                    }
                     self.proVideoService.syncHardwareCapabilities()
                     if self.isProPhotoModeEnabled {
                         self.proPhotoService.handleHardwareLensChanged(

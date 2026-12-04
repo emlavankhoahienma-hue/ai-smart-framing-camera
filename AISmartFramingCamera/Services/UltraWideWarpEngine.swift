@@ -134,12 +134,35 @@ public final class UltraWideWarpEngine: @unchecked Sendable {
         guard extent.width > 1, extent.height > 1 else { return image }
 
         var workingImage = image
-        if abs(horizonRollAngle) > 0.0005 || horizonZoomScale > 1.001 ||
-           abs(horizonShakeX) > 1e-5 || abs(horizonShakeY) > 1e-5 {
-            let roll = CGFloat(-horizonRollAngle)
-            let zoom = CGFloat(max(1.0, horizonZoomScale))
-            let shakeX = CGFloat(horizonShakeX) * extent.width
-            let shakeY = CGFloat(horizonShakeY) * extent.height
+        let hasHorizonInput = abs(horizonRollAngle) > 0.0005 || horizonZoomScale > 1.001 ||
+                              abs(horizonShakeX) > 1e-5 || abs(horizonShakeY) > 1e-5
+        if hasHorizonInput {
+            let effRoll: Float
+            let effZoom: Float
+            let effShakeX: Float
+            let effShakeY: Float
+            if HorizonLock360Engine.shared.isActive {
+                let exact = HorizonLock360Engine.shared.currentRenderParams(
+                    srcWidth: Int(extent.width),
+                    srcHeight: Int(extent.height),
+                    dstWidth: Int(extent.width),
+                    dstHeight: Int(extent.height),
+                    isVideoAspectFit: false
+                )
+                effRoll = exact.rollRadians
+                effZoom = exact.zoomScale
+                effShakeX = exact.shakeNormX
+                effShakeY = exact.shakeNormY
+            } else {
+                effRoll = horizonRollAngle
+                effZoom = max(1.0, horizonZoomScale)
+                effShakeX = horizonShakeX
+                effShakeY = horizonShakeY
+            }
+            let roll = CGFloat(-effRoll)
+            let zoom = CGFloat(max(1.0, effZoom))
+            let shakeX = CGFloat(effShakeX) * extent.width
+            let shakeY = CGFloat(effShakeY) * extent.height
             let t = CGAffineTransform(translationX: -extent.midX, y: -extent.midY)
                 .concatenating(CGAffineTransform(rotationAngle: roll))
                 .concatenating(CGAffineTransform(scaleX: zoom, y: zoom))
@@ -295,12 +318,29 @@ public final class UltraWideWarpEngine: @unchecked Sendable {
 
         // Keep still-photo rigidity tightly centered around standardPreviewRigidity (0.35) so Liveview <-> Still Photo framing matches 1:1
         let rigidity = min(0.45, max(0.30, Self.standardPreviewRigidity + (sceneMetrics.architecturalLineStrength - 0.5) * 0.20))
-        let horizon = NOCHorizonTransformParams(
-            rollRadians: horizonRollAngle,
-            zoomScale: max(1.0, horizonZoomScale),
-            shakeNormX: horizonShakeX,
-            shakeNormY: horizonShakeY
-        )
+        let horizon: NOCHorizonTransformParams = {
+            if hasHorizon && HorizonLock360Engine.shared.isActive {
+                let exact = HorizonLock360Engine.shared.currentRenderParams(
+                    srcWidth: width,
+                    srcHeight: height,
+                    dstWidth: width,
+                    dstHeight: height,
+                    isVideoAspectFit: false
+                )
+                return NOCHorizonTransformParams(
+                    rollRadians: exact.rollRadians,
+                    zoomScale: max(1.0, exact.zoomScale),
+                    shakeNormX: exact.shakeNormX,
+                    shakeNormY: exact.shakeNormY
+                )
+            }
+            return NOCHorizonTransformParams(
+                rollRadians: horizonRollAngle,
+                zoomScale: max(1.0, horizonZoomScale),
+                shakeNormX: horizonShakeX,
+                shakeNormY: horizonShakeY
+            )
+        }()
 
         var lanczosPixels = [UInt8](repeating: 0, count: totalBytes)
         var finalPixels = [UInt8](repeating: 0, count: totalBytes)

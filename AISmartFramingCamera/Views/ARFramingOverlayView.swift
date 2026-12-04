@@ -44,21 +44,19 @@ public struct ARFramingOverlayView: View {
                         .animation(.easeInOut(duration: 0.22), value: viewModel.viewfinderGridStyle)
                 }
 
-                // 2. Detected Faces & Multi-Object Preview (Hiện khi bật trong Cài đặt > Khung ngắm và chưa có mục tiêu ghim)
-                if viewModel.showDetectionBoxes && !viewModel.hasActiveTargetPoint {
-                    ForEach(viewModel.heroDetectedEntities) { entity in
-                        let layerRect = viewModel.convertMetadataRectToLayerRect(entity.rect, in: size)
-                        if layerRect.width >= 12, layerRect.height >= 12 {
-                            LiveEntityBoxView(entity: entity, layerRect: layerRect) {
-                                let member = viewModel.liveDetectedEntities.first { $0.id == entity.id } ?? entity
-                                viewModel.pinTargetAndStartMotion(
-                                    at: CGPoint(x: member.rect.midX, y: member.rect.midY),
-                                    subjectRect: entity.rect
-                                )
-                            }
-                        }
+                // 2. Multi-Subject Live Detection Overlay (Faces · Pets · Objects — zero flicker, isolated state)
+                LiveSubjectBoxesOverlayView(
+                    state: viewModel.liveSubjectBoxesState,
+                    size: size,
+                    isEnabled: viewModel.showDetectionBoxes
+                        && !viewModel.hasActiveTargetPoint
+                        && !viewModel.isAIComposeV2SessionActive
+                        && !viewModel.mainSubjectOverlayState.isLocked
+                        && !viewModel.captureMode.isVideo,
+                    onSelectSubject: { box in
+                        viewModel.handleDoubleTapMainSubject(at: CGPoint(x: box.rect.midX, y: box.rect.midY))
                     }
-                }
+                )
 
                 // 2b. Subtle Apple-Style Corner Brackets Framing Detected QR / Barcodes
                 // When multiple QRs appear in frame: active QR highlights in Warm Titanium;
@@ -1116,6 +1114,10 @@ private struct PuraOpticalReticleOverlayView: View {
     @State private var lockImpactFlash: Double = 0.0
     @State private var lockPopScale: CGFloat = 1.0
     @State private var wasLocked: Bool = false
+    @State private var smoothedDotScreen: CGPoint? = nil
+    @State private var lastRawDistance: CGFloat = 999.0
+    @State private var lastSampleTimestamp: CFTimeInterval = 0
+    @State private var smoothedOutwardSpeed: CGFloat = 0.0
 
     var body: some View {
         let screenCenter = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
@@ -1126,26 +1128,26 @@ private struct PuraOpticalReticleOverlayView: View {
         let isLocked = geometry.isLocked
         let approachTighten = geometry.approachTighten
 
-        // Fixed Center Hollow Ring: 36pt idle -> smoothly tightens to 32.5pt on approach -> 33.5pt golden bullseye lock
+        // Slimmer optical proportions: 32pt ring with crisp 2.2pt hairline stroke -> 30pt golden lock
         let ringDiameter: CGFloat = isLocked
-            ? 33.5 * lockPopScale
-            : (36.0 - 3.5 * approachTighten)
-        let ringStrokeWidth: CGFloat = isLocked ? 3.6 : 3.8
+            ? 30.0 * lockPopScale
+            : (32.0 - 2.4 * approachTighten)
+        let ringStrokeWidth: CGFloat = isLocked ? 2.4 : 2.15
         let ringColor: Color = {
             if isLocked {
                 return lockImpactFlash > 0.35
                     ? Self.snapCreamWhite.opacity(0.92)
-                    : Self.lockYellow.opacity(0.88)
+                    : Self.lockYellow.opacity(0.92)
             }
-            return Color.white.opacity(0.76 + 0.08 * Double(approachTighten))
+            return Color.white.opacity(0.78 + 0.10 * Double(approachTighten))
         }()
 
-        // Moving Target Solid Dot: 17.5pt crisp solid white -> 21pt cream-white kiss flash -> 17.8pt solid golden yellow
+        // Slimmer Moving Target Solid Dot: 13.5pt crisp white -> 14.5pt golden yellow on lock
         let dotDiameter: CGFloat = {
             if isLocked {
-                return 17.8 + CGFloat(lockImpactFlash) * 3.4
+                return 14.2 + CGFloat(lockImpactFlash) * 2.2
             }
-            return 17.5
+            return 13.5
         }()
         let dotColor: Color = {
             if isLocked {
@@ -1158,40 +1160,32 @@ private struct PuraOpticalReticleOverlayView: View {
         }()
 
         ZStack {
-            // 1. Fixed Center Hollow Ring (Tâm Cố Định ở chính giữa khung ngắm)
+            // 1. Fixed Center Hollow Ring (Tâm Cố Định mảnh thanh thoát ở chính giữa khung ngắm)
             Circle()
                 .stroke(ringColor, lineWidth: ringStrokeWidth)
                 .frame(width: ringDiameter, height: ringDiameter)
-                .shadow(color: Color.black.opacity(0.28), radius: 2.2, x: 0, y: 0.6)
-                .shadow(
-                    color: isLocked ? Self.lockYellow.opacity(0.32) : Color.clear,
-                    radius: isLocked ? 4.5 : 0
-                )
+                .shadow(color: Color.black.opacity(0.28), radius: 1.8, x: 0, y: 0.5)
                 .position(screenCenter)
                 .animation(.easeOut(duration: 0.10), value: isLocked)
 
-            // 2. Moving Target Solid Dot (Tâm Target di chuyển mượt theo chủ thể 3D)
-            if hasActiveTargetPoint, let dotPos = geometry.effectiveTargetScreen {
+            // 2. Moving Target Solid Dot (Tâm Target di chuyển mượt 60-120fps qua giếng hút C2)
+            if hasActiveTargetPoint, let dotPos = smoothedDotScreen ?? geometry.effectiveTargetScreen {
                 Circle()
                     .fill(dotColor)
                     .frame(width: dotDiameter, height: dotDiameter)
-                    .shadow(color: Color.black.opacity(0.32), radius: 2.2, x: 0, y: 0.6)
-                    .shadow(
-                        color: isLocked ? Self.lockYellow.opacity(0.36) : Color.clear,
-                        radius: isLocked ? 4.0 : 0
-                    )
+                    .shadow(color: Color.black.opacity(0.30), radius: 1.8, x: 0, y: 0.5)
                     .position(dotPos)
                     .transaction { $0.animation = nil }
 
                 // Minimal edge chevron ONLY when target moves completely off-screen
                 if geometry.isDocked, let projected = geometry.projectedScreen {
                     let angleRad = Double(atan2(projected.y - screenCenter.y, projected.x - screenCenter.x))
-                    let chevronOffsetX = cos(angleRad) * 15.5
-                    let chevronOffsetY = sin(angleRad) * 15.5
+                    let chevronOffsetX = cos(angleRad) * 13.5
+                    let chevronOffsetY = sin(angleRad) * 13.5
                     Image(systemName: "chevron.up")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.white)
-                        .shadow(color: Color.black.opacity(0.55), radius: 2)
+                        .shadow(color: Color.black.opacity(0.55), radius: 1.8)
                         .rotationEffect(Angle(radians: angleRad + Double.pi * 0.5))
                         .position(x: dotPos.x + CGFloat(chevronOffsetX), y: dotPos.y + CGFloat(chevronOffsetY))
                         .accessibilityLabel("Quay camera theo hướng mũi tên để tìm lại mục tiêu")
@@ -1207,10 +1201,10 @@ private struct PuraOpticalReticleOverlayView: View {
                         .background(
                             Capsule()
                                 .fill(.ultraThinMaterial)
-                                .overlay(Capsule().fill(Color.black.opacity(0.42)))
+                                .overlay(Capsule().fill(Color.black.opacity(0.46)))
                         )
                         .fixedSize()
-                        .position(x: screenCenter.x, y: screenCenter.y + 38)
+                        .position(x: screenCenter.x, y: screenCenter.y + 34)
                         .transition(.opacity)
                 }
             }
@@ -1219,16 +1213,29 @@ private struct PuraOpticalReticleOverlayView: View {
         .opacity(hideForZoom ? 0.0 : 1.0)
         .animation(.easeOut(duration: 0.14), value: hideForZoom)
         .allowsHitTesting(false)
+        .onChangeCompatible(of: targetState.targetPoint) { _ in
+            updateMagneticFilter(screenCenter: screenCenter)
+        }
+        .onChangeCompatible(of: hasActiveTargetPoint) { active in
+            if !active {
+                smoothedDotScreen = nil
+                lastRawDistance = 999.0
+                lastSampleTimestamp = 0
+                smoothedOutwardSpeed = 0
+                wasLocked = false
+            } else {
+                updateMagneticFilter(screenCenter: screenCenter)
+            }
+        }
         .onChangeCompatible(of: isLocked) { nowLocked in
             if nowLocked && !wasLocked {
-                // Frame #119 cream-white bloom + Frame #120 elastic yellow bullseye pop
-                lockImpactFlash = 1.0
-                lockPopScale = 1.13
+                lockImpactFlash = 0.85
+                lockPopScale = 1.08
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.042) {
                     withAnimation(.easeOut(duration: 0.065)) {
                         lockImpactFlash = 0.0
                     }
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.68)) {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.78)) {
                         lockPopScale = 1.0
                     }
                 }
@@ -1248,6 +1255,56 @@ private struct PuraOpticalReticleOverlayView: View {
         let approachTighten: CGFloat
     }
 
+    private func updateMagneticFilter(screenCenter: CGPoint) {
+        guard hasActiveTargetPoint, let targetPoint = targetState.targetPoint else {
+            smoothedDotScreen = nil
+            return
+        }
+        let now = CACurrentMediaTime()
+        let dt = lastSampleTimestamp > 0 ? max(1.0 / 240.0, min(0.08, now - lastSampleTimestamp)) : (1.0 / 60.0)
+        lastSampleTimestamp = now
+
+        let projectedScreen = ARFramingOverlayView.convertBufferPointToScreen(targetPoint, in: size)
+        let targetScreen = TrackingGeometry.dock(projectedScreen, size: size)
+        let isDocked = hypot(projectedScreen.x - targetScreen.x, projectedScreen.y - targetScreen.y) > 0.5
+        let rawDist = hypot(targetScreen.x - screenCenter.x, targetScreen.y - screenCenter.y)
+
+        // Track radial outward speed so deliberate pan-away smoothly disables magnetic pull
+        let rawOutwardSpeed: CGFloat = (lastRawDistance < 500 && !isDocked)
+            ? max(0, (rawDist - lastRawDistance) / CGFloat(dt))
+            : 0
+        lastRawDistance = rawDist
+        smoothedOutwardSpeed = smoothedOutwardSpeed * 0.65 + rawOutwardSpeed * 0.35
+
+        let magneticTarget: CGPoint = isDocked
+            ? targetScreen
+            : MagneticReticleWell.evaluatePoint(
+                rawTarget: targetScreen,
+                screenCenter: screenCenter,
+                outwardSpeedPtsPerSec: smoothedOutwardSpeed
+            )
+
+        guard let prev = smoothedDotScreen else {
+            smoothedDotScreen = magneticTarget
+            return
+        }
+
+        // Critically-damped exponential smoothing: silky inside the 20pt magnetic well,
+        // crisp & zero-lag outside the well or during fast pan-away.
+        let inWell = !isDocked && rawDist < MagneticReticleWell.outerWellRadius && smoothedOutwardSpeed < 75.0
+        let tau: Double = inWell ? 0.038 : 0.010
+        let alpha = CGFloat(1.0 - exp(-dt / tau))
+        let jumpDist = hypot(magneticTarget.x - prev.x, magneticTarget.y - prev.y)
+        if jumpDist > 90.0 {
+            smoothedDotScreen = magneticTarget
+        } else {
+            smoothedDotScreen = CGPoint(
+                x: prev.x + (magneticTarget.x - prev.x) * alpha,
+                y: prev.y + (magneticTarget.y - prev.y) * alpha
+            )
+        }
+    }
+
     private func resolvedGeometry(screenCenter: CGPoint) -> ReticleGeometry {
         guard hasActiveTargetPoint, let targetPoint = targetState.targetPoint else {
             return ReticleGeometry(
@@ -1263,31 +1320,25 @@ private struct PuraOpticalReticleOverlayView: View {
         let isDocked = hypot(projectedScreen.x - targetScreen.x, projectedScreen.y - targetScreen.y) > 0.5
 
         let rawDist = hypot(targetScreen.x - screenCenter.x, targetScreen.y - screenCenter.y)
-        let snapThreshold: CGFloat = 23.0
-        let outerWellRadius: CGFloat = 36.0
-        let innerCoreRadius: CGFloat = 11.0
-        let isLocked = (targetState.isAligned || targetState.isSnapped || rawDist <= snapThreshold) && !isDocked
-        let approachTighten: CGFloat = isDocked ? 0 : max(0.0, min(1.0, 1.0 - rawDist / 44.0))
+        let isLocked = MagneticReticleWell.evaluateLocked(
+            rawDistance: rawDist,
+            wasLocked: wasLocked,
+            isAligned: targetState.isAligned,
+            isSnapped: targetState.isSnapped,
+            isDocked: isDocked,
+            outwardSpeedPtsPerSec: smoothedOutwardSpeed
+        )
+        let approachTighten: CGFloat = isDocked
+            ? 0
+            : max(0.0, min(1.0, 1.0 - rawDist / (MagneticReticleWell.outerWellRadius + 6.0)))
 
-        // C1-continuous cushioned magnetic well:
-        // - Center gain = 0.35x (~3x tremor damping inside the bullseye)
-        // - Outer seam at 36pt = 1.00x (zero boundary step)
-        // - Peak slope = 1.22x (down from 2.30x tremor bounce near the ring lip)
-        let effectiveScreen: CGPoint = {
-            if isLocked && rawDist <= innerCoreRadius {
-                return screenCenter
-            }
-            guard !isDocked, rawDist < outerWellRadius else {
-                return targetScreen
-            }
-            let u = min(1.0, max(0.0, rawDist / outerWellRadius))
-            let oneMinusU = 1.0 - u
-            let radialScale = 1.0 - 0.65 * oneMinusU * oneMinusU
-            return CGPoint(
-                x: screenCenter.x + (targetScreen.x - screenCenter.x) * radialScale,
-                y: screenCenter.y + (targetScreen.y - screenCenter.y) * radialScale
+        let effectiveScreen: CGPoint = isDocked
+            ? targetScreen
+            : MagneticReticleWell.evaluatePoint(
+                rawTarget: targetScreen,
+                screenCenter: screenCenter,
+                outwardSpeedPtsPerSec: smoothedOutwardSpeed
             )
-        }()
 
         return ReticleGeometry(
             projectedScreen: projectedScreen,

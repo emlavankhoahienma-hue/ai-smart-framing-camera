@@ -19,6 +19,80 @@ public struct AIComposeV2PixelBufferBox: @unchecked Sendable {
     public init(_ value: CVPixelBuffer) { self.value = value }
 }
 
+// MARK: - C2-Continuous Velocity-Aware Magnetic Target Well (Zero Step Discontinuity, Outward Pan Release)
+
+public enum MagneticReticleWell {
+    /// Only starts gently pulling once the dot enters within 20pt of the ring center.
+    public static let outerWellRadius: CGFloat = 20.0
+    public static let lockEnterRadius: CGFloat = 10.5
+    public static let lockExitRadius: CGFloat = 13.0
+    public static let basePullStrength: CGFloat = 0.62
+
+    /// Pure C2-continuous quartic radial mapping on [0, outerWellRadius]:
+    ///   g(u) = u * (1 - k * (1 - u)^3), u = r / R
+    /// Guaranteed properties:
+    ///   - Zero jump discontinuity everywhere (g(0)=0, g(1)=1)
+    ///   - Exact C2 boundary seam at r == outerWellRadius (g'(1)=1, g''(1)=0)
+    ///   - Gentle tremor damping in center (g'(0)=0.38x) and low peak slope (1.155x at u=0.5)
+    ///   - Automatic smooth release (`outwardSpeedPtsPerSec > 35`) so deliberate pan away never tugs back.
+    public static func mappedRadius(
+        rawDistance: CGFloat,
+        outwardSpeedPtsPerSec: CGFloat = 0.0
+    ) -> CGFloat {
+        guard rawDistance.isFinite, rawDistance > 0 else { return 0 }
+        guard rawDistance < outerWellRadius else { return rawDistance }
+
+        // Smoothly release magnetic attraction when user intentionally pans outward
+        let releaseFactor: CGFloat = {
+            guard outwardSpeedPtsPerSec > 35.0 else { return 1.0 }
+            let t = min(1.0, max(0.0, (outwardSpeedPtsPerSec - 35.0) / 85.0))
+            return 1.0 - t * t * (3.0 - 2.0 * t)
+        }()
+
+        let u = min(1.0, max(0.0, rawDistance / outerWellRadius))
+        let oneMinusU = 1.0 - u
+        let kEff = basePullStrength * releaseFactor
+        let radialScale = 1.0 - kEff * oneMinusU * oneMinusU * oneMinusU
+        return rawDistance * radialScale
+    }
+
+    /// Maps raw target screen point through the C2 magnetic well around `screenCenter`.
+    public static func evaluatePoint(
+        rawTarget: CGPoint,
+        screenCenter: CGPoint,
+        outwardSpeedPtsPerSec: CGFloat = 0.0
+    ) -> CGPoint {
+        let dx = rawTarget.x - screenCenter.x
+        let dy = rawTarget.y - screenCenter.y
+        let rawDist = hypot(dx, dy)
+        guard rawDist > 1e-4, rawDist < outerWellRadius else { return rawTarget }
+        let mappedR = mappedRadius(rawDistance: rawDist, outwardSpeedPtsPerSec: outwardSpeedPtsPerSec)
+        let ratio = mappedR / rawDist
+        return CGPoint(x: screenCenter.x + dx * ratio, y: screenCenter.y + dy * ratio)
+    }
+
+    /// Hysteretic lock evaluation preventing color/state flicker near lock threshold.
+    public static func evaluateLocked(
+        rawDistance: CGFloat,
+        wasLocked: Bool,
+        isAligned: Bool,
+        isSnapped: Bool,
+        isDocked: Bool,
+        outwardSpeedPtsPerSec: CGFloat = 0.0
+    ) -> Bool {
+        guard !isDocked else { return false }
+        // Fast deliberate escape immediately unlocks so the user never feels stuck
+        if outwardSpeedPtsPerSec > 95.0 && rawDistance > 6.5 {
+            return false
+        }
+        let radiusThreshold = wasLocked ? lockExitRadius : lockEnterRadius
+        if rawDistance <= radiusThreshold {
+            return true
+        }
+        return (isAligned || isSnapped) && rawDistance <= lockExitRadius + 3.0
+    }
+}
+
 // MARK: - Edge Clipping Flags
 
 public struct AIComposeV2EdgeClip: OptionSet, Sendable, Equatable {

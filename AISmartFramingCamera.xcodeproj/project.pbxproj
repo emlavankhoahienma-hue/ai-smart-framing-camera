@@ -143,6 +143,13 @@
 		B20000000000000000000907 /* MainSubjectOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000907 /* MainSubjectOverlayView.swift */; };
 		B20000000000000000000908 /* CompositionGuidelinesPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */; };
 		B20000000000000000000909 /* AIComposeV2OverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000909 /* AIComposeV2OverlayView.swift */; };
+		B20000000000000000000912 /* NativeMainSubjectTracker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000912 /* NativeMainSubjectTracker.cpp */; };
+		B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000913 /* NativeMainSubjectBridge.swift */; };
+		B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */; };
+		B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */; };
+		B20000000000000000000917 /* NativeHorizonLockCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000917 /* NativeHorizonLockCore.cpp */; };
+		B20000000000000000000918 /* NativeHorizonLockBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000918 /* NativeHorizonLockBridge.swift */; };
+		B20000000000000000000919 /* HorizonLock360Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000919 /* HorizonLock360Engine.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -287,6 +294,15 @@
 		B10000000000000000000907 /* MainSubjectOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainSubjectOverlayView.swift; sourceTree = "<group>"; };
 		B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositionGuidelinesPickerView.swift; sourceTree = "<group>"; };
 		B10000000000000000000909 /* AIComposeV2OverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2OverlayView.swift; sourceTree = "<group>"; };
+		B10000000000000000000911 /* NativeMainSubjectTracker.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeMainSubjectTracker.h; sourceTree = "<group>"; };
+		B10000000000000000000912 /* NativeMainSubjectTracker.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeMainSubjectTracker.cpp; sourceTree = "<group>"; };
+		B10000000000000000000913 /* NativeMainSubjectBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainSubjectBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectDetectorEngine.swift; sourceTree = "<group>"; };
+		B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectBoxesOverlayView.swift; sourceTree = "<group>"; };
+		B10000000000000000000916 /* NativeHorizonLockCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeHorizonLockCore.h; sourceTree = "<group>"; };
+		B10000000000000000000917 /* NativeHorizonLockCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeHorizonLockCore.cpp; sourceTree = "<group>"; };
+		B10000000000000000000918 /* NativeHorizonLockBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeHorizonLockBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000919 /* HorizonLock360Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HorizonLock360Engine.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -351,6 +367,14 @@
 		B30000000000000000000005 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				B10000000000000000000911 /* NativeMainSubjectTracker.h */,
+				B10000000000000000000912 /* NativeMainSubjectTracker.cpp */,
+				B10000000000000000000913 /* NativeMainSubjectBridge.swift */,
+				B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */,
+				B10000000000000000000916 /* NativeHorizonLockCore.h */,
+				B10000000000000000000917 /* NativeHorizonLockCore.cpp */,
+				B10000000000000000000918 /* NativeHorizonLockBridge.swift */,
+				B10000000000000000000919 /* HorizonLock360Engine.swift */,
 				B10000000000000000000903 /* MainSubjectLockTracker.swift */,
 				B10000000000000000000904 /* AIComposeV2GeometryAnalyzer.swift */,
 				B10000000000000000000905 /* AIComposeV2Engine.swift */,
@@ -477,6 +501,7 @@
 		B30000000000000000000007 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */,
 				B10000000000000000000907 /* MainSubjectOverlayView.swift */,
 				B10000000000000000000908 /* CompositionGuidelinesPickerView.swift */,
 				B10000000000000000000909 /* AIComposeV2OverlayView.swift */,
@@ -596,6 +621,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20000000000000000000912 /* NativeMainSubjectTracker.cpp in Sources */,
+				B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */,
+				B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */,
+				B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */,
+				B20000000000000000000917 /* NativeHorizonLockCore.cpp in Sources */,
+				B20000000000000000000918 /* NativeHorizonLockBridge.swift in Sources */,
+				B20000000000000000000919 /* HorizonLock360Engine.swift in Sources */,
 				B20000000000000000000901 /* CompositionGuidelineModels.swift in Sources */,
 				B20000000000000000000902 /* AIComposeV2Models.swift in Sources */,
 				B20000000000000000000903 /* MainSubjectLockTracker.swift in Sources */,

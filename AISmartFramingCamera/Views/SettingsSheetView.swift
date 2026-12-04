@@ -30,8 +30,8 @@ public struct SettingsSheetView: View {
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var toastMessage: String? = nil
 
-    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
-    private let surfaceColor = Color(red: 0.115, green: 0.115, blue: 0.125)
+    private let canvasColor = Color.black
+    private let surfaceColor = Color(white: 0.105)
     private let presetDevices = ["ALIGN STUDIO", "IPHONE 16 PRO", "LEICA M11-P", "XIAOMI 15 ULTRA"]
 
     public init(viewModel: CameraViewModel, initialTab: SettingsSheetTab = .capture) {
@@ -521,8 +521,8 @@ public struct AIEngineSettingsView: View {
     @State private var showDeleteKeyConfirmation: Bool = false
     @State private var toastMessage: String? = nil
 
-    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
-    private let surfaceColor = Color(red: 0.115, green: 0.115, blue: 0.125)
+    private let canvasColor = Color.black
+    private let surfaceColor = Color(white: 0.105)
     private let primaryProviders: [AICloudProvider] = [.googleGemini, .groq, .openRouter, .pollinations]
     private let commercialProviders: [AICloudProvider] = [.openAI, .anthropic, .deepSeek, .xAI, .custom]
 
@@ -1160,7 +1160,7 @@ public struct SupportDeveloperView: View {
     @State private var toastMessage: String? = nil
     @State private var qrReloadID = UUID()
 
-    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
+    private let canvasColor = Color.black
     private let accountNumber = "0344197212"
     private let accountHolder = "TRAN VAN TRINH"
     private let vietQRURLString = "https://img.vietqr.io/image/mbbank-0344197212-compact2.png?amount=50000&addInfo=Donate%20Align%20Camera&accountName=TRAN%20VAN%20TRINH"
@@ -1358,7 +1358,7 @@ public struct SupportDeveloperView: View {
 public struct AboutAlignView: View {
     @Environment(\.dismiss) private var dismiss
 
-    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
+    private let canvasColor = Color.black
 
     private var versionLabel: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -1744,7 +1744,7 @@ public struct CompositionRuleSettingsView: View {
     @ObservedObject var viewModel: CameraViewModel
     @Environment(\.dismiss) private var dismiss
 
-    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
+    private let canvasColor = Color.black
     private let accentColor = Color(red: 0.96, green: 0.95, blue: 0.80)
 
     public init(viewModel: CameraViewModel) {

@@ -217,28 +217,14 @@ public struct CameraMainView: View {
                                 .transition(.scale(scale: 0.90).combined(with: .opacity))
                             }
 
-                            // 360° Horizon Lock HUD Badge (Borderless Frosted Monochrome)
+                            // 360° Horizon Lock HUD Badge (Borderless Frosted Monochrome + Live Level Bar)
                             if viewModel.isHorizonLockEnabled {
                                 VStack {
                                     HStack {
                                         Spacer()
-                                        HStack(spacing: 5) {
-                                            Image(systemName: "level.fill")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundColor(.white)
-                                            Text("360°")
-                                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                                .foregroundColor(.white)
-                                        }
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(
-                                            Capsule()
-                                                .fill(.ultraThinMaterial)
-                                                .overlay(Capsule().fill(Color.black.opacity(0.40)))
-                                        )
-                                        .padding(.top, (viewModel.isProPhotoModeEnabled && !viewModel.captureMode.isVideo) ? 72 : max(12, layout.viewfinderTopOverlayInset))
-                                        .padding(.trailing, 12)
+                                        HorizonLock360BadgeView(hudState: viewModel.horizonLockHUDState)
+                                            .padding(.top, (viewModel.isProPhotoModeEnabled && !viewModel.captureMode.isVideo) ? 72 : max(12, layout.viewfinderTopOverlayInset))
+                                            .padding(.trailing, 12)
                                     }
                                     Spacer()
                                 }
@@ -1356,7 +1342,7 @@ struct CameraPermissionOnboardingView: View {
                     VStack(spacing: isCompact ? 12 : 16) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                .fill(Color(red: 0.09, green: 0.09, blue: 0.10))
+                                .fill(Color(white: 0.09))
                                 .frame(width: isCompact ? 72 : 82, height: isCompact ? 72 : 82)
 
                             if let iconImg = appIconUIImage {
@@ -2189,7 +2175,7 @@ struct CameraFunctionDrawerView: View {
             }
             .background(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(Color(red: 0.085, green: 0.085, blue: 0.095))
+                    .fill(Color(white: 0.085))
                     .shadow(color: Color.black.opacity(0.60), radius: 26, y: -6)
             )
             .gesture(
@@ -2880,5 +2866,39 @@ private struct QRCodeDetailContentView: View {
                 .textSelection(.enabled)
                 .multilineTextAlignment(.trailing)
         }
+    }
+}
+
+// MARK: - Minimal 360° Horizon Lock Monochrome Live Badge (Isolated ObservableObject)
+
+private struct HorizonLock360BadgeView: View {
+    @ObservedObject var hudState: HorizonLockHUDState
+
+    var body: some View {
+        let isNearlyLevel = abs(hudState.rollDegrees) < 2.0
+        HStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.28), lineWidth: 1.0)
+                    .frame(width: 14, height: 14)
+                Rectangle()
+                    .fill(isNearlyLevel ? Color(red: 0.96, green: 0.85, blue: 0.25) : Color.white)
+                    .frame(width: 10, height: 1.3)
+                    .cornerRadius(0.65)
+                    .rotationEffect(.degrees(-hudState.rollDegrees))
+            }
+
+            Text("360°")
+                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.95))
+        }
+        .padding(.horizontal, 9.5)
+        .padding(.vertical, 5)
+        .background(
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.50)))
+        )
+        .allowsHitTesting(false)
     }
 }

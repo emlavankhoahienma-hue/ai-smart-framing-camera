@@ -59,8 +59,8 @@ public struct AIComposeV2OverlayView: View {
                         orientation: plan.orientation,
                         size: size,
                         accentColor: activeColor,
-                        lineOpacity: (isAligned || isReady) ? 0.78 : 0.62,
-                        lineWidth: (isAligned || isReady) ? 1.25 : 1.05
+                        lineOpacity: (isAligned || isReady) ? 0.74 : 0.56,
+                        lineWidth: (isAligned || isReady) ? 1.05 : 0.85
                     )
                     .animation(.easeInOut(duration: 0.22), value: isAligned)
                     .animation(.easeInOut(duration: 0.22), value: plan.id)
@@ -75,26 +75,27 @@ public struct AIComposeV2OverlayView: View {
                     let cy = max(clampedH * 0.5 + 2, min(size.height - clampedH * 0.5 - 2, screenRect.midY))
 
                     ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(activeColor, lineWidth: 1.6)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .stroke(activeColor, lineWidth: 1.25)
                             .frame(width: clampedW, height: clampedH)
-                            .shadow(color: Color.black.opacity(0.32), radius: 1.5, x: 0, y: 0.5)
+                            .shadow(color: Color.black.opacity(0.28), radius: 1.2, x: 0, y: 0.4)
 
                         Text(plan.subject.displayNameVietnamese)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(.black.opacity(0.92))
                             .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.8)
                             .background(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
                                     .fill(activeColor)
                             )
-                            .offset(x: 4, y: -20)
+                            .offset(x: 3, y: -19)
                     }
                     .position(x: cx, y: cy)
                     .allowsHitTesting(false)
-                    .animation(.interactiveSpring(response: 0.14, dampingFraction: 0.90), value: screenRect)
+                    .transaction { $0.animation = nil }
+
                 }
 
                 // 3. Subtle Target Anchor Ring on Chosen Guideline
@@ -102,14 +103,14 @@ public struct AIComposeV2OverlayView: View {
                     let anchorScreen = ARFramingOverlayView.convertBufferPointToScreen(plan.targetAnchor, in: size)
                     ZStack {
                         Circle()
-                            .stroke(Color.black.opacity(0.32), lineWidth: 2.8)
-                            .frame(width: 15, height: 15)
+                            .stroke(Color.black.opacity(0.30), lineWidth: 2.2)
+                            .frame(width: 12, height: 12)
                         Circle()
-                            .stroke(activeColor, lineWidth: 1.7)
-                            .frame(width: 15, height: 15)
+                            .stroke(activeColor, lineWidth: 1.35)
+                            .frame(width: 12, height: 12)
                         Circle()
-                            .fill(isAligned ? readyGreen : activeColor.opacity(0.9))
-                            .frame(width: isAligned ? 7 : 4, height: isAligned ? 7 : 4)
+                            .fill(isAligned ? readyGreen : activeColor.opacity(0.92))
+                            .frame(width: isAligned ? 5.5 : 3.2, height: isAligned ? 5.5 : 3.2)
                     }
                     .position(x: anchorScreen.x, y: anchorScreen.y)
                     .allowsHitTesting(false)
@@ -253,7 +254,7 @@ public struct AIComposeV2OverlayView: View {
                 .fill(.ultraThinMaterial)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(red: 0.08, green: 0.08, blue: 0.09).opacity(0.62))
+                        .fill(Color.black.opacity(0.68))
                 )
         )
         .animation(.easeOut(duration: 0.16), value: coaching.instruction)
@@ -264,7 +265,7 @@ public struct AIComposeV2OverlayView: View {
             .fill(.ultraThinMaterial)
             .overlay(
                 Capsule(style: .continuous)
-                    .fill(Color(red: 0.08, green: 0.08, blue: 0.09).opacity(0.60))
+                    .fill(Color.black.opacity(0.66))
             )
     }
 }

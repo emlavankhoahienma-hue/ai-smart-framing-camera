@@ -24,9 +24,9 @@ public struct CompositionGuidelinesPickerView: View {
     @State private var selectedTab: CompositionPickerTab
     @State private var selectedCategory: CompositionGuidelineCategory = .gridsAndLines
 
-    private let canvasColor = Color(red: 0.063, green: 0.063, blue: 0.071)
-    private let surfaceColor = Color(red: 0.118, green: 0.118, blue: 0.128)
-    private let activeFillColor = Color(red: 0.175, green: 0.175, blue: 0.188)
+    private let canvasColor = Color.black
+    private let surfaceColor = Color(white: 0.105)
+    private let activeFillColor = Color(white: 0.165)
     private let accentColor = Color(red: 0.96, green: 0.92, blue: 0.62)
 
     private let gridColumns: [GridItem] = [

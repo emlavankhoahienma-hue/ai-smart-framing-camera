@@ -796,11 +796,17 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
                 renderParams.simulatedUltraWideFactor = simUW ? Float(simFactor) : 1.0
                 renderParams.isHorizonLock = isHL
                 if isHL {
-                    let motion = DeviceMotionService.shared.currentHorizonParams()
-                    renderParams.horizonRoll = motion.roll
-                    renderParams.horizonZoom = motion.zoom
-                    renderParams.horizonShakeX = motion.shakeX
-                    renderParams.horizonShakeY = motion.shakeY
+                    let motion = HorizonLock360Engine.shared.currentRenderParams(
+                        srcWidth: CVPixelBufferGetWidth(videoBuffer),
+                        srcHeight: CVPixelBufferGetHeight(videoBuffer),
+                        dstWidth: outW,
+                        dstHeight: outH,
+                        isVideoAspectFit: false
+                    )
+                    renderParams.horizonRoll = motion.rollRadians
+                    renderParams.horizonZoom = motion.zoomScale
+                    renderParams.horizonShakeX = motion.shakeNormX
+                    renderParams.horizonShakeY = motion.shakeNormY
                 }
                 renderParams.frameSeed = frameSeed
 
@@ -858,12 +864,18 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
 
             var frameCI: CIImage
             if isHL {
-                let motionParams = DeviceMotionService.shared.currentHorizonParams()
-                let rollAngle = CGFloat(-motionParams.roll)
-                let zoomFactor = CGFloat(motionParams.zoom)
+                let motionParams = HorizonLock360Engine.shared.currentRenderParams(
+                    srcWidth: Int(bExt.width),
+                    srcHeight: Int(bExt.height),
+                    dstWidth: outWidth,
+                    dstHeight: outHeight,
+                    isVideoAspectFit: false
+                )
+                let rollAngle = CGFloat(-motionParams.rollRadians)
+                let zoomFactor = CGFloat(motionParams.zoomScale)
                 let totalScale = scale * zoomFactor
-                let shakeOffsetX = CGFloat(motionParams.shakeX) * targetSize.width
-                let shakeOffsetY = CGFloat(motionParams.shakeY) * targetSize.height
+                let shakeOffsetX = CGFloat(motionParams.shakeNormX) * targetSize.width
+                let shakeOffsetY = CGFloat(motionParams.shakeNormY) * targetSize.height
 
                 let horizonTransform = CGAffineTransform(translationX: -bExt.midX, y: -bExt.midY)
                     .concatenating(CGAffineTransform(rotationAngle: rollAngle))
