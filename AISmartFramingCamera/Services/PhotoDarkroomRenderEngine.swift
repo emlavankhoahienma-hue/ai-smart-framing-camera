@@ -57,19 +57,24 @@ public struct PhotoDarkroomHistogram: Sendable, Equatable {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
 
-        guard let ctx = CGContext(
-            data: &raw,
-            width: sampleW,
-            height: sampleH,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        ) else {
-            return .empty
+        let drewHistogram: Bool = raw.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let ctx = CGContext(
+                      data: baseAddress,
+                      width: sampleW,
+                      height: sampleH,
+                      bitsPerComponent: 8,
+                      bytesPerRow: bytesPerRow,
+                      space: colorSpace,
+                      bitmapInfo: bitmapInfo
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .low
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+            return true
         }
-        ctx.interpolationQuality = .low
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+        guard drewHistogram else { return .empty }
 
         var lHist = [Double](repeating: 0, count: binCount)
         var rHist = [Double](repeating: 0, count: binCount)
