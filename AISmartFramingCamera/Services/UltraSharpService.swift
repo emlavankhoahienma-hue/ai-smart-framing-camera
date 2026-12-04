@@ -105,10 +105,6 @@ public final class UltraSharpService: @unchecked Sendable {
         progressHandler: @escaping @Sendable (UltraSharpProgressInfo) -> Void,
         completion: @escaping @Sendable (Result<UltraSharpFusionResult, Error>) -> Void
     ) {
-        defer {
-            metalEngine.releaseTransientResources()
-        }
-
         stateLock.lock()
         let cancelled = self.isCancelled
         stateLock.unlock()
@@ -331,6 +327,8 @@ public final class UltraSharpService: @unchecked Sendable {
             category: .capture
         )
 
+        metalEngine.releaseTransientResources()
+
         stateLock.lock()
         isProcessing = false
         stateLock.unlock()
@@ -396,10 +394,6 @@ public final class UltraSharpService: @unchecked Sendable {
         startTime: Double,
         completion: @escaping @Sendable (Result<UltraSharpFusionResult, Error>) -> Void
     ) {
-        stateLock.lock()
-        isProcessing = false
-        stateLock.unlock()
-
         guard let cg = decodeEnhancedCGImage(
             from: refPixelBuffer,
             colorSpace: colorSpace,
@@ -409,6 +403,11 @@ public final class UltraSharpService: @unchecked Sendable {
             finishWithFailure(error: CameraServiceError.photoProcessingFailed, completion: completion)
             return
         }
+
+        metalEngine.releaseTransientResources()
+        stateLock.lock()
+        isProcessing = false
+        stateLock.unlock()
 
         let elapsed = CACurrentMediaTime() - startTime
         completion(.success(UltraSharpFusionResult(
@@ -486,6 +485,8 @@ public final class UltraSharpService: @unchecked Sendable {
     }
 
     private func finishWithCancellation(completion: @escaping @Sendable (Result<UltraSharpFusionResult, Error>) -> Void) {
+        metalEngine.releaseTransientResources()
+
         stateLock.lock()
         isProcessing = false
         stateLock.unlock()
@@ -493,6 +494,8 @@ public final class UltraSharpService: @unchecked Sendable {
     }
 
     private func finishWithFailure(error: Error, completion: @escaping @Sendable (Result<UltraSharpFusionResult, Error>) -> Void) {
+        metalEngine.releaseTransientResources()
+
         stateLock.lock()
         isProcessing = false
         stateLock.unlock()
