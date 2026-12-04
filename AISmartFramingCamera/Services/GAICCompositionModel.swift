@@ -91,6 +91,7 @@ final class GAICCompositionModel {
     }
 
     private let model: MLModel
+    private let inferenceLock = NSLock()
     private var reusableBoxes: MLMultiArray?
 
     init(url: URL) throws {
@@ -147,7 +148,10 @@ final class GAICCompositionModel {
         guard !boxes.isEmpty,
               !cancellation.isCancelled,
               ProcessInfo.processInfo.thermalState != .critical else { return nil }
-        guard let pixelBuffer = renderPixelBuffer(from: image) else { return nil }
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        guard !cancellation.isCancelled,
+              let pixelBuffer = renderPixelBuffer(from: image) else { return nil }
 
         var outputScores: [Double] = []
         outputScores.reserveCapacity(boxes.count)
