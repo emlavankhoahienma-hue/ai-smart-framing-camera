@@ -1158,6 +1158,7 @@ public final class PhotographicStyleOrientationMonitor: ObservableObject {
     private let core = PhotographicStyleMotionOrientationCore()
     private var motionSubscriptionID: UUID?
     private var deviceOrientationObserver: NSObjectProtocol?
+    private var isGeneratingDeviceNotifications: Bool = false
 
     public init() {}
 
@@ -1211,7 +1212,10 @@ public final class PhotographicStyleOrientationMonitor: ObservableObject {
     public func start() {
         guard motionSubscriptionID == nil else { return }
 
-        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        if !isGeneratingDeviceNotifications {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            isGeneratingDeviceNotifications = true
+        }
         let seed = Self.mapUIDeviceOrientation(UIDevice.current.orientation) ?? .portrait
         orientation = seed
         core.reset(seed: seed, active: true)
@@ -1253,7 +1257,10 @@ public final class PhotographicStyleOrientationMonitor: ObservableObject {
             NotificationCenter.default.removeObserver(obs)
             deviceOrientationObserver = nil
         }
-        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        if isGeneratingDeviceNotifications {
+            isGeneratingDeviceNotifications = false
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
         if orientation != .portrait {
             orientation = .portrait
         }
