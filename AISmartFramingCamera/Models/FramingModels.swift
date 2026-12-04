@@ -1955,6 +1955,9 @@ public struct HistogramTelemetry: Equatable, Sendable {
 
     public func isVisuallySimilar(to other: HistogramTelemetry) -> Bool {
         guard luma.count == other.luma.count,
+              red.count == luma.count,
+              green.count == luma.count,
+              blue.count == luma.count,
               red.count == other.red.count,
               green.count == other.green.count,
               blue.count == other.blue.count else { return false }
