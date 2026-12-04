@@ -191,7 +191,7 @@ public enum PhotoboothSmartPlacementEngine {
         availableAssets: [PhotoboothStickerAsset],
         config: PhotoboothStripConfig
     ) -> [PlacedPhotoboothSticker] {
-        let byID = Dictionary(uniqueKeysWithValues: availableAssets.map { ($0.id, $0) })
+        let byID = Dictionary(availableAssets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         let sequenceIDs: [String]
         switch style {
