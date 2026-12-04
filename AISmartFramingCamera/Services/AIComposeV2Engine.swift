@@ -149,6 +149,16 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         }
         guard let cgImage = resolvedCGImage else { return nil }
 
+        // Always release heavy one-shot CoreML models even on cancellation or early return.
+        defer {
+            depthRenderer.releaseDepthModel()
+            OpenWorldSubjectDetector.shared.releaseCachedModel()
+            GAICCompositionModel.clearCache()
+            CharmPhotographicModel.clearCache()
+            PhotographicCompositionModel.clearCache()
+            _ = CompositionMemoryBudget.trimForReserve()
+        }
+
         let safeCurrentZoom = max(1.0, min(5.0, currentZoom))
         let safeMaxZoom = max(safeCurrentZoom, min(5.0, maxZoom))
         var usedModels: [String] = []
@@ -223,13 +233,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         ) else {
             return nil
         }
-
-        // Proactively release heavy one-shot CoreML models after planning
-        depthRenderer.releaseDepthModel()
-        OpenWorldSubjectDetector.shared.releaseCachedModel()
-        CharmPhotographicModel.clearCache()
-        PhotographicCompositionModel.clearCache()
-        _ = CompositionMemoryBudget.trimForReserve()
 
         let elapsedMs = max(0.1, (Self.monotonicTime() - startTime) * 1000.0)
         return AIComposeV2Result(
