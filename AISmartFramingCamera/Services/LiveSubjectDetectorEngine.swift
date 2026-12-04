@@ -231,19 +231,25 @@ public final class LiveSubjectDetectorEngine: @unchecked Sendable {
     private var lastObjectTime: CFTimeInterval = 0
     private var generation: UInt64 = 0
 
-    public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
+    private var _onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
+
+    public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)? {
+        get { stateLock.withLock { _onBoxesUpdated } }
+        set { stateLock.withLock { _onBoxesUpdated = newValue } }
+    }
 
     public init() {}
 
     public func reset() {
-        stateLock.withLock {
+        let cb: (@Sendable ([LiveSubjectBox]) -> Void)? = stateLock.withLock {
             generation &+= 1
             inFlight = false
             lastFastTime = 0
             lastObjectTime = 0
             tracker.reset()
+            return _onBoxesUpdated
         }
-        onBoxesUpdated?([])
+        cb?([])
     }
 
     /// Invoked from `CameraFrameProcessor.process(_:)` ONLY when `showDetectionBoxes == true` and liveview is idle.
@@ -298,7 +304,7 @@ public final class LiveSubjectDetectorEngine: @unchecked Sendable {
                     includedKinds: includedKinds,
                     timestamp: now
                 )
-                return (true, boxes, self.onBoxesUpdated)
+                return (true, boxes, self._onBoxesUpdated)
             }
             if valid {
                 cb?(updatedBoxes)
