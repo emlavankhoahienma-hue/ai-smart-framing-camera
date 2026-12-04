@@ -2577,7 +2577,13 @@ public final class AppPhotoStorageService: @unchecked Sendable {
         let orientedCI = CIImage(cgImage: rawCG).oriented(forExifOrientation: exifOrientation)
         let extent = orientedCI.extent
         guard !extent.isEmpty, extent.width > 0, extent.height > 0 else { return rawCG }
-        let colorSpace = rawCG.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace: CGColorSpace
+        if let cs = rawCG.colorSpace, cs.model == .rgb {
+            colorSpace = cs
+        } else {
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }
+        defer { Self.orientationCIContext.clearCaches() }
         return Self.orientationCIContext.createCGImage(
             orientedCI,
             from: extent,
@@ -2642,7 +2648,12 @@ public final class AppPhotoStorageService: @unchecked Sendable {
         let scale = min(CGFloat(maxPixelSize) / CGFloat(cgImage.width), CGFloat(maxPixelSize) / CGFloat(cgImage.height), 1.0)
         let targetWidth = max(1, Int(round(CGFloat(cgImage.width) * scale)))
         let targetHeight = max(1, Int(round(CGFloat(cgImage.height) * scale)))
-        let colorSpace = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace: CGColorSpace
+        if let cs = cgImage.colorSpace, cs.model == .rgb {
+            colorSpace = cs
+        } else {
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }
         guard let context = CGContext(
             data: nil,
             width: targetWidth,
