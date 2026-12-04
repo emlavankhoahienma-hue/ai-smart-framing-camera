@@ -132,6 +132,7 @@ public enum NativeLumaExtractor {
         dstWidth: Int,
         dstHeight: Int
     ) -> Bool {
+        guard dstWidth > 0, dstHeight > 0 else { return false }
         let required = dstWidth * dstHeight
         if dst.count != required {
             dst = [UInt8](repeating: 0, count: required)
@@ -141,31 +142,40 @@ public enum NativeLumaExtractor {
         }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
+        let fmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let isNV12 = (fmt == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || fmt == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         let planeCount = CVPixelBufferGetPlaneCount(pixelBuffer)
-        if planeCount >= 2 {
+        if isNV12 && planeCount >= 2 {
             guard let base = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0)?.assumingMemoryBound(to: UInt8.self) else {
                 return false
             }
             let srcW = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
             let srcH = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
             let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+            guard srcW > 0, srcH > 0, stride >= srcW else {
+                return false
+            }
             dst.withUnsafeMutableBufferPointer { outBuf in
                 guard let outPtr = outBuf.baseAddress else { return }
                 nmst_downsample_y_plane(base, Int32(srcW), Int32(srcH), Int32(stride), outPtr, Int32(dstWidth), Int32(dstHeight))
             }
             return true
-        } else {
+        } else if fmt == kCVPixelFormatType_32BGRA {
             guard let base = CVPixelBufferGetBaseAddress(pixelBuffer)?.assumingMemoryBound(to: UInt8.self) else {
                 return false
             }
             let srcW = CVPixelBufferGetWidth(pixelBuffer)
             let srcH = CVPixelBufferGetHeight(pixelBuffer)
             let stride = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            guard srcW > 0, srcH > 0, stride >= srcW * 4 else {
+                return false
+            }
             dst.withUnsafeMutableBufferPointer { outBuf in
                 guard let outPtr = outBuf.baseAddress else { return }
                 nmst_downsample_bgra_to_y(base, Int32(srcW), Int32(srcH), Int32(stride), outPtr, Int32(dstWidth), Int32(dstHeight))
             }
             return true
         }
+        return false
     }
 }
