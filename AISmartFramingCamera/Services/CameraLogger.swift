@@ -870,7 +870,11 @@ public enum CameraLogger {
             // Bound current log size so multi-hour runs never bloat disk
             let pos = Darwin.lseek(sessionFD, 0, SEEK_END)
             if pos > off_t(maxLogFileSize), let curURL = currentSessionLogURL {
-                Darwin.close(sessionFD)
+                let oldFD = sessionFD
+                sessionFD = -1
+                if oldFD >= 0 {
+                    Darwin.close(oldFD)
+                }
                 if let data = try? Data(contentsOf: curURL), data.count > trimKeepBytes {
                     let kept = data.suffix(trimKeepBytes)
                     try? kept.write(to: curURL, options: .atomic)
