@@ -414,11 +414,15 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         let pbBox = MetalFrameDispatchBox(value: pixelBuffer)
         let drawableBox = MetalFrameDispatchBox(value: currentDrawable)
         let useDirectUnifiedMetal = UnifiedMetalColorEngine.shared.isReady
+        let semaphore = self.inflightSemaphore
 
         renderQueue.async { [weak self] in
-            guard let self else { return }
+            guard let self else {
+                semaphore.signal()
+                return
+            }
             guard let commandBuffer = self.commandQueue.makeCommandBuffer() else {
-                self.inflightSemaphore.signal()
+                semaphore.signal()
                 return
             }
 
@@ -426,12 +430,12 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
             let drawable = drawableBox.value
 
             // Giữ tham chiếu mạnh tới CVPixelBuffer cho đến khi GPU đọc xong IOSurface, đồng thời giải phóng semaphore
-            commandBuffer.addCompletedHandler { [weak self] cb in
+            commandBuffer.addCompletedHandler { cb in
                 _ = pb
                 if cb.status == .error {
                     CameraLogger.error("METAL_CMD_ERROR status=error", error: cb.error, category: .capture)
                 }
-                self?.inflightSemaphore.signal()
+                semaphore.signal()
             }
 
             var encoded = false
