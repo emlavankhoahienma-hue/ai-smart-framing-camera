@@ -304,7 +304,9 @@ void noc_uw_render_lanczos3_rgba8_rows(
     int32_t rowStart,
     int32_t rowEnd
 ) {
-    if (!srcRGBA || !dstRGBA || srcWidth < 4 || srcHeight < 4 || dstWidth < 4 || dstHeight < 4) {
+    if (!srcRGBA || !dstRGBA || srcWidth < 4 || srcHeight < 4 || dstWidth < 4 || dstHeight < 4 ||
+        static_cast<int64_t>(srcRowBytes) < static_cast<int64_t>(srcWidth) * 4 ||
+        static_cast<int64_t>(dstRowBytes) < static_cast<int64_t>(dstWidth) * 4) {
         return;
     }
 
@@ -484,7 +486,9 @@ void noc_uw_restore_edge_clarity_rgba8_rows(
     int32_t rowStart,
     int32_t rowEnd
 ) {
-    if (!srcRGBA || !dstRGBA || width < 4 || height < 4) {
+    if (!srcRGBA || !dstRGBA || width < 4 || height < 4 ||
+        static_cast<int64_t>(srcRowBytes) < static_cast<int64_t>(width) * 4 ||
+        static_cast<int64_t>(dstRowBytes) < static_cast<int64_t>(width) * 4) {
         return;
     }
 
