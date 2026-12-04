@@ -1022,6 +1022,7 @@ NCV2LiveFrameMetrics ncv2_vision_live_frame_metrics(
     double borderEdge = 0.0; int borderCnt = 0;
     double leftMass = 0.0, rightMass = 0.0;
     double sumL = 0.0; int totalCnt = 0;
+    int clippedCount = 0;
     double subjSharp = 0.0; int subjCnt = 0;
 
     const int bx = std::max(4, width / 12);
@@ -1040,20 +1041,21 @@ NCV2LiveFrameMetrics ncv2_vision_live_frame_metrics(
         const bool isBorderY = (y < by || y >= height - by);
         for (int x = 2; x < width - 2; x += step) {
             const float c = luma(x, y);
-            const float gx = luma(x + 1, y) - luma(x - 1, y);
-            const float gy = luma(x, y + 1) - luma(x, y - 1);
+            const float gx = std::max(std::abs(luma(x + 1, y) - c), std::abs(c - luma(x - 1, y)));
+            const float gy = std::max(std::abs(luma(x, y + 1) - c), std::abs(c - luma(x, y - 1)));
             const float g = std::hypot(gx, gy);
 
             sumL += c;
+            if (c > 0.96f || c < 0.03f) ++clippedCount;
             ++totalCnt;
 
             const bool isBorder = isBorderY || x < bx || x >= width - bx;
             if (isBorder) {
-                borderEdge += std::min(1.0f, g * 4.0f);
+                borderEdge += std::min(1.0f, g * 3.2f);
                 ++borderCnt;
             }
 
-            const float w = std::abs(c - 0.5f) * 0.5f + std::min(1.0f, g * 3.0f) * 0.5f;
+            const float w = std::abs(c - 0.5f) * 0.5f + std::min(1.0f, g * 2.6f) * 0.5f;
             if (x < width / 2) leftMass += w; else rightMass += w;
 
             if (!hasSubjectRect || (x >= sx0 && x <= sx1 && y >= sy0 && y <= sy1)) {
@@ -1064,21 +1066,22 @@ NCV2LiveFrameMetrics ncv2_vision_live_frame_metrics(
     }
 
     const float borderClean = borderCnt > 0
-        ? clampf(static_cast<float>(1.0 - (borderEdge / borderCnt) * 1.4), 0.0f, 1.0f)
+        ? clampf(static_cast<float>(1.0 - (borderEdge / borderCnt) * 1.35), 0.0f, 1.0f)
         : 0.7f;
     const double lrImb = std::abs(leftMass - rightMass) / std::max(1e-3, leftMass + rightMass);
     const float balance = clampf(static_cast<float>(1.0 - lrImb * 1.6), 0.0f, 1.0f);
     const double meanL = totalCnt > 0 ? (sumL / totalCnt) : 0.5;
-    const float exposure = clampf(static_cast<float>(1.0 - std::abs(meanL - 0.48) * 1.8), 0.2f, 1.0f);
+    const double clipFrac = totalCnt > 0 ? (static_cast<double>(clippedCount) / static_cast<double>(totalCnt)) : 0.0;
+    const float exposure = clampf(static_cast<float>(1.0 - std::abs(meanL - 0.48) * 1.75 - clipFrac * 0.55), 0.10f, 1.0f);
     const float sharp = subjCnt > 0
-        ? clampf(static_cast<float>((subjSharp / subjCnt) * 7.5), 0.0f, 1.0f)
+        ? clampf(static_cast<float>((subjSharp / subjCnt) * 6.5), 0.0f, 1.0f)
         : 0.65f;
 
     out.borderCleanliness = borderClean;
     out.visualBalance = balance;
     out.exposureQuality = exposure;
     out.sharpnessScore = sharp;
-    out.liveAestheticScore = clampf(0.32f * borderClean + 0.28f * balance + 0.20f * exposure + 0.20f * sharp, 0.0f, 1.0f);
+    out.liveAestheticScore = clampf(0.32f * borderClean + 0.22f * balance + 0.28f * exposure + 0.18f * sharp, 0.0f, 1.0f);
     return out;
 }
 

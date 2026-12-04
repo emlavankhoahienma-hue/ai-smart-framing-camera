@@ -96,15 +96,6 @@ inline Quat quatNormalize(Quat q) {
 
 inline Quat quatConj(Quat q) { return {q.w, -q.x, -q.y, -q.z}; }
 
-inline Quat quatMul(Quat a, Quat b) {
-    return {
-        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
-    };
-}
-
 inline Vec3 quatRotate(Quat q, Vec3 v) {
     const double tx = 2.0 * (q.y * v.z - q.z * v.y);
     const double ty = 2.0 * (q.z * v.x - q.x * v.z);

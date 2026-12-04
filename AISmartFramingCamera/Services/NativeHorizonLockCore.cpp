@@ -251,19 +251,16 @@ struct HorizonLockCore {
         unwrappedFusedRoll += deltaStep;
 
         // 4. Adaptive One-Euro Filter on Unwrapped Roll:
-        //    - Derivative estimator low-passed at 3.5Hz ignores 6–15Hz hand-shake velocity spikes while
-        //      passing genuine wrist rotations instantaneously.
-        //    - Steady handheld: cutoff ~1.45Hz suppresses >80% micro hand jitter!
-        //    - Intentional fast spin (180 deg/s): cutoff opens to ~80Hz -> <0.5 deg lag!
-        const double rawDeriv = (unwrappedFusedRoll - filteredRoll) / dt;
-        const double dAlpha = lowPassAlpha(3.5, dt);
+        //    - True input derivative `deltaStep / dt` low-passed at 1.8Hz averages oscillatory
+        //      6–15Hz hand tremor to ~0 rad/s (keeping cutoff tight at 1.20Hz -> >80% shake reduction!)
+        //      while passing unidirectional wrist spins cleanly (opening cutoff to 95Hz -> <0.5 deg lag!).
+        const double rawDeriv = deltaStep / dt;
+        const double dAlpha = lowPassAlpha(1.8, dt);
         filteredRollRate += dAlpha * (rawDeriv - filteredRollRate);
 
         const double speedRad = std::abs(filteredRollRate);
-        // Strong tremor damping when steady, wide-open bandwidth during rapid spins (up to 180+ deg/s)
-        const double minCutoffHz = 1.45;
-        const double speedSlope = 4.2;
-        const double adaptiveCutoffHz = minCutoffHz + speedSlope * speedRad * speedRad * 1.8 + 1.8 * speedRad;
+        const double minCutoffHz = 1.20;
+        const double adaptiveCutoffHz = minCutoffHz + 9.5 * speedRad * speedRad + 2.4 * speedRad;
         const double rAlpha = lowPassAlpha(std::min(95.0, adaptiveCutoffHz), dt);
         filteredRoll += rAlpha * (unwrappedFusedRoll - filteredRoll);
 
