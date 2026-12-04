@@ -226,6 +226,19 @@ public final class MainSubjectLockTracker: @unchecked Sendable {
     public init() {}
 
     deinit {
+        let oldSubID: UUID? = stateLock.withLock {
+            activeFlag = false
+            let old = motionSubscriptionID
+            motionSubscriptionID = nil
+            return old
+        }
+        #if canImport(UIKit)
+        if let oldSubID {
+            DeviceMotionService.shared.unsubscribe(oldSubID)
+        }
+        #else
+        _ = oldSubID
+        #endif
         coreLock.withLock {
             if let h = cppHandle {
                 nmst_destroy(h)
