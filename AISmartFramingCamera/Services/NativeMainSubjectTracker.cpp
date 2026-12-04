@@ -168,7 +168,7 @@ struct MainSubjectTrackerCore {
     float maxAllowedW = kMaxBoxNorm;
 
     double lastVisualTime = 0.0;
-    double lastGyroTime = 0.0;
+    double lastPredTime = 0.0;
     double occludedSince = -1.0;
     bool hadLowTextureTemplate = false;
 
@@ -228,7 +228,7 @@ struct MainSubjectTrackerCore {
         state = NMST_STATE_LOCKED;
         confidence = 1.0f;
         lastVisualTime = ts;
-        lastGyroTime = ts;
+        lastPredTime = ts;
         occludedSince = -1.0;
         return true;
     }
@@ -287,13 +287,13 @@ struct MainSubjectTrackerCore {
             }
         }
 
-        // Add tiny damped object-velocity continuation between visual ticks (capped to prevent runaway)
-        if (lastGyroTime > 0.0 && ts > lastGyroTime && state == NMST_STATE_LOCKED) {
-            const float dt = static_cast<float>(std::min(0.04, ts - lastGyroTime));
+        // Add bounded object-velocity continuation between visual ticks (no double-counting with updateVisual)
+        if (ts > lastPredTime && state == NMST_STATE_LOCKED) {
+            const float dt = static_cast<float>(std::min(0.04, ts - lastPredTime));
             cx += clampf(vx * dt, -0.025f, 0.025f);
             cy += clampf(vy * dt, -0.025f, 0.025f);
         }
-        lastGyroTime = ts;
+        lastPredTime = std::max(lastPredTime, ts);
         clampState();
         return currentResult();
     }
@@ -349,9 +349,19 @@ struct MainSubjectTrackerCore {
             return currentResult();
         }
 
-        const float dt = (lastVisualTime > 0.0 && ts > lastVisualTime)
+        const float dt = (ts > lastVisualTime)
             ? static_cast<float>(std::min(0.25, std::max(0.004, ts - lastVisualTime)))
             : 0.033f;
+
+        // Advance unpredicted moving-object velocity before search (eliminates steady-state tracking lag
+        // when subject moves while camera is stationary; avoids double-counting when gyro already predicted).
+        if (state == NMST_STATE_LOCKED && ts > lastPredTime) {
+            const float predDt = static_cast<float>(std::min(0.06, ts - lastPredTime));
+            cx += clampf(vx * predDt, -0.045f, 0.045f);
+            cy += clampf(vy * predDt, -0.045f, 0.045f);
+            clampState();
+        }
+        lastPredTime = std::max(lastPredTime, ts);
 
         const float fW = static_cast<float>(width);
         const float fH = static_cast<float>(height);
@@ -476,17 +486,26 @@ struct MainSubjectTrackerCore {
             const float measCx = bestX / fW;
             const float measCy = bestY / fH;
 
-            // Smooth Alpha-Beta visual fusion: eliminates discrete visual jitter while staying locked
+            // High-confidence sub-pixel Alpha-Beta visual fusion:
+            // Eliminates steady-state lag on moving targets while suppressing micro-jitter when steady.
             const float innovX = measCx - cx;
             const float innovY = measCy - cy;
             const float innovMag = std::hypot(innovX, innovY);
-            const float alpha = isCoasting ? 0.80f : clampf(0.32f + innovMag * 2.4f, 0.32f, 0.78f);
-            const float beta = 0.14f;
-
-            cx += innovX * alpha;
-            cy += innovY * alpha;
-            vx = clampf(vx * 0.78f + (innovX / dt) * beta, -1.2f, 1.2f);
-            vy = clampf(vy * 0.78f + (innovY / dt) * beta, -1.2f, 1.2f);
+            if (isCoasting) {
+                // Reacquired after occlusion: snap crisply onto the recovered object without residual lag
+                cx += innovX * 0.96f;
+                cy += innovY * 0.96f;
+                vx = 0.0f;
+                vy = 0.0f;
+            } else {
+                const float baseAlpha = (bestScore >= 0.72f) ? 0.74f : 0.52f;
+                const float alpha = clampf(baseAlpha + innovMag * 3.5f, baseAlpha, 0.94f);
+                const float beta = (bestScore >= 0.72f) ? 0.36f : 0.20f;
+                cx += innovX * alpha;
+                cy += innovY * alpha;
+                vx = clampf(vx * 0.92f + (innovX / dt) * beta, -1.5f, 1.5f);
+                vy = clampf(vy * 0.92f + (innovY / dt) * beta, -1.5f, 1.5f);
+            }
 
             // Smooth bounded scale adaptation preserving anchor aspect ratio
             if (std::abs(chosenScale - 1.0f) > 0.001f) {
