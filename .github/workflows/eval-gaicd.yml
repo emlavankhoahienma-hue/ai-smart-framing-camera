@@ -69,10 +69,12 @@ jobs:
       - name: 5. Tải ảnh đánh giá từ repo private (Release Asset)
         env:
           GH_TOKEN: ${{ secrets.EVAL_DATA_TOKEN }}
+          INPUT_DATA_REPO: ${{ inputs.data_repo }}
+          INPUT_DATA_TAG: ${{ inputs.data_tag }}
         run: |
           start_time=$(date +%s)
-          TARGET_REPO="${{ inputs.data_repo || 'emlavankhoahienma-hue/eval-data' }}"
-          TARGET_TAG="${{ inputs.data_tag || 'v1' }}"
+          TARGET_REPO="${INPUT_DATA_REPO:-emlavankhoahienma-hue/eval-data}"
+          TARGET_TAG="${INPUT_DATA_TAG:-v1}"
           echo "Đang tải release asset eval_images.zip từ repo: $TARGET_REPO (tag: $TARGET_TAG) ..."
           mkdir -p eval_download eval_images
           
@@ -156,13 +158,13 @@ jobs:
           echo "Hoàn thành SAMP & Charm trong $(( $(date +%s) - start_time ))s."
 
       - name: 10. Chạy Swift Pipeline Evaluation Runner
+        env:
+          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_FOV_SWEEP: ${{ inputs.fov_sweep }}
         run: |
           start_time=$(date +%s)
-          LIMIT="${{ inputs.limit }}"
-          if [ -z "$LIMIT" ]; then
-            LIMIT="5"
-          fi
-          FOV_SWEEP="${{ inputs.fov_sweep }}"
+          LIMIT="${INPUT_LIMIT:-5}"
+          FOV_SWEEP="${INPUT_FOV_SWEEP:-false}"
           if [ "$FOV_SWEEP" = "true" ]; then
             echo "Bắt đầu chạy FOV sweep (45, 69, 90 độ) với limit = $LIMIT ..."
             for fov in 45 69 90; do
