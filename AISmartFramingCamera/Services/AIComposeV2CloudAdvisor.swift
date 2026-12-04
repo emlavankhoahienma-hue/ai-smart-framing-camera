@@ -636,13 +636,21 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         config: AIComposeV2Config = .default
     ) async -> AIComposeV2Result? {
         guard NetworkMonitor.shared.checkConnection().isConnected else { return nil }
-        let gemini = GeminiService.shared
-        guard gemini.hasAPIKey else { return nil }
-        let apiKey = gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !apiKey.isEmpty else { return nil }
-
-        let provider = gemini.selectedProvider
-        let customEndpoint = gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let snapshot = await MainActor.run { () -> (hasKey: Bool, apiKey: String, provider: AICloudProvider, customEndpoint: String, customModelName: String, selectedModel: AIVisionModel) in
+            let gemini = GeminiService.shared
+            return (
+                gemini.hasAPIKey,
+                gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.selectedProvider,
+                gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.customModelName,
+                gemini.selectedModel
+            )
+        }
+        guard snapshot.hasKey, !snapshot.apiKey.isEmpty else { return nil }
+        let apiKey = snapshot.apiKey
+        let provider = snapshot.provider
+        let customEndpoint = snapshot.customEndpoint
         let startTime = Self.monotonicTime()
 
         // 1. Run instant (~18ms) Apple Vision + C++20 Vision Lab grounding (0 CoreML RAM, clean JPEG)
@@ -672,9 +680,9 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
 
         // 3. Build verified normalized fallback chain
         let overrideModel = config.preferredCloudModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveCustom = overrideModel.isEmpty ? gemini.customModelName : overrideModel
+        let effectiveCustom = overrideModel.isEmpty ? snapshot.customModelName : overrideModel
         let rawChain = AIVisionModel.fallbackChain(
-            selected: gemini.selectedModel,
+            selected: snapshot.selectedModel,
             customModelName: effectiveCustom,
             provider: provider
         )
@@ -737,8 +745,18 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
     /// Lightweight 1-tap Cloud Vision health check invoked from `AIComposeV2SettingsView`.
     /// Sends a minimal text-only JSON ping to verify API key, active provider, resolved model, and round-trip latency.
     public func runConnectionSelfTest(config: AIComposeV2Config) async -> AIComposeV2CloudDiagnosticResult {
-        let gemini = GeminiService.shared
-        let provider = gemini.selectedProvider
+        let snapshot = await MainActor.run { () -> (hasKey: Bool, apiKey: String, provider: AICloudProvider, customEndpoint: String, customModelName: String, selectedModel: AIVisionModel) in
+            let gemini = GeminiService.shared
+            return (
+                gemini.hasAPIKey,
+                gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.selectedProvider,
+                gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.customModelName,
+                gemini.selectedModel
+            )
+        }
+        let provider = snapshot.provider
         let providerName = provider.displayName
 
         guard NetworkMonitor.shared.checkConnection().isConnected else {
@@ -751,8 +769,8 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
                 messageVietnamese: "Không có kết nối mạng (AI sẽ tự chạy cục bộ)"
             )
         }
-        let apiKey = gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard gemini.hasAPIKey, !apiKey.isEmpty else {
+        let apiKey = snapshot.apiKey
+        guard snapshot.hasKey, !apiKey.isEmpty else {
             return AIComposeV2CloudDiagnosticResult(
                 success: false,
                 providerName: providerName,
@@ -764,14 +782,14 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         }
 
         let overrideModel = config.preferredCloudModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveCustom = overrideModel.isEmpty ? gemini.customModelName : overrideModel
+        let effectiveCustom = overrideModel.isEmpty ? snapshot.customModelName : overrideModel
         let chain = AIVisionModel.fallbackChain(
-            selected: gemini.selectedModel,
+            selected: snapshot.selectedModel,
             customModelName: effectiveCustom,
             provider: provider
         )
         let targetModel = chain.first ?? provider.defaultModelID
-        let customEndpoint = gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customEndpoint = snapshot.customEndpoint
         let start = Self.monotonicTime()
 
         guard let request = buildPingRequest(
