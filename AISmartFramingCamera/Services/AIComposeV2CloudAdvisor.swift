@@ -734,6 +734,9 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
                 if http.statusCode == 401 || http.statusCode == 403 {
                     return nil
                 }
+                if http.statusCode == 404 || http.statusCode == 429 || http.statusCode >= 500 {
+                    GeminiService.recordModelFailure(candidateModel, statusCode: http.statusCode, errorMsg: "HTTP \(http.statusCode)")
+                }
             } catch {
                 if Task.isCancelled { return nil }
                 continue
