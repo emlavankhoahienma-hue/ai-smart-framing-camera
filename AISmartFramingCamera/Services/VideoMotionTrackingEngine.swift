@@ -1216,8 +1216,7 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
         )
         guard status == kCVReturnSuccess, let outBuffer = pb else { return nil }
         let ciImage = CIImage(cgImage: cgImage)
-        let ctx = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
-        ctx.render(ciImage, to: outBuffer)
+        Self.previewGPUContext.render(ciImage, to: outBuffer)
         return outBuffer
     }
 
