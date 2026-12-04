@@ -2794,8 +2794,9 @@ public enum QRCodePayloadParser {
     private static func parseGeoURI(_ text: String) -> QRCodePayloadKind? {
         guard text.lowercased().hasPrefix("geo:") else { return nil }
         let body = String(text.dropFirst(4))
-        let mainAndQuery = body.split(separator: "?", maxSplits: 1)
-        let coordPart = String(mainAndQuery[0])
+        let mainAndQuery = body.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let firstPart = mainAndQuery.first else { return nil }
+        let coordPart = String(firstPart)
         let coords = coordPart.split(separator: ",")
         guard coords.count >= 2,
               let lat = Double(coords[0].trimmingCharacters(in: .whitespaces)),
