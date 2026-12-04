@@ -211,8 +211,17 @@ public final class MainSubjectLockTracker: @unchecked Sendable {
     private var cppHandle: UnsafeMutableRawPointer? = nil
     private var reusableLuma = [UInt8]()
 
-    public var onTrackUpdate: (@Sendable (CGRect, Float, Bool) -> Void)?
-    public var onTrackLost: (@Sendable () -> Void)?
+    private var _onTrackUpdate: (@Sendable (CGRect, Float, Bool) -> Void)?
+    private var _onTrackLost: (@Sendable () -> Void)?
+
+    public var onTrackUpdate: (@Sendable (CGRect, Float, Bool) -> Void)? {
+        get { stateLock.withLock { _onTrackUpdate } }
+        set { stateLock.withLock { _onTrackUpdate = newValue } }
+    }
+    public var onTrackLost: (@Sendable () -> Void)? {
+        get { stateLock.withLock { _onTrackLost } }
+        set { stateLock.withLock { _onTrackLost = newValue } }
+    }
 
     public init() {}
 
@@ -458,7 +467,7 @@ public final class MainSubjectLockTracker: @unchecked Sendable {
             if res.state == NMSTStateLost {
                 let lostCb: (@Sendable () -> Void)? = self.stateLock.withLock {
                     guard self.activeFlag && self.generation == spec.gen else { return nil }
-                    return self.onTrackLost
+                    return self._onTrackLost
                 }
                 self.stopAndRelease()
                 lostCb?()
@@ -470,7 +479,7 @@ public final class MainSubjectLockTracker: @unchecked Sendable {
             let cb: (@Sendable (CGRect, Float, Bool) -> Void)? = self.stateLock.withLock {
                 guard self.activeFlag && self.generation == spec.gen else { return nil }
                 self.currentNormalizedRect = nextRect
-                return self.onTrackUpdate
+                return self._onTrackUpdate
             }
             cb?(nextRect, res.confidence, isOccluded)
         }
@@ -521,7 +530,7 @@ public final class MainSubjectLockTracker: @unchecked Sendable {
         let cb: (@Sendable (CGRect, Float, Bool) -> Void)? = stateLock.withLock {
             guard activeFlag && generation == expectedGen else { return nil }
             currentNormalizedRect = nextRect
-            return onTrackUpdate
+            return _onTrackUpdate
         }
         cb?(nextRect, r.confidence, isOccluded)
     }
