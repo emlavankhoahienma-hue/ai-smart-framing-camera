@@ -90,12 +90,15 @@ public final class SmartSceneExposureEngine: @unchecked Sendable {
             let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
             let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
             let bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+            guard width > 0, height > 0, bytesPerRow >= width else { return 0.5 }
             let ptr = baseAddress.assumingMemoryBound(to: UInt8.self)
             return ntc_estimate_scene_luminance(ptr, Int32(width), Int32(height), Int32(bytesPerRow), true)
-        } else if let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) {
+        } else if format == kCVPixelFormatType_32BGRA,
+                  let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) {
             let width = CVPixelBufferGetWidth(pixelBuffer)
             let height = CVPixelBufferGetHeight(pixelBuffer)
             let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            guard width > 0, height > 0, bytesPerRow >= width * 4 else { return 0.5 }
             let ptr = baseAddress.assumingMemoryBound(to: UInt8.self)
             return ntc_estimate_scene_luminance(ptr, Int32(width), Int32(height), Int32(bytesPerRow), false)
         }
