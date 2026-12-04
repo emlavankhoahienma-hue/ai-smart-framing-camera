@@ -812,7 +812,7 @@ public static func handleCrashSignal(_ sig: Int32) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 43c29f8 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 43c29f8 + 21ec623, cho CI Checkpoint 2B)
 
 ### F-039
 - Mức độ: HIGH
@@ -1339,7 +1339,7 @@ if planeCount >= 2 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 841f590 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-064
 - Mức độ: HIGH
@@ -1744,7 +1744,7 @@ static inline bool isConvexConsistentWinding(const QRVec2 q[4]) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit dc86f75 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-084
 - Mức độ: HIGH
@@ -1875,7 +1875,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit dc348ca — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-091
 - Mức độ: HIGH
@@ -2276,7 +2276,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit c69b9a7 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
 
 ### F-112
 - Mức độ: HIGH

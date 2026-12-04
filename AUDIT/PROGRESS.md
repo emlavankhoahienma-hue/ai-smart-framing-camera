@@ -99,3 +99,8 @@
 - `2026-12-05 00:44:45` — **F-126** → `DONE (commit 8cff0e0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)` — Da tai su dung Self.previewGPUContext thay vi cap phat CIContext moi trong VideoMotionTrackingEngine.makeCompactNV12Buffer
 - `2026-12-05 00:45:05` — **[DIEU CHINH MA]** Da chuan hoa lai ma F-121 (`f4cc002`), F-122 (`f5aecfa`), F-124 (`a37df70`), F-127 (`8cff0e0`) trong `AUDIT/FINDINGS.md` va tra F-120/F-123/F-126 ve `TODO`.
 - `2026-12-05 00:45:48` — **[DIEU CHINH MA]** Da chuan hoa lai ma F-084..F-089 trong `AUDIT/FINDINGS.md` va tra F-088/F-090 ve `TODO`.
+- `2026-12-05 00:47:04` — **F-063** → `DONE (commit 841f590 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)` — Da kiem tra dstWidth/dstHeight > 0, dinh dang NV12/BGRA va stride truoc khi goi C++ trong NativeComposeV2RGBExtractor
+- `2026-12-05 00:47:42` — **F-083** → `DONE (commit dc86f75 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)` — Da kiem tra dstWidth/dstHeight > 0, dinh dang NV12/BGRA va stride truoc khi goi C++ trong NativeLumaExtractor
+- `2026-12-05 00:48:22` — **F-090** → `DONE (commit dc348ca — CHUA BUILD KIEM CHUNG, cho CI checkpoint)` — Da thay load/bindMemory bang loadUnaligned trong decodeBasisBinary va blendedCubeData cua NeuralAdaptiveColorEngine
+- `2026-12-05 00:49:01` — **F-111** → `DONE (commit c69b9a7 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)` — Da them guard isFinite va clamp truoc Int(round/floor/ceil) trong hasLikelyTextNearTouch va extractAndRectifyLineFromFullRes
+- `2026-12-05 06:18:00` — **F-038** → `DONE (commit 43c29f8 + 21ec623, cho CI Checkpoint 2B)` — Sua warning '_ =' thua tren withCString Void tai CameraLogger.swift:470 (commit 21ec623) de vuot -warnings-as-errors
