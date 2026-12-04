@@ -2755,24 +2755,30 @@ private enum StillPhotoInteractiveLiftEngine {
         let ph = max(24, Int(patchCG.height))
         var lumaBytes = [UInt8](repeating: 0, count: pw * ph)
         let grayCS = CGColorSpaceCreateDeviceGray()
-        guard let grayCtx = CGContext(
-            data: &lumaBytes,
-            width: pw,
-            height: ph,
-            bitsPerComponent: 8,
-            bytesPerRow: pw,
-            space: grayCS,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
+        let drewPatch: Bool = lumaBytes.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let grayCtx = CGContext(
+                      data: baseAddress,
+                      width: pw,
+                      height: ph,
+                      bitsPerComponent: 8,
+                      bytesPerRow: pw,
+                      space: grayCS,
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ) else {
+                return false
+            }
+            grayCtx.interpolationQuality = .none
+            grayCtx.draw(patchCG, in: CGRect(x: 0, y: 0, width: pw, height: ph))
             return true
         }
-        grayCtx.interpolationQuality = .none
-        grayCtx.draw(patchCG, in: CGRect(x: 0, y: 0, width: pw, height: ph))
+        guard drewPatch else { return true }
 
         var score: Float = 0.0
         return lumaBytes.withUnsafeBufferPointer { ptr in
-            noc_qr_estimate_barcode_likelihood_luma(
-                ptr.baseAddress!,
+            guard let base = ptr.baseAddress else { return true }
+            return noc_qr_estimate_barcode_likelihood_luma(
+                base,
                 Int32(pw),
                 Int32(ph),
                 Int32(pw),
@@ -2814,19 +2820,24 @@ private enum StillPhotoInteractiveLiftEngine {
         var lumaBytes = [UInt8](repeating: 0, count: pw * ph)
 
         let grayCS = CGColorSpaceCreateDeviceGray()
-        guard let grayCtx = CGContext(
-            data: &lumaBytes,
-            width: pw,
-            height: ph,
-            bitsPerComponent: 8,
-            bytesPerRow: pw,
-            space: grayCS,
-            bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else {
-            return initialQuad
+        let drewCrop: Bool = lumaBytes.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let grayCtx = CGContext(
+                      data: baseAddress,
+                      width: pw,
+                      height: ph,
+                      bitsPerComponent: 8,
+                      bytesPerRow: pw,
+                      space: grayCS,
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ) else {
+                return false
+            }
+            grayCtx.interpolationQuality = .medium
+            grayCtx.draw(croppedCG, in: CGRect(x: 0, y: 0, width: pw, height: ph))
+            return true
         }
-        grayCtx.interpolationQuality = .medium
-        grayCtx.draw(croppedCG, in: CGRect(x: 0, y: 0, width: pw, height: ph))
+        guard drewCrop else { return initialQuad }
 
         func normToPatch(_ pt: CGPoint) -> (Float, Float) {
             let px = (pt.x * imgW - srcCrop.minX) * (CGFloat(pw) / srcCrop.width)
