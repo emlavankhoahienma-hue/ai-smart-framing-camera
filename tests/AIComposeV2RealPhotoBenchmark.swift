@@ -190,6 +190,8 @@ enum AIComposeV2RealPhotoBenchmark {
         let zoomedCount = reports.filter { $0.zoom > 1.05 }.count
         let thirdsCount = guidelineCounts["Rule of Thirds"] ?? 0
         let thirdsShare = Double(thirdsCount) / Double(max(1, reports.count))
+        let maxSingleGuidelineCount = guidelineCounts.values.max() ?? 0
+        let maxSingleShare = Double(maxSingleGuidelineCount) / Double(max(1, reports.count))
 
         print("\n=== AI Compose 2 Beta — 56 Real-Photo Benchmark Summary ===")
         print("  Photos analyzed:        \(reports.count)/\(entries.count) (missing=\(missingResults))")
@@ -219,6 +221,7 @@ enum AIComposeV2RealPhotoBenchmark {
         if zoomClipViolations > 0 { failures.append("zoomClipViolations=\(zoomClipViolations)") }
         if guidelineCounts.count < 5 { failures.append("guidelineDiversity=\(guidelineCounts.count) < 5") }
         if thirdsShare > 0.45 { failures.append(String(format: "ruleOfThirdsCollapse=%.1f%% > 45%%", thirdsShare * 100)) }
+        if maxSingleShare > 0.36 { failures.append(String(format: "singleGuidelineDominance=%.1f%% > 36%%", maxSingleShare * 100)) }
         if lockPassCount != lockTestSlice.count { failures.append("doubleTapLock=\(lockPassCount)/\(lockTestSlice.count)") }
         if (modelHitCounts["GAICCompositionScorer"] ?? 0) == 0 { failures.append("GAICCompositionScorer never ran") }
         if (modelHitCounts["SAMPComposition"] ?? 0) == 0 { failures.append("SAMPComposition never ran") }

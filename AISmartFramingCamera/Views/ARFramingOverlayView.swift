@@ -151,13 +151,13 @@ public struct ARFramingOverlayView: View {
                     isHiddenByComposeV2: viewModel.isAIComposeV2SessionActive
                 )
 
-                // 5c. Isolated AI Compose 2 (Beta) Live Guided Composition Overlay
+                // 5c. Isolated AI Compose 2 (Align Split-Frame Rangefinder Overlay)
                 AIComposeV2OverlayView(
                     state: viewModel.aiComposeV2OverlayState,
                     size: size,
                     topInset: topChromeInset,
                     bottomInset: bottomChromeInset,
-                    onCycleAlternative: { viewModel.cycleAIComposeV2AlternativePlan() },
+                    onSelectPlan: { viewModel.selectAIComposeV2Plan(at: $0) },
                     onApplyZoom: { viewModel.applyAIComposeV2RecommendedZoom($0) },
                     onClose: { viewModel.cancelAIComposeV2Session() }
                 )

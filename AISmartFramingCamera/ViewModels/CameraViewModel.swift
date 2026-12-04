@@ -3251,6 +3251,44 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    // Dedicated AI Compose 2 Configuration (100% independent from AI Compose 1)
+    @Published public var aiComposeV2EngineMode: AIComposeV2EngineMode = .hybridAuto {
+        didSet {
+            UserDefaults.standard.set(aiComposeV2EngineMode.rawValue, forKey: "aiComposeV2_engineMode")
+        }
+    }
+
+    @Published public var aiComposeV2FramingStyle: AIComposeV2FramingStyle = .editorial {
+        didSet {
+            UserDefaults.standard.set(aiComposeV2FramingStyle.rawValue, forKey: "aiComposeV2_framingStyle")
+        }
+    }
+
+    @Published public var aiComposeV2AutoOpticalZoom: Bool = false {
+        didSet {
+            UserDefaults.standard.set(aiComposeV2AutoOpticalZoom, forKey: "aiComposeV2_autoOpticalZoom")
+        }
+    }
+
+    @Published public var aiComposeV2CloudModelID: String = "" {
+        didSet {
+            UserDefaults.standard.set(aiComposeV2CloudModelID, forKey: "aiComposeV2_cloudModelID")
+        }
+    }
+
+    public var aiComposeV2Config: AIComposeV2Config {
+        AIComposeV2Config(
+            engineMode: aiComposeV2EngineMode,
+            framingStyle: aiComposeV2FramingStyle,
+            autoOpticalZoom: aiComposeV2AutoOpticalZoom,
+            preferredCloudModelID: aiComposeV2CloudModelID
+        )
+    }
+
+    public var aiComposeV2ConfigSummary: String {
+        "\(aiComposeV2EngineMode.shortLabel) · \(aiComposeV2FramingStyle.titleVietnamese)"
+    }
+
     @Published public var mainSubjectToastText: String? = nil
     @Published public private(set) var isAIComposeV2SessionActive: Bool = false
 
@@ -3511,17 +3549,27 @@ public final class CameraViewModel: ObservableObject {
         let maxZoomSnapshot = min(5.0, maxAvailableDisplayZoom)
         let lockedRectSnapshot: CGRect? = mainSubjectOverlayState.isLocked ? mainSubjectOverlayState.normalizedRect : nil
         let preferredGuidelineSnapshot: CompositionGuideline? = activeGuideline.isVisible ? activeGuideline : nil
-        let shouldTryCloud = useGeminiForAnalysis && geminiService.hasAPIKey
+        let configSnapshot = aiComposeV2Config
+        let shouldTryCloud: Bool = {
+            switch configSnapshot.engineMode {
+            case .localOnly:
+                return false
+            case .cloudPreferred:
+                return geminiService.hasAPIKey
+            case .hybridAuto:
+                return geminiService.hasAPIKey && NetworkMonitor.shared.checkConnection().isConnected
+            }
+        }()
 
         let pbBox = AIComposeV2PixelBufferBox(pixelBuffer)
 
         aiComposeV2Task = Task.detached(priority: .userInitiated) { [weak self] in
             var result: AIComposeV2Result? = nil
 
-            // Optional Cloud AI Compose 2 path (falls back seamlessly to on-device if offline/error)
+            // Dedicated Cloud AI Compose 2 path (falls back seamlessly to on-device if offline/error)
             if shouldTryCloud {
                 let ci = CIImage(cvPixelBuffer: pbBox.value)
-                let scale = min(1.0, 1024.0 / max(1.0, max(ci.extent.width, ci.extent.height)))
+                let scale = min(1.0, 1280.0 / max(1.0, max(ci.extent.width, ci.extent.height)))
                 let scaled = scale < 0.999 ? ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : ci
                 if let cg = CompositionImageRenderer.createSharedCGImage(
                     scaled,
@@ -3533,7 +3581,8 @@ public final class CameraViewModel: ObservableObject {
                         currentZoom: currentZoomSnapshot,
                         maxZoom: maxZoomSnapshot,
                         lockedMainSubjectRect: lockedRectSnapshot,
-                        preferredGuideline: preferredGuidelineSnapshot
+                        preferredGuideline: preferredGuidelineSnapshot,
+                        config: configSnapshot
                     )
                 }
             }
@@ -3545,6 +3594,7 @@ public final class CameraViewModel: ObservableObject {
                     maxZoom: maxZoomSnapshot,
                     lockedMainSubjectRect: lockedRectSnapshot,
                     preferredGuideline: preferredGuidelineSnapshot,
+                    config: configSnapshot,
                     isCancelled: { Task.isCancelled }
                 )
             }
@@ -3567,6 +3617,10 @@ public final class CameraViewModel: ObservableObject {
                     initialPixelBuffer: pbBox.value,
                     zoom: self.displayZoom
                 )
+                if configSnapshot.autoOpticalZoom &&
+                   abs(finalResult.primaryPlan.recommendedZoom - self.displayZoom) >= 0.22 {
+                    self.applyAIComposeV2RecommendedZoom(finalResult.primaryPlan.recommendedZoom)
+                }
                 self.haptics.triggerSelectionChange()
             }
         }
@@ -3586,6 +3640,19 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    public func selectAIComposeV2Plan(at index: Int) {
+        guard isAIComposeV2SessionActive else { return }
+        aiComposeV2AlignedSince = nil
+        aiComposeV2DidTriggerReadyHaptic = false
+        aiComposeV2DidAutoCapture = false
+        aiComposeV2OverlayState.selectPlan(at: index, currentZoom: displayZoom)
+        if aiComposeV2AutoOpticalZoom,
+           let plan = aiComposeV2OverlayState.activePlan,
+           abs(plan.recommendedZoom - displayZoom) >= 0.22 {
+            applyAIComposeV2RecommendedZoom(plan.recommendedZoom)
+        }
+    }
+
     public func cycleAIComposeV2AlternativePlan() {
         guard isAIComposeV2SessionActive else { return }
         aiComposeV2AlignedSince = nil
@@ -3599,6 +3666,9 @@ public final class CameraViewModel: ObservableObject {
         let clamped = max(minAvailableDisplayZoom, min(min(5.0, maxAvailableDisplayZoom), targetZoom))
         aiComposeV2OverlayState.markZoomApplied()
         setZoom(clamped)
+        let nextFOV = max(12.0, Double(cameraService.effectiveVideoFieldOfView) / max(0.5, Double(clamped)))
+        let liveAspect = Double(SpatialTrackingEngine.shared.currentBufferAspect)
+        MainSubjectLockTracker.shared.updateCameraOptics(fovVerticalDeg: nextFOV, aspectWidthOverHeight: liveAspect)
     }
 
     // MARK: - Hệ thống Kiểm soát Điều kiện Khả dụng (Capability Gating)
@@ -4759,6 +4829,20 @@ public final class CameraViewModel: ObservableObject {
         }
         if defaults.object(forKey: "isAIComposeV2BetaEnabled") != nil {
             self.isAIComposeV2BetaEnabled = defaults.bool(forKey: "isAIComposeV2BetaEnabled")
+        }
+        if let modeRaw = defaults.string(forKey: "aiComposeV2_engineMode"),
+           let mode = AIComposeV2EngineMode(rawValue: modeRaw) {
+            self.aiComposeV2EngineMode = mode
+        }
+        if let styleRaw = defaults.string(forKey: "aiComposeV2_framingStyle"),
+           let style = AIComposeV2FramingStyle(rawValue: styleRaw) {
+            self.aiComposeV2FramingStyle = style
+        }
+        if defaults.object(forKey: "aiComposeV2_autoOpticalZoom") != nil {
+            self.aiComposeV2AutoOpticalZoom = defaults.bool(forKey: "aiComposeV2_autoOpticalZoom")
+        }
+        if let cloudModel = defaults.string(forKey: "aiComposeV2_cloudModelID") {
+            self.aiComposeV2CloudModelID = cloudModel
         }
         self.setupMainSubjectTrackerCallbacks()
         if defaults.object(forKey: "isVideoMasterFrameEnabled") != nil {

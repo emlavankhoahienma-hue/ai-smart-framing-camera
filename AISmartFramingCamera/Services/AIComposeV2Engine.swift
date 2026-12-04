@@ -2,16 +2,15 @@
 //  AIComposeV2Engine.swift
 //  AISmartFramingCamera
 //
-//  Brand-new 4-stage AI Compose 2 (Beta) composition & zoom (1.0x–5.0x) engine.
+//  Redesigned 4-stage AI Compose 2 On-Device Engine (Align Studio Signature).
 //  Strictly isolated from AI Compose 1 (zero edits to any AI Compose 1 file).
-//  Cherry-picks the strongest existing on-device CoreML models read-only under CompositionMemoryBudget:
-//    Stage 1: User Double-Tap Main Subject (priority #1) + OpenWorldPhotoYOLOE + ForegroundInstanceMask
-//             + Native Apple Vision Face Landmarks (gaze yaw), Human, Animal, Objectness/Attention Saliency
-//    Stage 2: DepthAnythingV2SmallF16 (foreground separation & depth portals) + AIComposeV2GeometryAnalyzer
-//    Stage 3: 31-Guideline Geometry-First Candidate Synthesis x Zoom (1.0x–5.0x)
-//             -> Single-pass GAICCompositionScorer (256 crops)
-//             -> Top-4 distinct guideline rerank with SAMPComposition + CharmAesthetics (DINOv2-small)
-//    Stage 4: Zero-neural-cost Real-Time Coaching Engine (live pan/tilt/clipping/zoom/alignment feedback)
+//  Key architectural upgrades:
+//    - Calibrated 31-guideline geometry scoring (fixes Triangle/V noise bias on portraits & neutral scenes).
+//    - Real multi-focal optical zoom synthesis (24mm 1x -> 120mm 5x prime stops) without artificial zoom suppression.
+//    - Guaranteed 3 genuinely distinct shots: Best Editorial + Contrasting Focal Counterpart + Creative Geometry.
+//    - Dedicated `AIComposeV2Config` (Editorial / Portrait-Tele / Creative Geometric).
+//    - Calm editorial Vietnamese photography notes (zero robotic "dịch máy sang trái/phải/lên/xuống" ping-pong;
+//      2D aim is handled visually at 60/120fps by Align's Split-Crosshair Rangefinder).
 //
 
 import Foundation
@@ -23,16 +22,90 @@ import Vision
 import QuartzCore
 #endif
 
+/// Fast (~12ms) on-device Vision grounding snapshot shared with `AIComposeV2CloudAdvisor`
+/// so Cloud Vision benefits from Apple Vision face/gaze/animal/horizon accuracy without marking up the JPEG.
+public struct AIComposeV2QuickGrounding: Sendable {
+    public let primarySubjectRect: CGRect?
+    public let primaryFocusPoint: CGPoint?
+    public let isPortrait: Bool
+    public let gazeDirectionX: Double
+    public let labelVietnamese: String?
+    public let horizonAngleDegrees: Double
+
+    public static let empty = AIComposeV2QuickGrounding(
+        primarySubjectRect: nil,
+        primaryFocusPoint: nil,
+        isPortrait: false,
+        gazeDirectionX: 0,
+        labelVietnamese: nil,
+        horizonAngleDegrees: 0
+    )
+}
+
 public final class AIComposeV2Engine: @unchecked Sendable {
     public static let shared = AIComposeV2Engine()
     private let depthRenderer = CompositionImageRenderer()
 
     public init() {}
 
+    // MARK: - Fast Vision Grounding Helper (~12ms, 0 CoreML RAM)
+
+    public func extractQuickGrounding(cgImage: CGImage) -> AIComposeV2QuickGrounding {
+        let vision = detectNativeVisionEntities(cgImage: cgImage)
+        let horizonDeg = detectQuickHorizonDegrees(cgImage: cgImage)
+
+        if let body = vision.humans.max(by: { ($0.width * $0.height) < ($1.width * $1.height) }) {
+            let matchedFace = vision.faces.first {
+                body.insetBy(dx: -0.05, dy: -0.05).contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY))
+            }
+            let focus = matchedFace?.eyeAnchor ?? CGPoint(x: body.midX, y: body.minY + body.height * 0.26)
+            return AIComposeV2QuickGrounding(
+                primarySubjectRect: body,
+                primaryFocusPoint: focus,
+                isPortrait: true,
+                gazeDirectionX: matchedFace?.gazeX ?? 0,
+                labelVietnamese: "Người",
+                horizonAngleDegrees: horizonDeg
+            )
+        }
+        if let face = vision.faces.max(by: { ($0.rect.width * $0.rect.height) < ($1.rect.width * $1.rect.height) }) {
+            let expanded = MainSubjectTrackerMath.clampNormalizedRect(CGRect(
+                x: face.rect.minX - face.rect.width * 0.32,
+                y: face.rect.minY - face.rect.height * 0.24,
+                width: face.rect.width * 1.64,
+                height: face.rect.height * 2.10
+            ))
+            return AIComposeV2QuickGrounding(
+                primarySubjectRect: expanded,
+                primaryFocusPoint: face.eyeAnchor,
+                isPortrait: true,
+                gazeDirectionX: face.gazeX,
+                labelVietnamese: "Chân dung",
+                horizonAngleDegrees: horizonDeg
+            )
+        }
+        if let animal = vision.animals.max(by: { ($0.rect.width * $0.rect.height) < ($1.rect.width * $1.rect.height) }) {
+            return AIComposeV2QuickGrounding(
+                primarySubjectRect: animal.rect,
+                primaryFocusPoint: CGPoint(x: animal.rect.midX, y: animal.rect.minY + animal.rect.height * 0.36),
+                isPortrait: false,
+                gazeDirectionX: 0,
+                labelVietnamese: Self.localizedObjectName(animal.label),
+                horizonAngleDegrees: horizonDeg
+            )
+        }
+        return AIComposeV2QuickGrounding(
+            primarySubjectRect: nil,
+            primaryFocusPoint: nil,
+            isPortrait: false,
+            gazeDirectionX: 0,
+            labelVietnamese: nil,
+            horizonAngleDegrees: horizonDeg
+        )
+    }
+
     // MARK: - Main Entry Point (Upright CVPixelBuffer or CGImage)
 
-    /// Runs the full 4-stage AI Compose 2 pipeline on an upright frame.
-    /// Safe to invoke on background QoS `.userInitiated`; manages `CompositionMemoryBudget` cleanly.
     public func analyze(
         pixelBuffer: CVPixelBuffer? = nil,
         cgImage inputCGImage: CGImage? = nil,
@@ -40,6 +113,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         maxZoom: CGFloat = 5.0,
         lockedMainSubjectRect: CGRect? = nil,
         preferredGuideline: CompositionGuideline? = nil,
+        config: AIComposeV2Config = .default,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> AIComposeV2Result? {
         let startTime = Self.monotonicTime()
@@ -102,15 +176,16 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         let effectiveSubject = heroSubject ?? synthesizeFallbackSceneSubject(from: signature)
 
         // ------------------------------------------------------------------
-        // STAGE 3: 31-Guideline Candidate Synthesis x Zoom (1.0x–5.0x)
-        //          + Single-pass GAIC + Top-4 SAMP & Charm Rerank
+        // STAGE 3: Calibrated 31-Guideline x Prime Focal Length Synthesis
+        //          + Single-pass GAIC + Diverse Top-6 SAMP & Charm Rerank
         // ------------------------------------------------------------------
         let rawCandidates = synthesizeCandidates(
             subject: effectiveSubject,
             signature: signature,
             currentZoom: safeCurrentZoom,
             maxZoom: safeMaxZoom,
-            preferredGuideline: preferredGuideline
+            preferredGuideline: preferredGuideline,
+            style: config.framingStyle
         )
         guard !rawCandidates.isEmpty else { return nil }
 
@@ -121,24 +196,57 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             subject: effectiveSubject,
             signature: signature,
             currentZoom: safeCurrentZoom,
+            style: config.framingStyle,
             cancellation: cancellation,
             usedModels: &usedModels
         )
         guard let best = rankedPlans.first else { return nil }
 
-        // Select up to 2 runner-up plans from DISTINCT guidelines so tapping the top pill gives genuinely different ideas
+        // Select 2 GENUINELY CONTRASTING alternatives:
+        //   Alt #1: Contrasting focal length (Wide <-> Telephoto isolation, >= 0.45x difference) if unclipped
+        //   Alt #2: Distinct geometric category (e.g. Golden Ratio / Diagonal / Frame / Depth)
         var alternatives: [AIComposeV2Plan] = []
+        var usedIDs: Set<String> = [best.id]
         var seenGuidelines: Set<CompositionGuideline> = [best.guideline]
-        for plan in rankedPlans.dropFirst() {
-            if !seenGuidelines.contains(plan.guideline) {
-                seenGuidelines.insert(plan.guideline)
-                alternatives.append(plan)
-                if alternatives.count >= 2 { break }
+
+        if effectiveSubject.clippedEdges.isEmpty {
+            let wantsTighter = best.recommendedZoom < 1.45
+            if let focalCounterpart = rankedPlans.dropFirst().first(where: { cand in
+                guard !usedIDs.contains(cand.id) else { return false }
+                let deltaZ = cand.recommendedZoom - best.recommendedZoom
+                if wantsTighter {
+                    return deltaZ >= 0.45 && cand.recommendedZoom >= 1.5
+                } else {
+                    return deltaZ <= -0.45 && cand.recommendedZoom <= 1.35
+                }
+            }) {
+                alternatives.append(focalCounterpart)
+                usedIDs.insert(focalCounterpart.id)
+                seenGuidelines.insert(focalCounterpart.guideline)
             }
         }
 
-        // Proactively release heavy one-shot CoreML models after planning so live 20Hz tracking
-        // and subsequent photo capture / Live Photo have maximum clean RAM headroom on 4–8GB iPhones.
+        // Fill up to 2 alternatives preferring distinct composition categories first, then distinct guidelines
+        var usedCategories = Set(([best] + alternatives).map { $0.guideline.category })
+        for plan in rankedPlans.dropFirst() where alternatives.count < 2 {
+            if !usedIDs.contains(plan.id) &&
+               !seenGuidelines.contains(plan.guideline) &&
+               !usedCategories.contains(plan.guideline.category) {
+                alternatives.append(plan)
+                usedIDs.insert(plan.id)
+                seenGuidelines.insert(plan.guideline)
+                usedCategories.insert(plan.guideline.category)
+            }
+        }
+        for plan in rankedPlans.dropFirst() where alternatives.count < 2 {
+            if !usedIDs.contains(plan.id) && !seenGuidelines.contains(plan.guideline) {
+                alternatives.append(plan)
+                usedIDs.insert(plan.id)
+                seenGuidelines.insert(plan.guideline)
+            }
+        }
+
+        // Proactively release heavy one-shot CoreML models after planning
         depthRenderer.releaseDepthModel()
         OpenWorldSubjectDetector.shared.releaseCachedModel()
         CharmPhotographicModel.clearCache()
@@ -164,15 +272,11 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         cancellation: CompositionAnalysisCancellation
     ) -> (AIComposeV2Subject?, [String]) {
         var models: [String] = []
-
-        // Native Apple Vision Face Landmarks (gaze yaw!), Human, Animal (0 extra CoreML RAM, ~12ms)
         let visionContext = detectNativeVisionEntities(cgImage: cgImage)
         models.append("AppleVisionEntities")
 
-        // If user explicitly double-tapped to lock Main Subject, honor that box as #1 priority!
         if let rawLocked = lockedMainSubjectRect {
             let lockedRect = MainSubjectTrackerMath.clampNormalizedRect(rawLocked)
-            // Enrich label & portrait/gaze metadata if a face or OpenWorld box overlaps cleanly
             var matchedFace: (rect: CGRect, gazeX: Double, eyeAnchor: CGPoint)? = nil
             for face in visionContext.faces {
                 if intersectionOverUnion(lockedRect, face.rect) >= 0.15 || lockedRect.contains(CGPoint(x: face.rect.midX, y: face.rect.midY)) {
@@ -186,7 +290,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             var isAnimal = false
             if isPortrait {
                 label = "person"
-                vnName = "Chủ thể"
+                vnName = "Chân dung"
             } else if let animal = visionContext.animals.first(where: { intersectionOverUnion(lockedRect, $0.rect) >= 0.25 }) {
                 label = animal.label
                 vnName = Self.localizedObjectName(animal.label)
@@ -226,7 +330,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             return (subject, models)
         }
 
-        // Open-vocabulary subject + foreground instance detection (handles bags, cups, products, etc.)
         var openWorldDetections: [DirectorDetection] = []
         if let pb = pixelBuffer {
             openWorldDetections = OpenWorldSubjectDetector.shared.detect(
@@ -235,9 +338,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 cancellation: cancellation,
                 preferSequential: true
             )
-            if !openWorldDetections.isEmpty {
-                models.append("OpenWorldPhotoYOLOE")
-            }
+            if !openWorldDetections.isEmpty { models.append("OpenWorldPhotoYOLOE") }
         } else if let tempPB = Self.makePixelBuffer(from: cgImage) {
             openWorldDetections = OpenWorldSubjectDetector.shared.detect(
                 pixelBuffer: tempPB,
@@ -245,15 +346,11 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 cancellation: cancellation,
                 preferSequential: true
             )
-            if !openWorldDetections.isEmpty {
-                models.append("OpenWorldPhotoYOLOE")
-            }
+            if !openWorldDetections.isEmpty { models.append("OpenWorldPhotoYOLOE") }
         }
 
-        // Build unified candidate list & score prominence (semantic class + size + centrality + portrait bonus)
         var candidates: [(subject: AIComposeV2Subject, prominence: Double)] = []
 
-        // 1. Human bodies / portraits
         for body in visionContext.humans {
             let matchingFace = visionContext.faces.first {
                 body.insetBy(dx: -0.05, dy: -0.05).contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY))
@@ -268,11 +365,9 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 isPortrait: true,
                 gazeDirectionX: matchingFace?.gazeX ?? 0.0
             )
-            let prom = subjectProminence(subj) + (matchingFace != nil ? 0.34 : 0.20)
-            candidates.append((subj, prom))
+            candidates.append((subj, subjectProminence(subj) + (matchingFace != nil ? 0.34 : 0.20)))
         }
 
-        // Standalone close-up faces (if no body box captured them)
         for face in visionContext.faces {
             let alreadyCovered = candidates.contains {
                 $0.subject.isPortrait && $0.subject.rect.insetBy(dx: -0.04, dy: -0.04).contains(CGPoint(x: face.rect.midX, y: face.rect.midY))
@@ -296,10 +391,10 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             candidates.append((subj, subjectProminence(subj) + 0.38))
         }
 
-        // 2. Animals / Pets
         for animal in visionContext.animals {
             let subj = AIComposeV2Subject(
                 rect: animal.rect,
+                visualAnchor: CGPoint(x: animal.rect.midX, y: animal.rect.minY + animal.rect.height * 0.36),
                 rawLabel: animal.label,
                 displayNameVietnamese: Self.localizedObjectName(animal.label),
                 confidence: Double(animal.confidence),
@@ -308,12 +403,10 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             candidates.append((subj, subjectProminence(subj) + 0.26))
         }
 
-        // 3. OpenWorld YOLOE & Foreground Instance Masks
         for det in openWorldDetections {
             let r = MainSubjectTrackerMath.clampNormalizedRect(det.boundingBox)
             let area = Double(r.width * r.height)
             guard area >= 0.008 && area <= 0.82 else { continue }
-            // Skip duplicate person boxes already covered by Vision Face+Body
             let lower = det.label.lowercased()
             let isPerson = lower.contains("person") || lower.contains("human") || lower.contains("man") || lower.contains("woman")
             if isPerson && candidates.contains(where: { $0.subject.isPortrait && intersectionOverUnion($0.subject.rect, r) > 0.42 }) {
@@ -328,19 +421,14 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 confidence: det.confidence,
                 isPortrait: isPerson
             )
-            // Named open-world object strongly outranks generic foreground blobs (especially huge
-            // foreground masks covering >42% of landscape terrain!)
             let isGenericMask = (det.domain == .foregroundMask)
             let giantBlobPenalty: Double = (isGenericMask && area > 0.42) ? -0.32 : 0.0
             let labelBonus: Double = isGenericMask ? (0.04 + giantBlobPenalty) : 0.22
             candidates.append((subj, subjectProminence(subj) + labelBonus))
         }
 
-        // Release OpenWorld YOLOE immediately after Stage 1 so Stage 2 (DepthAnythingV2) and
-        // Stage 3 (GAIC + SAMP + Charm) never overlap its weights in RAM.
         OpenWorldSubjectDetector.shared.releaseCachedModel()
 
-        // 4. Fallback Apple Vision Objectness Saliency if nothing concrete was found
         if candidates.isEmpty, let salientRect = detectSalientSubjectRect(cgImage: cgImage) {
             let subj = AIComposeV2Subject(
                 rect: salientRect,
@@ -359,7 +447,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         let idealAreaScore: Double = {
             if s.area < 0.010 { return s.area / 0.010 * 0.45 }
             if s.area <= 0.36 { return 0.70 + 0.30 * min(1.0, s.area / 0.18) }
-            // Penalize huge background/terrain blobs (> 45% area) so tight real objects win
             return max(0.18, 1.0 - (s.area - 0.36) * 1.65)
         }()
         let centerDist = hypot(Double(s.rect.midX) - 0.5, Double(s.rect.midY) - 0.5)
@@ -385,7 +472,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         )
     }
 
-    // MARK: - Stage 3A: Diverse 31-Guideline x Multi-Scale Zoom Candidate Synthesis
+    // MARK: - Stage 3A: Calibrated 31-Guideline x Prime Focal Length Synthesis
 
     private struct CandidateSpec {
         let guideline: CompositionGuideline
@@ -401,10 +488,12 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         signature: AIComposeV2SceneSignature,
         currentZoom: CGFloat,
         maxZoom: CGFloat,
-        preferredGuideline: CompositionGuideline?
+        preferredGuideline: CompositionGuideline?,
+        style: AIComposeV2FramingStyle
     ) -> [CandidateSpec] {
-        // 1. Score geometric affinity across the 31 guidelines (prevents blind Rule-of-Thirds collapse!)
         var guidelinePriors: [(guideline: CompositionGuideline, orientation: CompositionGuidelineOrientation, prior: Double)] = []
+        let geomBoost: Double = (style == .geometric) ? 0.10 : 0.0
+        let portraitStyleBoost: Double = (style == .portraitTele) ? 0.08 : 0.0
 
         func add(_ g: CompositionGuideline, _ orient: CompositionGuidelineOrientation = .normal, _ prior: Double) {
             guidelinePriors.append((g, orient, max(0.05, min(1.0, prior))))
@@ -417,122 +506,139 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         let isGenericLargeForeground = (subject.rawLabel == "foreground_instance" || subject.rawLabel == "salient_object") && subject.area > 0.34
         let isPureScene = subject.rawLabel == "scene" || isGenericLargeForeground
 
-        // --- A. Vertical Single-Line & Golden Spiral Rules (1/3 Vertical, 2/3 Vertical, Golden Spiral) ---
-        let preferLeftThird = (subject.gazeDirectionX > 0.12)
+        // --- A. Vertical Single-Line, Phi Grid & Golden Spiral (Strong for Portraits, People, Pets, Products) ---
+        let preferLeftThird = (subject.gazeDirectionX > 0.10)
             || (subject.clippedEdges.contains(.left))
-            || (subjCenter.x < 0.46 && signature.openSpaceRight >= signature.openSpaceLeft - 0.08)
-        let preferRightThird = (subject.gazeDirectionX < -0.12)
+            || (subjCenter.x < 0.47 && signature.openSpaceRight >= signature.openSpaceLeft - 0.08)
+        let preferRightThird = (subject.gazeDirectionX < -0.10)
             || (subject.clippedEdges.contains(.right))
-            || (subjCenter.x > 0.54 && signature.openSpaceLeft >= signature.openSpaceRight - 0.08)
+            || (subjCenter.x > 0.53 && signature.openSpaceLeft >= signature.openSpaceRight - 0.08)
 
         if preferLeftThird && !isPureScene {
-            let boost = (subject.gazeDirectionX > 0.12 ? 0.18 : 0.0)
+            let boost = (subject.gazeDirectionX > 0.10 ? 0.20 : 0.0)
                 + (subject.clippedEdges.contains(.left) ? 0.14 : 0.0)
                 + (signature.openSpaceRight * 0.14)
-                + (isVerticalSubject ? 0.10 : 0.05)
-            add(.oneThirdVertical, .normal, 0.54 + boost)
-            add(.goldenSpiral, .flipHorizontal, 0.52 + boost * 0.85)
+                + (isVerticalSubject ? 0.12 : 0.06)
+                + portraitStyleBoost
+            add(.oneThirdVertical, .normal, 0.58 + boost)
+            add(.goldenSpiral, .flipHorizontal, 0.56 + boost * 0.88 + geomBoost)
+            add(.phiGrid, .normal, 0.56 + boost * 0.72)
         }
         if preferRightThird && !isPureScene {
-            let boost = (subject.gazeDirectionX < -0.12 ? 0.18 : 0.0)
+            let boost = (subject.gazeDirectionX < -0.10 ? 0.20 : 0.0)
                 + (subject.clippedEdges.contains(.right) ? 0.14 : 0.0)
                 + (signature.openSpaceLeft * 0.14)
-                + (isVerticalSubject ? 0.10 : 0.05)
-            add(.twoThirdsVertical, .normal, 0.54 + boost)
-            add(.goldenSpiral, .normal, 0.52 + boost * 0.85)
+                + (isVerticalSubject ? 0.12 : 0.06)
+                + portraitStyleBoost
+            add(.twoThirdsVertical, .normal, 0.58 + boost)
+            add(.goldenSpiral, .normal, 0.56 + boost * 0.88 + geomBoost)
+            add(.phiGrid, .normal, 0.56 + boost * 0.72)
         }
 
-        // Center Vertical / Cross / Circle / Diamond — reserved for genuine symmetry or tight centered heroes
-        // (never auto-inflated for wide landscapes or huge generic blobs!)
-        let centerProximity = max(0.0, 1.0 - abs(Double(subjCenter.x) - 0.5) * 3.2)
-        if !isPureScene && (signature.symmetryScore >= 0.64 || (centerProximity >= 0.68 && subject.area < 0.38 && abs(subject.gazeDirectionX) < 0.12)) {
-            let symPrior = 0.36 + signature.symmetryScore * 0.30 + centerProximity * 0.14
+        // Close-up portraits also shine on upper 1/3 horizontal eye-line or balanced Center Vertical
+        if subject.isPortrait && subject.area >= 0.15 {
+            add(.oneThirdHorizontal, .normal, 0.62 + portraitStyleBoost)
+            add(.phiGrid, .normal, 0.64 + portraitStyleBoost * 0.6)
+            if abs(subject.gazeDirectionX) < 0.14 && abs(Double(subjCenter.x) - 0.5) < 0.15 {
+                add(.centerVertical, .normal, 0.63 + signature.symmetryScore * 0.18 + portraitStyleBoost)
+            }
+        }
+
+        // Center Vertical / Cross / Circle / Diamond — for genuine symmetry, food, or isolated center heroes
+        let centerProximity = max(0.0, 1.0 - abs(Double(subjCenter.x) - 0.5) * 3.0)
+        if !isPureScene && (signature.symmetryScore >= 0.60 || (centerProximity >= 0.65 && subject.area < 0.42 && abs(subject.gazeDirectionX) < 0.14)) {
+            let symPrior = 0.42 + signature.symmetryScore * 0.30 + centerProximity * 0.14
             if isFoodOrDish {
-                add(.circle, .normal, symPrior + 0.18)
-                add(.goldenSpiral, .normal, symPrior + 0.12)
+                add(.circle, .normal, symPrior + 0.18 + geomBoost * 0.5)
+                add(.goldenSpiral, .normal, symPrior + 0.14 + geomBoost)
             } else {
-                add(.centerVertical, .normal, symPrior + (isVerticalSubject ? 0.06 : 0.0))
-                if subject.area >= 0.10 && subject.area <= 0.45 && signature.depthSeparation >= 0.40 {
-                    add(.circle, .normal, symPrior + 0.10)
+                add(.centerVertical, .normal, symPrior + (isVerticalSubject ? 0.08 : 0.02))
+                if subject.area >= 0.08 && subject.area <= 0.45 && signature.depthSeparation >= 0.38 {
+                    add(.circle, .normal, symPrior + 0.10 + geomBoost)
                 }
             }
             if signature.horizontalLineEnergy >= 0.25 && signature.verticalLineEnergy >= 0.25 {
-                add(.cross, .normal, symPrior + 0.04)
+                add(.cross, .normal, symPrior + 0.05 + geomBoost * 0.5)
             }
         } else if isFoodOrDish {
-            add(.circle, .normal, 0.60)
-            add(.goldenSpiral, .normal, 0.58)
-            add(.phiGrid, .normal, 0.58)
+            add(.circle, .normal, 0.66 + geomBoost * 0.5)
+            add(.goldenSpiral, .normal, 0.64 + geomBoost)
+            add(.phiGrid, .normal, 0.62)
         }
 
         // --- B. Horizontal Bands (Landscapes, Horizons, Wide Subjects) ---
         if let hY = signature.dominantHorizonY {
-            let sceneBoost: Double = isPureScene ? 0.14 : 0.04
+            let sceneBoost: Double = isPureScene ? 0.18 : 0.06
             if hY < 0.44 {
-                add(.oneThirdHorizontal, .normal, 0.62 + signature.horizontalLineEnergy * 0.28 + sceneBoost)
+                add(.oneThirdHorizontal, .normal, 0.64 + signature.horizontalLineEnergy * 0.28 + sceneBoost)
             } else if hY > 0.56 {
-                add(.twoThirdsHorizontal, .normal, 0.62 + signature.horizontalLineEnergy * 0.28 + sceneBoost)
+                add(.twoThirdsHorizontal, .normal, 0.64 + signature.horizontalLineEnergy * 0.28 + sceneBoost)
             } else {
-                add(.centerHorizontal, .normal, 0.56 + signature.symmetryScore * 0.30 + sceneBoost)
+                add(.centerHorizontal, .normal, 0.58 + signature.symmetryScore * 0.30 + sceneBoost)
             }
-            add(.horizontalThirds, .normal, 0.54 + signature.horizontalLineEnergy * 0.24 + sceneBoost * 0.7)
+            add(.horizontalThirds, .normal, 0.56 + signature.horizontalLineEnergy * 0.24 + sceneBoost * 0.7)
         } else if isWideSubject || isPureScene {
             let hRule: CompositionGuideline = signature.openSpaceTop >= signature.openSpaceBottom
                 ? .twoThirdsHorizontal
                 : .oneThirdHorizontal
-            add(hRule, .normal, 0.56 + signature.horizontalLineEnergy * 0.26)
-            add(.phiGrid, .normal, 0.56 + signature.openSpaceTop * 0.12)
+            add(hRule, .normal, 0.60 + signature.horizontalLineEnergy * 0.26)
+            add(.phiGrid, .normal, 0.60 + signature.openSpaceTop * 0.12)
         }
 
-        // --- C. Diagonals & Triangles ---
+        // --- C. Diagonals & Triangles (Calibrated — NO fake Triangle/V spam on random edge texture!) ---
         let maxDiag = max(signature.diagonalBackslashEnergy, signature.diagonalSlashEnergy)
-        if maxDiag >= 0.20 {
+        let diagAsymmetry = abs(signature.diagonalSlashEnergy - signature.diagonalBackslashEnergy)
+        if maxDiag >= 0.25 && diagAsymmetry >= 0.05 {
             if signature.diagonalSlashEnergy >= signature.diagonalBackslashEnergy {
-                add(.goldenTriangle, .normal, 0.52 + maxDiag * 0.52)
-                add(.diagonalBottomLeft, .normal, 0.48 + maxDiag * 0.48)
-                add(.baroqueDiagonal, .normal, 0.46 + maxDiag * 0.46)
+                add(.goldenTriangle, .normal, 0.50 + maxDiag * 0.52 + geomBoost)
+                add(.diagonalBottomLeft, .normal, 0.48 + maxDiag * 0.46 + geomBoost)
+                add(.baroqueDiagonal, .normal, 0.46 + maxDiag * 0.44 + geomBoost)
             } else {
-                add(.goldenTriangle, .flipHorizontal, 0.52 + maxDiag * 0.52)
-                add(.diagonalTopLeft, .normal, 0.48 + maxDiag * 0.48)
-                add(.harmoniousTriangle, .flipHorizontal, 0.46 + maxDiag * 0.44)
+                add(.goldenTriangle, .flipHorizontal, 0.50 + maxDiag * 0.52 + geomBoost)
+                add(.diagonalTopLeft, .normal, 0.48 + maxDiag * 0.46 + geomBoost)
+                add(.harmoniousTriangle, .flipHorizontal, 0.46 + maxDiag * 0.42 + geomBoost)
             }
         }
-        if signature.diagonalBackslashEnergy >= 0.16 && signature.diagonalSlashEnergy >= 0.16 {
-            add(.triangleV, .normal, 0.50 + (signature.diagonalBackslashEnergy + signature.diagonalSlashEnergy) * 0.46)
-            add(.xDiagonal, .normal, 0.46 + signature.symmetryScore * 0.32)
+        // Triangle / V requires genuinely strong bilateral diagonals (>= 0.24 each) and is suppressed on close-up portraits
+        let isCloseupPortrait = subject.isPortrait && subject.area > 0.14
+        if !isCloseupPortrait &&
+           signature.diagonalBackslashEnergy >= 0.24 &&
+           signature.diagonalSlashEnergy >= 0.24 {
+            let excess = (signature.diagonalBackslashEnergy - 0.22) + (signature.diagonalSlashEnergy - 0.22)
+            add(.triangleV, .normal, 0.48 + excess * 0.65 + geomBoost * 0.7)
+            if signature.symmetryScore >= 0.55 {
+                add(.xDiagonal, .normal, 0.46 + signature.symmetryScore * 0.30 + geomBoost)
+            }
         }
 
         // --- D. Converging Lines & Radial Depth ---
-        if signature.convergingStrength >= 0.30, let vp = signature.convergingPoint {
-            add(.convergingLines, .normal, 0.56 + signature.convergingStrength * 0.42)
-            let radialGuide = Self.matchingRadialGuideline(for: vp)
-            add(radialGuide, .normal, 0.52 + signature.radialStrength * 0.42)
+        if signature.convergingStrength >= 0.28, let vp = signature.convergingPoint {
+            add(.convergingLines, .normal, 0.60 + signature.convergingStrength * 0.40 + geomBoost)
+            add(Self.matchingRadialGuideline(for: vp), .normal, 0.54 + signature.radialStrength * 0.40 + geomBoost)
         } else if signature.radialStrength >= 0.38, let vp = signature.convergingPoint {
-            add(Self.matchingRadialGuideline(for: vp), .normal, 0.52 + signature.radialStrength * 0.40)
+            add(Self.matchingRadialGuideline(for: vp), .normal, 0.54 + signature.radialStrength * 0.38 + geomBoost)
         }
 
         // --- E. Frame in Frame, L-Arrangement, S-Curve ---
-        if signature.frameInFrameScore >= 0.30 {
-            add(.frameInFrame, .normal, 0.56 + signature.frameInFrameScore * 0.44)
+        if signature.frameInFrameScore >= 0.28 {
+            add(.frameInFrame, .normal, 0.60 + signature.frameInFrameScore * 0.42 + geomBoost)
         }
-        if signature.sCurveScore >= 0.28 {
-            add(.compoundCurve, .normal, 0.54 + signature.sCurveScore * 0.42)
+        if signature.sCurveScore >= 0.26 {
+            add(.compoundCurve, .normal, 0.58 + signature.sCurveScore * 0.40 + geomBoost)
         }
         if !isPureScene && ((subjCenter.x < 0.44 && subjCenter.y > 0.50) || (subjCenter.x > 0.56 && subjCenter.y > 0.50)) {
             let orient: CompositionGuidelineOrientation = subjCenter.x > 0.5 ? .flipHorizontal : .normal
-            add(.lArrangement, orient, 0.54 + signature.verticalLineEnergy * 0.18 + signature.horizontalLineEnergy * 0.18)
+            add(.lArrangement, orient, 0.54 + signature.verticalLineEnergy * 0.18 + signature.horizontalLineEnergy * 0.18 + geomBoost * 0.5)
         }
 
-        // --- F. Balanced Universal Baselines (Phi Grid & Rule of Thirds) ---
-        add(.phiGrid, .normal, 0.54 + signature.depthSeparation * 0.14)
-        add(.ruleOfThirds, .normal, 0.50 + (isPureScene ? 0.08 : 0.04))
+        // --- F. Universal Editorial Baselines (Phi Grid & Rule of Thirds) ---
+        add(.phiGrid, .normal, 0.58 + signature.depthSeparation * 0.14)
+        add(.ruleOfThirds, .normal, 0.54 + (isPureScene ? 0.10 : 0.04))
 
-        // If user explicitly chose a specific guideline in the picker, honor it with a strong prior
         if let pref = preferredGuideline, pref.isVisible {
             add(pref, .normal, 0.92)
         }
 
-        // Deduplicate keeping highest prior per guideline, keep top 10 distinct guidelines
         var bestByGuideline: [CompositionGuideline: (CompositionGuidelineOrientation, Double)] = [:]
         for item in guidelinePriors {
             if let existing = bestByGuideline[item.guideline] {
@@ -548,15 +654,15 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             .sorted { $0.prior > $1.prior }
             .prefix(10)
 
-        // 2. Build zoom rungs strictly within [1.0, 5.0]
+        // 2. Build intentional photographic prime zoom stops strictly within [1.0, 5.0]
         let zoomRungs = buildZoomRungs(
             subject: subject,
             signature: signature,
             currentZoom: currentZoom,
-            maxZoom: maxZoom
+            maxZoom: maxZoom,
+            style: style
         )
 
-        // 3. Synthesize concrete crop windows & target anchors for every (guideline, zoom) pair
         var candidates: [CandidateSpec] = []
         candidates.reserveCapacity(topGuidelines.count * zoomRungs.count)
 
@@ -575,26 +681,29 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                     subjectRect: subject.rect,
                     relativeZoom: relZoom
                 )
-                // Compute how cleanly the subject fits inside this crop window without edge cut
                 let projectedRect = projectSubject(subject.rect, into: crop)
                 let projectedClips = AIComposeV2EdgeClip.detect(for: projectedRect, margin: 0.018)
-                let clipPenalty: Double = projectedClips.isEmpty ? 0.0 : 0.14
+                let clipPenalty: Double = projectedClips.isEmpty ? 0.0 : 0.16
                 let projArea = Double(projectedRect.width * projectedRect.height)
-                let fillBonus = subjectFillUtility(area: projArea, isPortrait: subject.isPortrait)
+                let fillBonus = subjectFillUtility(area: projArea, isPortrait: subject.isPortrait, style: style)
+                let projectedAnchor = CGPoint(
+                    x: projectedRect.midX,
+                    y: subject.isPortrait ? projectedRect.minY + projectedRect.height * 0.28 : projectedRect.midY
+                )
                 let alignErr = CompositionGuidelineGeometry.alignmentError(
-                    subjectAnchor: CGPoint(x: projectedRect.midX, y: subject.isPortrait ? projectedRect.minY + projectedRect.height * 0.28 : projectedRect.midY),
+                    subjectAnchor: projectedAnchor,
                     guideline: entry.guideline,
                     orientation: entry.orientation
                 )
                 let alignBonus = max(0.0, 1.0 - alignErr * 4.0) * 0.22
 
-                let geomScore = max(0.05, min(1.0, entry.prior * 0.62 + fillBonus * 0.24 + alignBonus - clipPenalty))
+                let geomScore = max(0.05, min(1.0, entry.prior * 0.58 + fillBonus * 0.26 + alignBonus - clipPenalty))
                 candidates.append(CandidateSpec(
                     guideline: entry.guideline,
                     orientation: entry.orientation,
                     targetAnchor: targetAnchor,
                     idealCropRect: crop,
-                    recommendedZoom: z,
+                    recommendedZoom: AIComposeV2FocalOptics.cleanZoomStop(z, maxZoom: maxZoom),
                     geometryPrior: geomScore
                 ))
             }
@@ -606,46 +715,59 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         subject: AIComposeV2Subject,
         signature: AIComposeV2SceneSignature,
         currentZoom: CGFloat,
-        maxZoom: CGFloat
+        maxZoom: CGFloat,
+        style: AIComposeV2FramingStyle
     ) -> [CGFloat] {
-        var rungs: [CGFloat] = [currentZoom]
+        var rungs: [CGFloat] = [AIComposeV2FocalOptics.cleanZoomStop(currentZoom, maxZoom: maxZoom)]
 
-        // Anti-clip rule: if subject is currently clipped at any border OR already large (> 36% area),
-        // keep current zoom so the photographer pans to recover the full subject instead of zooming tighter!
+        // Anti-clip iron rule: never zoom tighter if the subject is clipped at any border or already fills frame
         guard subject.clippedEdges.isEmpty,
-              subject.area < 0.34,
-              subject.rect.width < 0.72,
-              subject.rect.height < 0.76 else {
+              subject.area < 0.44,
+              subject.rect.width < 0.78,
+              subject.rect.height < 0.80 else {
             return rungs
         }
 
-        // Compute ideal linear scale factor targeting ~22%–32% subject fill (portraits slightly tighter)
-        let targetArea = subject.isPortrait ? 0.28 : 0.22
-        let idealScale = sqrt(targetArea / max(0.012, subject.area))
-        let maxSafeScaleW = 0.72 / max(0.05, Double(subject.rect.width))
-        let maxSafeScaleH = 0.76 / max(0.05, Double(subject.rect.height))
-        let cappedRelScale = min(idealScale, min(maxSafeScaleW, maxSafeScaleH))
+        let targetArea: Double = {
+            switch style {
+            case .portraitTele: return subject.isPortrait ? 0.38 : 0.30
+            case .editorial:    return subject.isPortrait ? 0.32 : 0.25
+            case .geometric:    return subject.isPortrait ? 0.28 : 0.22
+            }
+        }()
+        let idealScale = sqrt(targetArea / max(0.010, subject.area))
+        let maxSafeScaleW = 0.78 / max(0.05, Double(subject.rect.width))
+        let maxSafeScaleH = 0.80 / max(0.05, Double(subject.rect.height))
+        let maxSafeScale = min(maxSafeScaleW, maxSafeScaleH)
 
-        let standardRungs: [CGFloat] = [1.2, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0]
-        let idealAbsZoom = currentZoom * CGFloat(cappedRelScale)
-        if idealAbsZoom > currentZoom + 0.18 && idealAbsZoom <= maxZoom {
-            let rounded = (idealAbsZoom * 10.0).rounded() / 10.0
-            rungs.append(max(1.0, min(maxZoom, rounded)))
+        // Include prime optical focal stops (35mm 1.5x, 50mm 2.0x, 60mm 2.5x, 77mm 3.0x, 96mm 4.0x, 120mm 5.0x)
+        let idealAbs = AIComposeV2FocalOptics.cleanZoomStop(
+            currentZoom * CGFloat(min(idealScale, maxSafeScale)),
+            maxZoom: maxZoom
+        )
+        if idealAbs > currentZoom + 0.18 && !rungs.contains(where: { abs($0 - idealAbs) < 0.16 }) {
+            rungs.append(idealAbs)
         }
 
-        for r in standardRungs where r > currentZoom + 0.15 && r <= maxZoom {
-            let rel = Double(r / max(1.0, currentZoom))
-            // Keep only zoom levels that don't overflow the subject outside the frame
-            guard rel <= min(maxSafeScaleW, maxSafeScaleH) * 1.04 else { continue }
-            if !rungs.contains(where: { abs($0 - r) < 0.18 }) {
-                rungs.append(r)
+        let primeStops: [CGFloat] = [1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0]
+        for stop in primeStops where stop > currentZoom + 0.18 && stop <= maxZoom {
+            let rel = Double(stop / max(1.0, currentZoom))
+            guard rel <= maxSafeScale * 1.03 else { continue }
+            if !rungs.contains(where: { abs($0 - stop) < 0.22 }) {
+                rungs.append(stop)
             }
             if rungs.count >= 5 { break }
         }
-        // If border clutter is high and subject is small, ensure at least 1.5x or 2.0x is tested
-        if rungs.count == 1 && signature.borderClutterScore > 0.35 && subject.area < 0.16 {
-            let z = min(maxZoom, max(currentZoom * 1.4, 1.5))
-            if z > currentZoom + 0.15 { rungs.append((z * 10).rounded() / 10) }
+
+        // If scene has border clutter or medium-sized subject, ensure at least 1.5x (35mm) or 2.0x (50mm) is evaluated
+        if rungs.count == 1 && (signature.borderClutterScore > 0.24 || style == .portraitTele) && maxSafeScale >= 1.35 {
+            let candidateStop = AIComposeV2FocalOptics.cleanZoomStop(
+                min(maxZoom, currentZoom * CGFloat(min(1.5, maxSafeScale))),
+                maxZoom: maxZoom
+            )
+            if candidateStop > currentZoom + 0.18 {
+                rungs.append(candidateStop)
+            }
         }
         return rungs.sorted()
     }
@@ -659,8 +781,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         let spec = CompositionGuidelineGeometry.spec(for: guideline, orientation: orientation)
         guard !spec.anchors.isEmpty else { return CGPoint(x: 0.5, y: 0.5) }
         if spec.anchors.count == 1 { return spec.anchors[0] }
-
-        // Score each anchor on the guideline by: proximity to current position + looking room + open breathing space
         return spec.anchors.min { a, b in
             anchorCost(a, subject: subject, signature: signature) < anchorCost(b, subject: subject, signature: signature)
         } ?? spec.anchors[0]
@@ -672,14 +792,11 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         signature: AIComposeV2SceneSignature
     ) -> Double {
         var cost = Double(hypot(anchor.x - subject.visualAnchor.x, anchor.y - subject.visualAnchor.y))
-        // Looking room: if person faces right (+1), prefer anchor on left half (x < 0.45)
-        if subject.gazeDirectionX > 0.14 && anchor.x > 0.52 { cost += 0.32 }
-        if subject.gazeDirectionX < -0.14 && anchor.x < 0.48 { cost += 0.32 }
-        // Portraits generally look strongest with eye-line in upper third (y ~ 0.30–0.44)
-        if subject.isPortrait && anchor.y > 0.56 { cost += 0.25 }
-        // Reward leaving open space opposite the subject
-        if anchor.x < 0.42 { cost -= signature.openSpaceRight * 0.10 }
-        if anchor.x > 0.58 { cost -= signature.openSpaceLeft * 0.10 }
+        if subject.gazeDirectionX > 0.14 && anchor.x > 0.52 { cost += 0.34 }
+        if subject.gazeDirectionX < -0.14 && anchor.x < 0.48 { cost += 0.34 }
+        if subject.isPortrait && anchor.y > 0.54 { cost += 0.28 }
+        if anchor.x < 0.42 { cost -= signature.openSpaceRight * 0.11 }
+        if anchor.x > 0.58 { cost -= signature.openSpaceLeft * 0.11 }
         return cost
     }
 
@@ -692,13 +809,11 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         let z = max(1.0, relativeZoom)
         let cropW = 1.0 / z
         let cropH = 1.0 / z
-        // Place `subjectAnchor` at `targetAnchor` inside `[cropX, cropX + cropW]`
         var cropX = subjectAnchor.x - targetAnchor.x * cropW
         var cropY = subjectAnchor.y - targetAnchor.y * cropH
         cropX = max(0.0, min(1.0 - cropW, cropX))
         cropY = max(0.0, min(1.0 - cropH, cropY))
 
-        // Gently shift crop inside `[0, 1]` to avoid slicing through the subject if possible
         if subjectRect.width <= cropW * 0.94 {
             if subjectRect.minX < cropX { cropX = max(0.0, subjectRect.minX - 0.015) }
             if subjectRect.maxX > cropX + cropW { cropX = min(1.0 - cropW, subjectRect.maxX - cropW + 0.015) }
@@ -721,14 +836,20 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         )
     }
 
-    private func subjectFillUtility(area: Double, isPortrait: Bool) -> Double {
-        let ideal = isPortrait ? 0.28 : 0.22
+    private func subjectFillUtility(area: Double, isPortrait: Bool, style: AIComposeV2FramingStyle) -> Double {
+        let ideal: Double = {
+            switch style {
+            case .portraitTele: return isPortrait ? 0.36 : 0.28
+            case .editorial:    return isPortrait ? 0.30 : 0.24
+            case .geometric:    return isPortrait ? 0.26 : 0.20
+            }
+        }()
         let sigma = isPortrait ? 0.22 : 0.19
         let diff = area - ideal
         return exp(-(diff * diff) / (2.0 * sigma * sigma))
     }
 
-    // MARK: - Stage 3B: Neural Scoring (1-Pass GAIC + Top-4 SAMP & Charm)
+    // MARK: - Stage 3B: Neural Scoring (1-Pass GAIC + Diverse Multi-Focal Top-6 SAMP & Charm)
 
     private func scoreAndRankCandidates(
         _ candidates: [CandidateSpec],
@@ -737,10 +858,10 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         subject: AIComposeV2Subject,
         signature: AIComposeV2SceneSignature,
         currentZoom: CGFloat,
+        style: AIComposeV2FramingStyle,
         cancellation: CompositionAnalysisCancellation,
         usedModels: inout [String]
     ) -> [AIComposeV2Plan] {
-        // 1. Single-pass GAIC evaluation across all candidate crop windows
         var gaicScores = [Double](repeating: 0.55, count: candidates.count)
         if let gaicURL = GAICCompositionModel.defaultModelURL(),
            let gaic = GAICCompositionModel.cachedOrLoad(url: gaicURL) {
@@ -754,24 +875,34 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             }
         }
 
-        // Preliminary ranking combining GAIC + Geometry Prior
+        // Balanced optical-zoom calibration (removes old artificial zoom suppression!)
+        let benefitsFromTele = subject.clippedEdges.isEmpty && (
+            subject.area < 0.18 ||
+            signature.borderClutterScore > 0.26 ||
+            (style == .portraitTele && subject.area < 0.28)
+        )
+
         var prelimOrder: [(index: Int, prelim: Double)] = []
         prelimOrder.reserveCapacity(candidates.count)
-        let needsZoomRelief = subject.clippedEdges.isEmpty && subject.area < 0.11
         for i in 0..<candidates.count {
             let c = candidates[i]
             let relZoom = Double(c.recommendedZoom / max(1.0, currentZoom))
-            // Only lightly regularize zoom on already well-sized subjects; reward sensible zoom
-            // when the subject is genuinely tiny/distant (< 11% frame area)!
-            let zoomAdj: Double = needsZoomRelief
-                ? (relZoom > 1.15 ? min(0.055, (relZoom - 1.0) * 0.024) : 0.0)
-                : (relZoom > 1.05 ? -min(0.055, (relZoom - 1.0) * 0.015) : 0.0)
+            let zoomAdj: Double = {
+                if benefitsFromTele && relZoom >= 1.35 {
+                    let styleExtra = (style == .portraitTele) ? 0.035 : 0.015
+                    return min(0.075, (relZoom - 1.0) * 0.028 + styleExtra)
+                }
+                if !benefitsFromTele && relZoom > 1.25 {
+                    return -min(0.030, (relZoom - 1.0) * 0.010)
+                }
+                return 0.0
+            }()
             let prelim = 0.52 * gaicScores[i] + 0.48 * c.geometryPrior + zoomAdj
             prelimOrder.append((i, prelim))
         }
         prelimOrder.sort { $0.prelim > $1.prelim }
 
-        // Pick top 4 candidates from DISTINCT guidelines for deep SAMP + Charm aesthetic reranking
+        // Pick top-6 candidates guaranteeing BOTH distinct guidelines AND distinct focal bands (wide vs tele)
         var deepIndices: [Int] = []
         var seenGuidelines: Set<CompositionGuideline> = []
         for entry in prelimOrder {
@@ -782,11 +913,19 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 if deepIndices.count >= 4 { break }
             }
         }
+        // Explicitly ensure at least 1 strong tele candidate (>= 1.5x) and 1 strong wide candidate (<= 1.35x) enter SAMP+Charm
+        let hasTeleInDeep = deepIndices.contains { candidates[$0].recommendedZoom >= 1.5 }
+        let hasWideInDeep = deepIndices.contains { candidates[$0].recommendedZoom <= 1.35 }
+        if !hasTeleInDeep, let bestTele = prelimOrder.first(where: { candidates[$0.index].recommendedZoom >= 1.5 && !deepIndices.contains($0.index) }) {
+            deepIndices.append(bestTele.index)
+        }
+        if !hasWideInDeep, let bestWide = prelimOrder.first(where: { candidates[$0.index].recommendedZoom <= 1.35 && !deepIndices.contains($0.index) }) {
+            deepIndices.append(bestWide.index)
+        }
 
         var sampScores = [Int: Double]()
         var charmScores = [Int: Double]()
 
-        // Load SAMP once, score top-4 distinct guidelines
         if let sampURL = CompositionResourceLocator.url(forResource: "SAMPComposition", withExtension: "mlmodelc"),
            let samp = PhotographicCompositionModel.cachedOrLoad(url: sampURL) {
             var ranSAMP = false
@@ -802,7 +941,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             if ranSAMP { usedModels.append("SAMPComposition") }
         }
 
-        // Load Charm (DINOv2-small) once, score top-4 distinct guidelines
         if let charmURL = CompositionResourceLocator.url(forResource: "CharmAesthetics", withExtension: "mlmodelc"),
            let posURL = CompositionResourceLocator.url(forResource: "CharmPositionEmbedding", withExtension: "bin"),
            let charm = CharmPhotographicModel.cachedOrLoad(url: charmURL, positionURL: posURL) {
@@ -819,7 +957,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             if ranCharm { usedModels.append("CharmAesthetics") }
         }
 
-        // Assemble final ranked plans
         var plans: [AIComposeV2Plan] = []
         plans.reserveCapacity(deepIndices.count)
         for idx in deepIndices {
@@ -828,19 +965,23 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             let sScore = sampScores[idx] ?? gScore
             let chScore = charmScores[idx] ?? gScore
             let relZoom = Double(c.recommendedZoom / max(1.0, currentZoom))
-            let zoomAdj: Double = needsZoomRelief
-                ? (relZoom > 1.15 ? min(0.045, (relZoom - 1.0) * 0.018) : 0.0)
-                : (relZoom > 1.05 ? -min(0.045, (relZoom - 1.0) * 0.014) : 0.0)
+            let zoomAdj: Double = benefitsFromTele && relZoom >= 1.35
+                ? min(0.055, (relZoom - 1.0) * 0.022 + (style == .portraitTele ? 0.025 : 0.0))
+                : (relZoom > 1.35 ? -min(0.024, (relZoom - 1.0) * 0.008) : 0.0)
             let composite = 0.32 * gScore + 0.24 * sScore + 0.22 * chScore + 0.22 * c.geometryPrior + zoomAdj
 
-            let coachingText = Self.composeCoachingSentence(
+            let styleTag = Self.composeStyleTag(
+                subject: subject,
+                guideline: c.guideline,
+                recommendedZoom: c.recommendedZoom
+            )
+            let editorialNote = Self.composeEditorialInsight(
                 subject: subject,
                 guideline: c.guideline,
                 targetAnchor: c.targetAnchor,
                 currentZoom: currentZoom,
                 recommendedZoom: c.recommendedZoom,
-                rollDegrees: signature.horizonAngleDegrees,
-                isAligned: false
+                signature: signature
             )
 
             plans.append(AIComposeV2Plan(
@@ -850,7 +991,8 @@ public final class AIComposeV2Engine: @unchecked Sendable {
                 targetAnchor: c.targetAnchor,
                 idealCropRect: c.idealCropRect,
                 recommendedZoom: c.recommendedZoom,
-                initialCoachingText: coachingText,
+                styleTagVietnamese: styleTag,
+                initialCoachingText: editorialNote,
                 gaicScore: gScore,
                 sampScore: sScore,
                 charmScore: chScore,
@@ -863,14 +1005,11 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         return plans.sorted { $0.compositeScore > $1.compositeScore }
     }
 
-    // MARK: - Stage 4: Zero-Cost Real-Time Coaching Engine (Pure Math, 20Hz)
+    // MARK: - Stage 4: Calm Optical Alignment Telemetry (Zero Robotic Pan-Text Ping-Pong)
 
-    /// Evaluates live alignment & produces crisp natural Vietnamese camera coaching instructions.
-    /// Sign convention (verified):
-    ///   - `dx = target.x - current.x > 0` (subject must move right in frame) -> Pan camera LEFT (`Dịch máy sang trái`).
-    ///   - `dx = target.x - current.x < 0` (subject must move left in frame)  -> Pan camera RIGHT (`Dịch máy sang phải`).
-    ///   - `dy = target.y - current.y > 0` (subject must move down in frame)  -> Tilt camera UP (`Nâng máy lên nhẹ`).
-    ///   - `dy = target.y - current.y < 0` (subject must move up in frame)    -> Tilt camera DOWN (`Hạ máy xuống nhẹ`).
+    /// Evaluates live alignment for Align Studio's Split-Crosshair Rangefinder at 60/120fps.
+    /// Visual 2D direction is shown by the live Rangefinder crosshair & diamond; the short text note stays calm
+    /// and photographic instead of oscillating between "sang trái / sang phải / nâng lên / hạ xuống".
     public static func evaluateLiveCoaching(
         liveSubjectRect: CGRect,
         plan: AIComposeV2Plan,
@@ -883,53 +1022,48 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             ? CGPoint(x: liveSubjectRect.midX, y: liveSubjectRect.minY + liveSubjectRect.height * 0.28)
             : CGPoint(x: liveSubjectRect.midX, y: liveSubjectRect.midY)
 
-        let anchorDist = Double(hypot(plan.targetAnchor.x - liveAnchor.x, plan.targetAnchor.y - liveAnchor.y))
+        let needsZoom = abs(plan.recommendedZoom - currentZoom) >= 0.22
+        let isPreviewingCrop = needsZoom && plan.idealCropRect.width < 0.93 && plan.idealCropRect.height < 0.93
+        // When previewing a tighter focal length inside the Leica Brightline window, evaluate alignment
+        // relative to `idealCropRect` so visual crosshair position and alignment score stay 100% in lockstep!
+        let anchorInActiveFrame: CGPoint = {
+            guard isPreviewingCrop else { return liveAnchor }
+            return CGPoint(
+                x: (liveAnchor.x - plan.idealCropRect.minX) / max(0.01, plan.idealCropRect.width),
+                y: (liveAnchor.y - plan.idealCropRect.minY) / max(0.01, plan.idealCropRect.height)
+            )
+        }()
+
+        let anchorDist = Double(hypot(plan.targetAnchor.x - anchorInActiveFrame.x, plan.targetAnchor.y - anchorInActiveFrame.y))
         let guideErr = CompositionGuidelineGeometry.alignmentError(
-            subjectAnchor: liveAnchor,
+            subjectAnchor: anchorInActiveFrame,
             guideline: plan.guideline,
             orientation: plan.orientation
         )
-        let effectiveErr = min(anchorDist, guideErr * 0.65 + anchorDist * 0.35)
+        let effectiveErr = min(anchorDist, guideErr * 0.60 + anchorDist * 0.40)
         let progress = max(0.0, min(1.0, 1.0 - effectiveErr / 0.34))
 
-        let rollPenalty = abs(rollDegrees) > 4.2 && (
+        let rollPenalty = abs(rollDegrees) > 4.5 && (
             plan.guideline == .oneThirdHorizontal || plan.guideline == .twoThirdsHorizontal ||
             plan.guideline == .centerHorizontal || plan.guideline == .centerVertical
         )
-        let needsZoom = abs(plan.recommendedZoom - currentZoom) >= 0.25
         let isAligned = effectiveErr <= 0.068 && clipped.isEmpty && !rollPenalty
         let isReady = isAligned && alignedHoldDuration >= 0.35
-
-        let liveSubject = AIComposeV2Subject(
-            rect: liveSubjectRect,
-            visualAnchor: liveAnchor,
-            rawLabel: plan.subject.rawLabel,
-            displayNameVietnamese: plan.subject.displayNameVietnamese,
-            confidence: plan.subject.confidence,
-            isUserLocked: plan.subject.isUserLocked,
-            isPortrait: plan.subject.isPortrait,
-            isAnimal: plan.subject.isAnimal,
-            gazeDirectionX: plan.subject.gazeDirectionX,
-            clippedEdges: clipped
-        )
 
         let instruction: String
         if isReady {
             instruction = needsZoom
-                ? String(format: "Đã chuẩn bố cục · Chạm Zoom %.1fx hoặc bấm chụp", Double(plan.recommendedZoom))
-                : "Đã chuẩn bố cục · Bấm chụp"
+                ? "Đã khớp · Thử \(AIComposeV2FocalOptics.compactFocalChip(plan.recommendedZoom))"
+                : "Đã khớp bố cục · Bấm chụp"
         } else if isAligned {
             instruction = "Giữ yên máy…"
+        } else if !clipped.isEmpty {
+            instruction = conciseClipNote(clipped: clipped, subject: plan.subject)
+        } else if rollPenalty {
+            instruction = "Cân thẳng đường chân trời"
         } else {
-            instruction = composeCoachingSentence(
-                subject: liveSubject,
-                guideline: plan.guideline,
-                targetAnchor: plan.targetAnchor,
-                currentZoom: currentZoom,
-                recommendedZoom: plan.recommendedZoom,
-                rollDegrees: rollDegrees,
-                isAligned: false
-            )
+            // Preserve the photographer's calm editorial insight (Cloud or Local) — zero robotic pan spam!
+            instruction = plan.initialCoachingText
         }
 
         return AIComposeV2CoachingUpdate(
@@ -940,11 +1074,97 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             isReadyToCapture: isReady,
             clippedEdges: clipped,
             needsZoomAction: needsZoom,
-            recommendedZoom: plan.recommendedZoom
+            recommendedZoom: plan.recommendedZoom,
+            liveSubjectAnchor: liveAnchor,
+            rollDegrees: rollDegrees
         )
     }
 
-    /// Generates concise, natural Vietnamese photography coaching text (max 1–2 short clauses).
+    // MARK: - Editorial Shot Tags & Calm Vietnamese Insights
+
+    public static func composeStyleTag(
+        subject: AIComposeV2Subject,
+        guideline: CompositionGuideline,
+        recommendedZoom: CGFloat
+    ) -> String {
+        let mm = AIComposeV2FocalOptics.focalLengthMM(for: recommendedZoom)
+        if recommendedZoom >= 2.8 {
+            return "Tele \(mm)mm"
+        }
+        if recommendedZoom >= 1.8 {
+            return subject.isPortrait ? "Bán thân \(mm)mm" : "Cận \(mm)mm"
+        }
+        if recommendedZoom >= 1.35 {
+            return "Gọn \(mm)mm"
+        }
+        switch guideline {
+        case .goldenSpiral: return "Xoắn ốc \(mm)mm"
+        case .frameInFrame: return "Khung lồng \(mm)mm"
+        case .convergingLines, .radialCenter, .radialUpperLeft, .radialUpperRight, .radialLowerLeft, .radialLowerRight:
+            return "Chiều sâu \(mm)mm"
+        case .centerVertical, .centerHorizontal, .cross, .circle:
+            return "Đối xứng \(mm)mm"
+        case .oneThirdHorizontal, .twoThirdsHorizontal, .horizontalThirds:
+            return "Toàn cảnh \(mm)mm"
+        default:
+            return "\(guideline.shortLabel) · \(mm)mm"
+        }
+    }
+
+    public static func composeEditorialInsight(
+        subject: AIComposeV2Subject,
+        guideline: CompositionGuideline,
+        targetAnchor: CGPoint,
+        currentZoom: CGFloat,
+        recommendedZoom: CGFloat,
+        signature: AIComposeV2SceneSignature
+    ) -> String {
+        if !subject.clippedEdges.isEmpty {
+            return conciseClipNote(clipped: subject.clippedEdges, subject: subject)
+        }
+        let mm = AIComposeV2FocalOptics.focalLengthMM(for: recommendedZoom)
+        let nameLower = subject.displayNameVietnamese.lowercased()
+        let dist = Double(hypot(targetAnchor.x - subject.visualAnchor.x, targetAnchor.y - subject.visualAnchor.y))
+
+        if recommendedZoom >= currentZoom + 0.45 {
+            if subject.isPortrait {
+                return "Khung \(mm)mm gọn nền, nổi rõ \(nameLower)"
+            }
+            if signature.borderClutterScore > 0.25 {
+                return "Cắt gọn viền rối ở tiêu cự \(mm)mm"
+            }
+            return "Tách rõ \(nameLower) ở tiêu cự \(mm)mm"
+        }
+
+        if dist <= 0.065 && abs(signature.horizonAngleDegrees) < 3.5 {
+            return "Bố cục đã cân bằng · Khớp tâm để chụp"
+        }
+
+        if subject.isPortrait && abs(subject.gazeDirectionX) > 0.14 {
+            return "Chừa khoảng thở theo hướng nhìn"
+        }
+
+        switch guideline {
+        case .convergingLines, .radialCenter, .radialUpperLeft, .radialUpperRight, .radialLowerLeft, .radialLowerRight:
+            return "Dẫn ánh nhìn theo chiều sâu phối cảnh"
+        case .frameInFrame:
+            return "Đóng khung tự nhiên làm nổi \(nameLower)"
+        case .goldenSpiral:
+            return "Dẫn mắt tự nhiên vào tâm xoắn ốc vàng"
+        case .circle:
+            return "Cô lập \(nameLower) gọn giữa khung hình"
+        case .centerVertical, .centerHorizontal, .cross:
+            return "Nhấn bố cục đối xứng tối giản"
+        case .oneThirdHorizontal, .twoThirdsHorizontal, .horizontalThirds:
+            return "Chia tầng trời đất cân bằng thoáng mắt"
+        case .compoundCurve:
+            return "Ôm theo đường cong dẫn mắt mềm mại"
+        default:
+            return "Đặt \(nameLower) vào \(shortVietnameseGuidePhrase(guideline))"
+        }
+    }
+
+    /// Backwards-compatible wrapper used by existing regression tests.
     public static func composeCoachingSentence(
         subject: AIComposeV2Subject,
         guideline: CompositionGuideline,
@@ -955,70 +1175,61 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         isAligned: Bool
     ) -> String {
         if isAligned {
-            return "Đã chuẩn bố cục · Bấm chụp"
+            return "Đã khớp bố cục · Bấm chụp"
         }
+        if !subject.clippedEdges.isEmpty {
+            return conciseClipNote(clipped: subject.clippedEdges, subject: subject)
+        }
+        if abs(rollDegrees) > 4.5 {
+            return "Cân thẳng đường chân trời"
+        }
+        return composeEditorialInsight(
+            subject: subject,
+            guideline: guideline,
+            targetAnchor: targetAnchor,
+            currentZoom: currentZoom,
+            recommendedZoom: recommendedZoom,
+            signature: .neutral
+        )
+    }
 
+    /// Replaces robotic directional-command sentences if returned by a third-party Cloud model.
+    public static func sanitizeEditorialNote(_ raw: String, fallback: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return fallback }
+        let lower = trimmed.lowercased()
+        let roboticPatterns = [
+            "dịch máy sang", "di chuyển máy sang", "nâng máy lên", "hạ máy xuống",
+            "kéo máy sang", "đưa máy lên", "đưa máy xuống", "pan left", "pan right", "tilt up", "tilt down"
+        ]
+        if roboticPatterns.contains(where: { lower.contains($0) }) {
+            return fallback
+        }
+        return String(trimmed.prefix(56))
+    }
+
+    private static func conciseClipNote(clipped: AIComposeV2EdgeClip, subject: AIComposeV2Subject) -> String {
         let nameLower = subject.displayNameVietnamese.lowercased()
-        let guidePhrase = shortVietnameseGuidePhrase(guideline)
-        let dx = targetAnchor.x - subject.visualAnchor.x
-        let dy = targetAnchor.y - subject.visualAnchor.y
-
-        // 1. Edge clipping takes top priority (e.g. bag cut off on left edge -> pan left to include full bag!)
-        if subject.clippedEdges.contains(.left) {
-            return "Dịch máy sang trái để lấy trọn \(nameLower) và đặt vào \(guidePhrase)."
+        if clipped.contains(.left) { return "Mở rộng trái lấy trọn \(nameLower)" }
+        if clipped.contains(.right) { return "Mở rộng phải lấy trọn \(nameLower)" }
+        if clipped.contains(.top) { return "Lấy thêm khoảng trên cho \(nameLower)" }
+        if clipped.contains(.bottom) {
+            return (subject.isPortrait || subject.isAnimal)
+                ? "Lấy trọn phần chân \(nameLower)"
+                : "Lấy trọn phần dưới \(nameLower)"
         }
-        if subject.clippedEdges.contains(.right) {
-            return "Dịch máy sang phải để lấy trọn \(nameLower) và đặt vào \(guidePhrase)."
-        }
-        if subject.clippedEdges.contains(.top) {
-            return "Nâng máy lên nhẹ để lấy trọn \(nameLower) theo \(guidePhrase)."
-        }
-        if subject.clippedEdges.contains(.bottom) {
-            if subject.isPortrait || subject.isAnimal {
-                return "Hạ máy xuống nhẹ để không cắt chân \(nameLower) theo \(guidePhrase)."
-            }
-            return "Hạ máy xuống nhẹ để lấy trọn phần dưới \(nameLower) theo \(guidePhrase)."
-        }
-
-        // 2. Primary pan / tilt directional instruction
-        let absX = abs(dx)
-        let absY = abs(dy)
-        if absX > 0.055 || absY > 0.055 {
-            if absX >= absY * 1.25 {
-                let dir = dx > 0 ? "Dịch máy sang trái" : "Dịch máy sang phải"
-                return "\(dir) để đặt \(nameLower) vào \(guidePhrase)."
-            } else if absY >= absX * 1.25 {
-                let dir = dy > 0 ? "Nâng máy lên nhẹ" : "Hạ máy xuống nhẹ"
-                return "\(dir) để căn \(nameLower) theo \(guidePhrase)."
-            } else {
-                let hDir = dx > 0 ? "sang trái" : "sang phải"
-                let vDir = dy > 0 ? "nâng lên" : "hạ xuống"
-                return "Dịch máy \(hDir) và \(vDir) nhẹ theo \(guidePhrase)."
-            }
-        }
-
-        // 3. Horizon level refinement
-        if abs(rollDegrees) > 4.2 {
-            return "Xoay nhẹ máy cho thẳng đường chân trời."
-        }
-
-        // 4. Zoom suggestion (1.0x–5.0x)
-        if recommendedZoom > currentZoom + 0.25 {
-            return String(format: "Phóng %.1fx để %@ nổi bật trên %@.", Double(recommendedZoom), nameLower, guidePhrase)
-        }
-
-        return "Căn nhẹ \(nameLower) khớp \(guidePhrase)."
+        return "Lấy trọn \(nameLower) vào khung"
     }
 
     private static func shortVietnameseGuidePhrase(_ g: CompositionGuideline) -> String {
         switch g {
-        case .oneThirdVertical: return "đường dọc 1/3 trái"
-        case .twoThirdsVertical: return "đường dọc 2/3 phải"
-        case .centerVertical: return "trục dọc giữa"
+        case .oneThirdVertical: return "trục dọc 1/3 trái"
+        case .twoThirdsVertical: return "trục dọc 2/3 phải"
+        case .centerVertical: return "trục đối xứng giữa"
         case .centerHorizontal: return "trục ngang giữa"
         case .oneThirdHorizontal: return "đường ngang 1/3 trên"
         case .twoThirdsHorizontal: return "đường ngang 2/3 dưới"
-        case .verticalThirds: return "hai đường dọc 1/3"
+        case .verticalThirds: return "hai trục dọc 1/3"
         case .horizontalThirds: return "hai đường ngang 1/3"
         case .ruleOfThirds: return "điểm giao 1/3"
         case .phiGrid: return "điểm tỷ lệ vàng"
@@ -1031,7 +1242,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         case .xDiagonal: return "tâm giao chéo X"
         case .cross: return "tâm chữ thập"
         case .grid4x4: return "lưới 4×4"
-        case .circle: return "vòng tròn trung tâm"
+        case .circle: return "vòng tròn tâm"
         case .frameInFrame: return "khung lồng trung tâm"
         case .diamond: return "khung hình thoi"
         case .lArrangement: return "bố cục chữ L"
@@ -1065,7 +1276,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             for face in faces where face.confidence >= 0.45 {
                 let rect = MainSubjectTrackerMath.fromVisionRect(face.boundingBox)
                 let yawVal = face.yaw?.doubleValue ?? 0.0
-                // Positive Vision yaw = person turned to viewer's right; clamp to [-1, 1]
                 let gazeX = max(-1.0, min(1.0, yawVal * 1.45))
                 let eyeAnchor = CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.36)
                 out.faces.append((rect, gazeX, eyeAnchor))
@@ -1085,6 +1295,18 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         return out
     }
 
+    private func detectQuickHorizonDegrees(cgImage: CGImage) -> Double {
+        let req = VNDetectHorizonRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+        guard (try? handler.perform([req])) != nil,
+              let obs = req.results?.first,
+              obs.confidence >= 0.45 else {
+            return 0.0
+        }
+        let deg = Double(obs.angle) * 180.0 / .pi
+        return deg.isFinite ? max(-25.0, min(25.0, deg)) : 0.0
+    }
+
     private func detectSalientSubjectRect(cgImage: CGImage) -> CGRect? {
         let objReq = VNGenerateObjectnessBasedSaliencyImageRequest()
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
@@ -1092,18 +1314,14 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         if let first = objReq.results?.first?.salientObjects?.max(by: { $0.confidence < $1.confidence }) {
             let rect = MainSubjectTrackerMath.fromVisionRect(first.boundingBox)
             let area = rect.width * rect.height
-            if area >= 0.02 && area <= 0.80 {
-                return rect
-            }
+            if area >= 0.02 && area <= 0.80 { return rect }
         }
         let attReq = VNGenerateAttentionBasedSaliencyImageRequest()
         try? handler.perform([attReq])
         if let first = attReq.results?.first?.salientObjects?.first {
             let rect = MainSubjectTrackerMath.fromVisionRect(first.boundingBox)
             let area = rect.width * rect.height
-            if area >= 0.02 && area <= 0.80 {
-                return rect
-            }
+            if area >= 0.02 && area <= 0.80 { return rect }
         }
         return nil
     }

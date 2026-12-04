@@ -2,14 +2,16 @@
 //  AIComposeV2OverlayView.swift
 //  AISmartFramingCamera
 //
-//  Ultra-clean, simplified live composition guidance overlay for AI Compose 2 (Beta).
-//  Follows clean-ui-form-craft strictly:
-//  - Renders the chosen composition guideline directly over the viewfinder (warm amber -> calm green when ready).
-//  - Clean yellow tracked subject box with compact corner object label (zero neon glow / radar clutter).
-//  - Subtle target anchor ring on the chosen guideline.
-//  - ONLY 2 compact matte monochrome HUD elements (no multi-row cluttered bars, no full-screen flashing borders):
-//      1) Top minimal capsule: active guideline name (tap to cycle alternative #2/#3) + compact `x` close button.
-//      2) Bottom single dark frosted capsule: concise Vietnamese action coaching + optional 1-tap `Zoom` pill.
+//  Align Studio's Original "Optical Split-Frame Rangefinder" Overlay for AI Compose 2.
+//  100% original Align hardware aesthetic (clean-ui-form-craft):
+//    - ZERO chunky yellow YOLO boxes or corner labels covering the subject.
+//    - ZERO top HUD pill competing with Flash / Pro / Horizon 360 badges.
+//    - Leica-inspired Optical Brightline Crop Preview (subtle 40% outer matte mask + crisp 0.9pt white corners)
+//      showing the exact finished telephoto shot BEFORE you even zoom.
+//    - Align's Signature Split-Crosshair Optical Coupler: open hairline crosshair on target + 60/120fps crystal
+//      diamond pip on subject focal point + whisper-thin micro sightline (replaces robotic pan/tilt text spam!).
+//    - ONE single matte OLED black floating Director Dock at the bottom: 2–3 distinct focal/style shot chips,
+//      calm 1-line editorial photography note, 1-tap focal-length glide button (`50mm · 2x`), and clean `×` close.
 //
 
 import SwiftUI
@@ -20,19 +22,19 @@ public struct AIComposeV2OverlayView: View {
     public let size: CGSize
     public let topInset: CGFloat
     public let bottomInset: CGFloat
-    public let onCycleAlternative: () -> Void
+    public let onSelectPlan: (Int) -> Void
     public let onApplyZoom: (CGFloat) -> Void
     public let onClose: () -> Void
 
-    private let guideYellow = Color(red: 0.96, green: 0.82, blue: 0.14)
-    private let readyGreen = AlignTheme.studioPositive
+    // Align Studio signature muted champagne-gold ONLY for settled optical lock (95% monochrome otherwise)
+    private let lockChampagne = Color(red: 0.93, green: 0.81, blue: 0.44)
 
     public init(
         state: AIComposeV2OverlayState,
         size: CGSize,
         topInset: CGFloat,
         bottomInset: CGFloat,
-        onCycleAlternative: @escaping () -> Void,
+        onSelectPlan: @escaping (Int) -> Void,
         onApplyZoom: @escaping (CGFloat) -> Void,
         onClose: @escaping () -> Void
     ) {
@@ -40,7 +42,7 @@ public struct AIComposeV2OverlayView: View {
         self.size = size
         self.topInset = topInset
         self.bottomInset = bottomInset
-        self.onCycleAlternative = onCycleAlternative
+        self.onSelectPlan = onSelectPlan
         self.onApplyZoom = onApplyZoom
         self.onClose = onClose
     }
@@ -49,223 +51,329 @@ public struct AIComposeV2OverlayView: View {
         if state.isActive {
             let isAligned = state.coaching?.isAligned ?? false
             let isReady = state.phase == .ready || (state.coaching?.isReadyToCapture ?? false)
-            let activeColor = (isAligned || isReady) ? readyGreen : guideYellow
+            let isSettled = isAligned || isReady
 
             ZStack {
-                // 1. Active Chosen Composition Guideline (rendered directly over scene)
-                if let plan = state.activePlan, plan.guideline.isVisible {
-                    ExpandedViewfinderGuidelineOverlayView(
-                        guideline: plan.guideline,
-                        orientation: plan.orientation,
-                        size: size,
-                        accentColor: activeColor,
-                        lineOpacity: (isAligned || isReady) ? 0.74 : 0.56,
-                        lineWidth: (isAligned || isReady) ? 1.05 : 0.85
-                    )
-                    .animation(.easeInOut(duration: 0.22), value: isAligned)
-                    .animation(.easeInOut(duration: 0.22), value: plan.id)
-                }
-
-                // 2. Clean Yellow Tracked Subject Box + Minimal Corner Label
-                if let plan = state.activePlan, let normRect = state.trackedSubjectRect {
-                    let screenRect = ARFramingOverlayView.convertBufferRectToScreen(normRect, in: size)
-                    let clampedW = max(30, min(size.width * 0.94, screenRect.width))
-                    let clampedH = max(30, min(size.height * 0.94, screenRect.height))
-                    let cx = max(clampedW * 0.5 + 2, min(size.width - clampedW * 0.5 - 2, screenRect.midX))
-                    let cy = max(clampedH * 0.5 + 2, min(size.height - clampedH * 0.5 - 2, screenRect.midY))
-
-                    ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .stroke(activeColor, lineWidth: 1.25)
-                            .frame(width: clampedW, height: clampedH)
-                            .shadow(color: Color.black.opacity(0.28), radius: 1.2, x: 0, y: 0.4)
-
-                        Text(plan.subject.displayNameVietnamese)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.black.opacity(0.92))
-                            .lineLimit(1)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                    .fill(activeColor)
-                            )
-                            .offset(x: 3, y: -19)
-                    }
-                    .position(x: cx, y: cy)
-                    .allowsHitTesting(false)
-                    .transaction { $0.animation = nil }
-
-                }
-
-                // 3. Subtle Target Anchor Ring on Chosen Guideline
                 if let plan = state.activePlan {
-                    let anchorScreen = ARFramingOverlayView.convertBufferPointToScreen(plan.targetAnchor, in: size)
-                    ZStack {
-                        Circle()
-                            .stroke(Color.black.opacity(0.30), lineWidth: 2.2)
-                            .frame(width: 12, height: 12)
-                        Circle()
-                            .stroke(activeColor, lineWidth: 1.35)
-                            .frame(width: 12, height: 12)
-                        Circle()
-                            .fill(isAligned ? readyGreen : activeColor.opacity(0.92))
-                            .frame(width: isAligned ? 5.5 : 3.2, height: isAligned ? 5.5 : 3.2)
+                    let showCropPreview = !state.hasAppliedRecommendedZoom
+                        && (state.coaching?.needsZoomAction ?? false)
+                        && plan.idealCropRect.width < 0.93
+                    let cropScreenRect: CGRect = showCropPreview
+                        ? ARFramingOverlayView.convertBufferRectToScreen(plan.idealCropRect, in: size)
+                        : CGRect(origin: .zero, size: size)
+                    let activeFrame = sanitizedFrameRect(cropScreenRect, within: size)
+
+                    // 1. Leica-Style Brightline Crop Preview Mask (ONLY when shot previews a tighter focal length)
+                    if showCropPreview {
+                        OpticalBrightlineCropMask(
+                            cropRect: activeFrame,
+                            containerSize: size,
+                            accentColor: isSettled ? lockChampagne : .white
+                        )
+                        .allowsHitTesting(false)
+                        .animation(.easeInOut(duration: 0.24), value: activeFrame)
                     }
-                    .position(x: anchorScreen.x, y: anchorScreen.y)
-                    .allowsHitTesting(false)
-                    .animation(.easeInOut(duration: 0.20), value: isAligned)
-                    .animation(.spring(response: 0.26, dampingFraction: 0.85), value: anchorScreen)
+
+                    // 2. Whisper-Thin Precision Composition Guideline (Rendered INSIDE the Active Frame!)
+                    if plan.guideline.isVisible {
+                        ExpandedViewfinderGuidelineOverlayView(
+                            guideline: plan.guideline,
+                            orientation: plan.orientation,
+                            size: activeFrame.size,
+                            accentColor: isSettled ? lockChampagne : .white,
+                            lineOpacity: isSettled ? 0.56 : 0.30,
+                            lineWidth: isSettled ? 0.85 : 0.72
+                        )
+                        .frame(width: activeFrame.width, height: activeFrame.height)
+                        .position(x: activeFrame.midX, y: activeFrame.midY)
+                        .allowsHitTesting(false)
+                        .animation(.easeInOut(duration: 0.22), value: plan.id)
+                        .animation(.easeInOut(duration: 0.22), value: isSettled)
+                    }
+
+                    // 3. Align Studio Signature Split-Crosshair Optical Coupler (60/120fps, Zero Text Spam)
+                    if let coaching = state.coaching {
+                        let targetScreen = CGPoint(
+                            x: activeFrame.minX + plan.targetAnchor.x * activeFrame.width,
+                            y: activeFrame.minY + plan.targetAnchor.y * activeFrame.height
+                        )
+                        let rawSubjectScreen = ARFramingOverlayView.convertBufferPointToScreen(
+                            coaching.liveSubjectAnchor,
+                            in: size
+                        )
+                        let cushionedSubjectScreen = MagneticReticleWell.evaluatePoint(
+                            rawTarget: rawSubjectScreen,
+                            screenCenter: targetScreen,
+                            outwardSpeedPtsPerSec: 0
+                        )
+                        SplitCrosshairCouplerView(
+                            targetPoint: targetScreen,
+                            subjectPoint: cushionedSubjectScreen,
+                            isSettled: isSettled,
+                            lockColor: lockChampagne
+                        )
+                        .allowsHitTesting(false)
+                    }
                 }
 
-                // 4. Single Minimal Top Pill (Guideline Title + Optional Cycle + Close)
+                // 4. Single Quiet Floating Director Dock (Bottom ONLY — Zero Top HUD Overlap)
                 VStack {
-                    topStatusPill(isReady: isReady)
-                        .padding(.top, max(12, topInset))
                     Spacer()
-                }
-
-                // 5. Single Minimal Bottom Coaching Pill (Concise Vietnamese Guidance + Optional Zoom Action)
-                if state.phase == .guiding || state.phase == .ready,
-                   let coaching = state.coaching {
-                    VStack {
-                        Spacer()
-                        bottomCoachingPill(coaching: coaching, isReady: isReady)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, max(56, bottomInset + 44))
+                    if state.phase == .analyzing {
+                        analyzingCapsule
+                            .padding(.bottom, max(58, bottomInset + 46))
+                    } else if let plan = state.activePlan, let coaching = state.coaching {
+                        directorDock(activePlan: plan, coaching: coaching, isReady: isReady, isSettled: isSettled)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, max(52, bottomInset + 40))
                     }
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
+                .animation(.easeOut(duration: 0.18), value: state.phase)
             }
             .frame(width: size.width, height: size.height)
         }
     }
 
-    // MARK: - Top Monochrome Capsule (Zero Borders, Zero Gradients)
+    // MARK: - Quiet Analyzing Capsule
 
-    @ViewBuilder
-    private func topStatusPill(isReady: Bool) -> some View {
-        if state.phase == .analyzing {
-            HStack(spacing: 7) {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                    .scaleEffect(0.66)
-                    .frame(width: 13, height: 13)
+    private var analyzingCapsule: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                .scaleEffect(0.66)
+                .frame(width: 13, height: 13)
 
-                Text("Đang phân tích…")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundColor(.white.opacity(0.94))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 6.5)
-            .background(pillBackground)
-            .transition(.opacity)
-        } else if let plan = state.activePlan {
-            HStack(spacing: 8) {
-                Button {
-                    if state.plans.count > 1 {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                        onCycleAlternative()
-                    }
-                } label: {
+            Text("Đang dựng khung…")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(.white.opacity(0.92))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.72)))
+        )
+        .transition(.opacity)
+    }
+
+    // MARK: - Unified Align Director Dock (2-Row Pure Monochrome OLED Card, Zero Colored Borders)
+
+    private func directorDock(
+        activePlan: AIComposeV2Plan,
+        coaching: AIComposeV2CoachingUpdate,
+        isReady: Bool,
+        isSettled: Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Row 1: Direct Multi-Shot Switcher (Contrasting Focal Lengths & Structures) + Exit Button
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        Circle()
-                            .fill(isReady ? readyGreen : guideYellow)
-                            .frame(width: 6.5, height: 6.5)
-
-                        Text(plan.guideline.englishName)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.96))
-                            .lineLimit(1)
-
-                        if state.plans.count > 1 {
-                            Text("\(state.activePlanIndex + 1)/\(state.plans.count)")
-                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.52))
+                        ForEach(Array(state.plans.enumerated()), id: \.element.id) { index, plan in
+                            let selected = (index == state.activePlanIndex)
+                            Button {
+                                guard !selected else { return }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                onSelectPlan(index)
+                            } label: {
+                                Text(plan.styleTagVietnamese)
+                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                                    .foregroundColor(selected ? .black : .white.opacity(0.78))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5.5)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(selected ? Color.white : Color.white.opacity(0.11))
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.16))
-                    .frame(width: 0.7, height: 12)
 
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     onClose()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(.white.opacity(0.76))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Đóng AI Compose 2")
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 7)
-            .padding(.vertical, 5)
-            .background(pillBackground)
-            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-        }
-    }
 
-    // MARK: - Bottom Concise Coaching Pill (Zero Clutter, Max 2 Short Lines)
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 0.5)
 
-    private func bottomCoachingPill(coaching: AIComposeV2CoachingUpdate, isReady: Bool) -> some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(isReady ? readyGreen : guideYellow)
-                .frame(width: 7, height: 7)
+            // Row 2: Calm Editorial Insight + Optional 1-Tap Optical Focal-Length Glide Button
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(isSettled ? lockChampagne : Color.white.opacity(0.72))
+                    .frame(width: 5.5, height: 5.5)
 
-            Text(coaching.instruction)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundColor(.white.opacity(0.95))
-                .multilineTextAlignment(.leading)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(coaching.instruction)
+                    .font(.system(size: 12.5, weight: isReady ? .semibold : .regular))
+                    .foregroundColor(.white.opacity(isReady ? 0.98 : 0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-            if coaching.needsZoomAction && !state.hasAppliedRecommendedZoom {
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onApplyZoom(coaching.recommendedZoom)
-                } label: {
-                    Text(String(format: "%.1fx", Double(coaching.recommendedZoom)))
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.black)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.white)
-                        )
+                if coaching.needsZoomAction && !state.hasAppliedRecommendedZoom {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onApplyZoom(activePlan.recommendedZoom)
+                    } label: {
+                        Text(AIComposeV2FocalOptics.compactFocalChip(activePlan.recommendedZoom))
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.black)
+                            .lineLimit(1)
+                            .padding(.horizontal, 9.5)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color.white)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(.ultraThinMaterial)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black.opacity(0.68))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.black.opacity(0.76))
                 )
         )
-        .animation(.easeOut(duration: 0.16), value: coaching.instruction)
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
 
-    private var pillBackground: some View {
-        Capsule(style: .continuous)
-            .fill(.ultraThinMaterial)
-            .overlay(
-                Capsule(style: .continuous)
-                    .fill(Color.black.opacity(0.66))
-            )
+    private func sanitizedFrameRect(_ rect: CGRect, within bounds: CGSize) -> CGRect {
+        let w = max(60, min(bounds.width, rect.width))
+        let h = max(60, min(bounds.height, rect.height))
+        let x = max(0, min(bounds.width - w, rect.minX))
+        let y = max(0, min(bounds.height - h, rect.minY))
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+}
+
+// MARK: - Leica-Inspired Optical Brightline Crop Preview Mask
+
+private struct OpticalBrightlineCropMask: View {
+    let cropRect: CGRect
+    let containerSize: CGSize
+    let accentColor: Color
+
+    var body: some View {
+        ZStack {
+            // Subtle matte outer dimming via even-odd path cutout
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: containerSize))
+                path.addRoundedRect(in: cropRect, cornerSize: CGSize(width: 4, height: 4))
+            }
+            .fill(Color.black.opacity(0.42), style: FillStyle(eoFill: true))
+
+            // Razor-thin optical brightline corner arms
+            Path { path in
+                let arm: CGFloat = min(16, min(cropRect.width, cropRect.height) * 0.14)
+                let minX = cropRect.minX
+                let maxX = cropRect.maxX
+                let minY = cropRect.minY
+                let maxY = cropRect.maxY
+
+                // Top-left
+                path.move(to: CGPoint(x: minX, y: minY + arm))
+                path.addLine(to: CGPoint(x: minX, y: minY))
+                path.addLine(to: CGPoint(x: minX + arm, y: minY))
+                // Top-right
+                path.move(to: CGPoint(x: maxX - arm, y: minY))
+                path.addLine(to: CGPoint(x: maxX, y: minY))
+                path.addLine(to: CGPoint(x: maxX, y: minY + arm))
+                // Bottom-right
+                path.move(to: CGPoint(x: maxX, y: maxY - arm))
+                path.addLine(to: CGPoint(x: maxX, y: maxY))
+                path.addLine(to: CGPoint(x: maxX - arm, y: maxY))
+                // Bottom-left
+                path.move(to: CGPoint(x: minX + arm, y: maxY))
+                path.addLine(to: CGPoint(x: minX, y: maxY))
+                path.addLine(to: CGPoint(x: minX, y: maxY - arm))
+            }
+            .stroke(accentColor.opacity(0.86), style: StrokeStyle(lineWidth: 1.0, lineCap: .square, lineJoin: .miter))
+        }
+    }
+}
+
+// MARK: - Align Studio Signature Split-Crosshair Optical Coupler (60/120fps)
+
+private struct SplitCrosshairCouplerView: View {
+    let targetPoint: CGPoint
+    let subjectPoint: CGPoint
+    let isSettled: Bool
+    let lockColor: Color
+
+    var body: some View {
+        let dist = hypot(targetPoint.x - subjectPoint.x, targetPoint.y - subjectPoint.y)
+        let activeTint: Color = isSettled ? lockColor : .white
+
+        ZStack {
+            // Whisper-thin dashed sightline connecting Subject Diamond -> Target Crosshair ONLY while unaligned
+            if dist > 14 && !isSettled {
+                Path { path in
+                    let dx = targetPoint.x - subjectPoint.x
+                    let dy = targetPoint.y - subjectPoint.y
+                    let ux = dx / dist
+                    let uy = dy / dist
+                    let p0 = CGPoint(x: subjectPoint.x + ux * 6.5, y: subjectPoint.y + uy * 6.5)
+                    let p1 = CGPoint(x: targetPoint.x - ux * 10.5, y: targetPoint.y - uy * 10.5)
+                    path.move(to: p0)
+                    path.addLine(to: p1)
+                }
+                .stroke(
+                    Color.white.opacity(min(0.46, Double(dist / 90.0) * 0.46)),
+                    style: StrokeStyle(lineWidth: 0.8, lineCap: .round, dash: [3.0, 3.5])
+                )
+            }
+
+            // Target Open Hairline Crosshair (4 crisp cardinal ticks with open optical center aperture)
+            Path { path in
+                let gap: CGFloat = isSettled ? 4.2 : 5.2
+                let arm: CGFloat = isSettled ? 4.4 : 5.2
+                // Top
+                path.move(to: CGPoint(x: targetPoint.x, y: targetPoint.y - gap - arm))
+                path.addLine(to: CGPoint(x: targetPoint.x, y: targetPoint.y - gap))
+                // Bottom
+                path.move(to: CGPoint(x: targetPoint.x, y: targetPoint.y + gap))
+                path.addLine(to: CGPoint(x: targetPoint.x, y: targetPoint.y + gap + arm))
+                // Left
+                path.move(to: CGPoint(x: targetPoint.x - gap - arm, y: targetPoint.y))
+                path.addLine(to: CGPoint(x: targetPoint.x - gap, y: targetPoint.y))
+                // Right
+                path.move(to: CGPoint(x: targetPoint.x + gap, y: targetPoint.y))
+                path.addLine(to: CGPoint(x: targetPoint.x + gap + arm, y: targetPoint.y))
+            }
+            .stroke(activeTint.opacity(isSettled ? 0.96 : 0.88), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+            .shadow(color: Color.black.opacity(0.45), radius: 1.5, y: 0.4)
+            .animation(.easeOut(duration: 0.14), value: isSettled)
+
+            // Live 60/120fps Subject Focal Diamond (Align Crystal Pip — Zero Spring Stutter)
+            Rectangle()
+                .fill(activeTint.opacity(isSettled ? 0.98 : 0.92))
+                .frame(width: isSettled ? 4.8 : 5.4, height: isSettled ? 4.8 : 5.4)
+                .rotationEffect(.degrees(45))
+                .shadow(color: Color.black.opacity(0.48), radius: 1.5, y: 0.4)
+                .position(isSettled ? targetPoint : subjectPoint)
+                .transaction { $0.animation = nil }
+        }
     }
 }

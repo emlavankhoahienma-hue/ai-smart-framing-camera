@@ -119,6 +119,17 @@ public struct SettingsSheetView: View {
                                 AlignAIEngineIcon(color: .white.opacity(0.88))
                             }
 
+                            if viewModel.isAIComposeV2BetaEnabled {
+                                NavigationLink(destination: AIComposeV2SettingsView(viewModel: viewModel)) {
+                                    flatNavRowContent(title: "Cấu hình AI Compose 2", trailingValue: viewModel.aiComposeV2ConfigSummary) {
+                                        Image(systemName: "slider.horizontal.3")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.84))
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+
                             flatToggleRow(title: "Tự động chụp khi đúng bố cục", isOn: $viewModel.isAutoCaptureOnAlignEnabled) {
                                 AlignAutoCaptureIcon(color: .white.opacity(0.88))
                             }
@@ -1850,6 +1861,221 @@ public struct CompositionRuleSettingsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+// MARK: - DEDICATED AI COMPOSE 2 CONFIGURATION (100% Independent from AI Compose 1)
+public struct AIComposeV2SettingsView: View {
+    @ObservedObject var viewModel: CameraViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    private let canvasColor = Color.black
+    private let surfaceColor = Color(white: 0.105)
+
+    private let geminiOverrideOptions: [(id: String, title: String, subtitle: String)] = [
+        ("", "Theo Động cơ AI", "Dùng đúng model & chuỗi dự phòng trong mục Động cơ AI"),
+        ("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "Nhanh ~2–3s · Ổn định lâu dài"),
+        ("gemini-3.6-flash", "Gemini 3.6 Flash", "Tọa độ khung cắt 0..1000 chính xác cao"),
+        ("gemini-3.8-flash", "Gemini 3.8 Flash", "Tư duy thẩm mỹ & bố cục chuyên sâu")
+    ]
+
+    public init(viewModel: CameraViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        ZStack {
+            canvasColor.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // Clean native monochrome top bar
+                HStack(spacing: 12) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.92))
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Text("Cấu hình AI Compose 2")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.96))
+
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: 0.5)
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        // 1. Engine Source Mode (Independent from AI Compose 1)
+                        VStack(alignment: .leading, spacing: 8) {
+                            sectionTitle("Nguồn phân tích")
+                            VStack(spacing: 0) {
+                                ForEach(Array(AIComposeV2EngineMode.allCases.enumerated()), id: \.element.id) { idx, mode in
+                                    let isSelected = viewModel.aiComposeV2EngineMode == mode
+                                    Button {
+                                        UISelectionFeedbackGenerator().selectionChanged()
+                                        viewModel.aiComposeV2EngineMode = mode
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Text(mode.titleVietnamese)
+                                                .font(.system(size: 15, weight: isSelected ? .medium : .regular))
+                                                .foregroundColor(.white.opacity(isSelected ? 0.96 : 0.78))
+                                            Spacer()
+                                            if isSelected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 13.5, weight: .semibold))
+                                                    .foregroundColor(.white)
+                                            }
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .frame(minHeight: 48)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if idx < AIComposeV2EngineMode.allCases.count - 1 {
+                                        rowHairline
+                                    }
+                                }
+                            }
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
+                        }
+
+                        // 2. Framing Style (Steers BOTH Local scoring & Cloud prompt)
+                        VStack(alignment: .leading, spacing: 8) {
+                            sectionTitle("Phong cách khung hình")
+                            VStack(spacing: 0) {
+                                ForEach(Array(AIComposeV2FramingStyle.allCases.enumerated()), id: \.element.id) { idx, style in
+                                    let isSelected = viewModel.aiComposeV2FramingStyle == style
+                                    Button {
+                                        UISelectionFeedbackGenerator().selectionChanged()
+                                        viewModel.aiComposeV2FramingStyle = style
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(style.titleVietnamese)
+                                                    .font(.system(size: 15, weight: isSelected ? .medium : .regular))
+                                                    .foregroundColor(.white.opacity(isSelected ? 0.96 : 0.80))
+                                                Text(style.subtitleVietnamese)
+                                                    .font(.system(size: 12, weight: .regular))
+                                                    .foregroundColor(.white.opacity(0.46))
+                                                    .lineLimit(2)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if isSelected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 13.5, weight: .semibold))
+                                                    .foregroundColor(.white)
+                                            }
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 11)
+                                        .frame(minHeight: 56, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if idx < AIComposeV2FramingStyle.allCases.count - 1 {
+                                        rowHairline
+                                    }
+                                }
+                            }
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
+                        }
+
+                        // 3. Optical Zoom Behavior (1x–5x)
+                        VStack(alignment: .leading, spacing: 8) {
+                            sectionTitle("Thu phóng quang học (1x–5x)")
+                            VStack(alignment: .leading, spacing: 6) {
+                                Toggle(isOn: $viewModel.aiComposeV2AutoOpticalZoom) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("Tự động trượt tới tiêu cự đề xuất")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.92))
+                                        Text("Tắt để xem khung xem trước trước khi chạm chuyển tiêu cự.")
+                                            .font(.system(size: 12, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.46))
+                                    }
+                                }
+                                .tint(Color.white.opacity(0.85))
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                            }
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
+                        }
+
+                        // 4. Dedicated Cloud Model Override (Shown only when Cloud is enabled & Google Gemini active)
+                        if viewModel.aiComposeV2EngineMode != .localOnly && viewModel.geminiService.selectedProvider == .googleGemini {
+                            VStack(alignment: .leading, spacing: 8) {
+                                sectionTitle("Model Cloud riêng cho AI Compose 2")
+                                VStack(spacing: 0) {
+                                    ForEach(Array(geminiOverrideOptions.enumerated()), id: \.element.id) { idx, opt in
+                                        let isSelected = viewModel.aiComposeV2CloudModelID == opt.id
+                                        Button {
+                                            UISelectionFeedbackGenerator().selectionChanged()
+                                            viewModel.aiComposeV2CloudModelID = opt.id
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(opt.title)
+                                                        .font(.system(size: 14.5, weight: isSelected ? .medium : .regular))
+                                                        .foregroundColor(.white.opacity(isSelected ? 0.96 : 0.80))
+                                                    Text(opt.subtitle)
+                                                        .font(.system(size: 12, weight: .regular))
+                                                        .foregroundColor(.white.opacity(0.44))
+                                                }
+                                                Spacer(minLength: 8)
+                                                if isSelected {
+                                                    Image(systemName: "checkmark")
+                                                        .font(.system(size: 13.5, weight: .semibold))
+                                                        .foregroundColor(.white)
+                                                }
+                                            }
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 10)
+                                            .frame(minHeight: 52, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        if idx < geminiOverrideOptions.count - 1 {
+                                            rowHairline
+                                        }
+                                    }
+                                }
+                                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(surfaceColor))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .padding(.bottom, 40)
+                }
+            }
+        }
+        .navigationBarHidden(true)
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundColor(.white.opacity(0.48))
+            .padding(.leading, 4)
+    }
+
+    private var rowHairline: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.08))
+            .frame(height: 0.5)
+            .padding(.leading, 16)
     }
 }
 

@@ -212,6 +212,7 @@ run_suite() {
           AISmartFramingCamera/Services/LiveSubjectDetectorEngine.swift \
           AISmartFramingCamera/Services/AIComposeV2GeometryAnalyzer.swift \
           AISmartFramingCamera/Services/AIComposeV2Engine.swift \
+          AISmartFramingCamera/Services/AIComposeV2CloudAdvisor.swift \
           tests/AIComposeV2RegressionTests.swift \
           -o "${RUNNER_TEMP}/ai-compose-v2-regressions"
         "${RUNNER_TEMP}/ai-compose-v2-regressions"
