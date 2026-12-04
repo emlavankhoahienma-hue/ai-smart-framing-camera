@@ -28,17 +28,20 @@ constexpr double kDegToRad = kPi / 180.0;
 constexpr float kTightUVMargin = 0.002f; // Tight 2-pixel safety cushion for 5-tap Catmull-Rom without wasting FOV
 
 inline double clampd(double v, double lo, double hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline float clampf(float v, float lo, float hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline double wrapPi(double a) {
-    while (a > kPi) a -= kTwoPi;
-    while (a < -kPi) a += kTwoPi;
-    return a;
+    if (!std::isfinite(a)) return 0.0;
+    double r = std::fmod(a + kPi, kTwoPi);
+    if (r < 0.0) r += kTwoPi;
+    return r - kPi;
 }
 
 inline double smoothstep(double edge0, double edge1, double x) {
@@ -56,8 +59,11 @@ struct Quat {
 };
 
 inline Quat quatNormalize(Quat q) {
+    if (!std::isfinite(q.w) || !std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z)) {
+        return {1.0, 0.0, 0.0, 0.0};
+    }
     const double n = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
-    if (n < 1e-12) return {1.0, 0.0, 0.0, 0.0};
+    if (!std::isfinite(n) || n < 1e-12) return {1.0, 0.0, 0.0, 0.0};
     const double inv = 1.0 / n;
     return {q.w * inv, q.x * inv, q.y * inv, q.z * inv};
 }
