@@ -305,7 +305,14 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
 
             callback?(shot, newCount, total)
 
-            guard let cameraService = service else { return }
+            if newCount >= total {
+                finishBurst(error: nil)
+                return
+            }
+            guard let cameraService = service else {
+                finishBurst(error: CameraServiceError.cameraNotReady)
+                return
+            }
             sessionQueue.async { [weak self] in
                 self?.triggerNextPhotoShot(cameraService: cameraService, shotIndex: newCount)
             }
@@ -337,7 +344,14 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
 
             callback?(ultraFrame, newCount, total)
 
-            guard let cameraService = service else { return }
+            if newCount >= total {
+                finishBurst(error: nil)
+                return
+            }
+            guard let cameraService = service else {
+                finishBurst(error: CameraServiceError.cameraNotReady)
+                return
+            }
             sessionQueue.async { [weak self] in
                 self?.triggerNextPhotoShot(cameraService: cameraService, shotIndex: newCount)
             }
