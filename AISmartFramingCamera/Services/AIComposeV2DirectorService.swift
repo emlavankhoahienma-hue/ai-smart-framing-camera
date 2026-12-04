@@ -391,6 +391,8 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
         )
         latestRollDegrees = rollDegrees
         let opticsSnap = liveOptics
+        // Snapshot CoreMotion-aligned timestamp at frame arrival before async visualQueue processing.
+        let frameTsAtArrival = self.latestMotionTimestamp > 0 ? self.latestMotionTimestamp : now
         coreLock.unlock()
 
         let pbBox = AIComposeV2PixelBufferBox(pixelBuffer)
@@ -441,14 +443,13 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
                let currentPlan = self.activePlan {
                 let horizonSensitive = currentPlan.genre.isHorizonSensitive
                     || AIComposeV2LiveCoach.isHorizonSensitiveGuideline(currentPlan.guideline)
-                let frameTs = self.latestMotionTimestamp > 0 ? self.latestMotionTimestamp : now
                 let state: NCV2DirectorStateC = localRGB.withUnsafeBufferPointer { buf in
                     ncv2_director_update_visual_rgb(
                         h,
                         buf.baseAddress,
                         Int32(Self.rgbWidth),
                         Int32(Self.rgbHeight),
-                        frameTs,
+                        frameTsAtArrival,
                         opticsSnap,
                         Float(self.latestRollDegrees),
                         horizonSensitive
