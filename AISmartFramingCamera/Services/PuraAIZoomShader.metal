@@ -203,30 +203,43 @@ static inline PuraWave3DSample puraEval3DWave(
     float dist = length(op);
     float ang = atan2(op.y, op.x);
 
-    // Unhurried Huawei 3D sweep: 0.08s -> 0.74s (0.66s majestic wave travel inside the 1.18s Phase 1 window)
-    float waveT = max(0.0f, (totalAge - 0.08f) / 0.66f);
-    float easeW = waveT * (0.84f + 0.16f * min(1.0f, waveT));
-    float rWave = halfDiag * (0.03f + 1.12f * easeW);
-    float bandSigma = max(10.0f, halfDiag * (0.142f + 0.042f * min(1.0f, waveT)));
+    // Unhurried slow-launch 3D sweep: 0.04s -> 1.04s (1.00s continuous travel across Phase 1 + early Phase 2 bloom).
+    // Opens slowly from dead-center -> mid-frame (~0.66s to cross 50% radius, >3x more readable than linear launch)
+    // so the human eye clearly watches concentric 3D pearl rings blossom dot-by-dot from the exact center,
+    // then surfs gracefully outward with the expanding zoom to kiss all 4 walls!
+    float waveT = max(0.0f, (totalAge - 0.04f) / 1.00f);
+    float wClamped = clamp(waveT, 0.0f, 1.0f);
+    float wOver = max(0.0f, waveT - 1.0f);
+    float slowQuad = wClamped * wClamped * (1.76f - 0.76f * wClamped);
+    float slowCube = wClamped * wClamped * wClamped;
+    float easeW = mix(slowQuad, slowCube, 0.32f) + wOver * 1.12f;
+    float rWave = halfDiag * (0.010f + 1.120f * easeW);
 
+    // Tight, jewel-sharp ring at center ignition expanding smoothly into a plush 3D silk crest near borders
+    float bandSigma = max(7.2f, halfDiag * (0.082f + 0.088f * smoothstep(0.0f, 0.85f, wClamped)));
+
+    // Attenuate organic noise/lobe warp near center (radialFactor = 0 at core -> 1 mid-to-outer)
+    // so the ripple ignites strictly as a tight coherent 3D core at center instead of pre-popping at 25% radius!
+    float radialFactor = smoothstep(0.06f, 0.52f, dist / max(16.0f, halfDiag));
     float nScale = 2.3f / max(36.0f, halfDiag);
-    float nWarp = puraFbm2(wPos * nScale + float2(3.1f, -1.7f + totalAge * 0.45f)) - 0.5f;
-    float lobe = 0.12f * cos(2.0f * ang - 1.05f + totalAge * 0.42f)
-               + 0.07f * sin(3.0f * ang + 0.55f);
-    float warpedDist = dist + (nWarp * 0.25f + lobe) * halfDiag;
+    float nWarp = puraFbm2(wPos * nScale + float2(3.1f, -1.7f + totalAge * 0.36f)) - 0.5f;
+    float lobe = 0.11f * cos(2.0f * ang - 1.05f + totalAge * 0.35f)
+               + 0.065f * sin(3.0f * ang + 0.55f);
+    float warpedDist = dist + (nWarp * 0.22f + lobe) * halfDiag * radialFactor;
 
     float signedD = (warpedDist - rWave) / bandSigma;
-    float sigmaSide = (signedD >= 0.0f) ? 0.78f : 0.92f;
+    float sigmaSide = (signedD >= 0.0f) ? 0.76f : 0.94f;
     float normSD = signedD / sigmaSide;
     float waveBand = exp(-0.5f * normSD * normSD);
 
-    float nCaustic = puraFbm2(wPos * (nScale * 1.45f) + float2(-4.2f + totalAge * 0.32f, 2.7f));
-    float crescent = 0.76f + 0.40f * (0.5f + 0.5f * cos(ang - 0.55f - totalAge * 1.05f));
-    float caustic = (0.78f + 0.34f * nCaustic) * crescent;
+    float nCaustic = puraFbm2(wPos * (nScale * 1.45f) + float2(-4.2f + totalAge * 0.28f, 2.7f));
+    float crescent = 0.78f + 0.38f * (0.5f + 0.5f * cos(ang - 0.55f - totalAge * 0.90f));
+    float caustic = (0.80f + 0.32f * nCaustic) * crescent;
 
-    float env = smoothstep(0.06f, 0.17f, totalAge)
-              * (1.0f - smoothstep(0.68f, 0.86f, totalAge))
-              * (1.0f - smoothstep(0.05f, 0.30f, logProg));
+    // Stays luminous through Phase 1 AND early velvet-launch Phase 2 (logProg 0.0 -> 0.55), then melts smoothly
+    float env = smoothstep(0.03f, 0.13f, totalAge)
+              * (1.0f - smoothstep(0.98f, 1.24f, totalAge))
+              * (1.0f - smoothstep(0.55f, 0.86f, logProg));
 
     PuraWave3DSample s;
     s.zGeom = clamp(waveBand * env, 0.0f, 1.0f);
@@ -268,7 +281,7 @@ static inline PuraWave3DSample puraEval3DWave(
     }
 
     float sdf = puraRoundedRectSDF(p, halfExt, cornerR);
-    bool layer1Active = (totalAge > 0.04f && totalAge < 1.16f && logProg < 0.32f);
+    bool layer1Active = (totalAge > 0.02f && totalAge < 1.42f && logProg < 0.88f);
 
     // 120fps fast-path: skip deep interior pixels completely once 3D dot choreography finishes
     float maxInwardCull = (5.0f + 10.5f * logProg) * 3.8f + 4.0f;
@@ -289,9 +302,9 @@ static inline PuraWave3DSample puraEval3DWave(
         PuraWave3DSample pxWave = puraEval3DWave(p, halfExt, halfDiag, totalAge, logProg);
 
         borderWaveSurge = clamp(
-            pxWave.waveBand * (0.80f + 0.42f * pxWave.nCaustic)
-            * smoothstep(0.42f, 0.62f, totalAge)
-            * (1.0f - smoothstep(0.76f, 0.98f, totalAge)),
+            pxWave.waveBand * (0.82f + 0.42f * pxWave.nCaustic)
+            * smoothstep(0.76f, 0.96f, totalAge)
+            * (1.0f - smoothstep(1.10f, 1.32f, totalAge)),
             0.0f, 1.25f
         );
 
@@ -313,7 +326,7 @@ static inline PuraWave3DSample puraEval3DWave(
             float3 accRGB = float3(0.0f);
             float accA = 0.0f;
             float dotClip = 1.0f - smoothstep(-2.4f, -0.2f, sdf);
-            float ancZoomCut = 1.0f - smoothstep(0.04f, 0.28f, logProg);
+            float ancZoomCut = 1.0f - smoothstep(0.45f, 0.82f, logProg);
             constexpr float3 lightDir = float3(0.32f, -0.42f, 0.85f);
 
             for (int dy = -1; dy <= 1; ++dy) {
@@ -335,8 +348,8 @@ static inline PuraWave3DSample puraEval3DWave(
 
                     float passedMask = 1.0f - smoothstep(-0.45f, 0.25f, dWave.signedD);
                     float rNorm = clamp(dWave.dist / halfDiag, 0.0f, 1.2f);
-                    float tDiss0 = 0.82f + 0.14f * rNorm + (dotSeed - 0.5f) * 0.08f;
-                    float ancDiss = 1.0f - smoothstep(tDiss0, tDiss0 + 0.14f, totalAge);
+                    float tDiss0 = 0.86f + 0.18f * rNorm + (dotSeed - 0.5f) * 0.08f;
+                    float ancDiss = 1.0f - smoothstep(tDiss0, tDiss0 + 0.16f, totalAge);
                     float ancTwink = 0.82f + 0.18f * sin(totalAge * 13.0f + dotSeed * 12.56637f);
                     float ancAct = isAnchor
                         ? (passedMask * ancDiss * ancZoomCut * ancTwink * (0.90f + 0.10f * dotSeed))
@@ -447,11 +460,11 @@ static inline PuraWave3DSample puraEval3DWave(
     if (ribbonWeight > 0.004f && sdf < outerHaloW * 3.8f && sdf > -inwardGlowW * 3.6f) {
         float sArc = puraRoundedRectArcS(p, halfExt, cornerR);
 
-        // Birth shoot-out (0.00s -> 0.28s): 2 opposing streaks race outward & wrap opposite corners
-        float birthP = smoothstep(0.0f, 0.28f, totalAge);
+        // Birth shoot-out (0.00s -> 0.40s): 2 opposing streaks race outward & wrap opposite corners cleanly
+        float birthP = smoothstep(0.0f, 0.40f, totalAge);
         float birthEase = 1.0f - pow(max(0.0f, 1.0f - birthP), 2.4f);
         float ribbonLen = 0.03f + 0.33f * birthEase;
-        float orbitRaw = 0.02f + 0.14f * birthEase + max(0.0f, totalAge - 0.12f) * 0.24f;
+        float orbitRaw = 0.02f + 0.14f * birthEase + max(0.0f, totalAge - 0.14f) * 0.22f;
 
         if (isArrival) {
             // Brief corner-wrap surge as needles slam the outer screen edges & re-connect cleanly

@@ -2002,7 +2002,7 @@ public struct AIComposeV2SettingsView: View {
                                         Text("Tự động trượt tới tiêu cự đề xuất")
                                             .font(.system(size: 15, weight: .regular))
                                             .foregroundColor(.white.opacity(0.92))
-                                        Text("Tắt để giữ toàn khung không che tầm nhìn, chạm nút tiêu cự dưới thanh điều khiển khi muốn thu phóng.")
+                                        Text("Tắt để giữ toàn khung không che tầm nhìn, chạm nút tiêu cự trên thanh điều khiển phía trên khi muốn thu phóng.")
                                             .font(.system(size: 12, weight: .regular))
                                             .foregroundColor(.white.opacity(0.46))
                                     }
@@ -2018,7 +2018,7 @@ public struct AIComposeV2SettingsView: View {
                                         Text("Điểm bố cục trực tiếp (0–100)")
                                             .font(.system(size: 15, weight: .regular))
                                             .foregroundColor(.white.opacity(0.92))
-                                        Text("Hiển thị vòng điểm cân bằng quang học gọn nhẹ trên thanh điều khiển dưới.")
+                                        Text("Hiển thị vòng điểm cân bằng quang học gọn nhẹ trên thanh điều khiển phía trên (ngoài kính ngắm).")
                                             .font(.system(size: 12, weight: .regular))
                                             .foregroundColor(.white.opacity(0.46))
                                     }

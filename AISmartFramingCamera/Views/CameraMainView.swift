@@ -439,6 +439,15 @@ public struct CameraMainView: View {
                                 } else if viewModel.isPhotoboothModeActive && !viewModel.captureMode.isVideo {
                                     PhotoboothTopBar(viewModel: viewModel, compact: layout.isCompact)
                                         .transition(.opacity)
+                                } else if viewModel.isAIComposeV2SessionActive && !viewModel.captureMode.isVideo {
+                                    AIComposeV2TopDirectorBar(
+                                        state: viewModel.aiComposeV2OverlayState,
+                                        compact: layout.isCompact,
+                                        onSelectPlan: { viewModel.selectAIComposeV2Plan(at: $0) },
+                                        onApplyZoom: { viewModel.applyAIComposeV2RecommendedZoom($0) },
+                                        onClose: { viewModel.cancelAIComposeV2Session() }
+                                    )
+                                    .transition(.opacity)
                                 } else {
                                     TopCameraBar(viewModel: viewModel, histogramWidth: layout.histogramWidth)
                                         .transition(.opacity)
@@ -462,6 +471,7 @@ public struct CameraMainView: View {
                                 }
                             )
                             .animation(.easeInOut(duration: 0.22), value: isPhotoStylePadActive)
+                            .animation(.easeInOut(duration: 0.20), value: viewModel.isAIComposeV2SessionActive)
 
                             Spacer(minLength: 0)
 

@@ -2,22 +2,21 @@
 //  AIComposeV2OverlayView.swift
 //  AISmartFramingCamera
 //
-//  Align Studio's Next-Gen Unobstructed Full-Screen 3D Optical Director HUD for AI Compose 2.
-//  100% original Align Studio hardware aesthetic (`clean-ui-form-craft`):
-//    - 100% UNOBSTRUCTED FULL-SCREEN VIEWFINDER: ZERO dark crop box blocking the middle of the screen!
-//    - Full-screen whisper-thin composition guidelines (`0.72pt` white -> champagne-gold on lock).
-//    - Fixed Screen-Center 4-Corner Align Aperture Bracket + 120Hz 3D World-Locked Crystal Aim Diamond:
-//      simply glide the center aperture onto the world-locked diamond — it stays anchored in 3D space
-//      and NEVER runs away as you approach it.
-//    - Quiet edge chevron ONLY if you rotate the 3D aim point off-screen; micro horizon balance tick
-//      ONLY when tilted > 3.5 deg on horizon-sensitive shots.
-//    - Single matte OLED black Director Dock at the bottom (zero top HUD overlap): 3 contrasting shot
-//      chips + optional circular 0–100 Live Score Badge + calm 1-line Vietnamese editorial note +
-//      1-tap focal-length glide pill (`50mm · 2x`) + clean `×` close.
+//  Align Studio's 100% Unobstructed Full-Screen 3D Optical Director HUD for AI Compose 2.
+//  Zero dark boxes or focal-length cards inside the live viewfinder (`clean-ui-form-craft`):
+//    - Inside Liveview (`AIComposeV2OverlayView`): pure optics ONLY — full-screen 0.72pt guidelines,
+//      fixed center 4-corner Align aperture, 120Hz 3D world-locked crystal aim diamond, subtle off-screen
+//      edge chevron, micro horizon tick (>3.5 deg tilt), and a single frameless borderless shadow text
+//      status line at the top edge.
+//    - Outside Liveview (`AIComposeV2TopDirectorBar`): lives in the 44pt matte-black TopChrome bar
+//      ABOVE the 3:4 photo viewfinder (100% zero preview obstruction) with live 0..100 score ring,
+//      3 contrasting shot tabs, 1-tap zoom glide chip, and clean `×` close.
 //
 
 import SwiftUI
 import UIKit
+
+// MARK: - 1. Pure Optical In-Viewfinder Overlay (ZERO Dark Boxes / ZERO Focal Picker in Liveview!)
 
 public struct AIComposeV2OverlayView: View {
     @ObservedObject var state: AIComposeV2OverlayState
@@ -58,7 +57,7 @@ public struct AIComposeV2OverlayView: View {
 
             ZStack {
                 if let plan = state.activePlan {
-                    // 1. 100% Unobstructed Full-Screen Composition Guidelines (Zero Dark Middle Cutout!)
+                    // 1. 100% Unobstructed Full-Screen Composition Guidelines
                     if plan.guideline.isVisible {
                         ExpandedViewfinderGuidelineOverlayView(
                             guideline: plan.guideline,
@@ -98,61 +97,97 @@ public struct AIComposeV2OverlayView: View {
                     }
                 }
 
-                // 3. Single Quiet Floating Director Dock (Bottom ONLY — Zero Top HUD Overlap)
+                // 3. Frameless Whisper Status Line at Top Edge (ZERO dark card / ZERO background box!)
                 VStack {
-                    Spacer()
                     if state.phase == .analyzing {
-                        analyzingCapsule
-                            .padding(.bottom, max(58, bottomInset + 46))
-                    } else if let plan = state.activePlan, let coaching = state.coaching {
-                        directorDock(activePlan: plan, coaching: coaching, isReady: isReady, isSettled: isSettled)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, max(52, bottomInset + 40))
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                .scaleEffect(0.62)
+                                .frame(width: 12, height: 12)
+                            Text("Đang phân tích bố cục…")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white.opacity(0.92))
+                                .shadow(color: .black.opacity(0.75), radius: 3, y: 1)
+                        }
+                        .padding(.top, 10)
+                        .transition(.opacity)
+                    } else if let coaching = state.coaching {
+                        Text(coaching.instruction)
+                            .font(.system(size: 12, weight: isReady ? .semibold : .medium))
+                            .foregroundColor((isSettled ? lockChampagne : Color.white).opacity(0.94))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .shadow(color: .black.opacity(0.82), radius: 3.5, y: 1)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 10)
+                            .transition(.opacity)
                     }
+                    Spacer()
                 }
-                .animation(.easeOut(duration: 0.18), value: state.phase)
+                .allowsHitTesting(false)
+                .animation(.easeOut(duration: 0.16), value: state.phase)
             }
             .frame(width: size.width, height: size.height)
         }
     }
+}
 
-    // MARK: - Quiet Analyzing Capsule
+// MARK: - 2. Matte-Black Top Bar Director Controls (100% OUTSIDE Liveview — Replaces TopCameraBar While Active)
 
-    private var analyzingCapsule: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                .scaleEffect(0.66)
-                .frame(width: 13, height: 13)
+public struct AIComposeV2TopDirectorBar: View {
+    @ObservedObject var state: AIComposeV2OverlayState
+    public let compact: Bool
+    public let onSelectPlan: (Int) -> Void
+    public let onApplyZoom: (CGFloat) -> Void
+    public let onClose: () -> Void
 
-            Text("Đang phân tích khung hình…")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundColor(.white.opacity(0.92))
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.74)))
-        )
-        .transition(.opacity)
+    private let lockChampagne = Color(red: 0.93, green: 0.81, blue: 0.44)
+
+    public init(
+        state: AIComposeV2OverlayState,
+        compact: Bool = false,
+        onSelectPlan: @escaping (Int) -> Void,
+        onApplyZoom: @escaping (CGFloat) -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        self.state = state
+        self.compact = compact
+        self.onSelectPlan = onSelectPlan
+        self.onApplyZoom = onApplyZoom
+        self.onClose = onClose
     }
 
-    // MARK: - Unified Align Director Dock (Pure Monochrome OLED Surface, Zero Colored Borders)
+    public var body: some View {
+        let isAligned = state.coaching?.isAligned ?? false
+        let isReady = state.phase == .ready || (state.coaching?.isReadyToCapture ?? false)
+        let isSettled = isAligned || isReady
 
-    private func directorDock(
-        activePlan: AIComposeV2Plan,
-        coaching: AIComposeV2CoachingUpdate,
-        isReady: Bool,
-        isSettled: Bool
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Row 1: Direct 3-Shot Switcher (Editorial Primary / Focal Counterpart / Creative Geometry) + Close
-            HStack(spacing: 6) {
+        HStack(spacing: compact ? 6 : 8) {
+            if state.phase == .analyzing {
+                HStack(spacing: 7) {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .scaleEffect(0.68)
+                        .frame(width: 14, height: 14)
+                    Text("AI Compose 2")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.90))
+                }
+                Spacer(minLength: 8)
+            } else {
+                // Optional subtle circular live 0..100 composition score ring
+                if state.showLiveScoreMeter, let score = state.coaching?.scoreBreakdown.totalScore {
+                    LiveCompositionScoreBadge(
+                        score: score,
+                        isSettled: isSettled,
+                        lockColor: lockChampagne
+                    )
+                }
+
+                // Direct 3-shot switcher sitting cleanly on the black Top Bar (never covers preview!)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         ForEach(Array(state.plans.enumerated()), id: \.element.id) { index, plan in
                             let selected = (index == state.activePlanIndex)
                             Button {
@@ -161,10 +196,10 @@ public struct AIComposeV2OverlayView: View {
                                 onSelectPlan(index)
                             } label: {
                                 Text(plan.styleTagVietnamese)
-                                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                                    .foregroundColor(selected ? .black : .white.opacity(0.78))
+                                    .font(.system(size: compact ? 11 : 11.5, weight: selected ? .semibold : .medium))
+                                    .foregroundColor(selected ? .black : .white.opacity(0.76))
                                     .lineLimit(1)
-                                    .padding(.horizontal, 10)
+                                    .padding(.horizontal, compact ? 8.5 : 10)
                                     .padding(.vertical, 5.5)
                                     .background(
                                         Capsule(style: .continuous)
@@ -175,78 +210,45 @@ public struct AIComposeV2OverlayView: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.76))
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(Color.white.opacity(0.10)))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Đóng AI Compose 2")
-            }
-
-            Rectangle()
-                .fill(Color.white.opacity(0.08))
-                .frame(height: 0.5)
-
-            // Row 2: Optional Subtle 0–100 Live Score Ring + Calm Editorial Insight + 1-Tap Focal Glide Pill
-            HStack(spacing: 10) {
-                if state.showLiveScoreMeter {
-                    LiveCompositionScoreBadge(
-                        score: coaching.scoreBreakdown.totalScore,
-                        isSettled: isSettled,
-                        lockColor: lockChampagne
-                    )
-                } else {
-                    Circle()
-                        .fill(isSettled ? lockChampagne : Color.white.opacity(0.72))
-                        .frame(width: 5.5, height: 5.5)
-                }
-
-                Text(coaching.instruction)
-                    .font(.system(size: 12.5, weight: isReady ? .semibold : .regular))
-                    .foregroundColor(.white.opacity(isReady ? 0.98 : 0.88))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if coaching.needsZoomAction && !state.hasAppliedRecommendedZoom {
+                // Compact 1-tap focal zoom glide pill (ONLY when shot wants a different zoom)
+                if let plan = state.activePlan,
+                   let coaching = state.coaching,
+                   coaching.needsZoomAction,
+                   !state.hasAppliedRecommendedZoom {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onApplyZoom(activePlan.recommendedZoom)
+                        onApplyZoom(plan.recommendedZoom)
                     } label: {
-                        Text(AIComposeV2FocalOptics.compactFocalChip(activePlan.recommendedZoom))
+                        Text(AIComposeV2FocalOptics.shortZoomTag(plan.recommendedZoom))
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                             .foregroundColor(.black)
                             .lineLimit(1)
-                            .padding(.horizontal, 9.5)
-                            .padding(.vertical, 5)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(Color.white)
-                            )
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 5.5)
+                            .background(Capsule(style: .continuous).fill(Color.white))
                     }
                     .buttonStyle(.plain)
                 }
             }
+
+            // Clean circular monochrome dismiss button
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                onClose()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.84))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.white.opacity(0.12)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Đóng AI Compose 2")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.black.opacity(0.78))
-                )
-        )
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .frame(height: 44)
     }
 }
 
@@ -316,7 +318,6 @@ private struct OpticalWorldAimDirectorView: View {
             // 4. 120Hz 3D World-Locked Crystal Aim Diamond (Zero Spring Stutter, Never Runs Away!)
             if isAimOnScreen {
                 ZStack {
-                    // Crisp hollow outer diamond frame
                     Rectangle()
                         .stroke(
                             activeTint.opacity(isSettled ? 0.96 : 0.88),
@@ -325,7 +326,6 @@ private struct OpticalWorldAimDirectorView: View {
                         .frame(width: isSettled ? 9.5 : 10.5, height: isSettled ? 9.5 : 10.5)
                         .rotationEffect(.degrees(45))
 
-                    // Precision 3pt core crystal pip
                     Circle()
                         .fill(activeTint.opacity(0.98))
                         .frame(width: 3.0, height: 3.0)
@@ -359,19 +359,15 @@ private struct AlignCenterApertureBracket: View {
             let minY = center.y - halfSpan
             let maxY = center.y + halfSpan
 
-            // Top-left corner
             path.move(to: CGPoint(x: minX, y: minY + armLength))
             path.addLine(to: CGPoint(x: minX, y: minY))
             path.addLine(to: CGPoint(x: minX + armLength, y: minY))
-            // Top-right corner
             path.move(to: CGPoint(x: maxX - armLength, y: minY))
             path.addLine(to: CGPoint(x: maxX, y: minY))
             path.addLine(to: CGPoint(x: maxX, y: minY + armLength))
-            // Bottom-right corner
             path.move(to: CGPoint(x: maxX, y: maxY - armLength))
             path.addLine(to: CGPoint(x: maxX, y: maxY))
             path.addLine(to: CGPoint(x: maxX - armLength, y: maxY))
-            // Bottom-left corner
             path.move(to: CGPoint(x: minX + armLength, y: maxY))
             path.addLine(to: CGPoint(x: minX, y: maxY))
             path.addLine(to: CGPoint(x: minX, y: maxY - armLength))
@@ -390,7 +386,7 @@ private struct OffscreenAimChevron: View {
         let dy = rawAimPoint.y - screenCenter.y
         let angle = atan2(dy, dx)
         let padX: CGFloat = 24
-        let padY: CGFloat = 78
+        let padY: CGFloat = 52
         let halfW = max(24, containerSize.width * 0.5 - padX)
         let halfH = max(40, containerSize.height * 0.5 - padY)
         let cosA = cos(angle)
