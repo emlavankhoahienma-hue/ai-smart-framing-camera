@@ -47,10 +47,12 @@ constexpr int kHogBins = 8;
 constexpr int kHogDim = 4 * kHogBins; // 2x2 spatial quadrants x 8 orientation bins = 32-dim
 
 inline double clampd(double v, double lo, double hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline float clampf(float v, float lo, float hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
@@ -202,6 +204,7 @@ public:
     }
 
     void push(Quat q, double ts) {
+        if (!std::isfinite(ts)) return;
         const Quat qn = quatNormalize(q);
         if (count_ > 0) {
             const PoseSample& prev = atBack(0);
