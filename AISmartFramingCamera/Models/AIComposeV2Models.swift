@@ -925,11 +925,11 @@ public enum AIComposeV2SessionPhase: Equatable, Sendable {
 #if canImport(Combine)
 @MainActor
 public final class AIComposeV2OverlayState: ObservableObject {
-    @Published public private(set) var phase: AIComposeV2SessionPhase = .idle
+    public private(set) var phase: AIComposeV2SessionPhase = .idle
     @Published public private(set) var plans: [AIComposeV2Plan] = []
     @Published public private(set) var activePlanIndex: Int = 0
-    @Published public private(set) var trackedSubjectRect: CGRect? = nil
-    @Published public private(set) var coaching: AIComposeV2CoachingUpdate? = nil
+    public private(set) var trackedSubjectRect: CGRect? = nil
+    public private(set) var coaching: AIComposeV2CoachingUpdate? = nil
     @Published public private(set) var hasAppliedRecommendedZoom: Bool = false
     @Published public private(set) var isCloudResult: Bool = false
     @Published public private(set) var sceneGenre: AIComposeV2Genre = .generalScene
@@ -945,6 +945,7 @@ public final class AIComposeV2OverlayState: ObservableObject {
     }
 
     public func beginAnalyzing(showLiveScoreMeter: Bool = true) {
+        objectWillChange.send()
         self.phase = .analyzing
         self.plans = []
         self.activePlanIndex = 0
@@ -957,6 +958,7 @@ public final class AIComposeV2OverlayState: ObservableObject {
     }
 
     public func presentResult(_ result: AIComposeV2Result, initialZoom: CGFloat) {
+        objectWillChange.send()
         let all = result.allPlans
         self.plans = all
         self.activePlanIndex = 0
@@ -967,6 +969,7 @@ public final class AIComposeV2OverlayState: ObservableObject {
 
     public func selectPlan(at index: Int, currentZoom: CGFloat) {
         guard index >= 0, index < plans.count else { return }
+        objectWillChange.send()
         activePlanIndex = index
         applyPlanState(plans[index], currentZoom: currentZoom)
     }
@@ -1017,19 +1020,41 @@ public final class AIComposeV2OverlayState: ObservableObject {
         hasAppliedRecommendedZoom = true
     }
 
-    /// Publishes high-frequency 120Hz 3D Optical Director state updates directly into the isolated overlay.
+    /// Publishes high-frequency 120Hz 3D Optical Director state updates directly into the isolated overlay
+    /// using a single coalesced `objectWillChange` emission gated by perceptual delta thresholds.
     public func updateLiveDirector(rect: CGRect, update: AIComposeV2CoachingUpdate) {
         guard phase == .guiding || phase == .ready else { return }
-        if trackedSubjectRect != rect {
-            trackedSubjectRect = rect
-        }
-        if coaching != update {
-            coaching = update
-        }
         let nextPhase: AIComposeV2SessionPhase = update.isReadyToCapture ? .ready : .guiding
-        if phase != nextPhase {
-            phase = nextPhase
-        }
+        let phaseChanged = (phase != nextPhase)
+        let rectChanged: Bool = {
+            guard let prev = trackedSubjectRect else { return true }
+            return abs(prev.origin.x - rect.origin.x) > 0.0015
+                || abs(prev.origin.y - rect.origin.y) > 0.0015
+                || abs(prev.size.width - rect.size.width) > 0.0015
+                || abs(prev.size.height - rect.size.height) > 0.0015
+        }()
+        let coachingChanged: Bool = {
+            guard let prev = coaching else { return true }
+            return prev.alignPhase != update.alignPhase
+                || prev.isReadyToCapture != update.isReadyToCapture
+                || prev.isAligned != update.isAligned
+                || prev.isAimOnScreen != update.isAimOnScreen
+                || prev.needsZoomAction != update.needsZoomAction
+                || prev.isVisualVerified != update.isVisualVerified
+                || prev.clippedEdges != update.clippedEdges
+                || prev.instruction != update.instruction
+                || prev.scoreBreakdown != update.scoreBreakdown
+                || abs(prev.filteredAimPoint.x - update.filteredAimPoint.x) > 0.0008
+                || abs(prev.filteredAimPoint.y - update.filteredAimPoint.y) > 0.0008
+                || abs(prev.rollDegrees - update.rollDegrees) > 0.12
+                || abs(prev.alignmentProgress - update.alignmentProgress) > 0.005
+                || abs(prev.recommendedZoom - update.recommendedZoom) > 0.02
+        }()
+        guard phaseChanged || rectChanged || coachingChanged else { return }
+        objectWillChange.send()
+        if rectChanged { trackedSubjectRect = rect }
+        if coachingChanged { coaching = update }
+        if phaseChanged { phase = nextPhase }
     }
 
     /// Legacy compatibility shim preserved for callers updating from 2D rects.
@@ -1039,6 +1064,7 @@ public final class AIComposeV2OverlayState: ObservableObject {
 
     public func reset() {
         guard phase != .idle || !plans.isEmpty || trackedSubjectRect != nil else { return }
+        objectWillChange.send()
         phase = .idle
         plans = []
         activePlanIndex = 0
