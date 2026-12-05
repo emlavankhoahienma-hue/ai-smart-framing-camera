@@ -2860,6 +2860,7 @@ public final class CameraViewModel: ObservableObject {
         }
     }
     @Published public var ultraSharpProgressPercentage: Float = 0.0
+    private var ultraSharpGeneration: UInt64 = 0
 
     public var zoomRevealRect: CGRect {
         guard isRevealingZoomTarget, pendingTargetZoomForReveal > 0 else {
@@ -5136,6 +5137,8 @@ public final class CameraViewModel: ObservableObject {
         photoCapturePhase = .preparing
         captureProcessingSettings = currentPhotoProcessingSettings()
         hasTriggeredInstantShutterForCurrentCapture = false
+        ultraSharpGeneration &+= 1
+        let expectedGeneration = ultraSharpGeneration
         ultraSharpProgressPercentage = 0.05
         ultraSharpProgressString = "Đang chụp Ultra Sharp..."
 
@@ -5145,14 +5148,14 @@ public final class CameraViewModel: ObservableObject {
             sharpnessStrength: 0.42,
             progressHandler: { [weak self] info in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.ultraSharpGeneration == expectedGeneration else { return }
                     self.ultraSharpProgressPercentage = info.percentage
                     self.ultraSharpProgressString = info.message
                 }
             },
             completion: { [weak self] result in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.ultraSharpGeneration == expectedGeneration else { return }
                     self.ultraSharpProgressString = nil
                     self.ultraSharpProgressPercentage = 0.0
                     self.isShutterPressing = false
@@ -5189,9 +5192,11 @@ public final class CameraViewModel: ObservableObject {
     }
 
     public func cancelUltraSharpCapture() {
+        ultraSharpGeneration &+= 1
         UltraSharpService.shared.cancelCurrentOperation()
         ultraSharpProgressString = nil
         ultraSharpProgressPercentage = 0.0
+        captureProcessingSettings = nil
         isShutterPressing = false
         aiSessionState = .idle
         photoCapturePhase = .preparing
