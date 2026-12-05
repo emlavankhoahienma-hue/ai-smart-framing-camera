@@ -315,9 +315,12 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         lastProcessedBuffer = nil
         lastPresentedOnce = false
         lastRenderParams = nil
-        UnifiedMetalColorEngine.shared.flushCaches()
-        if hasCreatedFallbackCIContext {
-            fallbackCIContext.clearCaches()
+        renderQueue.async { [weak self] in
+            UnifiedMetalColorEngine.shared.flushCaches()
+            guard let self else { return }
+            if self.hasCreatedFallbackCIContext {
+                self.fallbackCIContext.clearCaches()
+            }
         }
     }
 
