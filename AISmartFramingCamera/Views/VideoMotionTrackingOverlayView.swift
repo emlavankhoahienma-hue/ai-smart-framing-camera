@@ -39,8 +39,9 @@ public struct VideoMonochromeScrubber: View {
     }
 
     public var body: some View {
-        let safeDuration = max(duration, 0.1)
-        let clamped = min(max(currentTime, 0.0), safeDuration)
+        let safeDuration = duration.isFinite ? max(duration, 0.1) : 0.1
+        let safeCurrent = currentTime.isFinite ? currentTime : 0.0
+        let clamped = min(max(safeCurrent, 0.0), safeDuration)
         let fraction = min(max(clamped / safeDuration, 0.0), 1.0)
 
         HStack(spacing: 12) {
@@ -450,12 +451,13 @@ public struct VideoMotionFilmstripScrubber: View {
     }
 
     public var body: some View {
-        let safeDuration = max(duration, 0.1)
-        let fraction = min(max(currentTime / safeDuration, 0.0), 1.0)
+        let safeDuration = duration.isFinite ? max(duration, 0.1) : 0.1
+        let safeCurrent = currentTime.isFinite ? min(max(currentTime, 0.0), safeDuration) : 0.0
+        let fraction = min(max(safeCurrent / safeDuration, 0.0), 1.0)
 
         VStack(spacing: 8) {
             // Compact floating timestamp pill matching Samsung f_03
-            Text("\(VideoPreviewMetadata.formatDuration(currentTime)) / \(VideoPreviewMetadata.formatDuration(safeDuration))")
+            Text("\(VideoPreviewMetadata.formatDuration(safeCurrent)) / \(VideoPreviewMetadata.formatDuration(safeDuration))")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(.white.opacity(0.86))
                 .padding(.horizontal, 10)
@@ -630,7 +632,8 @@ public struct VideoMotionBorderlessProgressOverlay: View {
     }
 
     public var body: some View {
-        let pct = Int(round(min(max(progress, 0.0), 1.0) * 100.0))
+        let safeProgress = progress.isFinite ? min(max(progress, 0.0), 1.0) : 0.0
+        let pct = Int(round(safeProgress * 100.0))
 
         ZStack {
             Color.black.opacity(0.48)
