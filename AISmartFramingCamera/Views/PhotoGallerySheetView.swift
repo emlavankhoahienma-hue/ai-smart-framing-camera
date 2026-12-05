@@ -865,7 +865,12 @@ public struct PhotoGallerySheetView: View {
 
         let creationDate = asset.creationDate ?? Date()
         manager.requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .aspectFit, options: options) { image, info in
-            if (info?[PHImageCancelledKey] as? Bool) == true { return }
+            if (info?[PHImageCancelledKey] as? Bool) == true {
+                DispatchQueue.main.async {
+                    self.isOpeningMedia = false
+                }
+                return
+            }
             guard let uiImage = image else {
                 DispatchQueue.main.async {
                     self.isOpeningMedia = false
