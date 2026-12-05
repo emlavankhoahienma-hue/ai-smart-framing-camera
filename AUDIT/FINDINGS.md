@@ -1033,7 +1033,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit f4bb208, cho CI)
 
 ### F-050
 - Mức độ: HIGH
@@ -1280,7 +1280,7 @@ if !aIn.append(audioSample) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit dfee9a8, cho CI)
 
 ### F-062
 - Mức độ: HIGH
@@ -1837,7 +1837,7 @@ inline float sampleBilinear(const uint8_t* img, int w, int h, float x, float y) 
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit bbc1b96, cho CI)
 
 ### F-089
 - Mức độ: HIGH
@@ -1943,7 +1943,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 37bedf8, cho CI)
 
 ### F-095
 - Mức độ: HIGH
@@ -2022,7 +2022,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit e40323a, cho CI)
 
 ### F-099
 - Mức độ: HIGH
@@ -2082,7 +2082,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 4491369, cho CI)
 
 ### F-102
 - Mức độ: HIGH
@@ -2220,7 +2220,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 2d2ded6, cho CI)
 
 ### F-109
 - Mức độ: HIGH
@@ -2245,7 +2245,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit d3e703c, cho CI)
 
 ### F-110
 - Mức độ: HIGH
@@ -2276,7 +2276,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit c69b9a7 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit c69b9a7 + 9e1f2ed, cho CI)
 
 ### F-112
 - Mức độ: HIGH
@@ -2292,7 +2292,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit e343748, cho CI)
 
 ### F-113
 - Mức độ: HIGH
@@ -2310,7 +2310,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 8e33e97, cho CI)
 
 ### F-114
 - Mức độ: HIGH
@@ -2416,7 +2416,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 82fc1f0, cho CI)
 
 ### F-120
 - Mức độ: HIGH
@@ -2435,7 +2435,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 0b1c777, cho CI)
 
 ### F-121
 - Mức độ: HIGH
@@ -2626,7 +2626,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 5db5dd0, cho CI)
 
 ### F-132
 - Mức độ: HIGH
@@ -2652,7 +2652,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit a314891, cho CI)
 
 ### F-133
 - Mức độ: HIGH
@@ -2773,7 +2773,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit eb9449e, cho CI)
 
 ### F-138
 - Mức độ: HIGH
@@ -2796,7 +2796,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 1db1b87, cho CI)
 
 ### F-139
 - Mức độ: HIGH
@@ -2853,7 +2853,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 4c4489f, cho CI)
 
 ### F-142
 - Mức độ: HIGH
@@ -2875,7 +2875,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 2dc061a, cho CI)
 
 ### F-143
 - Mức độ: HIGH
@@ -2911,7 +2911,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 9e95f5d, cho CI)
 
 ### F-145
 - Mức độ: HIGH
@@ -2937,7 +2937,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 8702363, cho CI)
 
 ### F-146
 - Mức độ: HIGH
@@ -2965,7 +2965,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 5a605e8, cho CI)
 
 ### F-147
 - Mức độ: HIGH
@@ -3022,7 +3022,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 29a5c46, cho CI)
 
 ### F-150
 - Mức độ: HIGH
@@ -3040,7 +3040,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit beabb81, cho CI)
 
 ### F-151
 - Mức độ: HIGH
@@ -3058,7 +3058,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 933e95b, cho CI)
 
 ### F-152
 - Mức độ: HIGH
@@ -3109,7 +3109,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 3df6d2c, cho CI)
 
 ### F-155
 - Mức độ: HIGH
@@ -3149,7 +3149,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit f843762, cho CI)
 
 ### F-157
 - Mức độ: HIGH
@@ -3170,7 +3170,7 @@ manager.requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentM
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit fac60b5, cho CI)
 
 ### F-158
 - Mức độ: HIGH
@@ -3278,7 +3278,7 @@ for i in 0..<viewModel.photoboothSlots.count {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 9de17f9, cho CI)
 
 ### F-163
 - Mức độ: HIGH
@@ -3322,7 +3322,7 @@ await MainActor.run {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 70a2965, cho CI)
 
 ### F-165
 - Mức độ: HIGH
@@ -3367,7 +3367,7 @@ private var liveKelvinDisplay: String {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 45148c5, cho CI)
 
 ### F-167
 - Mức độ: HIGH
@@ -3383,7 +3383,7 @@ case .focus:
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 9346504, cho CI)
 
 ### F-168
 - Mức độ: HIGH
@@ -3430,7 +3430,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 63083fc, cho CI)
 
 ### F-170
 - Mức độ: HIGH
@@ -3472,7 +3472,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit fb7e18a, cho CI)
 
 ### F-172
 - Mức độ: HIGH
@@ -3518,7 +3518,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 7968739, cho CI)
 
 ### F-174
 - Mức độ: HIGH
@@ -3550,7 +3550,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 1a1cbca, cho CI)
 
 ### F-175
 - Mức độ: HIGH
@@ -3571,7 +3571,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit cb45911, cho CI)
 
 ### F-176
 - Mức độ: HIGH
@@ -3609,7 +3609,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit bd97f5c, cho CI)
 
 ### F-178
 - Mức độ: HIGH
@@ -4242,7 +4242,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 3f24df7, cho CI)
 
 ### F-211
 - Mức độ: MEDIUM
@@ -4386,7 +4386,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit f84cfa9, cho CI)
 
 ### F-219
 - Mức độ: MEDIUM
@@ -5347,7 +5347,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 5c224b3, cho CI)
 
 ### F-267
 - Mức độ: MEDIUM
@@ -6012,7 +6012,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 58b31ed, cho CI)
 
 ### F-302
 - Mức độ: MEDIUM
@@ -6332,7 +6332,7 @@ do {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 778aa67, cho CI)
 
 ### F-320
 - Mức độ: MEDIUM
@@ -6349,7 +6349,7 @@ return Self.resolveUserAnchor(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 97d5829, cho CI)
 
 ### F-321
 - Mức độ: MEDIUM
@@ -6868,7 +6868,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit bbac2b9, cho CI)
 
 ### F-347
 - Mức độ: MEDIUM
@@ -6937,7 +6937,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 4b84392, cho CI)
 
 ### F-350
 - Mức độ: MEDIUM
@@ -7000,7 +7000,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit ab45128, cho CI)
 
 ### F-354
 - Mức độ: MEDIUM
@@ -7743,7 +7743,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 475b6fc, cho CI)
 
 ### F-393
 - Mức độ: MEDIUM
@@ -9012,7 +9012,7 @@ if availBytes > 0 && availBytes < minAvailableBytesObserved {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit fc5fa48, cho CI)
 
 ### F-461
 - Mức độ: LOW
@@ -9180,7 +9180,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit d5f5a0c, cho CI)
 
 ### F-471
 - Mức độ: LOW
@@ -9920,7 +9920,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit d53a9b0, cho CI)
 
 ### F-514
 - Mức độ: LOW
@@ -9955,7 +9955,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit f247d79, cho CI)
 
 ### F-516
 - Mức độ: LOW
@@ -10099,7 +10099,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit ddc52ef, cho CI)
 
 ### F-524
 - Mức độ: LOW
@@ -10112,7 +10112,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 881b158, cho CI)
 
 ### F-525
 - Mức độ: LOW
@@ -10151,7 +10151,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: DONE (commit 0823ef6, cho CI)
 
 ### F-527
 - Mức độ: LOW
