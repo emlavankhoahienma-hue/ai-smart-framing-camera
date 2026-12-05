@@ -663,10 +663,10 @@ public struct VideoPreviewSheetView: View {
                     maximumDistance: 24,
                     perform: {},
                     onPressingChanged: { pressing in
+                        guard motionMode == .previewing, activeMotionComposition != nil else { return }
                         if pressing {
                             stageTapTracker.cancelAll()
                         }
-                        guard motionMode == .previewing, activeMotionComposition != nil else { return }
                         handleHoldToCompareOriginal(pressing: pressing)
                     }
                 )
