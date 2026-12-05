@@ -1917,11 +1917,15 @@ public struct VideoPreviewMetadata: Equatable, Sendable {
     }
 
     public var resolutionTierLabel: String {
-        Self.resolutionTierLabel(width: Int(round(displaySize.width)), height: Int(round(displaySize.height)))
+        let w = displaySize.width.isFinite ? Int(round(max(0, min(100_000, displaySize.width)))) : 0
+        let h = displaySize.height.isFinite ? Int(round(max(0, min(100_000, displaySize.height)))) : 0
+        return Self.resolutionTierLabel(width: w, height: h)
     }
 
     public var headerPrimaryLine: String {
-        let fpsText = nominalFPS >= 1.0 ? "\(Int(round(nominalFPS)))fps" : nil
+        let fpsText = (nominalFPS.isFinite && nominalFPS >= 1.0)
+            ? "\(Int(round(min(1000.0, nominalFPS))))fps"
+            : nil
         if let fpsText {
             return "\(resolutionTierLabel) · \(fpsText)"
         }
