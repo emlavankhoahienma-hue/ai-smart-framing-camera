@@ -1099,8 +1099,12 @@ public struct AIEngineSettingsView: View {
            geminiService.selectedProvider != .pollinations,
            let detected = AICloudProvider.detectProvider(fromKey: trimmed),
            detected != geminiService.selectedProvider {
+            isSyncingInputsFromProvider = true
             geminiService.selectedProvider = detected
             selectedModel = geminiService.selectedModel
+            customModelInput = geminiService.customModelName
+            customEndpointInput = geminiService.customEndpointURL
+            DispatchQueue.main.async { self.isSyncingInputsFromProvider = false }
         }
         if geminiService.apiKey != trimmed {
             geminiService.apiKey = trimmed
