@@ -276,13 +276,18 @@ public struct MasterWatermarkConfigSheet: View {
         .cornerRadius(8)
     }
 
+    @MainActor
+    private static let cachedAppLogo: UIImage? = {
+        UIImage(named: "AppLogo") ?? Bundle.main.path(forResource: "AppLogo", ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+    }()
+
     @ViewBuilder
     private var mockLogoBadgeView: some View {
         let themeColor = viewModel.masterWatermarkTheme == .white ? Color(red: 0.07, green: 0.07, blue: 0.07) : Color(red: 0.97, green: 0.98, blue: 0.99)
 
         switch viewModel.masterWatermarkLogoStyle {
         case .alignStudio:
-            if let img = UIImage(named: "AppLogo") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "AppLogo", ofType: "png") ?? "") {
+            if let img = Self.cachedAppLogo {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
