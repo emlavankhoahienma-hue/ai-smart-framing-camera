@@ -93,11 +93,12 @@ private final class StudioVideoPlayerController: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let activePlayer = self.player else { return }
-                activePlayer.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                activePlayer.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                    guard finished else { return }
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
+                        guard let self, self.player === activePlayer else { return }
                         if self.isPlaying {
-                            self.player?.play()
+                            activePlayer.play()
                         }
                     }
                 }
@@ -155,6 +156,17 @@ private final class StudioVideoPlayerController: ObservableObject {
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    deinit {
+        if let observer = timeObserver, let targetPlayer = observedPlayer {
+            targetPlayer.removeTimeObserver(observer)
+        }
+        if let endObs = endObserver {
+            NotificationCenter.default.removeObserver(endObs)
+        }
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+    }
+
     func teardown() {
         if let observer = timeObserver, let targetPlayer = observedPlayer {
             targetPlayer.removeTimeObserver(observer)
@@ -201,6 +213,10 @@ private struct StudioVideoLayerView: UIViewRepresentable {
         if uiView.playerLayer.player !== player {
             uiView.playerLayer.player = player
         }
+    }
+
+    static func dismantleUIView(_ uiView: PlayerLayerHostView, coordinator: ()) {
+        uiView.playerLayer.player = nil
     }
 
     final class PlayerLayerHostView: UIView {
