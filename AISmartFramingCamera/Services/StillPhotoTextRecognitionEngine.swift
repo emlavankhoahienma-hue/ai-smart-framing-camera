@@ -58,7 +58,9 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
             object: nil,
             queue: nil
         ) { [weak self] _ in
-            self?.unload()
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                self?.unload()
+            }
         }
         CompositionMemoryBudget.registerCacheEvictor(id: "VietOCREncoder", priority: 15) {
             VietOCRCoreMLRecognizer.shared.unloadReturningWasLoaded()
@@ -145,7 +147,7 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
             self.vocabChars = chars
             return (model, blob, chars)
         } catch {
-            didFailLoad = true
+            // Do not permanently latch didFailLoad for transient runtime errors (e.g. backgrounded/ANE busy).
             return nil
         }
     }
