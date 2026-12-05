@@ -48,6 +48,7 @@ public struct PhotoboothEditorSheetView: View {
     @State private var selectedAIPortraitStyle: PhotoboothAIStylePreset = .koreanStudio
     @State private var aiFeedbackMessage: String? = nil
     @State private var isStylizingSlots: Bool = false
+    @State private var stylizeTask: Task<Void, Never>? = nil
 
     // Save / Share / Timelapse
     @State private var isSavingStrip: Bool = false
@@ -202,6 +203,8 @@ public struct PhotoboothEditorSheetView: View {
                 visionAnchorTask = nil
                 stripPreviewDebounceTask?.cancel()
                 stripPreviewDebounceTask = nil
+                stylizeTask?.cancel()
+                stylizeTask = nil
             }
             .onChangeCompatible(of: viewModel.photoboothStripConfig) { newConfig in
                 justSavedStrip = false
@@ -1481,24 +1484,38 @@ public struct PhotoboothEditorSheetView: View {
     }
 
     private func runStylizeBoothSlots() {
+        stylizeTask?.cancel()
         aiFeedbackMessage = nil
         isStylizingSlots = true
         let targetStyle = selectedAIPortraitStyle
-        Task {
+        let snapshots: [(Int, PhotoboothSlotPhoto)] = viewModel.photoboothSlots.enumerated().compactMap { idx, slot in
+            guard let slot else { return nil }
+            return (idx, slot)
+        }
+        stylizeTask = Task {
             var updatedCount = 0
             var firstError: String? = nil
-            for i in 0..<viewModel.photoboothSlots.count {
-                guard var slot = viewModel.photoboothSlots[i] else { continue }
+            for (i, slot) in snapshots {
+                guard !Task.isCancelled else { break }
                 let res = await assetManager.stylizeBoothPhotoWithAI(slot.originalImage, style: targetStyle)
+                guard !Task.isCancelled else { break }
                 if let outCG = res.image {
-                    slot.aiStyledImage = outCG
-                    slot.isAIStyleActive = true
-                    viewModel.photoboothSlots[i] = slot
-                    updatedCount += 1
+                    if i < viewModel.photoboothSlots.count,
+                       var liveSlot = viewModel.photoboothSlots[i],
+                       liveSlot.id == slot.id {
+                        liveSlot.aiStyledImage = outCG
+                        liveSlot.isAIStyleActive = true
+                        viewModel.photoboothSlots[i] = liveSlot
+                        updatedCount += 1
+                    }
                 } else if firstError == nil {
                     firstError = res.errorMessage
                     break
                 }
+            }
+            guard !Task.isCancelled else {
+                isStylizingSlots = false
+                return
             }
             isStylizingSlots = false
             if updatedCount > 0 {
