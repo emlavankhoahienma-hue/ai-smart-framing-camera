@@ -791,8 +791,6 @@ public enum StillPhotoTextRecognitionEngine {
         let rawMinY = min(min(pTL.y, pTR.y), min(pBR.y, pBL.y))
         let rawMaxX = max(max(pTL.x, pTR.x), max(pBR.x, pBL.x))
         let rawMaxY = max(max(pTL.y, pTR.y), max(pBR.y, pBL.y))
-        let imgW = CGFloat(fullResCG.width)
-        let imgH = CGFloat(fullResCG.height)
         let minX = max(0, Int(floor(max(0, min(imgW, rawMinX)))) - 2)
         let minY = max(0, Int(floor(max(0, min(imgH, rawMinY)))) - 2)
         let maxX = min(fullResCG.width, Int(ceil(max(0, min(imgW, rawMaxX)))) + 2)
