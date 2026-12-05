@@ -18,7 +18,7 @@ public final class UltraSharpFrameSelector: UltraSharpFrameSelectorProtocol, Sen
 
     /// Đo lường độ sắc nét quang học thực tế bằng C++20 NEON (Center-Weighted Sobel Tenengrad + Laplacian)
     public func evaluateSharpness(of pixelBuffer: CVPixelBuffer) -> Float {
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return 0.0 }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
         let width = CVPixelBufferGetWidth(pixelBuffer)
