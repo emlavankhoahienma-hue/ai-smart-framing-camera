@@ -670,9 +670,11 @@ public struct CachedVideoTrackGraph: Codable, Sendable {
                 anchorDescsFlat.append(contentsOf: d)
             } else if anc.detIndex >= 0,
                       fIdx + 1 < frameDetOffsets.count {
-                let globalIdx = Int(frameDetOffsets[fIdx]) + anc.detIndex
+                let frameStart = Int(frameDetOffsets[fIdx])
+                let frameEnd = Int(frameDetOffsets[fIdx + 1])
+                let globalIdx = frameStart + anc.detIndex
                 let s = globalIdx * NVMTDescriptorDimension
-                if globalIdx < detections.count && s + NVMTDescriptorDimension <= descriptorsFlat.count {
+                if frameStart >= 0 && globalIdx >= frameStart && globalIdx < frameEnd && globalIdx < detections.count && s >= 0 && s + NVMTDescriptorDimension <= descriptorsFlat.count {
                     anchorDescsFlat.append(contentsOf: descriptorsFlat[s..<(s + NVMTDescriptorDimension)])
                 } else {
                     anchorDescsFlat.append(contentsOf: repeatElement(0, count: NVMTDescriptorDimension))
