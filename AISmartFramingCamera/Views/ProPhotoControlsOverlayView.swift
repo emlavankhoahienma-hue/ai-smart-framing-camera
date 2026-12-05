@@ -670,9 +670,11 @@ private struct ProPhotoAdjustmentDrawer: View {
         case .iso:
             return ("AUTO", pro.isAutoISO, { pro.setAutoISO(!pro.isAutoISO) })
         case .wb:
-            return ("AWB", pro.isAutoWB && !pro.isWhiteBalanceLocked, { pro.setAutoWB(!pro.isAutoWB) })
+            let isUnlockedAWB = pro.isAutoWB && !pro.isWhiteBalanceLocked
+            return ("AWB", isUnlockedAWB, { pro.setAutoWB(!isUnlockedAWB) })
         case .focus:
-            return ("AF", pro.isAutoFocus, { pro.setAutoFocus(!pro.isAutoFocus) })
+            let isUnlockedAF = pro.isAutoFocus && !pro.isFocusLocked
+            return ("AF", isUnlockedAF, { pro.setAutoFocus(!isUnlockedAF) })
         case .film:
             let hasAnyColor = viewModel.isFilmSimulationActive || !viewModel.filmTuning.isIdentity
             return ("GỐC", !hasAnyColor, { viewModel.resetToNaturalColor() })
