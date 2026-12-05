@@ -512,14 +512,30 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
                                 }
 
                                 let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                                guard let srcPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
-                                      let pool = box.adaptor.pixelBufferPool else {
+                                guard let srcPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+                                    return
+                                }
+                                guard let pool = box.adaptor.pixelBufferPool else {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không khởi tạo được pixelBufferPool xuất video")
+                                    )
+                                    box.videoFinished = true
+                                    box.videoInput.markAsFinished()
+                                    shouldBreak = true
+                                    group.leave()
                                     return
                                 }
 
                                 var dstPixelBuffer: CVPixelBuffer?
                                 let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dstPixelBuffer)
                                 guard status == kCVReturnSuccess, let outBuffer = dstPixelBuffer else {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không cấp phát được pixel buffer (status=\(status))")
+                                    )
+                                    box.videoFinished = true
+                                    box.videoInput.markAsFinished()
+                                    shouldBreak = true
+                                    group.leave()
                                     return
                                 }
 
@@ -589,6 +605,9 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
                                     return
                                 }
                                 if !aIn.append(audioSample) {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không ghi được mẫu âm thanh")
+                                    )
                                     box.audioFinished = true
                                     aIn.markAsFinished()
                                     group.leave()
