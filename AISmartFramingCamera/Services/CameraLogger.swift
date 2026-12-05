@@ -94,7 +94,6 @@ public enum CameraLogger {
 
     private static let peakLock = NSLock()
     private static var peakFootprintBytes: UInt64 = 0
-    private static var minAvailableBytesObserved: UInt64 = UInt64.max
     private static var traceSeqCounter: UInt64 = 0
     private static var activeSessionSummaryProvider: (@Sendable () -> String)?
     private static var latestSessionStateSummary: String = "ready"
@@ -213,9 +212,6 @@ public enum CameraLogger {
         peakLock.lock()
         if physBytes > peakFootprintBytes {
             peakFootprintBytes = physBytes
-        }
-        if availBytes > 0 && availBytes < minAvailableBytesObserved {
-            minAvailableBytesObserved = availBytes
         }
         let peakBytes = peakFootprintBytes
         peakLock.unlock()
