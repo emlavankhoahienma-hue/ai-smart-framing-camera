@@ -1625,11 +1625,16 @@ public final class CameraViewModel: ObservableObject {
                     try? await Task.sleep(nanoseconds: 100_000_000)
                     waitedMs += 100
                 }
+                guard !Task.isCancelled && self.isPhotoboothSequenceRunning else { return }
+                if self.isAwaitingPhotoboothShot {
+                    self.isAwaitingPhotoboothShot = false
+                }
                 if self.photoboothFilledCount >= self.photoboothStripConfig.layout.slotCount {
                     break
                 }
                 try? await Task.sleep(nanoseconds: 450_000_000)
             }
+            guard !Task.isCancelled else { return }
             self.isPhotoboothSequenceRunning = false
             self.photoboothCountdownRemaining = 0
             if self.photoboothFilledCount >= self.photoboothStripConfig.layout.slotCount {
