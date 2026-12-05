@@ -1231,7 +1231,10 @@ public struct StillPhotoTextInspectorSheetView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            Text("\(Int(round(document.processingMilliseconds))) ms")
+                            let safeMs = document.processingMilliseconds.isFinite
+                                ? Int(round(max(0, min(1_000_000, document.processingMilliseconds))))
+                                : 0
+                            Text("\(safeMs) ms")
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundColor(.white.opacity(0.42))
                         }
