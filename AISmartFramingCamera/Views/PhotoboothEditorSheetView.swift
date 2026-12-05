@@ -1871,8 +1871,15 @@ private struct PhotoboothTimelapsePreviewSheet: View {
             }
             .onDisappear {
                 renderTask?.cancel()
+                renderTask = nil
                 player?.pause()
                 player = nil
+                let urlsToDelete = Set(cachedVideoURLs.values).union(exportedVideoURL.map { [$0] } ?? [])
+                for url in urlsToDelete {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                cachedVideoURLs.removeAll()
+                exportedVideoURL = nil
             }
             .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
                 guard let finishedItem = notification.object as? AVPlayerItem,
@@ -1936,7 +1943,10 @@ private struct PhotoboothTimelapsePreviewSheet: View {
                 ) { pct in
                     self.renderProgress = pct
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
                 await MainActor.run {
                     self.cachedVideoURLs[cacheKey] = url
                     self.activateCachedPlayer(with: url)
