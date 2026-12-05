@@ -855,7 +855,7 @@ guard let prevURL = previousSessionLogURL,
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thay doi logic cat log UTF-8 tai 8 diem trong CameraLogger, can kiem tra khong anh huong crash log export)
 
 ### F-041
 - Mức độ: HIGH
@@ -901,7 +901,7 @@ if enableTemporalHysteresis {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thuat toan on dinh zoom trong CameraFramingDirector — giu nguyen theo Luat 2 de tranh doi cam giac zoom AI)
 
 ### F-043
 - Mức độ: HIGH
@@ -920,7 +920,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (9 vi tri ep kieu trong CameraFramingDirector — can test bo regression benchmark thuc te de tranh doi ket qua)
 
 ### F-044
 - Mức độ: HIGH
@@ -956,7 +956,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thuat toan tim kiem tham my GAIC trong CompositionAestheticSearch — giu nguyen theo Luat 2)
 
 ### F-046
 - Mức độ: HIGH
@@ -974,7 +974,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thay doi public API hysteresisTracker cua CompositionCalculator — can rà lai caller & test suite)
 
 ### F-047
 - Mức độ: HIGH
@@ -991,7 +991,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thuat toan hysteresis chon diem luoi bo cuc — giu nguyen theo Luat 2)
 
 ### F-048
 - Mức độ: HIGH
@@ -1052,7 +1052,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thay doi public stored properties cua DualCameraAssetRecorder/EffectVideoAssetRecorder — can kiem tra dong bo UI/Video)
 
 ### F-051
 - Mức độ: HIGH
@@ -1095,7 +1095,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Doi FilmSimulationCore.applyTempTint se dao tong mau TOAN BO preset phim — bat buoc nguoi duyet xem tren iPhone that)
 
 ### F-053
 - Mức độ: HIGH
@@ -1115,7 +1115,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Metal CIImageProcessorKernel FilmicColorScience — can test truc tiep tren GPU iPhone that)
 
 ### F-054
 - Mức độ: HIGH
@@ -1135,7 +1135,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Fallback CPU/Metal cua FilmicColorScienceKernel — can test tren iPhone that va Simulator)
 
 ### F-055
 - Mức độ: HIGH
@@ -1160,7 +1160,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toa do upright trong CompositionPureCalculations — doi se anh huong truc tiep quy hoach khung hinh AI, giu nguyen theo Luat 2)
 
 ### F-056
 - Mức độ: HIGH
@@ -1178,7 +1178,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Cong thuc tinh zoom ly tuong trong CompositionPureCalculations — giu nguyen thuat toan zoom theo Luat 2)
 
 ### F-057
 - Mức độ: HIGH
@@ -1195,7 +1195,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toi uu vong lap evaluateWindowScore trong CompositionPlanning — can doi chieu diem so 56 anh benchmark)
 
 ### F-058
 - Mức độ: HIGH
@@ -1215,7 +1215,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Cache CompositionRaster trong CompositionPlanning — can doi chieu bo test CompositionPlanningRegression)
 
 ### F-059
 - Mức độ: HIGH
@@ -1233,7 +1233,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chinh sua trong CompositionPlanning.swift ngay sat bien gioi SHA-256 — can nguoi review ky)
 
 ### F-060
 - Mức độ: HIGH
@@ -1255,7 +1255,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (CubeLUTLoader doi kich thuoc/dinh dang LUT se thay doi mau phim — can test tren iPhone that)
 
 ### F-061
 - Mức độ: HIGH
@@ -1310,7 +1310,7 @@ public func ncv2_vision_live_frame_metrics(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (thay đổi kiến trúc ABI Swift↔C++ toàn bộ 5 bridge và 19 CI suites, không có Bridging Header)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Tai cau truc ABI @_silgen_name tren ca 5 file Bridge C++ — rui ro cao, can nguoi review)
 
 ### F-063
 - Mức độ: HIGH
@@ -1360,7 +1360,7 @@ if cleanModel == "auto" { cleanModel = "gpt-4o-mini" }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Cau hinh model mac dinh autoStrongest trong GeminiService — can nguoi quyet dinh chon model cloud)
 
 ### F-065
 - Mức độ: HIGH
@@ -1386,7 +1386,7 @@ if selected == .autoStrongest && custom.isEmpty {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuoi model fallback OpenRouter/Gemini trong GeminiService — can nguoi test truc tiep voi API key that)
 
 ### F-066
 - Mức độ: HIGH
@@ -1404,7 +1404,7 @@ if selected == .autoStrongest && custom.isEmpty {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Dinh dang payload Anthropic API trong GeminiService — can test voi Anthropic API key that)
 
 ### F-067
 - Mức độ: HIGH
@@ -1427,7 +1427,7 @@ if modelID.hasSuffix(":free") || modelID == "openrouter/free" || modelID.contain
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thoi gian timeout mang cua GeminiService — anh huong trai nghiem mang cham, can nguoi quyet dinh)
 
 ### F-068
 - Mức độ: HIGH
@@ -1443,7 +1443,7 @@ if let textData = text.data(using: .utf8),
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Schema JSON decode cua GeminiStructuredFramingOutput — can test voi phan hoi cloud that)
 
 ### F-069
 - Mức độ: HIGH
@@ -1462,7 +1462,7 @@ urlSession.dataTask(with: request) { [weak self] data, response, error in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Tai cau truc concurrency/threading toan bo GeminiService & NetworkMonitor — pham vi rong, can nguoi duyet)
 
 ### F-070
 - Mức độ: HIGH
@@ -1497,7 +1497,7 @@ try session.setActive(true)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Quyet dinh san pham: co ton trong nut gat im lang iPhone cho am thanh man trap hay khong)
 
 ### F-072
 - Mức độ: HIGH
@@ -1637,7 +1637,7 @@ public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thuat toan neo tia muc tieu trong NativeComposeV2Director.cpp — giu nguyen thuat toan AI Compose 2 theo Luat 2)
 
 ### F-079
 - Mức độ: HIGH
@@ -1894,7 +1894,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (SemanticCropRanker trong NeuralSubjectIntelligenceEngine gan bien gioi SHA-256 — can nguoi kiem tra tren iPhone)
 
 ### F-092
 - Mức độ: HIGH
@@ -1912,7 +1912,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Che do don mo hinh RAM < 16GB trong NeuralSubjectIntelligenceEngine — doi se tang RAM dang ke tren iPhone)
 
 ### F-093
 - Mức độ: HIGH
@@ -1927,7 +1927,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Timeout song song tren may >= 16GB RAM trong OpenWorldSubjectDetector — can tai cau truc cancellation token)
 
 ### F-094
 - Mức độ: HIGH
@@ -1966,7 +1966,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toi uu tan suat cap nhat @Published 5Hz cua ProPhotoManualControlsService — anh huong UI Pro HUD)
 
 ### F-096
 - Mức độ: HIGH
@@ -1987,7 +1987,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Fallback CPU cho PhotographicStyleMetalKernel — can test tren iPhone that)
 
 ### F-097
 - Mức độ: HIGH
@@ -2002,7 +2002,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Giam dinh RAM 120 CGImage cua PhotoboothTimelapseRecorder — can doi kien truc luu anh nen va test tren iPhone)
 
 ### F-098
 - Mức độ: HIGH
@@ -2066,7 +2066,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toan hoc CIScreenBlendMode trong linear HDR cua PhotoDarkroomRenderEngine — doi se thay doi do sang/hieu ung anh)
 
 ### F-101
 - Mức độ: HIGH
@@ -2126,7 +2126,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuyen I/O dong bo cua @MainActor PhotoboothAssetManager sang nen — can tai cau truc async/await)
 
 ### F-104
 - Mức độ: HIGH
@@ -2199,7 +2199,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Doi chu ky ham public selectReferenceFrame trong UltraSharpProtocols/UltraSharpFrameSelector se pha tuong thich protocol)
 
 ### F-108
 - Mức độ: HIGH
@@ -2262,7 +2262,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Co che fingerprint cache OCR trong StillPhotoTextRecognitionEngine — can test ky truong hop chup lien tuc)
 
 ### F-111
 - Mức độ: HIGH
@@ -2327,7 +2327,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Hop nhat sessionQueue cua UltraSharpCaptureController voi CameraService.swift — CameraService dang bi khoa bien gioi SHA-256)
 
 ### F-115
 - Mức độ: HIGH
@@ -2344,7 +2344,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toi uu dinh RAM trong UltraSharpMetalEngine.makeCGImage — can test truc tiep chup Ultra Sharp 12MP tren iPhone)
 
 ### F-116
 - Mức độ: HIGH
@@ -2364,7 +2364,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toi uu 4 buffer full-res trong UltraWideWarpEngine — can test chup 0.5x gia lap tren iPhone that)
 
 ### F-117
 - Mức độ: HIGH
@@ -2382,7 +2382,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Texture ring pool cua UltraWideWarpEngine khi tra ve CIImage luoi — can test GPU tren iPhone that)
 
 ### F-118
 - Mức độ: HIGH
@@ -2397,7 +2397,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thu tu kenh mau RGBA/BGRA trong UltraWideWarpEngine — doi ma khong test tren iPhone co the lam sai mau canh)
 
 ### F-119
 - Mức độ: HIGH
@@ -2487,7 +2487,7 @@ outBytes.withUnsafeMutableBytes { buf in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Giam dinh RAM 48MP trong UnifiedMetalColorEngine.renderStillCGImage — can test truc tiep chup 48MP tren iPhone)
 
 ### F-124
 - Mức độ: HIGH
@@ -2517,7 +2517,7 @@ rightString.draw(at: CGPoint(x: rightX, y: textY), withAttributes: rightAttrs)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thay UIKit String.draw tren background queue bang CoreText trong VideoInfoFrameCompositor — doi font/bo cuc khung video, can test thuc te)
 
 ### F-126
 - Mức độ: HIGH
@@ -2535,7 +2535,7 @@ return try await Task.detached(priority: .userInitiated) { [self] () throws -> C
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Ho tro huy giua chung trong VideoMotionTrackingEngine — can tai cau truc luong Task/cancellation va test video dai)
 
 ### F-127
 - Mức độ: HIGH
@@ -2568,7 +2568,7 @@ targetDisplayZoom = restoredDisplay
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (State machine isReconfiguring cua ZoomTransitionController — giu nguyen hanh vi zoom theo Luat 2)
 
 ### F-129
 - Mức độ: HIGH
@@ -2582,7 +2582,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Ramp Simulated Ultra-Wide < 1.0x cua ZoomTransitionController — giu nguyen hanh vi zoom theo Luat 2)
 
 ### F-130
 - Mức độ: HIGH
@@ -2603,7 +2603,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Quan ly RAM photoboothSlots trong CameraViewModel — can quyet dinh giu hay xoa phien Photobooth khi thoat)
 
 ### F-131
 - Mức độ: HIGH
@@ -2672,7 +2672,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuyen render dai anh Photobooth 300 DPI ra khoi MainActor — PhotoboothStripRenderer hien dang gan @MainActor)
 
 ### F-134
 - Mức độ: HIGH
@@ -2699,7 +2699,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Copy/giai phong CVPixelBuffer trong startAIComposeV2Session — can test ky hieu nang & RAM AI Compose 2 tren iPhone)
 
 ### F-135
 - Mức độ: HIGH
@@ -2727,7 +2727,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Vong lap danh gia lai DeepFreeze trong CameraViewModel — lien quan chu ky ngu dong camera, can test tren iPhone that)
 
 ### F-136
 - Mức độ: HIGH
@@ -2751,7 +2751,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Dong bo gia tri khoi tao UserDefaults trong CameraViewModel.init voi CameraService — can kiem tra tranh thay doi cau hinh mac dinh)
 
 ### F-137
 - Mức độ: HIGH
@@ -2816,7 +2816,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Thu tu guard trong ham bat/tat che do CameraViewModel — can test chuyen doi che do tren iPhone that)
 
 ### F-140
 - Mức độ: HIGH
@@ -2837,7 +2837,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Giam tan suat @Published telemetry trong CameraViewModel — can tach ObservableObject con, pham vi kien truc lon)
 
 ### F-141
 - Mức độ: HIGH
@@ -2896,7 +2896,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Trung lap 2 bo pinch-to-zoom giua ARFramingOverlayView va CameraPreviewView — can test cam giac zoom 2 ngon tren iPhone that)
 
 ### F-144
 - Mức độ: HIGH
@@ -2987,7 +2987,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuyen mutate AVCaptureConnection khoi Main Thread trong CameraPreviewView — can phoi hop voi sessionQueue cua CameraService)
 
 ### F-148
 - Mức độ: HIGH
@@ -3004,7 +3004,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuyen giai ma proxy dong bo khoi CapturedPhotoPreviewView.init sang async — anh huong hieu ung mo anh)
 
 ### F-149
 - Mức độ: HIGH
@@ -3077,7 +3077,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nen/thu nho anh dinh kem trong FeedbackView — can kiem tra dinh dang gui phan hoi)
 
 ### F-153
 - Mức độ: HIGH
@@ -3094,7 +3094,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuyen bieu do Histogram 16 Shape sang SwiftUI Canvas trong LiveColorHistogramHUDView — doi cach ve UI, can test tren iPhone)
 
 ### F-154
 - Mức độ: HIGH
@@ -3135,7 +3135,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Sua co che chup Undo Snapshot tren toan bo thanh truot/Curves Darkroom — can test luong Undo/Redo thuc te)
 
 ### F-156
 - Mức độ: HIGH
@@ -3191,7 +3191,7 @@ if uiImage.imageOrientation == .up, let directCG = uiImage.cgImage {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Giam dinh RAM khi mo anh 48MP doc tu Apple Photos trong PhotoGallerySheetView — can test giu nguyen chat luong 48MP)
 
 ### F-159
 - Mức độ: HIGH
@@ -3210,7 +3210,7 @@ private var groupedRecentAssets: [GalleryDateSection<PHAsset>] {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Cache danh sach anh nhom theo ngay trong PhotoGallerySheetView — can tai cau truc state thu vien)
 
 ### F-160
 - Mức độ: HIGH
@@ -3237,7 +3237,7 @@ private static func normalizedUprightCGImage(_ image: UIImage) -> CGImage? {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Chuyen giai ma 8 anh PhotosPicker trong PhotoboothCameraOverlayView sang nen — can test giao dien nhap anh)
 
 ### F-161
 - Mức độ: HIGH
@@ -3259,7 +3259,7 @@ if let texName = frame.bundledTextureFilename,
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Tach @ObservedObject CameraViewModel khoi PhotoboothViewfinderOverlay — pham vi kien truc UI lon)
 
 ### F-162
 - Mức độ: HIGH
@@ -3298,7 +3298,7 @@ private static func normalizedUprightCGImage(_ image: UIImage) -> CGImage? {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Gioi han maxSide khi thay the o anh trong PhotoboothEditorSheetView — can can bang do net in 300 DPI va RAM)
 
 ### F-164
 - Mức độ: HIGH
@@ -3343,7 +3343,7 @@ PhotographicStyleMetricsCapsuleView(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toi uu redraw 120Hz cua PhotographicStylesPadView — pham vi kien truc UI, can test keo Pad tren iPhone that)
 
 ### F-166
 - Mức độ: HIGH
@@ -3406,7 +3406,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Toi uu redraw & throttle thanh truot ProPhotoControlsOverlayView — can test muot ma dieu khien tay tren iPhone)
 
 ### F-169
 - Mức độ: HIGH
@@ -3430,7 +3430,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 63083fc, cho CI)
+- Trạng thái: DONE (commit 63083fc + 311ce24, cho CI)
 
 ### F-170
 - Mức độ: HIGH
@@ -3448,7 +3448,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Don tep .mov tam sau khi xuat trong VideoPreviewSheetView — can dam bao khong xoa tep dang duoc Share Sheet doc)
 
 ### F-171
 - Mức độ: HIGH
@@ -3504,7 +3504,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Dung nguon goc khi xuat lai video da Windowed Zoom trong VideoPreviewSheetView — can test thuc te tranh mat net)
 
 ### F-173
 - Mức độ: HIGH
@@ -3593,7 +3593,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Bo sung kiem tra manifest SHA-256 cho mo hinh YOLO trong scripts/verify_model_bundle.py — can cap nhat quy trinh export/cache CI)
 
 ### F-177
 - Mức độ: HIGH
@@ -3633,7 +3633,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-179
 - Mức độ: HIGH
@@ -3653,7 +3653,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-180
 - Mức độ: HIGH
@@ -3673,7 +3673,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-181
 - Mức độ: HIGH
@@ -3695,7 +3695,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-182
 - Mức độ: HIGH
@@ -3716,7 +3716,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-183
 - Mức độ: HIGH
@@ -3733,7 +3733,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-184
 - Mức độ: HIGH
@@ -3749,7 +3749,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/DeviceMotionService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/DeviceMotionService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-185
 - Mức độ: HIGH
@@ -3771,7 +3771,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/NativeTrackingCore.cpp (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/NativeTrackingCore.cpp (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-186
 - Mức độ: HIGH
@@ -3789,7 +3789,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift:2235-2669 (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift:2235-2669 (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-187
 - Mức độ: HIGH
@@ -3805,7 +3805,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/NeuralTargetTracker.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/NeuralTargetTracker.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-188
 - Mức độ: HIGH
@@ -3824,7 +3824,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-189
 - Mức độ: HIGH
@@ -3846,7 +3846,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-190
 - Mức độ: HIGH
@@ -3861,7 +3861,7 @@ self.latestSceneEvidence = SceneCompositionEvidence(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-191
 - Mức độ: HIGH
@@ -3875,7 +3875,7 @@ private func detachedTrackingBuffer(from source: CVPixelBuffer) -> CVPixelBuffer
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-192
 - Mức độ: HIGH
@@ -3892,7 +3892,7 @@ let isDuplicate = merged.contains { existing in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-193
 - Mức độ: HIGH
@@ -3907,7 +3907,7 @@ public init() { loadYOLOModel() }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-194
 - Mức độ: HIGH
@@ -3925,7 +3925,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-195
 - Mức độ: HIGH
@@ -3943,7 +3943,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-196
 - Mức độ: HIGH
@@ -3965,7 +3965,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-197
 - Mức độ: HIGH
@@ -3987,7 +3987,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-198
 - Mức độ: HIGH
@@ -4008,7 +4008,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-199
 - Mức độ: MEDIUM
@@ -4024,7 +4024,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-200
 - Mức độ: MEDIUM
@@ -4049,7 +4049,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-201
 - Mức độ: MEDIUM
@@ -4065,7 +4065,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-202
 - Mức độ: MEDIUM
@@ -4079,7 +4079,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-203
 - Mức độ: MEDIUM
@@ -4101,7 +4101,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-204
 - Mức độ: MEDIUM
@@ -4125,7 +4125,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-205
 - Mức độ: MEDIUM
@@ -4147,7 +4147,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-206
 - Mức độ: MEDIUM
@@ -4165,7 +4165,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-207
 - Mức độ: MEDIUM
@@ -4188,7 +4188,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-208
 - Mức độ: MEDIUM
@@ -4205,7 +4205,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-209
 - Mức độ: MEDIUM
@@ -4224,7 +4224,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-210
 - Mức độ: MEDIUM
@@ -4266,7 +4266,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-212
 - Mức độ: MEDIUM
@@ -4284,7 +4284,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-213
 - Mức độ: MEDIUM
@@ -4303,7 +4303,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-214
 - Mức độ: MEDIUM
@@ -4319,7 +4319,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-215
 - Mức độ: MEDIUM
@@ -4335,7 +4335,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-216
 - Mức độ: MEDIUM
@@ -4351,7 +4351,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
             isAllDay: !entity.eventHasExplicitTime,
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-217
 - Mức độ: MEDIUM
@@ -4368,7 +4368,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-218
 - Mức độ: MEDIUM
@@ -4405,7 +4405,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-220
 - Mức độ: MEDIUM
@@ -4426,7 +4426,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-221
 - Mức độ: MEDIUM
@@ -4445,7 +4445,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-222
 - Mức độ: MEDIUM
@@ -4465,7 +4465,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-223
 - Mức độ: MEDIUM
@@ -4486,7 +4486,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-224
 - Mức độ: MEDIUM
@@ -4504,7 +4504,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-225
 - Mức độ: MEDIUM
@@ -4521,7 +4521,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-226
 - Mức độ: MEDIUM
@@ -4544,7 +4544,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-227
 - Mức độ: MEDIUM
@@ -4564,7 +4564,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-228
 - Mức độ: MEDIUM
@@ -4586,7 +4586,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-229
 - Mức độ: MEDIUM
@@ -4605,7 +4605,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-230
 - Mức độ: MEDIUM
@@ -4630,7 +4630,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-231
 - Mức độ: MEDIUM
@@ -4648,7 +4648,7 @@ report.withUTF8 { utf8 in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-232
 - Mức độ: MEDIUM
@@ -4667,7 +4667,7 @@ private static func installAppLifecycleObserversIfNeeded() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-233
 - Mức độ: MEDIUM
@@ -4688,7 +4688,7 @@ let tail = lines.suffix(max(20, maxLines)).joined(separator: "\n")
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-234
 - Mức độ: MEDIUM
@@ -4715,7 +4715,7 @@ if isCriticalLevel {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-235
 - Mức độ: MEDIUM
@@ -4737,7 +4737,7 @@ if needsReschedule {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-236
 - Mức độ: MEDIUM
@@ -4758,7 +4758,7 @@ let showVeil = (desiredTier != .active) && !isRecordingDuringInactive
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-237
 - Mức độ: MEDIUM
@@ -4776,7 +4776,7 @@ let autoFloorZoom = max(1.0, minHW)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-238
 - Mức độ: MEDIUM
@@ -4791,7 +4791,7 @@ if zoomSolution.state == .zoomOut && stabilizedZoom < safeZoom - 0.10 && stabili
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-239
 - Mức độ: MEDIUM
@@ -4810,7 +4810,7 @@ for pBox in protectedBoxes {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-240
 - Mức độ: MEDIUM
@@ -4828,7 +4828,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-241
 - Mức độ: MEDIUM
@@ -4845,7 +4845,7 @@ static func localizedName(for label: String) -> String {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-242
 - Mức độ: MEDIUM
@@ -4862,7 +4862,7 @@ static func localizedName(for label: String) -> String {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-243
 - Mức độ: MEDIUM
@@ -4881,7 +4881,7 @@ static func localizedName(for label: String) -> String {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-244
 - Mức độ: MEDIUM
@@ -4900,7 +4900,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-245
 - Mức độ: MEDIUM
@@ -4921,7 +4921,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-246
 - Mức độ: MEDIUM
@@ -4941,7 +4941,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-247
 - Mức độ: MEDIUM
@@ -4959,7 +4959,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-248
 - Mức độ: MEDIUM
@@ -4981,7 +4981,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-249
 - Mức độ: MEDIUM
@@ -4998,7 +4998,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-250
 - Mức độ: MEDIUM
@@ -5023,7 +5023,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-251
 - Mức độ: MEDIUM
@@ -5041,7 +5041,7 @@ static func localizedName(for label: String) -> String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-252
 - Mức độ: MEDIUM
@@ -5059,7 +5059,7 @@ let footerCG = MasterWatermarkRenderer.shared.renderFooterBarImage(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-253
 - Mức độ: MEDIUM
@@ -5082,7 +5082,7 @@ public func deleteProfile(_ profile: AIConnectionProfile) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-254
 - Mức độ: MEDIUM
@@ -5100,7 +5100,7 @@ warmthShift: clampF(colorJson["warmth_shift"], -0.40, 0.40, 0.0),
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-255
 - Mức độ: MEDIUM
@@ -5126,7 +5126,7 @@ if cleanModel == "auto" || cleanModel.isEmpty || cleanModel.contains("5.4") {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-256
 - Mức độ: MEDIUM
@@ -5151,7 +5151,7 @@ public func analyzeVideoCinematography(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-257
 - Mức độ: MEDIUM
@@ -5164,7 +5164,7 @@ let metrics = colorMetrics ?? Self.extractColorMetrics(from: image)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-258
 - Mức độ: MEDIUM
@@ -5178,7 +5178,7 @@ let rightClusterStartX = imgW - hPadding - rightClusterWidth
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-259
 - Mức độ: MEDIUM
@@ -5198,7 +5198,7 @@ private init() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-260
 - Mức độ: MEDIUM
@@ -5216,7 +5216,7 @@ let format = AVAudioFormat(standardFormatWithSampleRate: self.sampleRate, channe
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-261
 - Mức độ: MEDIUM
@@ -5235,7 +5235,7 @@ workQueue.async { [weak self] in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-262
 - Mức độ: MEDIUM
@@ -5259,7 +5259,7 @@ if valid {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-263
 - Mức độ: MEDIUM
@@ -5278,7 +5278,7 @@ tracks.removeAll { track in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-264
 - Mức độ: MEDIUM
@@ -5304,7 +5304,7 @@ DispatchQueue.main.async { [weak self] in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-265
 - Mức độ: MEDIUM
@@ -5328,7 +5328,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-266
 - Mức độ: MEDIUM
@@ -5368,7 +5368,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-268
 - Mức độ: MEDIUM
@@ -5391,7 +5391,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-269
 - Mức độ: MEDIUM
@@ -5413,7 +5413,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-270
 - Mức độ: MEDIUM
@@ -5434,7 +5434,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-271
 - Mức độ: MEDIUM
@@ -5451,7 +5451,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-272
 - Mức độ: MEDIUM
@@ -5471,7 +5471,7 @@ public struct NOCTileMotionVector: Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-273
 - Mức độ: MEDIUM
@@ -5487,7 +5487,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-274
 - Mức độ: MEDIUM
@@ -5505,7 +5505,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-275
 - Mức độ: MEDIUM
@@ -5522,7 +5522,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-276
 - Mức độ: MEDIUM
@@ -5537,7 +5537,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-277
 - Mức độ: MEDIUM
@@ -5560,7 +5560,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-278
 - Mức độ: MEDIUM
@@ -5580,7 +5580,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-279
 - Mức độ: MEDIUM
@@ -5604,7 +5604,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-280
 - Mức độ: MEDIUM
@@ -5622,7 +5622,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-281
 - Mức độ: MEDIUM
@@ -5641,7 +5641,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-282
 - Mức độ: MEDIUM
@@ -5658,7 +5658,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-283
 - Mức độ: MEDIUM
@@ -5677,7 +5677,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-284
 - Mức độ: MEDIUM
@@ -5697,7 +5697,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-285
 - Mức độ: MEDIUM
@@ -5711,7 +5711,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-286
 - Mức độ: MEDIUM
@@ -5735,7 +5735,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-287
 - Mức độ: MEDIUM
@@ -5753,7 +5753,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-288
 - Mức độ: MEDIUM
@@ -5771,7 +5771,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-289
 - Mức độ: MEDIUM
@@ -5792,7 +5792,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-290
 - Mức độ: MEDIUM
@@ -5812,7 +5812,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-291
 - Mức độ: MEDIUM
@@ -5827,7 +5827,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-292
 - Mức độ: MEDIUM
@@ -5841,7 +5841,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-293
 - Mức độ: MEDIUM
@@ -5857,7 +5857,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-294
 - Mức độ: MEDIUM
@@ -5872,7 +5872,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-295
 - Mức độ: MEDIUM
@@ -5895,7 +5895,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-296
 - Mức độ: MEDIUM
@@ -5912,7 +5912,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-297
 - Mức độ: MEDIUM
@@ -5934,7 +5934,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-298
 - Mức độ: MEDIUM
@@ -5958,7 +5958,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-299
 - Mức độ: MEDIUM
@@ -5976,7 +5976,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-300
 - Mức độ: MEDIUM
@@ -5993,7 +5993,7 @@ struct ComposeV2DirectorCore {
   ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-301
 - Mức độ: MEDIUM
@@ -6028,7 +6028,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-303
 - Mức độ: MEDIUM
@@ -6046,7 +6046,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-304
 - Mức độ: MEDIUM
@@ -6064,7 +6064,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-305
 - Mức độ: MEDIUM
@@ -6084,7 +6084,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-306
 - Mức độ: MEDIUM
@@ -6102,7 +6102,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-307
 - Mức độ: MEDIUM
@@ -6120,7 +6120,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-308
 - Mức độ: MEDIUM
@@ -6140,7 +6140,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-309
 - Mức độ: MEDIUM
@@ -6161,7 +6161,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-310
 - Mức độ: MEDIUM
@@ -6176,7 +6176,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-311
 - Mức độ: MEDIUM
@@ -6192,7 +6192,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-312
 - Mức độ: MEDIUM
@@ -6214,7 +6214,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-313
 - Mức độ: MEDIUM
@@ -6228,7 +6228,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-314
 - Mức độ: MEDIUM
@@ -6247,7 +6247,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-315
 - Mức độ: MEDIUM
@@ -6266,7 +6266,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-316
 - Mức độ: MEDIUM
@@ -6281,7 +6281,7 @@ if let overlayCI = overlayCI {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-317
 - Mức độ: MEDIUM
@@ -6298,7 +6298,7 @@ let barHeight = max(54.0, size.height * 0.075)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-318
 - Mức độ: MEDIUM
@@ -6317,7 +6317,7 @@ if rawIsPortrait != expectedPortrait && cgOrientation != .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-319
 - Mức độ: MEDIUM
@@ -6365,7 +6365,7 @@ Task.detached(priority: .utility) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-322
 - Mức độ: MEDIUM
@@ -6382,7 +6382,7 @@ public final class ZoomTransitionController: @unchecked Sendable {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-323
 - Mức độ: MEDIUM
@@ -6401,7 +6401,7 @@ public var manualMinDisplayZoom: CGFloat {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-324
 - Mức độ: MEDIUM
@@ -6416,7 +6416,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-325
 - Mức độ: MEDIUM
@@ -6442,7 +6442,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-326
 - Mức độ: MEDIUM
@@ -6474,7 +6474,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-327
 - Mức độ: MEDIUM
@@ -6499,7 +6499,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-328
 - Mức độ: MEDIUM
@@ -6524,7 +6524,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-329
 - Mức độ: MEDIUM
@@ -6546,7 +6546,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-330
 - Mức độ: MEDIUM
@@ -6566,7 +6566,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-331
 - Mức độ: MEDIUM
@@ -6595,7 +6595,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-332
 - Mức độ: MEDIUM
@@ -6618,7 +6618,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-333
 - Mức độ: MEDIUM
@@ -6634,7 +6634,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-334
 - Mức độ: MEDIUM
@@ -6656,7 +6656,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-335
 - Mức độ: MEDIUM
@@ -6672,7 +6672,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-336
 - Mức độ: MEDIUM
@@ -6691,7 +6691,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-337
 - Mức độ: MEDIUM
@@ -6710,7 +6710,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-338
 - Mức độ: MEDIUM
@@ -6728,7 +6728,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-339
 - Mức độ: MEDIUM
@@ -6745,7 +6745,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-340
 - Mức độ: MEDIUM
@@ -6762,7 +6762,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-341
 - Mức độ: MEDIUM
@@ -6783,7 +6783,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-342
 - Mức độ: MEDIUM
@@ -6803,7 +6803,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-343
 - Mức độ: MEDIUM
@@ -6820,7 +6820,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-344
 - Mức độ: MEDIUM
@@ -6837,7 +6837,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-345
 - Mức độ: MEDIUM
@@ -6854,7 +6854,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-346
 - Mức độ: MEDIUM
@@ -6894,7 +6894,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-348
 - Mức độ: MEDIUM
@@ -6914,7 +6914,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-349
 - Mức độ: MEDIUM
@@ -6953,7 +6953,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-351
 - Mức độ: MEDIUM
@@ -6969,7 +6969,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-352
 - Mức độ: MEDIUM
@@ -6985,7 +6985,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-353
 - Mức độ: MEDIUM
@@ -7021,7 +7021,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-355
 - Mức độ: MEDIUM
@@ -7038,7 +7038,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-356
 - Mức độ: MEDIUM
@@ -7055,7 +7055,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-357
 - Mức độ: MEDIUM
@@ -7070,7 +7070,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-358
 - Mức độ: MEDIUM
@@ -7086,7 +7086,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-359
 - Mức độ: MEDIUM
@@ -7101,7 +7101,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-360
 - Mức độ: MEDIUM
@@ -7119,7 +7119,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-361
 - Mức độ: MEDIUM
@@ -7137,7 +7137,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-362
 - Mức độ: MEDIUM
@@ -7154,7 +7154,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-363
 - Mức độ: MEDIUM
@@ -7175,7 +7175,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-364
 - Mức độ: MEDIUM
@@ -7190,7 +7190,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-365
 - Mức độ: MEDIUM
@@ -7205,7 +7205,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-366
 - Mức độ: MEDIUM
@@ -7222,7 +7222,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-367
 - Mức độ: MEDIUM
@@ -7241,7 +7241,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-368
 - Mức độ: MEDIUM
@@ -7256,7 +7256,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-369
 - Mức độ: MEDIUM
@@ -7274,7 +7274,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-370
 - Mức độ: MEDIUM
@@ -7295,7 +7295,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-371
 - Mức độ: MEDIUM
@@ -7312,7 +7312,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-372
 - Mức độ: MEDIUM
@@ -7327,7 +7327,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-373
 - Mức độ: MEDIUM
@@ -7343,7 +7343,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-374
 - Mức độ: MEDIUM
@@ -7361,7 +7361,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-375
 - Mức độ: MEDIUM
@@ -7381,7 +7381,7 @@ private func loadThumbnail() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-376
 - Mức độ: MEDIUM
@@ -7398,7 +7398,7 @@ private func loadThumbnail() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-377
 - Mức độ: MEDIUM
@@ -7419,7 +7419,7 @@ private func deleteSelectedRecords() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-378
 - Mức độ: MEDIUM
@@ -7442,7 +7442,7 @@ PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { avA
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-379
 - Mức độ: MEDIUM
@@ -7460,7 +7460,7 @@ options.fetchLimit = 180
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-380
 - Mức độ: MEDIUM
@@ -7478,7 +7478,7 @@ await MainActor.run {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-381
 - Mức độ: MEDIUM
@@ -7500,7 +7500,7 @@ Button(action: runGenerateAISticker) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-382
 - Mức độ: MEDIUM
@@ -7521,7 +7521,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-383
 - Mức độ: MEDIUM
@@ -7545,7 +7545,7 @@ sticker.normalizedY = max(0.03, min(0.97, ny))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-384
 - Mức độ: MEDIUM
@@ -7562,7 +7562,7 @@ sticker.normalizedY = max(0.03, min(0.97, ny))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-385
 - Mức độ: MEDIUM
@@ -7577,7 +7577,7 @@ let showGrainSlider = !showTextureSlider && style.grainEnabled
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-386
 - Mức độ: MEDIUM
@@ -7597,7 +7597,7 @@ let showGrainSlider = !showTextureSlider && style.grainEnabled
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-387
 - Mức độ: MEDIUM
@@ -7627,7 +7627,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-388
 - Mức độ: MEDIUM
@@ -7653,7 +7653,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-389
 - Mức độ: MEDIUM
@@ -7673,7 +7673,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-390
 - Mức độ: MEDIUM
@@ -7693,7 +7693,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-391
 - Mức độ: MEDIUM
@@ -7717,7 +7717,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-392
 - Mức độ: MEDIUM
@@ -7762,7 +7762,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-394
 - Mức độ: MEDIUM
@@ -7782,7 +7782,7 @@ public struct VintageDateStampViewfinderOverlay: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-395
 - Mức độ: MEDIUM
@@ -7806,7 +7806,7 @@ public struct VintageDateStampViewfinderOverlay: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-396
 - Mức độ: MEDIUM
@@ -7825,7 +7825,7 @@ public struct VintageDateStampViewfinderOverlay: View {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-397
 - Mức độ: MEDIUM
@@ -7847,7 +7847,7 @@ BIN_CACHE_DIR="${RUNNER_TEMP}/native-bin-cache"
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-398
 - Mức độ: MEDIUM
@@ -7864,7 +7864,7 @@ def main() -> None:
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-399
 - Mức độ: MEDIUM
@@ -7880,7 +7880,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-400
 - Mức độ: MEDIUM
@@ -7897,7 +7897,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-401
 - Mức độ: MEDIUM
@@ -7916,7 +7916,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-402
 - Mức độ: MEDIUM
@@ -7934,7 +7934,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-403
 - Mức độ: MEDIUM
@@ -7953,7 +7953,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-404
 - Mức độ: MEDIUM
@@ -7969,7 +7969,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-405
 - Mức độ: MEDIUM
@@ -7987,7 +7987,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-406
 - Mức độ: MEDIUM
@@ -8003,7 +8003,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-407
 - Mức độ: MEDIUM
@@ -8020,7 +8020,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-408
 - Mức độ: MEDIUM
@@ -8043,7 +8043,7 @@ def main() -> None:
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-409
 - Mức độ: MEDIUM
@@ -8061,7 +8061,7 @@ def main() -> None:
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/DeviceMotionService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/DeviceMotionService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-410
 - Mức độ: MEDIUM
@@ -8084,7 +8084,7 @@ def main() -> None:
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/DeviceMotionService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/DeviceMotionService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-411
 - Mức độ: MEDIUM
@@ -8106,7 +8106,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/LiveEntityTracker.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/LiveEntityTracker.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-412
 - Mức độ: MEDIUM
@@ -8126,7 +8126,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/NativeTrackingCore.cpp (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/NativeTrackingCore.cpp (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-413
 - Mức độ: MEDIUM
@@ -8143,7 +8143,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift:2235-2669 (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift:2235-2669 (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-414
 - Mức độ: MEDIUM
@@ -8161,7 +8161,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift:2235-2669 (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/Services/NeuralSubjectIntelligenceEngine.swift:2235-2669 (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-415
 - Mức độ: MEDIUM
@@ -8180,7 +8180,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/NeuralTargetTracker.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/NeuralTargetTracker.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-416
 - Mức độ: MEDIUM
@@ -8199,7 +8199,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-417
 - Mức độ: MEDIUM
@@ -8221,7 +8221,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-418
 - Mức độ: MEDIUM
@@ -8236,7 +8236,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/TargetPatchFlow.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/TargetPatchFlow.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-419
 - Mức độ: MEDIUM
@@ -8255,7 +8255,7 @@ private func isCategoryCompatible(_ a: NeuralSubjectCategory, _ b: NeuralSubject
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/TargetPatchFlow.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/TargetPatchFlow.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-420
 - Mức độ: MEDIUM
@@ -8272,7 +8272,7 @@ guard clampedRect.width >= 0.04, clampedRect.height >= 0.04 else { continue }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-421
 - Mức độ: MEDIUM
@@ -8293,7 +8293,7 @@ visionQueue.async { [weak self] in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-422
 - Mức độ: MEDIUM
@@ -8310,7 +8310,7 @@ if let horizon = horizonRequest?.results?.first {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-423
 - Mức độ: MEDIUM
@@ -8326,7 +8326,7 @@ if let horizon = horizonRequest?.results?.first {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-424
 - Mức độ: MEDIUM
@@ -8345,7 +8345,7 @@ DispatchQueue.main.async { [weak self] in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-425
 - Mức độ: MEDIUM
@@ -8361,7 +8361,7 @@ guard let reference = snapshot.0, CACurrentMediaTime() - reference.time < 0.25 e
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisualOdometryEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisualOdometryEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-426
 - Mức độ: MEDIUM
@@ -8379,7 +8379,7 @@ DispatchQueue.global(qos: .utility).async { [weak self] in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-427
 - Mức độ: MEDIUM
@@ -8394,7 +8394,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-428
 - Mức độ: MEDIUM
@@ -8411,7 +8411,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:3097-3215 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:3097-3215 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-429
 - Mức độ: MEDIUM
@@ -8428,7 +8428,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-430
 - Mức độ: MEDIUM
@@ -8446,7 +8446,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-431
 - Mức độ: MEDIUM
@@ -8464,7 +8464,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-432
 - Mức độ: MEDIUM
@@ -8483,7 +8483,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-433
 - Mức độ: MEDIUM
@@ -8503,7 +8503,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-434
 - Mức độ: MEDIUM
@@ -8525,7 +8525,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-435
 - Mức độ: MEDIUM
@@ -8545,7 +8545,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:7722-8108 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:7722-8108 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-436
 - Mức độ: MEDIUM
@@ -8567,7 +8567,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-437
 - Mức độ: MEDIUM
@@ -8582,7 +8582,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-438
 - Mức độ: MEDIUM
@@ -8599,7 +8599,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/Views/ARFramingOverlayView.swift:414-504 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/Views/ARFramingOverlayView.swift:414-504 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-439
 - Mức độ: LOW
@@ -8621,7 +8621,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-440
 - Mức độ: LOW
@@ -8640,7 +8640,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-441
 - Mức độ: LOW
@@ -8659,7 +8659,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-442
 - Mức độ: LOW
@@ -8675,7 +8675,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-443
 - Mức độ: LOW
@@ -8695,7 +8695,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-444
 - Mức độ: LOW
@@ -8713,7 +8713,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-445
 - Mức độ: LOW
@@ -8728,7 +8728,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-446
 - Mức độ: LOW
@@ -8748,7 +8748,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-447
 - Mức độ: LOW
@@ -8769,7 +8769,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-448
 - Mức độ: LOW
@@ -8784,7 +8784,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-449
 - Mức độ: LOW
@@ -8801,7 +8801,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-450
 - Mức độ: LOW
@@ -8819,7 +8819,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-451
 - Mức độ: LOW
@@ -8837,7 +8837,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-452
 - Mức độ: LOW
@@ -8855,7 +8855,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-453
 - Mức độ: LOW
@@ -8880,7 +8880,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-454
 - Mức độ: LOW
@@ -8900,7 +8900,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-455
 - Mức độ: LOW
@@ -8920,7 +8920,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-456
 - Mức độ: LOW
@@ -8937,7 +8937,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-457
 - Mức độ: LOW
@@ -8956,7 +8956,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-458
 - Mức độ: LOW
@@ -8976,7 +8976,7 @@ if srcW == targetWidth && srcH == targetHeight && orientation == .up {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-459
 - Mức độ: LOW
@@ -8994,7 +8994,7 @@ if !watchdogPingInFlight {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-460
 - Mức độ: LOW
@@ -9026,7 +9026,7 @@ return outURL
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-462
 - Mức độ: LOW
@@ -9042,7 +9042,7 @@ public static let immediateDeepReasons: CameraFreezeReason = [
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-463
 - Mức độ: LOW
@@ -9062,7 +9062,7 @@ guard let bestIn = bestZoomInCand else {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-464
 - Mức độ: LOW
@@ -9077,7 +9077,7 @@ return Double(fb.height) <= 0.40 && fb.minY >= 0.032 && fb.minX >= 0.015 && fb.m
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-465
 - Mức độ: LOW
@@ -9095,7 +9095,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-466
 - Mức độ: LOW
@@ -9112,7 +9112,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
     ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-467
 - Mức độ: LOW
@@ -9133,7 +9133,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-468
 - Mức độ: LOW
@@ -9148,7 +9148,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-469
 - Mức độ: LOW
@@ -9165,7 +9165,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-470
 - Mức độ: LOW
@@ -9196,7 +9196,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-472
 - Mức độ: LOW
@@ -9213,7 +9213,7 @@ return try await runReaderWriterPass(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-473
 - Mức độ: LOW
@@ -9230,7 +9230,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-474
 - Mức độ: LOW
@@ -9247,7 +9247,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-475
 - Mức độ: LOW
@@ -9262,7 +9262,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-476
 - Mức độ: LOW
@@ -9276,7 +9276,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-477
 - Mức độ: LOW
@@ -9291,7 +9291,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-478
 - Mức độ: LOW
@@ -9308,7 +9308,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-479
 - Mức độ: LOW
@@ -9326,7 +9326,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-480
 - Mức độ: LOW
@@ -9343,7 +9343,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-481
 - Mức độ: LOW
@@ -9360,7 +9360,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-482
 - Mức độ: LOW
@@ -9375,7 +9375,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-483
 - Mức độ: LOW
@@ -9393,7 +9393,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-484
 - Mức độ: LOW
@@ -9409,7 +9409,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-485
 - Mức độ: LOW
@@ -9426,7 +9426,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-486
 - Mức độ: LOW
@@ -9445,7 +9445,7 @@ if let f = focalLength, f > 0 {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-487
 - Mức độ: LOW
@@ -9463,7 +9463,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-488
 - Mức độ: LOW
@@ -9481,7 +9481,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-489
 - Mức độ: LOW
@@ -9499,7 +9499,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-490
 - Mức độ: LOW
@@ -9512,7 +9512,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-491
 - Mức độ: LOW
@@ -9527,7 +9527,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-492
 - Mức độ: LOW
@@ -9543,7 +9543,7 @@ if let f = focalLength, f > 0 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-493
 - Mức độ: LOW
@@ -9559,7 +9559,7 @@ public protocol UltraSharpCaptureProviderProtocol: AnyObject { ... }
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-494
 - Mức độ: LOW
@@ -9573,7 +9573,7 @@ private var missingLUTs: Set<String> = []
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-495
 - Mức độ: LOW
@@ -9588,7 +9588,7 @@ let outerBlur = separableGaussianBlur(dotMask, width: rawPatchW, height: rawPatc
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-496
 - Mức độ: LOW
@@ -9603,7 +9603,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-497
 - Mức độ: LOW
@@ -9622,7 +9622,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-498
 - Mức độ: LOW
@@ -9646,7 +9646,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-499
 - Mức độ: LOW
@@ -9663,7 +9663,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-500
 - Mức độ: LOW
@@ -9689,7 +9689,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-501
 - Mức độ: LOW
@@ -9716,7 +9716,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-502
 - Mức độ: LOW
@@ -9732,7 +9732,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-503
 - Mức độ: LOW
@@ -9752,7 +9752,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-504
 - Mức độ: LOW
@@ -9771,7 +9771,7 @@ guard style != .off else { return frame }
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-505
 - Mức độ: LOW
@@ -9788,7 +9788,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-506
 - Mức độ: LOW
@@ -9805,7 +9805,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-507
 - Mức độ: LOW
@@ -9823,7 +9823,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-508
 - Mức độ: LOW
@@ -9838,7 +9838,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-509
 - Mức độ: LOW
@@ -9852,7 +9852,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-510
 - Mức độ: LOW
@@ -9867,7 +9867,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-511
 - Mức độ: LOW
@@ -9887,7 +9887,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-512
 - Mức độ: LOW
@@ -9905,7 +9905,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-513
 - Mức độ: LOW
@@ -9941,7 +9941,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
 
 ### F-515
 - Mức độ: LOW
@@ -9970,7 +9970,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-517
 - Mức độ: LOW
@@ -9985,7 +9985,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-518
 - Mức độ: LOW
@@ -10002,7 +10002,7 @@ private func checkPhotoKitStatus(forceRefresh: Bool = false) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-519
 - Mức độ: LOW
@@ -10023,7 +10023,7 @@ PhotosPicker(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-520
 - Mức độ: LOW
@@ -10043,7 +10043,7 @@ let hex = String(format: "%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-521
 - Mức độ: LOW
@@ -10063,7 +10063,7 @@ let hex = String(format: "%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-522
 - Mức độ: LOW
@@ -10084,7 +10084,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-523
 - Mức độ: LOW
@@ -10133,7 +10133,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-526
 - Mức độ: LOW
@@ -10168,7 +10168,7 @@ public struct CompositionRuleSettingsView: View {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — do chac chan CO THE hoac la public API/duoc script validate/tests tham chieu, khong xoa tu y theo Luat 3)
 
 ### F-528
 - Mức độ: LOW
@@ -10186,7 +10186,7 @@ public struct AIComposeV2SettingsView: View {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-529
 - Mức độ: LOW
@@ -10214,7 +10214,7 @@ public struct AIComposeV2SettingsView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
 
 ### F-530
 - Mức độ: LOW
@@ -10231,7 +10231,7 @@ public struct AIComposeV2SettingsView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: TODO
+- Trạng thái: SKIPPED (Ung vien xoa — giu lai cho nguoi duyet de dam bao tuyet doi khong pha hanh vi/tuong thich theo Luat 2 & Luat 3)
 
 ### F-531
 - Mức độ: LOW
@@ -10249,7 +10249,7 @@ public struct AIComposeV2SettingsView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-532
 - Mức độ: LOW
@@ -10264,7 +10264,7 @@ public struct AIComposeV2SettingsView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-533
 - Mức độ: LOW
@@ -10283,7 +10283,7 @@ private func clampToUnitRect(_ rect: CGRect) -> CGRect {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/LiveEntityTracker.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/LiveEntityTracker.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-534
 - Mức độ: LOW
@@ -10301,7 +10301,7 @@ private func clampToUnitRect(_ rect: CGRect) -> CGRect {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-535
 - Mức độ: LOW
@@ -10316,7 +10316,7 @@ private func clampToUnitRect(_ rect: CGRect) -> CGRect {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/SpatialTrackingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-536
 - Mức độ: LOW
@@ -10333,7 +10333,7 @@ private func clampToUnitRect(_ rect: CGRect) -> CGRect {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/TargetPatchFlow.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/TargetPatchFlow.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-537
 - Mức độ: LOW
@@ -10351,7 +10351,7 @@ updateAdaptiveTemplate(buffer: buffer, box: rawBox, orientation: orientation,
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/VisionFramingEngine.swift (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-538
 - Mức độ: LOW
@@ -10365,7 +10365,7 @@ private var secondaryDedicatedModelName: String?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/YOLODetectionEngine.swift (tests/PhotographicDetectionBoundary.json) — cam sua tu dong)
 
 ### F-539
 - Mức độ: LOW
@@ -10384,7 +10384,7 @@ private var secondaryDedicatedModelName: String?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-540
 - Mức độ: LOW
@@ -10400,7 +10400,7 @@ private var secondaryDedicatedModelName: String?
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
 
 ### F-541
 - Mức độ: LOW
@@ -10418,4 +10418,4 @@ private var secondaryDedicatedModelName: String?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:7722-8108 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: TODO
+- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:7722-8108 (tests/TrackingBoundary.json) — cam sua tu dong)
