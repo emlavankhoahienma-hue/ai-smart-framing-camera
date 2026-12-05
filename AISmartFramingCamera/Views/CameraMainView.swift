@@ -143,14 +143,6 @@ public struct CameraMainView: View {
         return nil
     }
 
-    private static var snapshotSettingsTab: SettingsSheetTab {
-        switch snapshotScreen {
-        case "settings_ai": return .ai
-        case "settings_advanced": return .advanced
-        default: return .capture
-        }
-    }
-
     private let canvasBackground = AlignTheme.studioCanvas
 
     public var body: some View {
@@ -1866,83 +1858,6 @@ struct DrawerFunctionButton: View {
             )
             .opacity(isEnabled ? 1.0 : 0.40)
             .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-        }
-        .buttonStyle(PlainButtonStyle())
-    }
-}
-
-// MARK: - Drawer Hero Quick-Mode Card (Top Featured Strip + Capability Gating)
-private struct DrawerHeroCard: View {
-    let icon: String
-    let title: String
-    let valueText: String
-    let isActive: Bool
-    var availability: FeatureAvailability = .available
-    var onBlocked: ((String) -> Void)? = nil
-    let action: () -> Void
-
-    var body: some View {
-        let isEnabled = availability.isAvailable
-        let effectiveActive = isEnabled && isActive
-        let shownValue = isEnabled ? valueText : (availability.shortHint ?? "Khóa")
-
-        Button(action: {
-            if isEnabled {
-                let generator = UIImpactFeedbackGenerator(style: .medium)
-                generator.prepare()
-                generator.impactOccurred()
-                action()
-            } else if let reason = availability.detailReason {
-                onBlocked?(reason)
-            }
-        }) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 0) {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(effectiveActive ? AlignTheme.studioActivePillInk : (isEnabled ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary))
-                        .frame(width: 26, height: 26)
-                        .background(
-                            Circle()
-                                .fill(effectiveActive ? AlignTheme.studioActivePillFill : Color.white.opacity(0.09))
-                        )
-
-                    Spacer()
-
-                    if isEnabled {
-                        Circle()
-                            .fill(effectiveActive ? Color.white.opacity(0.90) : Color.white.opacity(0.16))
-                            .frame(width: 6, height: 6)
-                    } else {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundColor(AlignTheme.studioInkTertiary)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(effectiveActive ? .white : .white.opacity(0.84))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
-
-                    Text(shownValue)
-                        .font(.system(size: 10, weight: isEnabled ? .semibold : .medium, design: .rounded))
-                        .foregroundColor(effectiveActive ? AlignTheme.studioInkPrimary.opacity(0.86) : .white.opacity(0.48))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(effectiveActive ? Color.white.opacity(0.14) : Color.white.opacity(0.055))
-            )
-            .opacity(isEnabled ? 1.0 : 0.42)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(PlainButtonStyle())
     }
