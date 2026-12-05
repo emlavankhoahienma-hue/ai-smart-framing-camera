@@ -384,12 +384,14 @@ final class OpenWorldSubjectDetector: @unchecked Sendable {
 
         let rowStride = strides[strides.count - 2]
         let colStride = strides[strides.count - 1]
+        guard rowStride > 0, colStride > 0 else { return [] }
+        guard array.dataType == .float16 || array.dataType == .float32 else { return [] }
         let isFloat16 = array.dataType == .float16
-        let ptrF32 = isFloat16 ? nil : array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
+        let ptrF32: UnsafePointer<Float>? = isFloat16 ? nil : UnsafePointer(array.dataPointer.assumingMemoryBound(to: Float.self))
         #if arch(arm64)
-        let ptrF16 = isFloat16 ? array.dataPointer.bindMemory(to: Float16.self, capacity: array.count) : nil
+        let ptrF16: UnsafePointer<Float16>? = isFloat16 ? UnsafePointer(array.dataPointer.assumingMemoryBound(to: Float16.self)) : nil
         #else
-        let ptrU16 = isFloat16 ? array.dataPointer.bindMemory(to: UInt16.self, capacity: array.count) : nil
+        let ptrU16: UnsafePointer<UInt16>? = isFloat16 ? UnsafePointer(array.dataPointer.assumingMemoryBound(to: UInt16.self)) : nil
         let lut = Self.float16LUT
         #endif
 
