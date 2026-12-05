@@ -1502,21 +1502,26 @@ public struct CapturedPhotoPreviewView: View {
 
     private func refreshFullResForDeepZoom() {
         isDevelopingPreview = true
-        let neuralProfile = editState.isAIEnhanced ? cachedNeuralColorProfile : nil
-        let aiParams: AIColorParameters? = (editState.isAIEnhanced && neuralProfile == nil)
+        let capturedState = editState
+        let neuralProfile = capturedState.isAIEnhanced ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (capturedState.isAIEnhanced && neuralProfile == nil)
             ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
             : nil
         coordinator.renderFullResolutionAsync(
             original: item.originalImage,
-            state: editState,
+            state: capturedState,
             metadata: renderMetadata,
             aiColorParams: aiParams,
             neuralColorProfile: neuralProfile,
             customWatermarkLogo: viewModel?.masterWatermarkCustomLogoImage
         ) { fullCG in
-            self.currentFullResCGImage = fullCG
-            self.fullResNeedsRefresh = false
-            self.cachedFullResUIImage = UIImage(cgImage: fullCG)
+            if self.editState == capturedState {
+                self.currentFullResCGImage = fullCG
+                self.fullResNeedsRefresh = false
+                if self.zoomScale > 2.2 {
+                    self.cachedFullResUIImage = UIImage(cgImage: fullCG)
+                }
+            }
             self.isDevelopingPreview = false
         }
     }
@@ -1552,8 +1557,10 @@ public struct CapturedPhotoPreviewView: View {
                         neuralColorProfile: computedProfile,
                         customWatermarkLogo: capturedLogo
                     ) { fullCG in
-                        self.currentFullResCGImage = fullCG
-                        self.fullResNeedsRefresh = false
+                        if self.editState == capturedState {
+                            self.currentFullResCGImage = fullCG
+                            self.fullResNeedsRefresh = false
+                        }
                         self.isDevelopingPreview = false
                         completion(fullCG)
                     }
@@ -1571,8 +1578,10 @@ public struct CapturedPhotoPreviewView: View {
             neuralColorProfile: needsNeural ? existingNeural : nil,
             customWatermarkLogo: capturedLogo
         ) { fullCG in
-            self.currentFullResCGImage = fullCG
-            self.fullResNeedsRefresh = false
+            if self.editState == capturedState {
+                self.currentFullResCGImage = fullCG
+                self.fullResNeedsRefresh = false
+            }
             self.isDevelopingPreview = false
             completion(fullCG)
         }
