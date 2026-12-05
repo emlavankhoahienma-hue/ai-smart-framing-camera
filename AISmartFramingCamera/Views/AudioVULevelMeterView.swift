@@ -15,21 +15,23 @@ public struct AudioVULevelMeterView: View {
     private let spacing: CGFloat = 2.5
 
     public var body: some View {
+        let leftPct = levels.left.isFinite ? Int(round(max(0, min(1, levels.left)) * 100)) : 0
+        let rightPct = levels.right.isFinite ? Int(round(max(0, min(1, levels.right)) * 100)) : 0
         HStack(spacing: 6) {
             Image(systemName: "mic.fill")
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundColor(AlignTheme.studioInkSecondary)
 
             VStack(alignment: .leading, spacing: spacing) {
-                channelBar(level: CGFloat(levels.left))
-                channelBar(level: CGFloat(levels.right))
+                channelBar(level: levels.left.isFinite ? CGFloat(levels.left) : 0)
+                channelBar(level: levels.right.isFinite ? CGFloat(levels.right) : 0)
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .background(StudioGlassCapsule(tintOpacity: 0.52, borderOpacity: 0.14))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Mức âm thanh: Trái \(Int(levels.left * 100))%, Phải \(Int(levels.right * 100))%")
+        .accessibilityLabel("Mức âm thanh: Trái \(leftPct)%, Phải \(rightPct)%")
     }
 
     @ViewBuilder
