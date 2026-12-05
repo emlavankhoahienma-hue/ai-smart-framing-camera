@@ -5943,6 +5943,13 @@ public final class CameraViewModel: ObservableObject {
         let generation = modeTransitionGeneration
         pendingCaptureMode = mode
         if isShutterPressing || recordingState != .idle || wantsVideoRecording {
+            if isModeTransitionInFlight {
+                isModeTransitionInFlight = false
+            }
+            if isModeTransitionVeilVisible {
+                modeTransitionVeilTask?.cancel()
+                isModeTransitionVeilVisible = false
+            }
             if wantsVideoRecording || recordingState != .idle {
                 wantsVideoRecording = false
                 cameraService.stopRecordingVideo()
@@ -5951,6 +5958,13 @@ public final class CameraViewModel: ObservableObject {
         }
         let operational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
         if !operational {
+            if isModeTransitionInFlight {
+                isModeTransitionInFlight = false
+            }
+            if isModeTransitionVeilVisible {
+                modeTransitionVeilTask?.cancel()
+                isModeTransitionVeilVisible = false
+            }
             return
         }
         if aiSessionState != .idle {
