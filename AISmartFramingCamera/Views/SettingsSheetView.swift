@@ -28,7 +28,6 @@ public struct SettingsSheetView: View {
 
     @State private var isMasterExpanded: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
-    @State private var toastMessage: String? = nil
 
     private let canvasColor = Color.black
     private let surfaceColor = Color(white: 0.105)
@@ -174,30 +173,9 @@ public struct SettingsSheetView: View {
                         .padding(.bottom, 36)
                     }
                 }
-
-                if let msg = toastMessage {
-                    VStack {
-                        Spacer()
-                        ToastBanner(message: msg)
-                            .padding(.bottom, 24)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    .allowsHitTesting(false)
-                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .preferredColorScheme(.dark)
-            .onChangeCompatible(of: toastMessage) { newMsg in
-                guard let newMsg, !newMsg.isEmpty else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_100_000_000)
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        if toastMessage == newMsg {
-                            toastMessage = nil
-                        }
-                    }
-                }
-            }
         }
     }
 
