@@ -340,6 +340,10 @@ run_suite() {
         cp -f "$BENCH_BIN" "${RUNNER_TEMP}/real-photo-benchmark"
         chmod +x "${RUNNER_TEMP}/real-photo-benchmark"
         ;;
+      *)
+        echo "Unknown native CI suite: $name" >&2
+        exit 2
+        ;;
     esac
   ) >"$log_file" 2>&1
   local rc=$?
