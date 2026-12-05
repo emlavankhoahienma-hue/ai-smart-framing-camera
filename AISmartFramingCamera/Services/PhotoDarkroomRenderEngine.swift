@@ -2185,8 +2185,7 @@ public enum StillPhotoLiftMaskBuilder {
     ) -> CutoutPair? {
         _ = padFraction
         _ = minPadPx
-        let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
-        defer { ciContext.clearCaches() }
+        let ciContext = PhotoDarkroomRenderEngine.shared.ciContext
         guard let bundle = buildCurvedQuadLiftBundle(
             from: sourceCG,
             quad: QRNormalizedQuad(rect: box),
