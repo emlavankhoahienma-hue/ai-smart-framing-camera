@@ -610,6 +610,10 @@ public struct CameraMainView: View {
         .fullScreenCover(isPresented: $viewModel.isShowingPhotoDetail) {
             if let latest = viewModel.latestCapturedPhoto {
                 CapturedPhotoPreviewView(item: latest, viewModel: viewModel)
+            } else {
+                Color.black.ignoresSafeArea().onAppear {
+                    viewModel.isShowingPhotoDetail = false
+                }
             }
         }
         .fullScreenCover(isPresented: $viewModel.isShowingPhotoboothEditor) {
@@ -618,6 +622,10 @@ public struct CameraMainView: View {
         .fullScreenCover(isPresented: $viewModel.isShowingVideoPreview) {
             if let videoURL = viewModel.recordedVideoURL {
                 VideoPreviewSheetView(videoURL: videoURL, viewModel: viewModel)
+            } else {
+                Color.black.ignoresSafeArea().onAppear {
+                    viewModel.isShowingVideoPreview = false
+                }
             }
         }
         .onAppear {
