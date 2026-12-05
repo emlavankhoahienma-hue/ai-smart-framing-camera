@@ -192,12 +192,11 @@ public struct VideoMotionBoxOverlayLayer: View {
                                     let maxX = max(start.x, end.x)
                                     let minY = min(start.y, end.y)
                                     let maxY = max(start.y, end.y)
-                                    let box = CGRect(
-                                        x: minX,
-                                        y: minY,
-                                        width: max(0.08, maxX - minX),
-                                        height: max(0.08, maxY - minY)
-                                    ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                                    let w = min(1.0, max(0.08, maxX - minX))
+                                    let h = min(1.0, max(0.08, maxY - minY))
+                                    let clampedX = max(0.0, min(1.0 - w, minX))
+                                    let clampedY = max(0.0, min(1.0 - h, minY))
+                                    let box = CGRect(x: clampedX, y: clampedY, width: w, height: h)
                                     dragStartNorm = nil
                                     dragCurrentNorm = nil
                                     onCustomBoxPicked(box)
@@ -417,9 +416,15 @@ private struct SubjectCutoutScrim: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.addRect(rect)
+        guard cutoutRect.width > 0, cutoutRect.height > 0,
+              cutoutRect.minX.isFinite, cutoutRect.minY.isFinite,
+              cutoutRect.width.isFinite, cutoutRect.height.isFinite else {
+            return path
+        }
+        let safeRadius = max(0, min(cornerRadius, cutoutRect.width * 0.5, cutoutRect.height * 0.5))
         path.addRoundedRect(
             in: cutoutRect,
-            cornerSize: CGSize(width: cornerRadius, height: cornerRadius)
+            cornerSize: CGSize(width: safeRadius, height: safeRadius)
         )
         return path
     }
