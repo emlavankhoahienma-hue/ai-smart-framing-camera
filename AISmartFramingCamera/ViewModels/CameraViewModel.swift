@@ -6849,10 +6849,21 @@ public final class CameraViewModel: ObservableObject {
                let currentPose = SpatialTrackingEngine.shared.pose(at: currentFrame.timestamp)
                     ?? SpatialTrackingEngine.shared.latestPose() {
                 let proj = currentFrame.calibration.project(deviceRay: currentPose.inverse.act(worldRay))
-                if proj.point.x.isFinite, proj.point.y.isFinite {
-                    liveAim = proj.point
+                if proj.isInFront, proj.point.x.isFinite, proj.point.y.isFinite {
+                    liveAim = CGPoint(
+                        x: max(0.005, min(0.995, proj.point.x)),
+                        y: max(0.005, min(0.995, proj.point.y))
+                    )
                 }
             }
+        }
+        if !liveAim.x.isFinite || !liveAim.y.isFinite {
+            liveAim = CGPoint(x: 0.5, y: 0.5)
+        } else {
+            liveAim = CGPoint(
+                x: max(0.005, min(0.995, liveAim.x)),
+                y: max(0.005, min(0.995, liveAim.y))
+            )
         }
 
         pinTargetAndStartMotion(
