@@ -413,8 +413,14 @@ public struct CapturedPhotoPreviewView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 liftSessionCache.clearAll()
                 textSessionCache.invalidate()
+                liftedTarget = nil
+                isHoldingLiftFinger = false
+                cachedFullResUIImage = cachedDisplayUIImage
+                currentFullResCGImage = item.processedImage
+                fullResNeedsRefresh = hasModifiedSinceOpen
                 StillPhotoInteractiveLiftEngine.clearCaches()
                 StillPhotoTextRecognitionEngine.clearCaches()
+                PhotoDarkroomRenderEngine.shared.clearCaches()
             }
             .onChangeCompatible(of: isEditDrawerOpen) { editing in
                 touchTracker.cancelPendingMultiTap()
