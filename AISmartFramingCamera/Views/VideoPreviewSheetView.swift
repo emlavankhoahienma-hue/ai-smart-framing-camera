@@ -163,8 +163,10 @@ private final class StudioVideoPlayerController: ObservableObject {
         if let endObs = endObserver {
             NotificationCenter.default.removeObserver(endObs)
         }
-        player?.pause()
-        player?.replaceCurrentItem(with: nil)
+        // `player` is @Published (main-actor isolated wrapper) and cannot be touched in deinit;
+        // `observedPlayer` always references the same AVPlayer instance (set/cleared together in load/teardown).
+        observedPlayer?.pause()
+        observedPlayer?.replaceCurrentItem(with: nil)
     }
 
     func teardown() {
