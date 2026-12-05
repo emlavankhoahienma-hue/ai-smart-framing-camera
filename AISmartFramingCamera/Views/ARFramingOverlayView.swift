@@ -107,19 +107,23 @@ public struct ARFramingOverlayView: View {
                 }
 
                 if case .analyzing = viewModel.aiSessionState {
-                    ForEach(0..<viewModel.localSuggestionRects.count, id: \.self) { index in
-                        let sourceRect = viewModel.localSuggestionRects[index]
-                        if !viewModel.localSuggestionRects.prefix(index).contains(sourceRect),
-                           !sourceRect.isEmpty, sourceRect.maxX > 0, sourceRect.maxY > 0,
-                           sourceRect.minX < 1, sourceRect.minY < 1 {
-                            let rect = viewModel.convertMetadataRectToLayerRect(sourceRect, in: size)
-                            CornerBracketsShape(bracketLength: 16)
-                                .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1, lineCap: .round))
-                                .frame(width: rect.width, height: rect.height)
-                                .position(x: rect.midX, y: rect.midY)
-                                .allowsHitTesting(false)
-                                .animation(.interpolatingSpring(stiffness: 160, damping: 27), value: rect)
+                    let uniqueRects: [CGRect] = {
+                        var out: [CGRect] = []
+                        for r in viewModel.localSuggestionRects {
+                            if !out.contains(r), !r.isEmpty, r.maxX > 0, r.maxY > 0, r.minX < 1, r.minY < 1 {
+                                out.append(r)
+                            }
                         }
+                        return out
+                    }()
+                    ForEach(Array(uniqueRects.enumerated()), id: \.offset) { _, sourceRect in
+                        let rect = viewModel.convertMetadataRectToLayerRect(sourceRect, in: size)
+                        CornerBracketsShape(bracketLength: 16)
+                            .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                            .frame(width: max(0, rect.width), height: max(0, rect.height))
+                            .position(x: rect.midX, y: rect.midY)
+                            .allowsHitTesting(false)
+                            .animation(.interpolatingSpring(stiffness: 160, damping: 27), value: rect)
                     }
                 }
 
