@@ -40,7 +40,8 @@ public struct ProPhotoTelemetryHUDView: View {
 
     private var liveISODisplay: String {
         let iso = pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO
-        return "\(Int(round(iso)))"
+        guard iso.isFinite else { return "--" }
+        return "\(Int(round(max(0, min(1_000_000, iso)))))"
     }
 
     private var liveKelvinDisplay: String {
@@ -48,7 +49,9 @@ public struct ProPhotoTelemetryHUDView: View {
             return pro.isWhiteBalanceLocked ? "AWB-L" : "AWB"
         }
         let k = pro.isAutoWB ? pro.measuredLiveKelvin : pro.currentKelvin
-        return "\(Int((k / 50.0).rounded() * 50))K"
+        guard k.isFinite else { return "5500K" }
+        let clampedK = max(1000, min(20000, k))
+        return "\(Int((clampedK / 50.0).rounded() * 50))K"
     }
 
     public var body: some View {
@@ -381,7 +384,8 @@ private struct ProPhotoParameterBar: View {
             return ProPhotoManualControlsService.formatShutter(sec, includeUnit: false)
         case .iso:
             let iso = pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO
-            return "\(Int(round(iso)))"
+            guard iso.isFinite else { return "--" }
+            return "\(Int(round(max(0, min(1_000_000, iso)))))"
         case .wb:
             if pro.isAutoWB && !pro.isHardwareCustomWBSupported {
                 return pro.isWhiteBalanceLocked ? "AWB-L" : "AWB"
@@ -630,15 +634,18 @@ private struct ProPhotoAdjustmentDrawer: View {
             return ProPhotoManualControlsService.formatShutter(sec, includeUnit: true)
         case .iso:
             let iso = pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO
-            return "ISO \(Int(round(iso)))"
+            let safeISO = iso.isFinite ? Int(round(max(0, min(1_000_000, iso)))) : 0
+            return "ISO \(safeISO)"
         case .wb:
             if pro.isAutoWB && !pro.isHardwareCustomWBSupported {
                 return pro.isWhiteBalanceLocked ? "AWB-L" : "AWB"
             }
             let k = pro.isAutoWB ? pro.measuredLiveKelvin : pro.currentKelvin
             let t = pro.isAutoWB ? pro.measuredLiveTint : pro.currentTint
-            let tintStr = Int(round(t)) == 0 ? "0" : String(format: "%+d", Int(round(t)))
-            return "\(Int((k / 50.0).rounded() * 50))K · T\(tintStr)"
+            let safeK = k.isFinite ? max(1000, min(20000, k)) : 5500
+            let safeTint = t.isFinite ? Int(round(max(-150, min(150, t)))) : 0
+            let tintStr = safeTint == 0 ? "0" : String(format: "%+d", safeTint)
+            return "\(Int((safeK / 50.0).rounded() * 50))K · T\(tintStr)"
         case .focus:
             if pro.isAutoFocus {
                 return pro.isFocusLocked ? "AF-L" : "AF · \(pro.afRangeMode.shortLabel)"
@@ -778,7 +785,9 @@ private struct ProPhotoAdjustmentDrawer: View {
                     centerHighlight: false,
                     onChanged: { newNorm in
                         let targetISO = lo * pow(2.0, newNorm * logSpan)
-                        pro.setManualISO(Float(targetISO.rounded()))
+                        if targetISO.isFinite {
+                            pro.setManualISO(Float(targetISO.rounded()))
+                        }
                     }
                 )
 
@@ -786,8 +795,9 @@ private struct ProPhotoAdjustmentDrawer: View {
                     HStack(spacing: 5) {
                         ForEach(pro.supportedISOStops, id: \.self) { stopISO in
                             let isActive = !pro.isAutoISO && abs(pro.currentISO - stopISO) <= max(8, stopISO * 0.12)
+                            let stopLabel = stopISO.isFinite ? "\(Int(max(0, min(1_000_000, stopISO))))" : "--"
                             presetChip(
-                                label: "\(Int(stopISO))",
+                                label: stopLabel,
                                 isActive: isActive,
                                 action: { pro.setManualISO(stopISO) }
                             )
@@ -1144,9 +1154,10 @@ private struct ProPhotoAdjustmentDrawer: View {
         let supportsHighResInActiveFormat = (viewModel.selectedPhotoFormat != .dng || viewModel.activeRAWCaptureTier.supportsHighRes48MPDNG) && pro.maxPhotoMegapixels > 12
         let highResLabel = (viewModel.isSuperResolutionRAWEnabled && supportsHighResInActiveFormat) ? "\(pro.maxPhotoMegapixels)MP" : "12MP"
 
-        let torchText: String = pro.torchLevel < 0.05
+        let safeTorch = pro.torchLevel.isFinite ? max(0, min(1, pro.torchLevel)) : 0
+        let torchText: String = safeTorch < 0.05
             ? "Tắt"
-            : "\(Int((pro.torchLevel * 100).rounded()))%"
+            : "\(Int((safeTorch * 100).rounded()))%"
 
         return LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
             hardwareTile(
