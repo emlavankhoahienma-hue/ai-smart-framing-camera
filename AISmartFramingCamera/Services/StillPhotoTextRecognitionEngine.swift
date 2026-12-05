@@ -180,14 +180,22 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
             return nil
         }
 
-        let planeCount = Self.imageHeight * bucketW
+        let cStride = inputArray.strides.count >= 4 ? inputArray.strides[1].intValue : (Self.imageHeight * bucketW)
+        let hStride = inputArray.strides.count >= 4 ? inputArray.strides[2].intValue : bucketW
+        let wStride = inputArray.strides.count >= 4 ? inputArray.strides[3].intValue : 1
+        guard cStride > 0, hStride > 0, wStride > 0 else { return nil }
         let dstFloat = inputArray.dataPointer.assumingMemoryBound(to: Float.self)
         let inv255: Float = 1.0 / 255.0
-        for i in 0..<planeCount {
-            let v = Float(resizedLuma[i]) * inv255
-            dstFloat[i] = v
-            dstFloat[planeCount + i] = v
-            dstFloat[planeCount * 2 + i] = v
+        for y in 0..<Self.imageHeight {
+            let srcRow = y * bucketW
+            let dstRow = y * hStride
+            for x in 0..<bucketW {
+                let v = Float(resizedLuma[srcRow + x]) * inv255
+                let baseOff = dstRow + x * wStride
+                dstFloat[baseOff] = v
+                dstFloat[cStride + baseOff] = v
+                dstFloat[2 * cStride + baseOff] = v
+            }
         }
 
         // Acquire loaded model & serialize CoreML prediction cleanly
