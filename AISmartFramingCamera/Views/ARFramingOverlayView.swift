@@ -9,6 +9,7 @@ public struct ARFramingOverlayView: View {
     @State private var pendingSingleTapTask: Task<Void, Never>? = nil
     @State private var lastTapTime: CFTimeInterval = 0
     @State private var lastTapScreenPoint: CGPoint = .zero
+    @State private var isDraggingTarget: Bool = false
 
     public var body: some View {
         GeometryReader { proxy in
@@ -312,13 +313,21 @@ public struct ARFramingOverlayView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { val in
-                        guard viewModel.showTargetCircle, !viewModel.captureMode.isVideo, let targetPoint = viewModel.currentTargetPoint else { return }
-                        let currentScreen = convertBufferPointToScreen(targetPoint, in: size)
-                        let dist = hypot(val.startLocation.x - currentScreen.x, val.startLocation.y - currentScreen.y)
-                        if dist <= 44 {
-                            let newNorm = convertScreenPointToBuffer(val.location, in: size)
-                            viewModel.adjustTargetPoint(to: newNorm)
+                        guard viewModel.showTargetCircle, !viewModel.captureMode.isVideo, let targetPoint = viewModel.currentTargetPoint else {
+                            isDraggingTarget = false
+                            return
                         }
+                        if !isDraggingTarget {
+                            let currentScreen = convertBufferPointToScreen(targetPoint, in: size)
+                            let dist = hypot(val.startLocation.x - currentScreen.x, val.startLocation.y - currentScreen.y)
+                            guard dist <= 44 else { return }
+                            isDraggingTarget = true
+                        }
+                        let newNorm = convertScreenPointToBuffer(val.location, in: size)
+                        viewModel.adjustTargetPoint(to: newNorm)
+                    }
+                    .onEnded { _ in
+                        isDraggingTarget = false
                     }
             )
             .simultaneousGesture(
