@@ -164,3 +164,4 @@
 - [2026-12-05 13:20:08] **Phân loại (Triage) 25 phát hiện `DEAD_CODE` chưa xóa** -> `SKIPPED` (đưa vào danh sách 'ứng viên xóa' theo Luật 3, không xóa theo cảm tính).
 - [2026-12-05 13:20:08] **Phân loại (Triage) 71 phát hiện `MEDIUM/LOW` có rủi ro hành vi/crash/bộ nhớ** -> `NEEDS_HUMAN`, và **180 phát hiện `MEDIUM/LOW` tối ưu/tinh chỉnh nhỏ** -> `SKIPPED` (hoàn tất phân loại 541/541 phát hiện, còn 0 `TODO`).
 - `2026-12-05 13:31:15` — **F-169** → `DONE (commit 63083fc + 311ce24, cho CI)` — Sua loi Xcode 'main actor-isolated property player' trong deinit StudioVideoPlayerController bang observedPlayer (commit 311ce24), phat hien boi CI run 47488238026
+- [2026-12-05 18:40:28] CI cuoi cung XANH (run 47489364232, commit e770c8d): 19 bo kiem thu native + build iOS + stress test + benchmark + dong goi IPA deu thanh cong. Nang 116 muc DONE len 'DA KIEM CHUNG CI XANH'.

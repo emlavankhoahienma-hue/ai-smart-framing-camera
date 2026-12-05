@@ -22,7 +22,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit e4df8de — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit e4df8de — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-002
 - Mức độ: CRITICAL
@@ -46,7 +46,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit dee72e1 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit dee72e1 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-003
 - Mức độ: CRITICAL
@@ -68,7 +68,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 08a7e7b — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit 08a7e7b — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-004
 - Mức độ: CRITICAL
@@ -93,7 +93,7 @@ public final class AIComposeV2Engine: @unchecked Sendable {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 9a11490 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit 9a11490 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-005
 - Mức độ: CRITICAL
@@ -119,7 +119,7 @@ try await withTaskCancellationHandler {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 2f579ae — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit 2f579ae — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-006
 - Mức độ: CRITICAL
@@ -144,7 +144,7 @@ try await withTaskCancellationHandler {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 4a47254 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit 4a47254 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-007
 - Mức độ: CRITICAL
@@ -190,7 +190,7 @@ try await withTaskCancellationHandler {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit d9cd638 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit d9cd638 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-009
 - Mức độ: CRITICAL
@@ -212,7 +212,7 @@ try await withTaskCancellationHandler {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit e990493 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit e990493 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-010
 - Mức độ: CRITICAL
@@ -234,7 +234,7 @@ try await withTaskCancellationHandler {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit dfcefa1 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit dfcefa1 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-011
 - Mức độ: CRITICAL
@@ -259,7 +259,7 @@ try await withTaskCancellationHandler {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit faee548 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit faee548 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-012
 - Mức độ: CRITICAL
@@ -286,7 +286,7 @@ private func rebuildBaseStripPreviewCache() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 81c2a05 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit 81c2a05 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-013
 - Mức độ: CRITICAL
@@ -307,7 +307,7 @@ private func rebuildBaseStripPreviewCache() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 0d9b8e3 — DA KIEM CHUNG CI XANH run 47385312102)
+- Trạng thái: DONE (commit 0d9b8e3 — DA KIEM CHUNG CI XANH run 47385312102) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-014
 - Mức độ: CRITICAL
@@ -404,7 +404,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit d1ad1ef — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit d1ad1ef — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-019
 - Mức độ: HIGH
@@ -429,7 +429,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit fd280d4 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit fd280d4 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-020
 - Mức độ: HIGH
@@ -453,7 +453,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 0932ba9 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 0932ba9 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-021
 - Mức độ: HIGH
@@ -478,7 +478,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 89805b8 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 89805b8 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-022
 - Mức độ: HIGH
@@ -500,7 +500,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 38ece60 — CHUA BUILD KIEM CHUNG, workflow thu cong)
+- Trạng thái: DONE (commit 38ece60 — CHUA BUILD KIEM CHUNG, workflow thu cong) — CHUA BUILD KIEM CHUNG (workflow chay thu cong eval-gaicd.yml)
 
 ### F-023
 - Mức độ: HIGH
@@ -541,7 +541,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit c4e9b8f — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit c4e9b8f — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-025
 - Mức độ: HIGH
@@ -558,7 +558,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 70867ff — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 70867ff — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-026
 - Mức độ: HIGH
@@ -576,7 +576,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 56f61f5 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 56f61f5 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-027
 - Mức độ: HIGH
@@ -594,7 +594,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 10344b2 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 10344b2 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-028
 - Mức độ: HIGH
@@ -616,7 +616,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 0f75fe0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 0f75fe0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-029
 - Mức độ: HIGH
@@ -636,7 +636,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 8d817d8 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 8d817d8 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-030
 - Mức độ: HIGH
@@ -655,7 +655,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 92c3c63 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 92c3c63 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-031
 - Mức độ: HIGH
@@ -677,7 +677,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 1632fe2 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 1632fe2 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-032
 - Mức độ: HIGH
@@ -711,7 +711,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 786e04c — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 786e04c — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-034
 - Mức độ: HIGH
@@ -733,7 +733,7 @@ if coords.dataType == .float16 && conf.dataType == .float16 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 966b15f — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 966b15f — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-035
 - Mức độ: HIGH
@@ -812,7 +812,7 @@ public static func handleCrashSignal(_ sig: Int32) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 43c29f8 + 21ec623, cho CI Checkpoint 2B)
+- Trạng thái: DONE (commit 43c29f8 + 21ec623, cho CI Checkpoint 2B) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-039
 - Mức độ: HIGH
@@ -834,7 +834,7 @@ if didPreviousSessionExitUncleanly, let summary = previousSessionAbnormalSummary
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 3516ea1 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 3516ea1 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-040
 - Mức độ: HIGH
@@ -875,7 +875,7 @@ if pos > off_t(maxLogFileSize), let curURL = currentSessionLogURL {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit e7102c6 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit e7102c6 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-042
 - Mức độ: HIGH
@@ -937,7 +937,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit c47b81d — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit c47b81d — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-045
 - Mức độ: HIGH
@@ -1018,7 +1018,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 8c956bd — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 8c956bd — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-049
 - Mức độ: HIGH
@@ -1033,7 +1033,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit f4bb208, cho CI)
+- Trạng thái: DONE (commit f4bb208) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-050
 - Mức độ: HIGH
@@ -1073,7 +1073,7 @@ let y1 = max(y0 + 1, min(s, Int(ceil(Double(rect.maxY) * Double(s)))))
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 9a11490 — DA KIEM CHUNG CI XANH run 47385312102, da gop cung F-004)
+- Trạng thái: DONE (commit 9a11490 — DA KIEM CHUNG CI XANH run 47385312102, da gop cung F-004) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-052
 - Mức độ: HIGH
@@ -1280,7 +1280,7 @@ if !aIn.append(audioSample) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit dfee9a8, cho CI)
+- Trạng thái: DONE (commit dfee9a8) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-062
 - Mức độ: HIGH
@@ -1339,7 +1339,7 @@ if planeCount >= 2 {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 841f590 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 841f590 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-064
 - Mức độ: HIGH
@@ -1479,7 +1479,7 @@ let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit cad10d0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit cad10d0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-071
 - Mức độ: HIGH
@@ -1515,7 +1515,7 @@ let hudPayload: (Double, Bool, (@Sendable (Double, Bool) -> Void)?)? = lock.with
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit cbf3e59 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit cbf3e59 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-073
 - Mức độ: HIGH
@@ -1542,7 +1542,7 @@ let keep = lock.withLock { () -> Bool in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 28d7327 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 28d7327 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-074
 - Mức độ: HIGH
@@ -1556,7 +1556,7 @@ public var onTrackLost: (@Sendable () -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 5017166 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 5017166 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-075
 - Mức độ: HIGH
@@ -1583,7 +1583,7 @@ coreLock.withLock {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 38b0751 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 38b0751 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-076
 - Mức độ: HIGH
@@ -1596,7 +1596,7 @@ public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 948d8c0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 948d8c0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-077
 - Mức độ: HIGH
@@ -1616,7 +1616,7 @@ public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 36bfe94 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 36bfe94 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-078
 - Mức độ: HIGH
@@ -1656,7 +1656,7 @@ public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 0b36e7f — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 0b36e7f — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-080
 - Mức độ: HIGH
@@ -1673,7 +1673,7 @@ public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 714b703 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 714b703 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-081
 - Mức độ: HIGH
@@ -1692,7 +1692,7 @@ public var onBoxesUpdated: (@Sendable ([LiveSubjectBox]) -> Void)?
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 5158c96 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 5158c96 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-082
 - Mức độ: HIGH
@@ -1718,7 +1718,7 @@ static inline bool isConvexConsistentWinding(const QRVec2 q[4]) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 7c3647b — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 7c3647b — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-083
 - Mức độ: HIGH
@@ -1744,7 +1744,7 @@ static inline bool isConvexConsistentWinding(const QRVec2 q[4]) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit dc86f75 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit dc86f75 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-084
 - Mức độ: HIGH
@@ -1765,7 +1765,7 @@ inline Quat quatNormalize(Quat q) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 65de395 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-085 do lech 1 so)
+- Trạng thái: DONE (commit 65de395 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-085 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-085
 - Mức độ: HIGH
@@ -1785,7 +1785,7 @@ inline float clampf(float v, float lo, float hi) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 1207e17 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-086 do lech 1 so)
+- Trạng thái: DONE (commit 1207e17 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-086 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-086
 - Mức độ: HIGH
@@ -1802,7 +1802,7 @@ inline float clampf(float v, float lo, float hi) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 098a827 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-087 do lech 1 so)
+- Trạng thái: DONE (commit 098a827 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-087 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-087
 - Mức độ: HIGH
@@ -1819,7 +1819,7 @@ inline float sampleBilinear(const uint8_t* img, int w, int h, float x, float y) 
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit ac33a26 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-088 do lech 1 so)
+- Trạng thái: DONE (commit ac33a26 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-088 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-088
 - Mức độ: HIGH
@@ -1837,7 +1837,7 @@ inline float sampleBilinear(const uint8_t* img, int w, int h, float x, float y) 
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit bbc1b96, cho CI)
+- Trạng thái: DONE (commit bbc1b96) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-089
 - Mức độ: HIGH
@@ -1855,7 +1855,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 148cc4f — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-090 do lech 1 so)
+- Trạng thái: DONE (commit 148cc4f — CHUA BUILD KIEM CHUNG, cho CI checkpoint; commit msg ghi F-090 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-090
 - Mức độ: HIGH
@@ -1875,7 +1875,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit dc348ca — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit dc348ca — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-091
 - Mức độ: HIGH
@@ -1943,7 +1943,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 37bedf8, cho CI)
+- Trạng thái: DONE (commit 37bedf8) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-095
 - Mức độ: HIGH
@@ -2022,7 +2022,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit e40323a, cho CI)
+- Trạng thái: DONE (commit e40323a) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-099
 - Mức độ: HIGH
@@ -2046,7 +2046,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit f0e0048 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit f0e0048 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-100
 - Mức độ: HIGH
@@ -2082,7 +2082,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 4491369, cho CI)
+- Trạng thái: DONE (commit 4491369) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-102
 - Mức độ: HIGH
@@ -2106,7 +2106,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit f23aed1 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit f23aed1 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-103
 - Mức độ: HIGH
@@ -2139,7 +2139,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 309ce63 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 309ce63 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-105
 - Mức độ: HIGH
@@ -2159,7 +2159,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 572ae54 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 572ae54 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-106
 - Mức độ: HIGH
@@ -2180,7 +2180,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 5a242f7 — CHUA BUILD KIEM CHUNG, cho CI checkpoint)
+- Trạng thái: DONE (commit 5a242f7 — CHUA BUILD KIEM CHUNG, cho CI checkpoint) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-107
 - Mức độ: HIGH
@@ -2220,7 +2220,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 2d2ded6, cho CI)
+- Trạng thái: DONE (commit 2d2ded6) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-109
 - Mức độ: HIGH
@@ -2245,7 +2245,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit d3e703c, cho CI)
+- Trạng thái: DONE (commit d3e703c) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-110
 - Mức độ: HIGH
@@ -2276,7 +2276,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit c69b9a7 + 9e1f2ed, cho CI)
+- Trạng thái: DONE (commit c69b9a7 + 9e1f2ed) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-112
 - Mức độ: HIGH
@@ -2292,7 +2292,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit e343748, cho CI)
+- Trạng thái: DONE (commit e343748) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-113
 - Mức độ: HIGH
@@ -2310,7 +2310,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 8e33e97, cho CI)
+- Trạng thái: DONE (commit 8e33e97) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-114
 - Mức độ: HIGH
@@ -2416,7 +2416,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 82fc1f0, cho CI)
+- Trạng thái: DONE (commit 82fc1f0) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-120
 - Mức độ: HIGH
@@ -2435,7 +2435,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 0b1c777, cho CI)
+- Trạng thái: DONE (commit 0b1c777) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-121
 - Mức độ: HIGH
@@ -2449,7 +2449,7 @@ float hotCore = smoothstep(0.80f, 1.02f, uv.x + w1 * 0.6f) * exp(-pow((uv.y - 0.
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit f4cc002 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-120 do lech 1 so)
+- Trạng thái: DONE (commit f4cc002 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-120 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-122
 - Mức độ: HIGH
@@ -2468,7 +2468,7 @@ guard sY == kCVReturnSuccess, sUV == kCVReturnSuccess,
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit f5aecfa — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-121 do lech 1 so)
+- Trạng thái: DONE (commit f5aecfa — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-121 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-123
 - Mức độ: HIGH
@@ -2502,7 +2502,7 @@ public var cacheKey: String {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit a37df70 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-123 do lech 1 so)
+- Trạng thái: DONE (commit a37df70 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-123 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-125
 - Mức độ: HIGH
@@ -2550,7 +2550,7 @@ ctx.render(ciImage, to: outBuffer)
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 8cff0e0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-126 do lech 1 so)
+- Trạng thái: DONE (commit 8cff0e0 — CHUA BUILD KIEM CHUNG, cho CI checkpoint; luu y commit message ghi F-126 do lech 1 so) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-128
 - Mức độ: HIGH
@@ -2626,7 +2626,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 5db5dd0, cho CI)
+- Trạng thái: DONE (commit 5db5dd0) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-132
 - Mức độ: HIGH
@@ -2652,7 +2652,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit a314891, cho CI)
+- Trạng thái: DONE (commit a314891) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-133
 - Mức độ: HIGH
@@ -2773,7 +2773,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit eb9449e, cho CI)
+- Trạng thái: DONE (commit eb9449e) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-138
 - Mức độ: HIGH
@@ -2796,7 +2796,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 1db1b87, cho CI)
+- Trạng thái: DONE (commit 1db1b87) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-139
 - Mức độ: HIGH
@@ -2853,7 +2853,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 4c4489f, cho CI)
+- Trạng thái: DONE (commit 4c4489f) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-142
 - Mức độ: HIGH
@@ -2875,7 +2875,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 2dc061a, cho CI)
+- Trạng thái: DONE (commit 2dc061a) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-143
 - Mức độ: HIGH
@@ -2911,7 +2911,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 9e95f5d, cho CI)
+- Trạng thái: DONE (commit 9e95f5d) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-145
 - Mức độ: HIGH
@@ -2937,7 +2937,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 8702363, cho CI)
+- Trạng thái: DONE (commit 8702363) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-146
 - Mức độ: HIGH
@@ -2965,7 +2965,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 5a605e8, cho CI)
+- Trạng thái: DONE (commit 5a605e8) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-147
 - Mức độ: HIGH
@@ -3022,7 +3022,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 29a5c46, cho CI)
+- Trạng thái: DONE (commit 29a5c46) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-150
 - Mức độ: HIGH
@@ -3040,7 +3040,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit beabb81, cho CI)
+- Trạng thái: DONE (commit beabb81) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-151
 - Mức độ: HIGH
@@ -3058,7 +3058,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 933e95b, cho CI)
+- Trạng thái: DONE (commit 933e95b) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-152
 - Mức độ: HIGH
@@ -3109,7 +3109,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 3df6d2c, cho CI)
+- Trạng thái: DONE (commit 3df6d2c) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-155
 - Mức độ: HIGH
@@ -3149,7 +3149,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit f843762, cho CI)
+- Trạng thái: DONE (commit f843762) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-157
 - Mức độ: HIGH
@@ -3170,7 +3170,7 @@ manager.requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentM
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit fac60b5, cho CI)
+- Trạng thái: DONE (commit fac60b5) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-158
 - Mức độ: HIGH
@@ -3278,7 +3278,7 @@ for i in 0..<viewModel.photoboothSlots.count {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 9de17f9, cho CI)
+- Trạng thái: DONE (commit 9de17f9) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-163
 - Mức độ: HIGH
@@ -3322,7 +3322,7 @@ await MainActor.run {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 70a2965, cho CI)
+- Trạng thái: DONE (commit 70a2965) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-165
 - Mức độ: HIGH
@@ -3367,7 +3367,7 @@ private var liveKelvinDisplay: String {
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 45148c5, cho CI)
+- Trạng thái: DONE (commit 45148c5) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-167
 - Mức độ: HIGH
@@ -3383,7 +3383,7 @@ case .focus:
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 9346504, cho CI)
+- Trạng thái: DONE (commit 9346504) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-168
 - Mức độ: HIGH
@@ -3430,7 +3430,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 63083fc + 311ce24, cho CI)
+- Trạng thái: DONE (commit 63083fc + 311ce24) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-170
 - Mức độ: HIGH
@@ -3472,7 +3472,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit fb7e18a, cho CI)
+- Trạng thái: DONE (commit fb7e18a) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-172
 - Mức độ: HIGH
@@ -3518,7 +3518,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 7968739, cho CI)
+- Trạng thái: DONE (commit 7968739) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-174
 - Mức độ: HIGH
@@ -3550,7 +3550,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 1a1cbca, cho CI)
+- Trạng thái: DONE (commit 1a1cbca) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-175
 - Mức độ: HIGH
@@ -3571,7 +3571,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit cb45911, cho CI)
+- Trạng thái: DONE (commit cb45911) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-176
 - Mức độ: HIGH
@@ -3609,7 +3609,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit bd97f5c, cho CI)
+- Trạng thái: DONE (commit bd97f5c) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-178
 - Mức độ: HIGH
@@ -4242,7 +4242,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 3f24df7, cho CI)
+- Trạng thái: DONE (commit 3f24df7) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-211
 - Mức độ: MEDIUM
@@ -4386,7 +4386,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit f84cfa9, cho CI)
+- Trạng thái: DONE (commit f84cfa9) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-219
 - Mức độ: MEDIUM
@@ -5347,7 +5347,7 @@ public func triggerMagneticSnap() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 5c224b3, cho CI)
+- Trạng thái: DONE (commit 5c224b3) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-267
 - Mức độ: MEDIUM
@@ -6012,7 +6012,7 @@ struct ComposeV2DirectorCore {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 58b31ed, cho CI)
+- Trạng thái: DONE (commit 58b31ed) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-302
 - Mức độ: MEDIUM
@@ -6332,7 +6332,7 @@ do {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 778aa67, cho CI)
+- Trạng thái: DONE (commit 778aa67) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-320
 - Mức độ: MEDIUM
@@ -6349,7 +6349,7 @@ return Self.resolveUserAnchor(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 97d5829, cho CI)
+- Trạng thái: DONE (commit 97d5829) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-321
 - Mức độ: MEDIUM
@@ -6868,7 +6868,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit bbac2b9, cho CI)
+- Trạng thái: DONE (commit bbac2b9) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-347
 - Mức độ: MEDIUM
@@ -6937,7 +6937,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 4b84392, cho CI)
+- Trạng thái: DONE (commit 4b84392) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-350
 - Mức độ: MEDIUM
@@ -7000,7 +7000,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit ab45128, cho CI)
+- Trạng thái: DONE (commit ab45128) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-354
 - Mức độ: MEDIUM
@@ -7743,7 +7743,7 @@ Button(action: {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 475b6fc, cho CI)
+- Trạng thái: DONE (commit 475b6fc) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-393
 - Mức độ: MEDIUM
@@ -9012,7 +9012,7 @@ if availBytes > 0 && availBytes < minAvailableBytesObserved {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit fc5fa48, cho CI)
+- Trạng thái: DONE (commit fc5fa48) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-461
 - Mức độ: LOW
@@ -9180,7 +9180,7 @@ let rightOpen = 1.0 - halfDepthMean(leftHalf: false, raster: raster, in: evalCro
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit d5f5a0c, cho CI)
+- Trạng thái: DONE (commit d5f5a0c) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-471
 - Mức độ: LOW
@@ -9920,7 +9920,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit d53a9b0, cho CI)
+- Trạng thái: DONE (commit d53a9b0) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-514
 - Mức độ: LOW
@@ -9955,7 +9955,7 @@ guard style != .off else { return frame }
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit f247d79, cho CI)
+- Trạng thái: DONE (commit f247d79) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-516
 - Mức độ: LOW
@@ -10099,7 +10099,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit ddc52ef, cho CI)
+- Trạng thái: DONE (commit ddc52ef) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-524
 - Mức độ: LOW
@@ -10112,7 +10112,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CÓ THỂ
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 881b158, cho CI)
+- Trạng thái: DONE (commit 881b158) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-525
 - Mức độ: LOW
@@ -10151,7 +10151,7 @@ ProPrecisionRulerDial(
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 0823ef6, cho CI)
+- Trạng thái: DONE (commit 0823ef6) — DA KIEM CHUNG CI XANH (run 47489364232)
 
 ### F-527
 - Mức độ: LOW
