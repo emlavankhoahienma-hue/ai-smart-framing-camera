@@ -90,8 +90,8 @@ public struct StudioPrecisionTickSlider: View {
     @State private var dragStartValue: Double? = nil
     @State private var lastCrossedDefault: Bool = false
     @State private var lastDetentIndex: Int = Int.min
-    @State private var selectionHaptic = UISelectionFeedbackGenerator()
-    @State private var snapHaptic = UIImpactFeedbackGenerator(style: .medium)
+    @MainActor private static let selectionHaptic = UISelectionFeedbackGenerator()
+    @MainActor private static let snapHaptic = UIImpactFeedbackGenerator(style: .medium)
 
     public init(
         value: Binding<Double>,
@@ -183,8 +183,8 @@ public struct StudioPrecisionTickSlider: View {
                             dragStartValue = value
                             lastCrossedDefault = abs(value - defaultValue) < max(step * 1.5, span * 0.01)
                             lastDetentIndex = Int(round(((value - range.lowerBound) / span) * 40.0))
-                            selectionHaptic.prepare()
-                            snapHaptic.prepare()
+                            Self.selectionHaptic.prepare()
+                            Self.snapHaptic.prepare()
                         }
                         let base = dragStartValue ?? value
                         let deltaNorm = Double(gesture.translation.width / max(180.0, rulerTravel))
@@ -195,7 +195,7 @@ public struct StudioPrecisionTickSlider: View {
                             nextVal = defaultValue
                             if !lastCrossedDefault {
                                 lastCrossedDefault = true
-                                snapHaptic.impactOccurred(intensity: 0.72)
+                                Self.snapHaptic.impactOccurred(intensity: 0.72)
                             }
                         } else {
                             lastCrossedDefault = false
@@ -210,7 +210,7 @@ public struct StudioPrecisionTickSlider: View {
                             let detent = Int(round(((nextVal - range.lowerBound) / span) * 40.0))
                             if detent != lastDetentIndex && !lastCrossedDefault {
                                 lastDetentIndex = detent
-                                selectionHaptic.selectionChanged()
+                                Self.selectionHaptic.selectionChanged()
                             }
                             value = nextVal
                             onDragChanged(nextVal)
@@ -224,7 +224,7 @@ public struct StudioPrecisionTickSlider: View {
             )
             .onTapGesture(count: 2) {
                 value = defaultValue
-                snapHaptic.impactOccurred(intensity: 0.8)
+                Self.snapHaptic.impactOccurred(intensity: 0.8)
                 onDragChanged(defaultValue)
                 onDragEnded()
             }
