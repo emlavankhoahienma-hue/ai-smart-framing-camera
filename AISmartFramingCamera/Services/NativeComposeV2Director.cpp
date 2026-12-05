@@ -1446,7 +1446,8 @@ void ncv2_downsample_nv12_to_rgb(
     int32_t dstH
 ) {
     if (!srcY || !srcUV || !dstRGB || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return;
-    if (yStride < srcW || uvStride < srcW) return;
+    const int32_t minUVStride = std::max<int32_t>(2, (srcW + 1) & ~1);
+    if (yStride < srcW || uvStride < minUVStride) return;
     const float scaleX = static_cast<float>(srcW) / static_cast<float>(dstW);
     const float scaleY = static_cast<float>(srcH) / static_cast<float>(dstH);
 
