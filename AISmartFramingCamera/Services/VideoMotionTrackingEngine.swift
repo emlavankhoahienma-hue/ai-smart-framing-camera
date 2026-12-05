@@ -274,9 +274,12 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
     ) -> MotionTrackUserAnchor {
         let frameIdx = graph.nearestFrameIndex(to: timestamp)
         let frameSubjects = graph.detectionsAtFrame(frameIdx)
+        let resolvedTimestamp: Double = (frameIdx >= 0 && frameIdx < graph.timestamps.count)
+            ? graph.timestamps[frameIdx]
+            : (timestamp.isFinite ? max(0, timestamp) : 0)
         return Self.resolveUserAnchor(
             atFrame: frameIdx,
-            timestamp: graph.timestamps[frameIdx],
+            timestamp: resolvedTimestamp,
             selected: chosenSubject,
             frameSubjects: frameSubjects,
             isInitial: false
