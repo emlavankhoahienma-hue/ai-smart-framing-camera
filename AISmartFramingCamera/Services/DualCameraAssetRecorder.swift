@@ -51,7 +51,6 @@ public final class DualCameraAssetRecorder: @unchecked Sendable {
     private var isRecordingInternal = false
     private var sessionStartTime: CMTime?
     private var lastVideoPTS: CMTime?
-    private var pixelBufferPool: CVPixelBufferPool?
     private var isEncodingFrame = false
 
     private let stateLock = NSLock()
@@ -230,7 +229,7 @@ public final class DualCameraAssetRecorder: @unchecked Sendable {
             }
 
             var targetBuffer: CVPixelBuffer?
-            if let pool = adaptor.pixelBufferPool ?? self.pixelBufferPool {
+            if let pool = adaptor.pixelBufferPool {
                 CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &targetBuffer)
             }
             let inWidth = CVPixelBufferGetWidth(primaryBuffer)
@@ -554,7 +553,6 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
     private var activeTargetDimensions = CMVideoDimensions(width: 1080, height: 1920)
     private var activeTargetFPS: Double = 30.0
     private var activeOutputPixelFormat: OSType = kCVPixelFormatType_32BGRA
-    private var pixelBufferPool: CVPixelBufferPool?
     private var frameSeedCounter: UInt32 = 0
 
     private let stateLock = NSLock()
@@ -774,7 +772,7 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
             guard writer.status == .writing, vInput.isReadyForMoreMediaData else { return }
 
             var targetBuffer: CVPixelBuffer?
-            if let pool = adaptor.pixelBufferPool ?? self.pixelBufferPool {
+            if let pool = adaptor.pixelBufferPool {
                 CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &targetBuffer)
             }
             let outW = max(2, Int(targetDims.width) & ~1)

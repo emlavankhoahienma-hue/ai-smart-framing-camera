@@ -149,15 +149,13 @@ public enum AnalogDVSimulations {
 
     // MARK: - 6. HDV 1080i (May quay truyen hinh Sony HDR-FX1 / Z1, chuan muc phat song, dai sang rong)
     private static func applyHDV1080i(_ input: CIImage) -> CIImage {
-        // Mau sac trung thuc chuan truyen hinh Rec.709
+        // Can bang trang trung tinh 6500K (khong can filter CITemperatureAndTint identity 6500->6500)
         var out = FilmSimulationCore.applyColorMatrix(
             input,
             red: CIVector(x: 1.01, y: 0.00, z: 0.00, w: 0),
             green: CIVector(x: 0.00, y: 1.01, z: 0.00, w: 0),
             blue: CIVector(x: 0.00, y: 0.00, z: 1.01, w: 0)
         )
-        // Can bang trang trung tinh 6500K
-        out = FilmSimulationCore.applyTempTint(out, neutralTemp: 6500, targetTemp: 6500, targetTint: 0.0)
         out = FilmSimulationCore.applyColorControls(out, contrast: 1.04, saturation: 1.00)
         // Duong cong CineGamma truyen hinh: Dai dong rong, giu chi tiet highlight va shadow
         out = FilmSimulationCore.applyToneCurve(
