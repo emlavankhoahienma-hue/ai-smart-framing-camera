@@ -68,6 +68,10 @@ public struct CameraPreviewView: UIViewRepresentable {
         )
     }
 
+    public static func dismantleUIView(_ uiView: PreviewContainerView, coordinator: Coordinator) {
+        uiView.teardown()
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -602,6 +606,16 @@ public class PreviewContainerView: UIView {
         addSubview(focusRingView)
     }
 
+    public func teardown() {
+        metalView?.isPaused = true
+        metalView?.delegate = nil
+        metalRenderer?.clearHeldBuffers()
+        metalRenderer = nil
+        dualPrimaryContainerView.setPreviewLayer(nil)
+        multiCamOverlayLayer = nil
+        previewLayer?.session = nil
+    }
+
     public func setupLayer(session: AVCaptureSession) {
         previewLayer?.session = session
         previewLayer?.contentsScale = currentDisplayScale
@@ -770,10 +784,12 @@ public class PreviewContainerView: UIView {
                         if !self.lastDesiredMetalRender {
                             mtk.isHidden = true
                             mtk.alpha = 1.0
+                            self.metalRenderer?.clearHeldBuffers()
                         }
                     }
                 } else if !mtk.isPaused {
                     mtk.isPaused = true
+                    self.metalRenderer?.clearHeldBuffers()
                 }
             }
         }
