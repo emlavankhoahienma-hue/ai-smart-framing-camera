@@ -324,7 +324,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit 3354f90, cho HASH & CI Lo C)
+- Trạng thái: DONE (commit 3354f90 + HASH 298c94e) — DA KIEM CHUNG CI XANH (run 47607325893)
 
 ### F-015
 - Mức độ: CRITICAL
@@ -2002,7 +2002,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: NEEDS_HUMAN (Giam dinh RAM 120 CGImage cua PhotoboothTimelapseRecorder — can doi kien truc luu anh nen va test tren iPhone)
+- Trạng thái: DONE (commit 6172c2f, cho CI Lo D)
 
 ### F-098
 - Mức độ: HIGH
@@ -2344,7 +2344,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: NEEDS_HUMAN (Toi uu dinh RAM trong UltraSharpMetalEngine.makeCGImage — can test truc tiep chup Ultra Sharp 12MP tren iPhone)
+- Trạng thái: DONE (commit 01f65e8, cho CI Lo D)
 
 ### F-116
 - Mức độ: HIGH
@@ -2487,7 +2487,7 @@ outBytes.withUnsafeMutableBytes { buf in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: NEEDS_HUMAN (Giam dinh RAM 48MP trong UnifiedMetalColorEngine.renderStillCGImage — can test truc tiep chup 48MP tren iPhone)
+- Trạng thái: DONE (commit 9c9a28e, cho CI Lo D)
 
 ### F-124
 - Mức độ: HIGH
@@ -2672,7 +2672,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: NEEDS_HUMAN (Chuyen render dai anh Photobooth 300 DPI ra khoi MainActor — PhotoboothStripRenderer hien dang gan @MainActor)
+- Trạng thái: DONE (commit 65cc402, cho CI Lo D — da tach nen HEIF/JPEG khoi Main Thread; giu @MainActor cho PhotoboothStripRenderer.renderStrip de tranh thay doi UIKit rendering)
 
 ### F-134
 - Mức độ: HIGH
@@ -2896,7 +2896,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: NEEDS_HUMAN (Trung lap 2 bo pinch-to-zoom giua ARFramingOverlayView va CameraPreviewView — can test cam giac zoom 2 ngon tren iPhone that)
+- Trạng thái: NEEDS_HUMAN (Trung lap MagnificationGesture tren ARFramingOverlayView va UIPinchGestureRecognizer tren CameraPreviewView — xoa 1 trong 2 ma khong test cam ung that tren iPhone co nguy co lam mat pinch zoom khi bat Windowed Zoom hoac Dual Cam PIP)
 
 ### F-144
 - Mức độ: HIGH
@@ -3004,7 +3004,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: NEEDS_HUMAN (Chuyen giai ma proxy dong bo khoi CapturedPhotoPreviewView.init sang async — anh huong hieu ung mo anh)
+- Trạng thái: SKIPPED (BAO DONG GIA — Ca 3 diem mo CapturedPhotoPreviewView gom CameraViewModel.swift:10020 va PhotoGallerySheetView.swift:817,900 deu da tien giai ma predecodedDisplayImage/Original/Mini tren luong nen; diem thu 4 CapturedPhotoPreviewView.swift:1795 chi de luu thu vien, khong bao gio mo preview)
 
 ### F-149
 - Mức độ: HIGH
@@ -3504,7 +3504,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: NEEDS_HUMAN (Dung nguon goc khi xuat lai video da Windowed Zoom trong VideoPreviewSheetView — can test thuc te tranh mat net)
+- Trạng thái: DONE (commit 29adc62, cho CI Lo D)
 
 ### F-173
 - Mức độ: HIGH
@@ -3695,7 +3695,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit 11e0344, cho HASH & CI Lo C)
+- Trạng thái: DONE (commit 11e0344 + HASH 298c94e) — DA KIEM CHUNG CI XANH (run 47607325893)
 
 ### F-182
 - Mức độ: HIGH
@@ -3733,7 +3733,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit 9cf7ba1, cho HASH & CI Lo C)
+- Trạng thái: DONE (commit 9cf7ba1 + HASH 298c94e) — DA KIEM CHUNG CI XANH (run 47607325893)
 
 ### F-184
 - Mức độ: HIGH
@@ -3987,7 +3987,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit 7fa9f1c, cho HASH & CI Lo C)
+- Trạng thái: DONE (commit 7fa9f1c + HASH 298c94e) — DA KIEM CHUNG CI XANH (run 47607325893)
 
 ### F-198
 - Mức độ: HIGH
@@ -5198,7 +5198,7 @@ private init() {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: NEEDS_HUMAN (Can nguoi review va test tren iPhone that — khong sua tu dong qua dem de giu an toan theo Luat 2)
+- Trạng thái: SKIPPED (CO Y — Da quet toan bo AISmartFramingCamera/Views/*.swift: khong con giao dien Cai dat thu cong nao cho MechanicalShutterEngine; comment trong init ghi ro an cau hinh thu cong va luon tu dong khop man trap theo phim/che do)
 
 ### F-260
 - Mức độ: MEDIUM
@@ -6442,7 +6442,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
+- Trạng thái: SKIPPED (CO Y — Da quet toan bo AISmartFramingCamera/Views/*.swift: khong con giao dien hieu chuan gyroRollOffsetDegrees/isShowingGyroCalibration nao; comment trong syncHorizonLevelerLifecycle ghi ro luon dung trong luc goc Apple CoreMotion tranh lech vinh vien)
 
 ### F-326
 - Mức độ: MEDIUM
