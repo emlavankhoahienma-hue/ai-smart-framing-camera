@@ -984,15 +984,15 @@ int32_t nas_optical_restore_bgra(
                            (cfg.defocusRadiusPx >= 0.30f || cfg.motionLengthPx >= 0.65f);
     const bool useSeparableDefocusPSF = runDeconv &&
                                         (cfg.blurType == NASBlurTypeDefocus || cfg.blurType == NASBlurTypeSoftLens);
-    const float separableSigma = clampf(std::max(0.55f, cfg.defocusRadiusPx * resScale * 0.72f), 0.55f, 2.05f);
+    const float separableSigma = clampf(std::max(0.60f, cfg.defocusRadiusPx * resScale * 0.85f), 0.60f, 2.20f);
     if (runDeconv && !useSeparableDefocusPSF) {
         buildSparsePSF(cfg, resScale, psfTaps);
     }
 
     const int32_t rlIterations = runDeconv
-        ? clampi(static_cast<int32_t>(std::round(1.5f + blurSeverity * 2.5f)), 2, 4)
+        ? clampi(static_cast<int32_t>(std::round(1.8f + blurSeverity * 3.0f)), 2, 5)
         : 0;
-    const float deconvMix = runDeconv ? clampf(0.32f + blurSeverity * 0.64f, 0.30f, 0.94f) : 0.0f;
+    const float deconvMix = runDeconv ? clampf(0.35f + blurSeverity * 0.62f, 0.32f, 0.95f) : 0.0f;
 
     // Bounded tile size keeps peak working memory <= ~20 MB even on 48MP photos (safe for iPhone XS 4GB RAM!).
     constexpr int32_t kTileCore = 1024;
