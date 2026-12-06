@@ -5045,6 +5045,14 @@ public final class CameraViewModel: ObservableObject {
         self.cameraService.setVideoCodec(self.selectedVideoCodec)
         self.cameraService.setVideoFormatOption(self.selectedVideoFormatOption)
         self.cameraService.setFlashMode(self.activeFlashMode)
+        self.windowedZoomAspectRatio = self.captureMode.isVideo ? .ratio16_9 : .ratio3_4
+        MechanicalShutterEngine.shared.isVideoCaptureMode = self.captureMode.isVideo
+        self.isManualGridVisible = self.viewfinderGridStyle.isVisible
+        self.cameraService.isHorizonLockActive = self.isHorizonLockEnabled
+        EffectVideoAssetRecorder.shared.isHorizonLock = self.isHorizonLockEnabled
+        if self.selectedPhotoFormat == .dng && self.isLivePhotoEnabled {
+            self.isLivePhotoEnabled = false
+        }
         self.currentCameraPosition = self.cameraService.currentCameraPosition
 
         // didSet không fire khi gán trong init -> gọi trực tiếp để engine nhận đúng ngưỡng
