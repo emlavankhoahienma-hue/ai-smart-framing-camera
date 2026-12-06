@@ -90,7 +90,6 @@ public struct DualCameraPIPOverlayView: View {
     @State private var lastPipScale: CGFloat = 1.0
 
     private let basePipWidth: CGFloat = 98
-    private let basePipHeight: CGFloat = 131
     private let margin: CGFloat = 10
 
     public init(

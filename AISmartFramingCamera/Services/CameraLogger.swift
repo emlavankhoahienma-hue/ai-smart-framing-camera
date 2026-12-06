@@ -28,7 +28,12 @@ public enum CameraLogger {
     private static var isBootstrapped = false
     private static var sessionFD: Int32 = -1
     private static var crashFD: Int32 = -1
-    private static var cleanExitMarkerCPath = [CChar](repeating: 0, count: Int(PATH_MAX))
+    // Fixed raw C buffer (zero Swift Array COW/ARC) so POSIX signal handlers can safely unlink().
+    private static let cleanExitMarkerCPath: UnsafeMutablePointer<CChar> = {
+        let ptr = UnsafeMutablePointer<CChar>.allocate(capacity: Int(PATH_MAX))
+        ptr.initialize(repeating: 0, count: Int(PATH_MAX))
+        return ptr
+    }()
 
     // Fixed raw C buffer (never reallocated, zero Swift COW/ARC) updated on every trace/lifecycle event
     // so POSIX signal handlers can dump the exact last active step with zero heap/runtime locks.
@@ -89,17 +94,30 @@ public enum CameraLogger {
 
     private static let peakLock = NSLock()
     private static var peakFootprintBytes: UInt64 = 0
-    private static var minAvailableBytesObserved: UInt64 = UInt64.max
     private static var traceSeqCounter: UInt64 = 0
     private static var activeSessionSummaryProvider: (@Sendable () -> String)?
     private static var latestSessionStateSummary: String = "ready"
 
+    private static let abnormalStateLock = NSLock()
+    private static var _didPreviousSessionExitUncleanly: Bool = false
+    private static var _previousSessionAbnormalSummary: String? = nil
+    private static var _latestArchivedCrashLogURL: URL? = nil
+
     /// `true` nếu phiên trước kết thúc mà không đi qua `didEnterBackground` / `willTerminate` (Jetsam OOM, SIGABRT, SIGSEGV, Watchdog).
-    public private(set) static var didPreviousSessionExitUncleanly: Bool = false
+    public private(set) static var didPreviousSessionExitUncleanly: Bool {
+        get { abnormalStateLock.withLock { _didPreviousSessionExitUncleanly } }
+        set { abnormalStateLock.withLock { _didPreviousSessionExitUncleanly = newValue } }
+    }
     /// Tóm tắt chẩn đoán phiên trước để hiển thị ngay khi mở lại app sau khi văng.
-    public private(set) static var previousSessionAbnormalSummary: String? = nil
+    public private(set) static var previousSessionAbnormalSummary: String? {
+        get { abnormalStateLock.withLock { _previousSessionAbnormalSummary } }
+        set { abnormalStateLock.withLock { _previousSessionAbnormalSummary = newValue } }
+    }
     /// URL bản sao crash mới nhất trong `Documents/CrashLogs/` (không bị ghi đè khi mở lại app).
-    public private(set) static var latestArchivedCrashLogURL: URL? = nil
+    public private(set) static var latestArchivedCrashLogURL: URL? {
+        get { abnormalStateLock.withLock { _latestArchivedCrashLogURL } }
+        set { abnormalStateLock.withLock { _latestArchivedCrashLogURL = newValue } }
+    }
     private static var didDismissAbnormalBannerThisLaunch: Bool = false
 
     #if canImport(UIKit)
@@ -194,9 +212,6 @@ public enum CameraLogger {
         peakLock.lock()
         if physBytes > peakFootprintBytes {
             peakFootprintBytes = physBytes
-        }
-        if availBytes > 0 && availBytes < minAvailableBytesObserved {
-            minAvailableBytesObserved = availBytes
         }
         let peakBytes = peakFootprintBytes
         peakLock.unlock()
@@ -448,8 +463,9 @@ public enum CameraLogger {
         }
 
         if let markerURL = cleanExitMarkerURL {
-            _ = markerURL.path.withCString { src in
-                strncpy(&cleanExitMarkerCPath, src, Int(PATH_MAX - 1))
+            markerURL.path.withCString { src in
+                _ = strncpy(cleanExitMarkerCPath, src, Int(PATH_MAX - 1))
+                cleanExitMarkerCPath[Int(PATH_MAX - 1)] = 0
             }
         }
 
@@ -864,7 +880,11 @@ public enum CameraLogger {
             // Bound current log size so multi-hour runs never bloat disk
             let pos = Darwin.lseek(sessionFD, 0, SEEK_END)
             if pos > off_t(maxLogFileSize), let curURL = currentSessionLogURL {
-                Darwin.close(sessionFD)
+                let oldFD = sessionFD
+                sessionFD = -1
+                if oldFD >= 0 {
+                    Darwin.close(oldFD)
+                }
                 if let data = try? Data(contentsOf: curURL), data.count > trimKeepBytes {
                     let kept = data.suffix(trimKeepBytes)
                     try? kept.write(to: curURL, options: .atomic)
@@ -921,7 +941,7 @@ public enum CameraLogger {
     /// Writes signal code, last active checkpoint step, and native `backtrace_symbols_fd` frames to disk.
     public static func handleCrashSignal(_ sig: Int32) {
         if cleanExitMarkerCPath[0] != 0 {
-            _ = Darwin.unlink(&cleanExitMarkerCPath)
+            _ = Darwin.unlink(cleanExitMarkerCPath)
         }
         var header: (
             UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,

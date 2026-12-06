@@ -3074,12 +3074,31 @@ public enum VietnameseSmartEntityExtractor {
         return nil
     }
 
+    private static let regexCacheLock = NSLock()
+    private static var regexCache: [String: NSRegularExpression] = [:]
+
+    private static func cachedRegex(_ pattern: String) -> NSRegularExpression? {
+        regexCacheLock.lock()
+        if let existing = regexCache[pattern] {
+            regexCacheLock.unlock()
+            return existing
+        }
+        regexCacheLock.unlock()
+        guard let compiled = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        regexCacheLock.lock()
+        if regexCache.count < 256 {
+            regexCache[pattern] = compiled
+        }
+        regexCacheLock.unlock()
+        return compiled
+    }
+
     private static func regexMatches(_ pattern: String, in text: String) -> [String] {
         regexMatchesWithRanges(pattern, in: text).map(\.text)
     }
 
     private static func regexMatchesWithRanges(_ pattern: String, in text: String) -> [(text: String, range: Range<String.Index>)] {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return [] }
+        guard let regex = cachedRegex(pattern) else { return [] }
         let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
         return regex.matches(in: text, options: [], range: nsRange).compactMap { result in
             guard let range = Range(result.range, in: text) else { return nil }

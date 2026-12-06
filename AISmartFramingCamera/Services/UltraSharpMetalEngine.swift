@@ -855,29 +855,36 @@ public final class UltraSharpMetalEngine: @unchecked Sendable {
         let rowBytes = width * 4
         let totalBytes = rowBytes * height
 
-        var rawBytes = [UInt8](repeating: 0, count: totalBytes)
+        var rawData = Data(count: totalBytes)
         let region = MTLRegionMake2D(0, 0, width, height)
-        texture.getBytes(&rawBytes, bytesPerRow: rowBytes, from: region, mipmapLevel: 0)
+        rawData.withUnsafeMutableBytes { buf in
+            if let ptr = buf.baseAddress {
+                texture.getBytes(ptr, bytesPerRow: rowBytes, from: region, mipmapLevel: 0)
+            }
+        }
 
         // Kiểm tra chống ảnh đen (All-Black Sanity Guard): nếu GPU command buffer bị lỗi/hủy khiến texture toàn 0,
         // trả về nil ngay lập tức để kích hoạt cơ chế Fallback sang ảnh gốc sắc nét!
         var maxSampledLuma: UInt8 = 0
         let stepY = max(1, height / 8)
         let stepX = max(1, width / 8)
-        outerCheck: for sy in stride(from: stepY / 2, to: height, by: stepY) {
-            let rowOffset = sy * rowBytes
-            for sx in stride(from: stepX / 2, to: width, by: stepX) {
-                let pxOffset = rowOffset + sx * 4
-                if pxOffset + 3 < totalBytes {
-                    let b = rawBytes[pxOffset]
-                    let g = rawBytes[pxOffset + 1]
-                    let r = rawBytes[pxOffset + 2]
-                    let peak = max(r, max(g, b))
-                    if peak > maxSampledLuma {
-                        maxSampledLuma = peak
-                        if maxSampledLuma >= 6 { break outerCheck }
+        rawData.withUnsafeMutableBytes { buf in
+            guard let ptr = buf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+            outerCheck: for sy in stride(from: stepY / 2, to: height, by: stepY) {
+                let rowOffset = sy * rowBytes
+                for sx in stride(from: stepX / 2, to: width, by: stepX) {
+                    let pxOffset = rowOffset + sx * 4
+                    if pxOffset + 3 < totalBytes {
+                        let b = ptr[pxOffset]
+                        let g = ptr[pxOffset + 1]
+                        let r = ptr[pxOffset + 2]
+                        let peak = max(r, max(g, b))
+                        if peak > maxSampledLuma {
+                            maxSampledLuma = peak
+                            if maxSampledLuma >= 6 { break outerCheck }
+                        }
+                        ptr[pxOffset + 3] = 255
                     }
-                    rawBytes[pxOffset + 3] = 255
                 }
             }
         }
@@ -886,15 +893,16 @@ public final class UltraSharpMetalEngine: @unchecked Sendable {
         }
 
         // Hậu kỳ vi chi tiết song phương C++20 đa luồng bảo vệ vùng tối (triệt tiêu ảnh bệt & vá tối)
-        let finalBytes: [UInt8]
+        let finalData: Data
         if clarityStrength > 0.001 || shadowRecovery > 0.001 {
-            var enhanced = [UInt8](repeating: 255, count: totalBytes)
+            var enhancedData = Data(count: totalBytes)
             let bandCount = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
             let rowsPerBand = (height + bandCount - 1) / bandCount
-            rawBytes.withUnsafeBytes { srcBuf in
-                enhanced.withUnsafeMutableBytes { dstBuf in
+            rawData.withUnsafeBytes { srcBuf in
+                enhancedData.withUnsafeMutableBytes { dstBuf in
                     guard let sPtr = srcBuf.baseAddress?.assumingMemoryBound(to: UInt8.self),
                           let dPtr = dstBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                    memset(dPtr, 255, totalBytes)
                     DispatchQueue.concurrentPerform(iterations: bandCount) { band in
                         let y0 = band * rowsPerBand
                         let y1 = min(height, y0 + rowsPerBand)
@@ -909,12 +917,17 @@ public final class UltraSharpMetalEngine: @unchecked Sendable {
                     }
                 }
             }
-            finalBytes = enhanced
+            // Giải phóng ngay bản đệm thô ~48.8MB (12MP) trước khi tạo CGImage
+            rawData = Data()
+            finalData = enhancedData
         } else {
-            for idx in stride(from: 3, to: totalBytes, by: 4) {
-                rawBytes[idx] = 255
+            rawData.withUnsafeMutableBytes { buf in
+                guard let ptr = buf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+                for idx in stride(from: 3, to: totalBytes, by: 4) {
+                    ptr[idx] = 255
+                }
             }
-            finalBytes = rawBytes
+            finalData = rawData
         }
 
         let resolvedColorSpace = colorSpace
@@ -923,7 +936,7 @@ public final class UltraSharpMetalEngine: @unchecked Sendable {
             ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue // Chuẩn BGRA
 
-        guard let provider = CGDataProvider(data: Data(finalBytes) as CFData),
+        guard let provider = CGDataProvider(data: finalData as CFData),
               let cgImage = CGImage(
                 width: width,
                 height: height,

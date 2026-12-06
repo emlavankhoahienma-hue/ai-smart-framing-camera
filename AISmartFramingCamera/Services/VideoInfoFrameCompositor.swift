@@ -54,6 +54,13 @@ public struct VideoFrameMetadata: Sendable, Equatable {
     public var cacheKey: String {
         "\(deviceName)|\(lensDescription)|\(focalLengthMM)|\(aperture)|\(shutterSpeed)|\(iso)|\(fps)|\(resolutionTag)|\(lutName)|\(dateString)|\(timecode)"
     }
+
+    public func cacheKey(for style: VideoInfoFrameStyle) -> String {
+        if style == .hudTelemetry {
+            return cacheKey
+        }
+        return "\(deviceName)|\(lensDescription)|\(focalLengthMM)|\(aperture)|\(shutterSpeed)|\(iso)|\(fps)|\(resolutionTag)|\(lutName)|\(dateString)"
+    }
 }
 
 public final class VideoInfoFrameCompositor: @unchecked Sendable {
@@ -79,7 +86,7 @@ public final class VideoInfoFrameCompositor: @unchecked Sendable {
 
         let overlayCI: CIImage?
         lock.lock()
-        let currentKey = "\(style.rawValue)_\(metadata.cacheKey)"
+        let currentKey = "\(style.rawValue)_\(metadata.cacheKey(for: style))"
         if let cached = cachedOverlayCIImage,
            lastRenderedKey == currentKey,
            lastStyle == style,

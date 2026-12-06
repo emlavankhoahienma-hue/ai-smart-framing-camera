@@ -636,13 +636,21 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         config: AIComposeV2Config = .default
     ) async -> AIComposeV2Result? {
         guard NetworkMonitor.shared.checkConnection().isConnected else { return nil }
-        let gemini = GeminiService.shared
-        guard gemini.hasAPIKey else { return nil }
-        let apiKey = gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !apiKey.isEmpty else { return nil }
-
-        let provider = gemini.selectedProvider
-        let customEndpoint = gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let snapshot = await MainActor.run { () -> (hasKey: Bool, apiKey: String, provider: AICloudProvider, customEndpoint: String, customModelName: String, selectedModel: AIVisionModel) in
+            let gemini = GeminiService.shared
+            return (
+                gemini.hasAPIKey,
+                gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.selectedProvider,
+                gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.customModelName,
+                gemini.selectedModel
+            )
+        }
+        guard snapshot.hasKey, !snapshot.apiKey.isEmpty else { return nil }
+        let apiKey = snapshot.apiKey
+        let provider = snapshot.provider
+        let customEndpoint = snapshot.customEndpoint
         let startTime = Self.monotonicTime()
 
         // 1. Run instant (~18ms) Apple Vision + C++20 Vision Lab grounding (0 CoreML RAM, clean JPEG)
@@ -672,9 +680,9 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
 
         // 3. Build verified normalized fallback chain
         let overrideModel = config.preferredCloudModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveCustom = overrideModel.isEmpty ? gemini.customModelName : overrideModel
+        let effectiveCustom = overrideModel.isEmpty ? snapshot.customModelName : overrideModel
         let rawChain = AIVisionModel.fallbackChain(
-            selected: gemini.selectedModel,
+            selected: snapshot.selectedModel,
             customModelName: effectiveCustom,
             provider: provider
         )
@@ -726,6 +734,9 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
                 if http.statusCode == 401 || http.statusCode == 403 {
                     return nil
                 }
+                if http.statusCode == 404 || http.statusCode == 429 || http.statusCode >= 500 {
+                    GeminiService.recordModelFailure(candidateModel, statusCode: http.statusCode, errorMsg: "HTTP \(http.statusCode)")
+                }
             } catch {
                 if Task.isCancelled { return nil }
                 continue
@@ -737,8 +748,18 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
     /// Lightweight 1-tap Cloud Vision health check invoked from `AIComposeV2SettingsView`.
     /// Sends a minimal text-only JSON ping to verify API key, active provider, resolved model, and round-trip latency.
     public func runConnectionSelfTest(config: AIComposeV2Config) async -> AIComposeV2CloudDiagnosticResult {
-        let gemini = GeminiService.shared
-        let provider = gemini.selectedProvider
+        let snapshot = await MainActor.run { () -> (hasKey: Bool, apiKey: String, provider: AICloudProvider, customEndpoint: String, customModelName: String, selectedModel: AIVisionModel) in
+            let gemini = GeminiService.shared
+            return (
+                gemini.hasAPIKey,
+                gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.selectedProvider,
+                gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                gemini.customModelName,
+                gemini.selectedModel
+            )
+        }
+        let provider = snapshot.provider
         let providerName = provider.displayName
 
         guard NetworkMonitor.shared.checkConnection().isConnected else {
@@ -751,8 +772,8 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
                 messageVietnamese: "Không có kết nối mạng (AI sẽ tự chạy cục bộ)"
             )
         }
-        let apiKey = gemini.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard gemini.hasAPIKey, !apiKey.isEmpty else {
+        let apiKey = snapshot.apiKey
+        guard snapshot.hasKey, !apiKey.isEmpty else {
             return AIComposeV2CloudDiagnosticResult(
                 success: false,
                 providerName: providerName,
@@ -764,14 +785,14 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         }
 
         let overrideModel = config.preferredCloudModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveCustom = overrideModel.isEmpty ? gemini.customModelName : overrideModel
+        let effectiveCustom = overrideModel.isEmpty ? snapshot.customModelName : overrideModel
         let chain = AIVisionModel.fallbackChain(
-            selected: gemini.selectedModel,
+            selected: snapshot.selectedModel,
             customModelName: effectiveCustom,
             provider: provider
         )
         let targetModel = chain.first ?? provider.defaultModelID
-        let customEndpoint = gemini.customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let customEndpoint = snapshot.customEndpoint
         let start = Self.monotonicTime()
 
         guard let request = buildPingRequest(
@@ -869,9 +890,11 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         switch provider {
         case .googleGemini:
             let finalModel = normalizeGeminiModelID(modelID)
-            var comps = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(finalModel):generateContent")
-            comps?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
-            guard let url = comps?.url else { return nil }
+            guard let encodedModel = finalModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  !encodedModel.isEmpty,
+                  let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+                return nil
+            }
 
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
@@ -921,8 +944,8 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             return req
 
         default:
-            let urlStr = (provider == .custom && !customEndpoint.isEmpty)
-                ? customEndpoint
+            let urlStr = (provider == .custom && !customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ? normalizedCustomEndpoint(customEndpoint)
                 : provider.defaultChatCompletionsURL
             guard let url = URL(string: urlStr) else { return nil }
             var req = URLRequest(url: url)
@@ -956,9 +979,11 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         switch provider {
         case .googleGemini:
             let finalModel = normalizeGeminiModelID(modelID)
-            var comps = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(finalModel):generateContent")
-            comps?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
-            guard let url = comps?.url else { return nil }
+            guard let encodedModel = finalModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  !encodedModel.isEmpty,
+                  let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+                return nil
+            }
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -990,8 +1015,8 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             return req
 
         default:
-            let urlStr = (provider == .custom && !customEndpoint.isEmpty)
-                ? customEndpoint
+            let urlStr = (provider == .custom && !customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ? normalizedCustomEndpoint(customEndpoint)
                 : provider.defaultChatCompletionsURL
             guard let url = URL(string: urlStr) else { return nil }
             var req = URLRequest(url: url)
@@ -1006,6 +1031,14 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
             return req
         }
+    }
+
+    private func normalizedCustomEndpoint(_ raw: String) -> String {
+        let custom = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if custom.hasSuffix("/chat/completions") || custom.hasSuffix("/messages") {
+            return custom
+        }
+        return custom.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/chat/completions"
     }
 
     private func normalizeGeminiModelID(_ modelID: String) -> String {

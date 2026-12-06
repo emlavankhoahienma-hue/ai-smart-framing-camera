@@ -1625,11 +1625,16 @@ public final class CameraViewModel: ObservableObject {
                     try? await Task.sleep(nanoseconds: 100_000_000)
                     waitedMs += 100
                 }
+                guard !Task.isCancelled && self.isPhotoboothSequenceRunning else { return }
+                if self.isAwaitingPhotoboothShot {
+                    self.isAwaitingPhotoboothShot = false
+                }
                 if self.photoboothFilledCount >= self.photoboothStripConfig.layout.slotCount {
                     break
                 }
                 try? await Task.sleep(nanoseconds: 450_000_000)
             }
+            guard !Task.isCancelled else { return }
             self.isPhotoboothSequenceRunning = false
             self.photoboothCountdownRemaining = 0
             if self.photoboothFilledCount >= self.photoboothStripConfig.layout.slotCount {
@@ -1784,42 +1789,47 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         let uiImg = UIImage(cgImage: stripCG)
-        let heifData = Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
-        guard let outputData = heifData ?? uiImg.jpegData(compressionQuality: 0.96) else {
-            completion(false)
-            return
-        }
-        let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
-        PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
-            Task { @MainActor [weak self] in
-                guard let self else {
-                    completion(false)
-                    return
-                }
-                guard status == .authorized || status == .limited else {
-                    completion(false)
-                    return
-                }
-                PHPhotoLibrary.shared().performChanges({
-                    let req = PHAssetCreationRequest.forAsset()
-                    let opts = PHAssetResourceCreationOptions()
-                    opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
-                    opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
-                    req.addResource(with: .photo, data: outputData, options: opts)
-                }) { [weak self] success, _ in
-                    Task { @MainActor [weak self] in
-                        guard let self else {
-                            completion(false)
-                            return
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outputData: Data? = autoreleasepool {
+                Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
+                    ?? uiImg.jpegData(compressionQuality: 0.96)
+            }
+            guard let outputData else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+                Task { @MainActor [weak self] in
+                    guard let self else {
+                        completion(false)
+                        return
+                    }
+                    guard status == .authorized || status == .limited else {
+                        completion(false)
+                        return
+                    }
+                    PHPhotoLibrary.shared().performChanges({
+                        let req = PHAssetCreationRequest.forAsset()
+                        let opts = PHAssetResourceCreationOptions()
+                        opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
+                        opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
+                        req.addResource(with: .photo, data: outputData, options: opts)
+                    }) { [weak self] success, _ in
+                        Task { @MainActor [weak self] in
+                            guard let self else {
+                                completion(false)
+                                return
+                            }
+                            if success {
+                                self.haptics.triggerSuccess()
+                                self.latestAlbumThumbnail = uiImg
+                                self.showHUDNotice("Đã lưu dải ảnh Photobooth 300 DPI!")
+                            } else {
+                                self.haptics.triggerError()
+                            }
+                            completion(success)
                         }
-                        if success {
-                            self.haptics.triggerSuccess()
-                            self.latestAlbumThumbnail = uiImg
-                            self.showHUDNotice("Đã lưu dải ảnh Photobooth 300 DPI!")
-                        } else {
-                            self.haptics.triggerError()
-                        }
-                        completion(success)
                     }
                 }
             }
@@ -2403,6 +2413,16 @@ public final class CameraViewModel: ObservableObject {
         haptics.triggerSelectionChange()
     }
 
+    /// Đảm bảo cờ `isPinchingZoom` không bao giờ kẹt `true` khi SwiftUI hủy `MagnificationGesture` mà không gọi `.onEnded`.
+    public func cancelStuckPinchIfNeeded() {
+        pinchSettleWorkItem?.cancel()
+        pinchSettleWorkItem = nil
+        if isPinchingZoom {
+            isPinchingZoom = false
+            manualZoomSettledAt = CACurrentMediaTime()
+        }
+    }
+
     public func setVideoAwareZoomFromButton(_ rawDisplayZoom: CGFloat, smooth: Bool = true) {
         if captureMode.isVideo && isShutterPressing {
             isShutterPressing = false
@@ -2855,6 +2875,8 @@ public final class CameraViewModel: ObservableObject {
         }
     }
     @Published public var ultraSharpProgressPercentage: Float = 0.0
+    private var ultraSharpGeneration: UInt64 = 0
+    private var ultraSharpPendingCaptureSeq: UInt64? = nil
 
     public var zoomRevealRect: CGRect {
         guard isRevealingZoomTarget, pendingTargetZoomForReveal > 0 else {
@@ -2900,6 +2922,11 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         guard !isDualCameraTransitionInFlight else { return }
+        guard !isCameraHibernating, !isAppInBackground,
+              !isRecordingVideo, recordingState == .idle, !wantsVideoRecording,
+              !isShutterPressing, !isModeTransitionInFlight, !isSwitchingCamera else {
+            return
+        }
 
         haptics.triggerSelectionChange()
         isDualCameraTransitionInFlight = true
@@ -2915,7 +2942,7 @@ public final class CameraViewModel: ObservableObject {
                     self.isDualCameraTransitionInFlight = false
                     self.isDualCameraActive = false
                     self.isDualCameraSwapped = false
-                    self.isCameraReady = true
+                    self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                     self.updateFrameProcessingConfiguration()
                     self.previewContainerView?.syncDualCameraPrimaryLayer(
                         nil,
@@ -2933,10 +2960,14 @@ public final class CameraViewModel: ObservableObject {
                 }
             }
         } else {
-            // Tự động tắt các chế độ xung đột (Chân trời 360° / Windowed Zoom / Ultra Sharp) thay vì chặn báo lỗi bắt tắt tay
+            // Tự động tắt các chế độ xung đột (Chân trời 360° / Windowed Zoom / Ultra Sharp / 0.5x giả lập) thay vì chặn báo lỗi bắt tắt tay
             if isHorizonLockEnabled { isHorizonLockEnabled = false }
             if isWindowedZoomActive { isWindowedZoomActive = false }
             if isUltraSharpEnabled { isUltraSharpEnabled = false }
+            if isSimulatedUltraWideActive {
+                isSimulatedUltraWideActive = false
+                simulatedUltraWideFactor = 1.0
+            }
             cameraService.currentDualCameraPIPCorner = dualCameraPIPCorner
             cameraService.currentDualCameraPIPScale = dualCameraPIPScale
             cameraService.isDualCameraSwapped = isDualCameraSwapped
@@ -2950,7 +2981,7 @@ public final class CameraViewModel: ObservableObject {
                     self.isDualCameraTransitionInFlight = false
                     if success {
                         self.isDualCameraActive = true
-                        self.isCameraReady = true
+                        self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                         self.updateFrameProcessingConfiguration()
                         let mainLayer = self.isDualCameraSwapped
                             ? self.cameraService.secondaryPreviewLayer
@@ -2971,7 +3002,7 @@ public final class CameraViewModel: ObservableObject {
                     } else {
                         self.isDualCameraActive = false
                         self.isDualCameraSwapped = false
-                        self.isCameraReady = true
+                        self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                         self.previewContainerView?.syncDualCameraPrimaryLayer(
                             nil,
                             isDualActive: false,
@@ -3139,14 +3170,16 @@ public final class CameraViewModel: ObservableObject {
         guard targetZoom.isFinite, targetZoom > 0, currentZoom.isFinite,
               !isPinchingZoom, !zoomAwaitingVerification else { return }
         // Hard rule: Auto-zoom NEVER drops below 1.0x (manual user taps/pinch still allow 0.5x).
-        let safeTargetZoom = max(1.0, targetZoom)
+        let safeTargetZoom = min(maxAvailableDisplayZoom, max(1.0, targetZoom))
         CameraLogger.checkpoint(
             "VM.triggerZoomReveal",
             detail: String(format: "from=%.2fx to=%.2fx (req=%.2fx)", Double(displayZoom), Double(safeTargetZoom), Double(targetZoom)),
             category: .capture
         )
         let targetDeviceZoom = cameraService.convertDisplayZoomToDeviceZoom(safeTargetZoom)
-        guard abs(targetDeviceZoom - currentZoom) > 0.05 || abs(safeTargetZoom - displayZoom) > 0.05 else { return }
+        let resolvedRevealDisplayZoom = cameraService.convertDeviceZoomToDisplayZoom(targetDeviceZoom)
+        // Khớp với ZoomTransitionController.Policy.autoDeadband (0.12x) để không rơi vào vòng chờ 4.2s khi chênh lệch nhỏ
+        guard abs(resolvedRevealDisplayZoom - displayZoom) >= 0.12 else { return }
         hasExecutedAutoZoomForSession = true
         postZoomRecovery.reset()
         autoCaptureTask?.cancel()
@@ -3156,7 +3189,7 @@ public final class CameraViewModel: ObservableObject {
         zoomFallbackAfter = .infinity
         zoomStartFrameTimestamp = frameProcessor.latestTrackingFrameSnapshot()?.1.timestamp ?? CACurrentMediaTime()
         postZoomFaceMinimumTimestamp = -Double.infinity
-        pendingTargetZoomForReveal = cameraService.convertDeviceZoomToDisplayZoom(targetDeviceZoom)
+        pendingTargetZoomForReveal = resolvedRevealDisplayZoom
         presentZoomChangeHUD(displayZoom: safeTargetZoom)
         alignmentGate.reset()
         zoomRevealStartDisplayZoom = max(0.5, displayZoom)
@@ -3197,7 +3230,54 @@ public final class CameraViewModel: ObservableObject {
                 smooth: true,
                 allowPhysicalSwitch: true,
                 reason: "AI.triggerZoomReveal"
-            )
+            ) { [weak self] actualDeviceZoom in
+                guard let self,
+                      self.targetPinGeneration == pinGeneration,
+                      self.zoomAwaitingVerification else { return }
+                let settledDisp: CGFloat
+                if let actualDev = actualDeviceZoom {
+                    settledDisp = self.cameraService.convertDeviceZoomToDisplayZoom(actualDev)
+                    if !self.cameraService.isZoomTransitioningOrSettling {
+                        self.currentZoom = actualDev
+                        self.displayZoom = settledDisp
+                    }
+                } else {
+                    settledDisp = self.displayZoom
+                }
+                // Nếu ZoomTransitionController từ chối lệnh zoom (cooldown đảo chiều, hysteresis chuyển ống kính,
+                // giới hạn 10 lần/phút hoặc camera kẹp maxZoom), mở khóa ngay lập tức thay vì treo 4.2s + 1.8s!
+                let wasRejectedOrClamped = actualDeviceZoom == nil ||
+                    (abs(settledDisp - self.pendingTargetZoomForReveal) > 0.12 && !self.cameraService.isZoomTransitioningOrSettling)
+                if wasRejectedOrClamped {
+                    CameraLogger.warning(
+                        String(format: "VM.triggerZoomReveal: zoom rejected/clamped (actual=%.2fx vs target=%.2fx) -> unlock immediately",
+                               Double(settledDisp), Double(self.pendingTargetZoomForReveal)),
+                        category: .ai
+                    )
+                    self.zoomVerificationTask?.cancel()
+                    self.zoomVerificationTask = nil
+                    self.zoomVerified = true
+                    self.zoomAwaitingVerification = false
+                    self.zoomFallbackAfter = .infinity
+                    self.pendingSuggestedZoom = settledDisp
+                    self.aiSuggestedZoom = settledDisp
+                    self.alignmentGate.reset()
+                    if self.isTargetLocked {
+                        self.alignmentGate.lockTarget()
+                    }
+                    self.lastFailedCaptureOpticalTimestamp = -.infinity
+                    self.lastFailedCaptureAttemptTime = -.infinity
+                    self.issueAutoFocus()
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        self.isRevealingZoomTarget = false
+                        self.isZoomRampPhase = false
+                        self.zoomExpansionProgress = 0.0
+                        self.lockOnProgress = 0.0
+                    }
+                    self.selectedZoomPreset = self.resolveClosestZoomPreset(for: settledDisp)
+                    self.applyPlannedEVBiasIfNeeded()
+                }
+            }
 
             withAnimation(.easeInOut(duration: smoothDuration)) {
                 self.zoomExpansionProgress = 1.0
@@ -3522,16 +3602,22 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         if isCameraHibernating { return }
+        let isOperationalV2 = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
+        guard isOperationalV2, recordingState == .idle, !wantsVideoRecording, !isShutterPressing else { return }
         if isDualCameraActive {
             exitDualCameraIfNeeded { [weak self] in
                 self?.startAIComposeV2Session()
             }
             return
         }
-        if captureMode.isVideo { selectCaptureMode(.photo) }
+        if captureMode.isVideo {
+            selectCaptureMode(.photo) { [weak self] ok in
+                guard let self, ok else { return }
+                self.startAIComposeV2Session()
+            }
+            return
+        }
         if isWindowedZoomActive { isWindowedZoomActive = false }
-        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
-        guard isOperational, recordingState == .idle else { return }
 
         guard let pixelBuffer = frameProcessor.latestPixelBufferSnapshot() else { return }
 
@@ -3657,12 +3743,13 @@ public final class CameraViewModel: ObservableObject {
         if tick.didJustBecomeReady && !aiComposeV2DidTriggerReadyHaptic {
             aiComposeV2DidTriggerReadyHaptic = true
             haptics.triggerSelectionChange()
-            if isAutoCaptureOnAlignEnabled && !aiComposeV2DidAutoCapture && !isShutterPressing {
-                aiComposeV2DidAutoCapture = true
-                takePhotoManual()
-            }
         } else if !tick.coachingUpdate.isAligned {
             aiComposeV2DidTriggerReadyHaptic = false
+        }
+        if (tick.didJustBecomeReady || tick.coachingUpdate.isReadyToCapture),
+           isAutoCaptureOnAlignEnabled, !aiComposeV2DidAutoCapture, !isShutterPressing {
+            aiComposeV2DidAutoCapture = true
+            takePhotoManual()
         }
     }
 
@@ -3757,11 +3844,13 @@ public final class CameraViewModel: ObservableObject {
     // MARK: - 1-Tap Auto-Resolution Helpers (Tự hóa giải xung đột như Camera gốc Apple, không bắt tắt tay nút ẩn)
 
     public func exitDualCameraIfNeeded(then action: @escaping () -> Void) {
+        guard !isCameraHibernating, !isAppInBackground else { return }
         guard isDualCameraActive else {
             action()
             return
         }
-        guard !isDualCameraTransitionInFlight else { return }
+        guard !isDualCameraTransitionInFlight,
+              !isRecordingVideo, recordingState == .idle, !wantsVideoRecording, !isShutterPressing else { return }
         isDualCameraTransitionInFlight = true
         modeTransitionVeilTask?.cancel()
         withAnimation(.easeOut(duration: 0.10)) {
@@ -3773,7 +3862,7 @@ public final class CameraViewModel: ObservableObject {
                 self.isDualCameraTransitionInFlight = false
                 self.isDualCameraActive = false
                 self.isDualCameraSwapped = false
-                self.isCameraReady = true
+                self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                 self.updateFrameProcessingConfiguration()
                 self.previewContainerView?.syncDualCameraPrimaryLayer(
                     nil,
@@ -3787,6 +3876,7 @@ public final class CameraViewModel: ObservableObject {
                     intensity: Float(self.filmSimulationIntensity)
                 )
                 self.scheduleModeTransitionVeilDismiss()
+                guard !self.isCameraHibernating, !self.isAppInBackground else { return }
                 action()
             }
         }
@@ -4016,8 +4106,9 @@ public final class CameraViewModel: ObservableObject {
         HapticFeedbackService.shared.triggerMagneticSnap()
 
         // Phase 4: Đồng bộ chu trình Khóa tâm Hard Lock với chuyển Zoom quang học Z* mượt mà 60fps
-        let targetZoom = pendingSuggestedZoom
-        if isAutoZoomEnabled, abs(displayZoom - targetZoom) > 0.05, !hasExecutedAutoZoomForSession, !zoomAwaitingVerification, canZoomCurrentSubject(to: targetZoom) {
+        // Chỉ khởi chạy zoom reveal khi chênh lệch >= 0.125x (khớp autoDeadband=0.12 của ZoomTransitionController)
+        let targetZoom = min(maxAvailableDisplayZoom, max(1.0, pendingSuggestedZoom))
+        if isAutoZoomEnabled, abs(displayZoom - targetZoom) >= 0.125, !hasExecutedAutoZoomForSession, !zoomAwaitingVerification, canZoomCurrentSubject(to: targetZoom) {
             triggerZoomRevealAnimation(targetZoom: targetZoom)
         } else {
             // Pha 3: Nếu không cần zoom ống kính, thực thi ngay bước chỉnh sáng thông minh
@@ -4158,6 +4249,7 @@ public final class CameraViewModel: ObservableObject {
                     latestAlbumThumbnail = Self.makeTinyAlbumThumbnail(from: photo.processedImage)
                 }
                 latestCapturedPhoto = nil
+                pruneCompletedAISharpenResults()
             }
         }
     }
@@ -4647,6 +4739,7 @@ public final class CameraViewModel: ObservableObject {
         case .background:
             isSceneInactive = false
             isAppInBackground = true
+            flushPendingDeferredLibrarySaves()
             updateCameraHibernationState()
 
         case .inactive:
@@ -4715,6 +4808,172 @@ public final class CameraViewModel: ObservableObject {
     @Published public var audioLevels: (left: Float, right: Float) = (0.0, 0.0)
     @Published public var isSaveOriginalPhotoEnabled: Bool = false {
         didSet { UserDefaults.standard.set(isSaveOriginalPhotoEnabled, forKey: "isSaveOriginalPhotoEnabled") }
+    }
+    @Published public var isAISharpenEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(isAISharpenEnabled, forKey: "isAISharpenEnabled") }
+    }
+    @Published public private(set) var sharpeningPhotoIDs: Set<UUID> = []
+    @Published public private(set) var sharpenedPhotosByID: [UUID: AISharpenPhotoResult] = [:]
+    private var sharpenedPhotoLRUOrder: [UUID] = []
+    private var activeAISharpenTasks: [UUID: Task<Void, Never>] = [:]
+    private var pendingDeferredLibrarySaves: [UUID: CapturedPhotoItem] = [:]
+
+    public func isSharpeningPhoto(id: UUID) -> Bool {
+        sharpeningPhotoIDs.contains(id)
+    }
+
+    public func sharpenedPhotoResult(for id: UUID) -> AISharpenPhotoResult? {
+        sharpenedPhotosByID[id]
+    }
+
+    private func pruneCompletedAISharpenResults() {
+        let keepID = latestCapturedPhoto?.id
+        let activeIDs = sharpeningPhotoIDs
+        sharpenedPhotosByID = sharpenedPhotosByID.filter { key, _ in
+            key == keepID || activeIDs.contains(key)
+        }
+        sharpenedPhotoLRUOrder.removeAll { sharpenedPhotosByID[$0] == nil }
+    }
+
+    private func storeAISharpenResult(_ result: AISharpenPhotoResult) {
+        sharpenedPhotosByID[result.photoID] = result
+        sharpenedPhotoLRUOrder.removeAll { $0 == result.photoID }
+        sharpenedPhotoLRUOrder.append(result.photoID)
+        while sharpenedPhotoLRUOrder.count > 2 {
+            let oldest = sharpenedPhotoLRUOrder.removeFirst()
+            if oldest != latestCapturedPhoto?.id {
+                sharpenedPhotosByID.removeValue(forKey: oldest)
+            }
+        }
+    }
+
+    private func flushPendingDeferredLibrarySaves() {
+        for (_, task) in activeAISharpenTasks {
+            task.cancel()
+        }
+        activeAISharpenTasks.removeAll()
+        sharpeningPhotoIDs.removeAll()
+        let pending = pendingDeferredLibrarySaves
+        pendingDeferredLibrarySaves.removeAll()
+        for (_, fallbackItem) in pending {
+            savePhotoToLibrary(fallbackItem)
+        }
+    }
+
+    private func startBackgroundAISharpen(
+        for item: CapturedPhotoItem,
+        sourceBeforeWatermark: CGImage,
+        apiKey: String,
+        watermarkSpecs: PhotoWatermarkSpecs?,
+        watermarkDevice: String,
+        watermarkTheme: WatermarkTheme,
+        watermarkLogo: WatermarkLogoStyle,
+        watermarkCustomLogo: UIImage?
+    ) {
+        let photoID = item.id
+        sharpeningPhotoIDs.insert(photoID)
+        pendingDeferredLibrarySaves[photoID] = item
+
+        let postProcessClosure: (@Sendable (CGImage) -> CGImage)?
+        if let specs = watermarkSpecs {
+            postProcessClosure = { sharpenedCG in
+                MasterWatermarkRenderer.shared.renderWatermark(
+                    on: sharpenedCG,
+                    deviceName: watermarkDevice,
+                    theme: watermarkTheme,
+                    logoStyle: watermarkLogo,
+                    customLogo: watermarkCustomLogo,
+                    specs: specs
+                ) ?? sharpenedCG
+            }
+        } else {
+            postProcessClosure = nil
+        }
+
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let result = try await AISharpenPhotoService.shared.sharpenPhoto(
+                    photoID: photoID,
+                    sourceImage: sourceBeforeWatermark,
+                    apiKey: apiKey,
+                    saveFormat: item.saveFormat,
+                    rawSourceData: item.rawPhotoData,
+                    postProcess: postProcessClosure
+                )
+
+                // Atomically overwrite in-app Align Gallery record with sharpened photo (zero duplicate entry)
+                if let finalData = result.encodedData {
+                    autoreleasepool {
+                        _ = AppPhotoStorageService.shared.persistCapture(
+                            id: photoID,
+                            image: result.sharpenedImage,
+                            mainData: finalData,
+                            format: item.saveFormat,
+                            sceneType: item.sceneType,
+                            preset: item.appliedPreset,
+                            compositionRule: item.compositionRule,
+                            score: item.alignmentScore,
+                            iso: item.iso,
+                            shutterSpeed: item.shutterSpeed
+                        )
+                    }
+                }
+
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.activeAISharpenTasks.removeValue(forKey: photoID)
+                    self.sharpeningPhotoIDs.remove(photoID)
+
+                    let updatedItem = CapturedPhotoItem(
+                        originalImage: item.originalImage,
+                        processedImage: result.sharpenedImage,
+                        rawPhotoData: item.rawPhotoData,
+                        processedCompanionData: result.encodedData ?? item.processedCompanionData,
+                        saveFormat: item.saveFormat,
+                        preservesOriginalFile: false,
+                        rawLocalFileURL: item.rawLocalFileURL,
+                        livePhotoMovieURL: item.livePhotoMovieURL,
+                        sceneType: item.sceneType,
+                        appliedPreset: item.appliedPreset,
+                        compositionRule: item.compositionRule,
+                        alignmentScore: item.alignmentScore,
+                        timestamp: item.timestamp,
+                        iso: item.iso,
+                        shutterSpeed: item.shutterSpeed,
+                        aiColorParameters: item.aiColorParameters,
+                        predecodedDisplayImage: result.sharpenedDisplayUIImage,
+                        predecodedOriginalDisplayImage: item.predecodedOriginalDisplayImage,
+                        predecodedMiniMapImage: result.sharpenedMiniMapUIImage,
+                        id: photoID
+                    )
+
+                    if self.isShowingPhotoDetail || self.pendingPhotoPreview || self.latestCapturedPhoto?.id == photoID {
+                        self.storeAISharpenResult(result)
+                    }
+                    if self.latestCapturedPhoto?.id == photoID {
+                        self.latestCapturedPhoto = updatedItem
+                    }
+                    self.latestAlbumThumbnail = Self.makeTinyAlbumThumbnail(from: result.sharpenedImage)
+
+                    if self.pendingDeferredLibrarySaves.removeValue(forKey: photoID) != nil {
+                        self.savePhotoToLibrary(updatedItem)
+                    }
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.activeAISharpenTasks.removeValue(forKey: photoID)
+                    self.sharpeningPhotoIDs.remove(photoID)
+                    if !(error is CancellationError) {
+                        CameraLogger.warning("Làm nét ảnh bỏ qua, giữ ảnh gốc: \(error.localizedDescription)", category: .ai)
+                    }
+                    if let fallbackItem = self.pendingDeferredLibrarySaves.removeValue(forKey: photoID) {
+                        self.savePhotoToLibrary(fallbackItem)
+                    }
+                }
+            }
+        }
+        activeAISharpenTasks[photoID] = task
     }
     @Published public var isKeepScreenAwakeEnabled: Bool = true {
         didSet {
@@ -5012,6 +5271,9 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isSaveOriginalPhotoEnabled") != nil {
             self.isSaveOriginalPhotoEnabled = defaults.bool(forKey: "isSaveOriginalPhotoEnabled")
         }
+        if defaults.object(forKey: "isAISharpenEnabled") != nil {
+            self.isAISharpenEnabled = defaults.bool(forKey: "isAISharpenEnabled")
+        }
         // Khóa mặc định BẬT cho Giữ màn hình luôn sáng & Âm thanh/rung căn góc (đã xóa nút khỏi Cài đặt)
         self.isKeepScreenAwakeEnabled = true
         self.isProximityHapticsEnabled = true
@@ -5021,6 +5283,14 @@ public final class CameraViewModel: ObservableObject {
         self.cameraService.setVideoCodec(self.selectedVideoCodec)
         self.cameraService.setVideoFormatOption(self.selectedVideoFormatOption)
         self.cameraService.setFlashMode(self.activeFlashMode)
+        self.windowedZoomAspectRatio = self.captureMode.isVideo ? .ratio16_9 : .ratio3_4
+        MechanicalShutterEngine.shared.isVideoCaptureMode = self.captureMode.isVideo
+        self.isManualGridVisible = self.viewfinderGridStyle.isVisible
+        self.cameraService.isHorizonLockActive = self.isHorizonLockEnabled
+        EffectVideoAssetRecorder.shared.isHorizonLock = self.isHorizonLockEnabled
+        if self.selectedPhotoFormat == .dng && self.isLivePhotoEnabled {
+            self.isLivePhotoEnabled = false
+        }
         self.currentCameraPosition = self.cameraService.currentCameraPosition
 
         // didSet không fire khi gán trong init -> gọi trực tiếp để engine nhận đúng ngưỡng
@@ -5129,8 +5399,13 @@ public final class CameraViewModel: ObservableObject {
             isShutterPressing = true
         }
         photoCapturePhase = .preparing
-        captureProcessingSettings = currentPhotoProcessingSettings()
+        if let prevSeq = ultraSharpPendingCaptureSeq {
+            removeQueuedPhotoCapture(sequenceID: prevSeq)
+        }
+        ultraSharpPendingCaptureSeq = enqueuePhotoCaptureSettings()
         hasTriggeredInstantShutterForCurrentCapture = false
+        ultraSharpGeneration &+= 1
+        let expectedGeneration = ultraSharpGeneration
         ultraSharpProgressPercentage = 0.05
         ultraSharpProgressString = "Đang chụp Ultra Sharp..."
 
@@ -5140,14 +5415,14 @@ public final class CameraViewModel: ObservableObject {
             sharpnessStrength: 0.42,
             progressHandler: { [weak self] info in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.ultraSharpGeneration == expectedGeneration else { return }
                     self.ultraSharpProgressPercentage = info.percentage
                     self.ultraSharpProgressString = info.message
                 }
             },
             completion: { [weak self] result in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.ultraSharpGeneration == expectedGeneration else { return }
                     self.ultraSharpProgressString = nil
                     self.ultraSharpProgressPercentage = 0.0
                     self.isShutterPressing = false
@@ -5155,6 +5430,7 @@ public final class CameraViewModel: ObservableObject {
 
                     switch result {
                     case .success(let fusionResult):
+                        self.ultraSharpPendingCaptureSeq = nil
                         let outputFormat: PhotoSaveFormat = .heif
                         self.cameraService(
                             self.cameraService,
@@ -5174,7 +5450,10 @@ public final class CameraViewModel: ObservableObject {
                         }
 
                     case .failure(let error):
-                        self.captureProcessingSettings = nil
+                        if let seq = self.ultraSharpPendingCaptureSeq {
+                            self.removeQueuedPhotoCapture(sequenceID: seq)
+                            self.ultraSharpPendingCaptureSeq = nil
+                        }
                         self.photoCapturePhase = .preparing
                         self.showHUDNotice("Lỗi Ultra Sharp: \(error.localizedDescription)")
                     }
@@ -5184,9 +5463,14 @@ public final class CameraViewModel: ObservableObject {
     }
 
     public func cancelUltraSharpCapture() {
+        ultraSharpGeneration &+= 1
         UltraSharpService.shared.cancelCurrentOperation()
         ultraSharpProgressString = nil
         ultraSharpProgressPercentage = 0.0
+        if let seq = ultraSharpPendingCaptureSeq {
+            removeQueuedPhotoCapture(sequenceID: seq)
+            ultraSharpPendingCaptureSeq = nil
+        }
         isShutterPressing = false
         aiSessionState = .idle
         photoCapturePhase = .preparing
@@ -5916,7 +6200,7 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
-    public func selectCaptureMode(_ mode: CameraCaptureMode, keepProPhoto: Bool = false) {
+    public func selectCaptureMode(_ mode: CameraCaptureMode, keepProPhoto: Bool = false, completion: ((Bool) -> Void)? = nil) {
         if !keepProPhoto {
             pendingProPhotoAfterModeSwitch = false
             if isProPhotoModeEnabled {
@@ -5928,19 +6212,38 @@ public final class CameraViewModel: ObservableObject {
                 isProPhotoModeEnabled = false
             }
         }
-        guard mode != captureMode || pendingCaptureMode != nil else { return }
+        guard mode != captureMode || pendingCaptureMode != nil else {
+            completion?(true)
+            return
+        }
         modeTransitionGeneration &+= 1
         let generation = modeTransitionGeneration
         pendingCaptureMode = mode
         if isShutterPressing || recordingState != .idle || wantsVideoRecording {
+            if isModeTransitionInFlight {
+                isModeTransitionInFlight = false
+            }
+            if isModeTransitionVeilVisible {
+                modeTransitionVeilTask?.cancel()
+                isModeTransitionVeilVisible = false
+            }
             if wantsVideoRecording || recordingState != .idle {
                 wantsVideoRecording = false
                 cameraService.stopRecordingVideo()
             }
+            completion?(false)
             return
         }
         let operational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
         if !operational {
+            if isModeTransitionInFlight {
+                isModeTransitionInFlight = false
+            }
+            if isModeTransitionVeilVisible {
+                modeTransitionVeilTask?.cancel()
+                isModeTransitionVeilVisible = false
+            }
+            completion?(false)
             return
         }
         if aiSessionState != .idle {
@@ -5965,7 +6268,10 @@ public final class CameraViewModel: ObservableObject {
         }
         cameraService.updateCaptureMode(mode) { [weak self] success in
             Task { @MainActor [weak self] in
-                guard let self, self.modeTransitionGeneration == generation else { return }
+                guard let self, self.modeTransitionGeneration == generation else {
+                    completion?(false)
+                    return
+                }
                 self.isModeTransitionInFlight = false
                 self.pendingCaptureMode = nil
                 if success {
@@ -5999,6 +6305,7 @@ public final class CameraViewModel: ObservableObject {
                     }
                 }
                 self.presentPendingMediaPreviewIfPossible()
+                completion?(success)
             }
         }
     }
@@ -6148,14 +6455,21 @@ public final class CameraViewModel: ObservableObject {
             startAIComposeV2Session()
             return
         }
+        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
+        guard isOperational, recordingState == .idle, !wantsVideoRecording, !isShutterPressing, aiSessionState != .capturing else { return }
         if isDualCameraActive {
             exitDualCameraIfNeeded { [weak self] in
                 self?.startAISession()
             }
             return
         }
-        if captureMode.isVideo { selectCaptureMode(.photo) }
-        if isShutterPressing { isShutterPressing = false }
+        if captureMode.isVideo {
+            selectCaptureMode(.photo) { [weak self] ok in
+                guard let self, ok else { return }
+                self.startAISession()
+            }
+            return
+        }
         if aiSessionState != .idle && aiSessionState != .done {
             cancelAISessionInternal(restarting: true)
         }
@@ -6185,9 +6499,8 @@ public final class CameraViewModel: ObservableObject {
         FilmFilterEngine.shared.clearCache()
         UnifiedMetalColorEngine.shared.flushCaches()
 
-        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
-        guard isOperational, recordingState == .idle else { return }
         unlockHardTargetLock()
+        isPinchingZoom = false
         latestScanResp = nil
         if isWindowedZoomActive { isWindowedZoomActive = false }
         targetPinGeneration &+= 1
@@ -6839,10 +7152,21 @@ public final class CameraViewModel: ObservableObject {
                let currentPose = SpatialTrackingEngine.shared.pose(at: currentFrame.timestamp)
                     ?? SpatialTrackingEngine.shared.latestPose() {
                 let proj = currentFrame.calibration.project(deviceRay: currentPose.inverse.act(worldRay))
-                if proj.point.x.isFinite, proj.point.y.isFinite {
-                    liveAim = proj.point
+                if proj.isInFront, proj.point.x.isFinite, proj.point.y.isFinite {
+                    liveAim = CGPoint(
+                        x: max(0.005, min(0.995, proj.point.x)),
+                        y: max(0.005, min(0.995, proj.point.y))
+                    )
                 }
             }
+        }
+        if !liveAim.x.isFinite || !liveAim.y.isFinite {
+            liveAim = CGPoint(x: 0.5, y: 0.5)
+        } else {
+            liveAim = CGPoint(
+                x: max(0.005, min(0.995, liveAim.x)),
+                y: max(0.005, min(0.995, liveAim.y))
+            )
         }
 
         pinTargetAndStartMotion(
@@ -7759,6 +8083,7 @@ public final class CameraViewModel: ObservableObject {
         default: isManualRePin = false
         }
         targetPinGeneration &+= 1
+        isPinchingZoom = false
         alignmentGate.reset()
         pinZoomPlanTask?.cancel()
         pinZoomPlanTask = nil
@@ -8060,18 +8385,23 @@ public final class CameraViewModel: ObservableObject {
     }
 
     private var hasFreshOpticalLock: Bool {
-        let age = CACurrentMediaTime() - latestOpticalFrameTimestamp
-        guard pendingManualZoomTarget == nil,
-              latestOpticalFrameTimestamp > manualZoomSettledAt + 0.05 else { return false }
-        if ((0...0.35).contains(age) || (0...0.55).contains(age)),
+        let now = CACurrentMediaTime()
+        guard pendingManualZoomTarget == nil else { return false }
+        let age = now - latestOpticalFrameTimestamp
+        if latestOpticalFrameTimestamp > manualZoomSettledAt + 0.05,
+           (0...0.55).contains(age),
            latestOpticalCalibration?.isValid == true,
            let point = latestOpticalPoint,
            (0...1).contains(point.x), (0...1).contains(point.y) {
             return true
         }
-        // Fallback: If Spatial Fusion has confirmed lock and target is on-screen
+        // Fallback: Sau khi manual zoom đã ổn định (>= 0.15s) và không trong quá trình đổi ống kính,
+        // tin tưởng Spatial Fusion (Gyro 200Hz + tia 3D) khi mục tiêu nằm trong khung hình để không bao giờ
+        // bị kẹt đơ trên bề mặt ít chi tiết/thiếu sáng sau khi người dùng từng zoom tay.
         let spatial = SpatialTrackingEngine.shared
         if spatial.isTrackingActive,
+           now >= manualZoomSettledAt + 0.15,
+           !cameraService.isZoomTransitioningOrSettling,
            let current = currentTargetPoint,
            (0...1).contains(current.x), (0...1).contains(current.y) {
             return true
@@ -8176,9 +8506,12 @@ public final class CameraViewModel: ObservableObject {
         guard state == .ready, (hasFreshOpticalLock || isTargetLocked), !isPreparingPinZoom,
               !zoomAwaitingVerification else { return }
         if isAutoZoomEnabled && !hasExecutedAutoZoomForSession {
-            let desired = cameraService.convertDeviceZoomToDisplayZoom(
-                cameraService.convertDisplayZoomToDeviceZoom(pendingSuggestedZoom))
-            if abs(desired - displayZoom) > 0.10 {
+            let desired = min(
+                maxAvailableDisplayZoom,
+                max(1.0, cameraService.convertDeviceZoomToDisplayZoom(
+                    cameraService.convertDisplayZoomToDeviceZoom(pendingSuggestedZoom)))
+            )
+            if abs(desired - displayZoom) >= 0.125 {
                 pendingSuggestedZoom = desired
                 aiSuggestedZoom = desired
                 applyAISuggestedZoom(desired, force: true)
@@ -8235,7 +8568,7 @@ public final class CameraViewModel: ObservableObject {
             if cropSafe { self.postZoomRecovery.reset() }
             if self.aiSessionState == .alignmentPerfect && !self.isShutterPressing &&
                 (self.hasFreshOpticalLock || self.isTargetLocked) && self.alignmentGate.isAligned &&
-                self.alignmentDistance <= max(self.alignmentRadius, 0.048) * 1.8 &&
+                self.alignmentDistance <= max(self.alignmentRadius, 0.072) * 1.5 &&
                 !self.zoomAwaitingVerification && self.zoomVerified &&
                 !self.isPinchingZoom && !self.isPreparingPinZoom &&
                 self.allowsAutoCaptureForCurrentTarget && self.isAutoCaptureOnAlignEnabled &&
@@ -8278,6 +8611,9 @@ public final class CameraViewModel: ObservableObject {
                     latestOpticalBox = CGRect(x: max(0, point.x - 0.08), y: max(0, point.y - 0.08), width: 0.16, height: 0.16)
                     latestOpticalCalibration = latestOpticalCalibration ?? TrackingCalibration.fallback(fovLongDegrees: cameraService.effectiveVideoFieldOfView, zoom: Double(displayZoom))
                     alignmentGate.reset()
+                    if self.isTargetLocked {
+                        alignmentGate.lockTarget()
+                    }
                     lastFailedCaptureOpticalTimestamp = -.infinity
                     lastFailedCaptureAttemptTime = -.infinity
 
@@ -9389,8 +9725,39 @@ public final class CameraViewModel: ObservableObject {
         let baseOpticalZoom: CGFloat
         let isSimulatedUltraWide: Bool
         let simulatedUltraWideFactor: CGFloat
+        let windowCenter: CGPoint
+        let filmIntensity: Float
+        let isHorizonLock: Bool
+        let isMasterWatermark: Bool
+        let watermarkDevice: String
+        let watermarkTheme: WatermarkTheme
+        let watermarkLogo: WatermarkLogoStyle
+        let watermarkCustomLogo: UIImage?
+        let captureDisplayZoom: CGFloat
     }
-    private var captureProcessingSettings: PhotoProcessingSettings?
+
+    private struct QueuedPhotoCapture {
+        let sequenceID: UInt64
+        let settings: PhotoProcessingSettings
+    }
+    private var pendingPhotoCaptureQueue: [QueuedPhotoCapture] = []
+    private var activePhotoCaptureSequenceID: UInt64 = 0
+
+    @discardableResult
+    private func enqueuePhotoCaptureSettings() -> UInt64 {
+        activePhotoCaptureSequenceID &+= 1
+        let seq = activePhotoCaptureSequenceID
+        pendingPhotoCaptureQueue.append(
+            QueuedPhotoCapture(sequenceID: seq, settings: currentPhotoProcessingSettings())
+        )
+        return seq
+    }
+
+    private func removeQueuedPhotoCapture(sequenceID: UInt64) {
+        if let idx = pendingPhotoCaptureQueue.firstIndex(where: { $0.sequenceID == sequenceID }) {
+            pendingPhotoCaptureQueue.remove(at: idx)
+        }
+    }
 
     private func currentPhotoProcessingSettings() -> PhotoProcessingSettings {
         let hasActivePreset = isFilmSimulationActive || isAIFullColorEnabled || selectedFilmPreset != .standard
@@ -9410,7 +9777,16 @@ public final class CameraViewModel: ObservableObject {
             score: stateBeforeCapture == .alignmentPerfect ? 1 : (framingResult?.alignmentScore ?? 0.8),
             baseOpticalZoom: isWindowedZoomActive ? 1.0 : displayZoom,
             isSimulatedUltraWide: isSimulatedUltraWideActive,
-            simulatedUltraWideFactor: simulatedUltraWideFactor)
+            simulatedUltraWideFactor: simulatedUltraWideFactor,
+            windowCenter: windowedZoomNormalizedCenter,
+            filmIntensity: Float(filmSimulationIntensity),
+            isHorizonLock: isHorizonLockEnabled,
+            isMasterWatermark: isMasterWatermarkEnabled,
+            watermarkDevice: masterWatermarkDeviceName,
+            watermarkTheme: masterWatermarkTheme,
+            watermarkLogo: masterWatermarkLogoStyle,
+            watermarkCustomLogo: masterWatermarkCustomLogoImage,
+            captureDisplayZoom: displayZoom)
     }
 
     private func captureNativePhoto(highResolution: Bool) {
@@ -9428,7 +9804,7 @@ public final class CameraViewModel: ObservableObject {
     private func executeNativePhotoCapture(highResolution: Bool) {
         photoCapturePhase = .preparing
         hasTriggeredInstantShutterForCurrentCapture = false
-        captureProcessingSettings = currentPhotoProcessingSettings()
+        _ = enqueuePhotoCaptureSettings()
         cameraService.capturePhoto(
             isDNG: selectedPhotoFormat == .dng,
             isHEIF: true,
@@ -9449,13 +9825,28 @@ public final class CameraViewModel: ObservableObject {
         screenFlashWatchdogTask?.cancel()
         screenFlashWatchdogTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 giay timeout du phong
+            guard !Task.isCancelled else { return }
             self?.deactivateScreenFlash()
         }
 
         // Thoi gian on dinh phoi sang (AE settle) cho cam truoc duoi nguon sang man hinh (~200ms)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
-            guard let self, self.isScreenFlashOverlayVisible else { return }
+            guard let self else { return }
+            guard self.isScreenFlashOverlayVisible else {
+                if self.isShutterPressing || self.aiSessionState == .capturing {
+                    self.isShutterPressing = false
+                    self.unlockHardTargetLock()
+                    if self.aiSessionState == .capturing {
+                        withAnimation {
+                            self.aiSessionState = self.stateBeforeCapture == .done ? .done : .idle
+                        }
+                    }
+                    self.allowsAutoCaptureForCurrentTarget = true
+                    self.applyPendingCaptureModeIfPossible()
+                }
+                return
+            }
             completion()
         }
     }
@@ -9779,8 +10170,9 @@ extension CameraViewModel: CameraServiceDelegate {
         photoCapturePhase = .processing
         CameraLogger.info("Bắt đầu xử lý bộ lọc ảnh màu AI (Kích thước: \(photo.width)x\(photo.height), LivePhoto: \(livePhotoMovieURL != nil ? "CÓ" : "KHÔNG"))", category: .capture)
 
-        let settings = captureProcessingSettings ?? currentPhotoProcessingSettings()
-        captureProcessingSettings = nil
+        let consumedCapture = pendingPhotoCaptureQueue.isEmpty ? nil : pendingPhotoCaptureQueue.removeFirst()
+        let captureSeq = consumedCapture?.sequenceID
+        let settings = consumedCapture?.settings ?? currentPhotoProcessingSettings()
         let finalColorParams = format == .dng ? nil : settings.params
         let effectivePreset = settings.preset
         let activeScene = settings.scene
@@ -9793,17 +10185,20 @@ extension CameraViewModel: CameraServiceDelegate {
         let windowFocal = settings.focalLength
         let windowAspect = settings.aspect
         let windowBaseZoom = settings.baseOpticalZoom
-        let windowCenter = self.windowedZoomNormalizedCenter
+        let windowCenter = settings.windowCenter
         let hasColorEdits = isFilmActive && (effectivePreset != .standard || finalColorParams != nil)
-        let appliedIntensity = Float(self.filmSimulationIntensity)
-        let isHorizonLock = self.isHorizonLockEnabled
+        let appliedIntensity = settings.filmIntensity
+        let isHorizonLock = settings.isHorizonLock
         let horizonMotion = isHorizonLock ? DeviceMotionService.shared.currentHorizonParams() : (roll: Float(0), zoom: Float(1), shakeX: Float(0), shakeY: Float(0))
-        let isMasterWatermark = self.isMasterWatermarkEnabled && format != .dng
-        let watermarkDevice = self.masterWatermarkDeviceName
-        let watermarkTheme = self.masterWatermarkTheme
-        let watermarkLogo = self.masterWatermarkLogoStyle
-        let watermarkCustomLogo = self.masterWatermarkCustomLogoImage
-        let captureDisplayZoom = self.displayZoom
+        let isMasterWatermark = settings.isMasterWatermark && format != .dng
+        let watermarkDevice = settings.watermarkDevice
+        let watermarkTheme = settings.watermarkTheme
+        let watermarkLogo = settings.watermarkLogo
+        let watermarkCustomLogo = settings.watermarkCustomLogo
+        let captureDisplayZoom = settings.captureDisplayZoom
+        let wantsAISharpen = isAISharpenEnabled && format != .dng && !isPhotoboothModeActive
+        let geminiSharpenKey = wantsAISharpen ? geminiService.googleGeminiAPIKey() : ""
+        let shouldRunAISharpen = wantsAISharpen && geminiService.hasImageEditProviderKey && NetworkMonitor.shared.checkConnection().isConnected
 
         // Chuyển sang luồng phụ userInitiated để render CoreImage, không làm đơ Main UI
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -9877,6 +10272,9 @@ extension CameraViewModel: CameraServiceDelegate {
                 }
             }
 
+            let preWatermarkImage: CGImage = processedImageResult
+            var didApplyWatermark = false
+            var appliedWatermarkSpecs: PhotoWatermarkSpecs? = nil
             if isMasterWatermark {
                 let focal = isWindowed ? windowFocal : (captureDisplayZoom >= 1.9 ? 52.0 : (captureDisplayZoom <= 0.6 ? 13.0 : 24.0))
                 let specs = PhotoWatermarkSpecs.from(iso: iso, shutterSpeed: shutterSpeed, focalLength: focal, aperture: 1.8)
@@ -9889,10 +10287,12 @@ extension CameraViewModel: CameraServiceDelegate {
                     specs: specs
                 ) {
                     processedImageResult = framed
+                    didApplyWatermark = true
+                    appliedWatermarkSpecs = specs
                 }
             }
 
-            let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock)) && rawData != nil
+            let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock && !didApplyWatermark)) && rawData != nil
             let encodedEditedData: Data? = autoreleasepool {
                 if format != .dng && !preservesOriginal {
                     return Self.encodeRenderedPhoto(processedImageResult, sourceData: rawData, format: format)
@@ -9948,26 +10348,46 @@ extension CameraViewModel: CameraServiceDelegate {
             // Mở khóa nút chụp và cập nhật UI ngay lập tức trước khi ghi đĩa nền để triệt tiêu độ trễ Live Photo
             DispatchQueue.main.async {
                 CameraLogger.success("Render bộ lọc hoàn tất, hiển thị xem trước & lưu ảnh (LivePhoto: \(item.isLivePhoto))", category: .capture)
-                self.isShutterPressing = false
-                if !self.hasTriggeredInstantShutterForCurrentCapture {
-                    self.hasTriggeredInstantShutterForCurrentCapture = true
-                    self.haptics.triggerShutterClick()
-                }
-                self.unlockHardTargetLock()
-                if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
-                    self.setExposure(0.0)
-                    self.plannedEVBias = 0.0
-                    self.plannedLightingScene = "normal"
-                    self.plannedLightingDescription = ""
+                let isLatestCapture = (captureSeq == nil || captureSeq == self.activePhotoCaptureSequenceID)
+                if isLatestCapture {
+                    self.isShutterPressing = false
+                    if !self.hasTriggeredInstantShutterForCurrentCapture {
+                        self.hasTriggeredInstantShutterForCurrentCapture = true
+                        self.haptics.triggerShutterClick()
+                    }
+                    self.unlockHardTargetLock()
+                    if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
+                        self.setExposure(0.0)
+                        self.plannedEVBias = 0.0
+                        self.plannedLightingScene = "normal"
+                        self.plannedLightingDescription = ""
+                    }
                 }
                 withAnimation {
                     self.latestCapturedPhoto = item
-                    self.aiSessionState = .done
+                    if isLatestCapture {
+                        self.aiSessionState = .done
+                    }
                 }
                 self.pendingPhotoPreview = true
-                self.applyPendingCaptureModeIfPossible()
+                if isLatestCapture {
+                    self.applyPendingCaptureModeIfPossible()
+                }
                 self.presentPendingMediaPreviewIfPossible()
-                self.savePhotoToLibrary(item)
+                if shouldRunAISharpen {
+                    self.startBackgroundAISharpen(
+                        for: item,
+                        sourceBeforeWatermark: preWatermarkImage,
+                        apiKey: geminiSharpenKey,
+                        watermarkSpecs: didApplyWatermark ? appliedWatermarkSpecs : nil,
+                        watermarkDevice: watermarkDevice,
+                        watermarkTheme: watermarkTheme,
+                        watermarkLogo: watermarkLogo,
+                        watermarkCustomLogo: watermarkCustomLogo
+                    )
+                } else {
+                    self.savePhotoToLibrary(item)
+                }
             }
 
             // Lưu vĩnh viễn ảnh vào kho nội bộ app Align Studio trên luồng nền (tái sử dụng encodedEditedData, không mã hóa lần 2)
@@ -9999,19 +10419,45 @@ extension CameraViewModel: CameraServiceDelegate {
     }
 
     public func cameraService(_ service: CameraService, didFailCaptureWithError error: Error) {
-        deactivateScreenFlash()
-        self.unlockHardTargetLock()
-        if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
-            self.setExposure(0.0)
-            self.plannedEVBias = 0.0
-            self.plannedLightingScene = "normal"
-            self.plannedLightingDescription = ""
+        let isBusyReject: Bool
+        if case .captureAlreadyInProgress = error as? CameraServiceError {
+            isBusyReject = true
+        } else {
+            isBusyReject = false
+        }
+        let failedCapture: QueuedPhotoCapture?
+        if pendingPhotoCaptureQueue.isEmpty {
+            failedCapture = nil
+        } else if isBusyReject {
+            failedCapture = pendingPhotoCaptureQueue.removeLast()
+        } else {
+            failedCapture = pendingPhotoCaptureQueue.removeFirst()
+        }
+        let isLatestCapture = (failedCapture == nil || failedCapture?.sequenceID == activePhotoCaptureSequenceID)
+
+        guard aiSessionState == .capturing || failedCapture != nil else { return }
+
+        if isLatestCapture {
+            deactivateScreenFlash()
+            self.unlockHardTargetLock()
+            if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
+                self.setExposure(0.0)
+                self.plannedEVBias = 0.0
+                self.plannedLightingScene = "normal"
+                self.plannedLightingDescription = ""
+            }
         }
         // AVCapture can reject a new request while an earlier capture is
-        // finishing. Restore this request's UI state instead of stranding it
-        // in .capturing; repeated failure callbacks are ignored below.
-        guard aiSessionState == .capturing else { return }
-        captureProcessingSettings = nil
+        // finishing. If still frame already unlocked UI to .done (or a newer
+        // capture is now active), still pop this failed capture and show the
+        // error without clobbering a newer capture's UI state.
+        guard aiSessionState == .capturing && isLatestCapture else {
+            saveErrorMessage = "Chụp ảnh thất bại: \(error.localizedDescription). Vui lòng thử lại."
+            if isLatestCapture {
+                applyPendingCaptureModeIfPossible()
+            }
+            return
+        }
         isShutterPressing = false
         let hadLiveTarget: Bool
         switch stateBeforeCapture {

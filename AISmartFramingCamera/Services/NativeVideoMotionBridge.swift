@@ -404,6 +404,15 @@ public enum NativeVideoMotionBridge {
             return nil
         }
 
+        let maxDetOffset = Int32(detections.count)
+        var prevOffset: Int32 = 0
+        for offset in frameDetOffsets {
+            guard offset >= prevOffset && offset <= maxDetOffset else {
+                return nil
+            }
+            prevOffset = offset
+        }
+
         var outTrack = [NVMTTrackSampleC](repeating: NVMTTrackSampleC(), count: numFrames)
         var diag = NVMTTrackDiagnosticsC()
 

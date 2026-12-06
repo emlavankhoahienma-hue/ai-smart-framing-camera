@@ -274,9 +274,12 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
     ) -> MotionTrackUserAnchor {
         let frameIdx = graph.nearestFrameIndex(to: timestamp)
         let frameSubjects = graph.detectionsAtFrame(frameIdx)
+        let resolvedTimestamp: Double = (frameIdx >= 0 && frameIdx < graph.timestamps.count)
+            ? graph.timestamps[frameIdx]
+            : (timestamp.isFinite ? max(0, timestamp) : 0)
         return Self.resolveUserAnchor(
             atFrame: frameIdx,
-            timestamp: graph.timestamps[frameIdx],
+            timestamp: resolvedTimestamp,
             selected: chosenSubject,
             frameSubjects: frameSubjects,
             isInitial: false
@@ -584,8 +587,7 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
                     var detItems: [RawDetectedItem] = []
                     var vnDesc: [Float]? = nil
 
-                    CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-                    do {
+                    if CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess {
                         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
                         let isPlanar = CVPixelBufferIsPlanar(pixelBuffer) && CVPixelBufferGetPlaneCount(pixelBuffer) >= 2
@@ -824,7 +826,19 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
         }
         let merged = Self.classAwareNMS(candidates, maxCount: maxDetectionsPerFrame)
 
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else {
+            return extractDescriptorsLocked(
+                candidates: merged,
+                yPtr: nil,
+                yRowBytes: 0,
+                cbcrPtr: nil,
+                cbcrRowBytes: 0,
+                rawW: 0,
+                rawH: 0,
+                exifCode: exifCode,
+                extractDescriptors: extractDescriptors
+            )
+        }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
         let isPlanar = CVPixelBufferIsPlanar(pixelBuffer) && CVPixelBufferGetPlaneCount(pixelBuffer) >= 2
@@ -979,7 +993,9 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
             return []
         }
 
-        CVPixelBufferLockBaseAddress(maskBuffer, .readOnly)
+        guard CVPixelBufferLockBaseAddress(maskBuffer, .readOnly) == kCVReturnSuccess else {
+            return []
+        }
         defer { CVPixelBufferUnlockBaseAddress(maskBuffer, .readOnly) }
 
         let w = CVPixelBufferGetWidth(maskBuffer)
@@ -1216,8 +1232,7 @@ public final class VideoMotionTrackingEngine: @unchecked Sendable {
         )
         guard status == kCVReturnSuccess, let outBuffer = pb else { return nil }
         let ciImage = CIImage(cgImage: cgImage)
-        let ctx = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
-        ctx.render(ciImage, to: outBuffer)
+        Self.previewGPUContext.render(ciImage, to: outBuffer)
         return outBuffer
     }
 

@@ -114,18 +114,33 @@ public struct PhotoboothTopBar: View {
             .accessibilityLabel("Chọn ảnh từ Thư viện")
             .onChangeCompatible(of: selectedPickerItems) { items in
                 guard !items.isEmpty else { return }
-                Task { @MainActor in
-                    var loaded: [CGImage] = []
-                    for it in items {
-                        if let data = try? await it.loadTransferable(type: Data.self),
-                           let ui = UIImage(data: data),
-                           let normalized = Self.normalizedUprightCGImage(ui) {
-                            loaded.append(normalized)
+                let pickedItems = items
+                selectedPickerItems = []
+                Task {
+                    var rawDatas: [Data] = []
+                    rawDatas.reserveCapacity(pickedItems.count)
+                    for it in pickedItems {
+                        if let data = try? await it.loadTransferable(type: Data.self) {
+                            rawDatas.append(data)
                         }
                     }
-                    selectedPickerItems = []
+                    let loaded: [CGImage] = await Task.detached(priority: .userInitiated) {
+                        var out: [CGImage] = []
+                        out.reserveCapacity(rawDatas.count)
+                        for data in rawDatas {
+                            autoreleasepool {
+                                if let ui = UIImage(data: data),
+                                   let normalized = Self.normalizedUprightCGImage(ui) {
+                                    out.append(normalized)
+                                }
+                            }
+                        }
+                        return out
+                    }.value
                     if !loaded.isEmpty {
-                        viewModel.importPhotoboothPhotos(loaded)
+                        await MainActor.run {
+                            viewModel.importPhotoboothPhotos(loaded)
+                        }
                     }
                 }
             }
@@ -133,13 +148,17 @@ public struct PhotoboothTopBar: View {
         .frame(maxWidth: .infinity)
     }
 
-    private static func normalizedUprightCGImage(_ image: UIImage) -> CGImage? {
-        if image.imageOrientation == .up, let cg = image.cgImage {
+    private nonisolated static func normalizedUprightCGImage(_ image: UIImage) -> CGImage? {
+        let maxSide: CGFloat = 1800
+        if image.imageOrientation == .up,
+           let cg = image.cgImage,
+           CGFloat(max(cg.width, cg.height)) <= maxSide {
             return cg
         }
-        let maxSide: CGFloat = 1800
-        let scale = min(1.0, maxSide / max(1.0, max(image.size.width, image.size.height)))
-        let size = CGSize(width: round(image.size.width * scale), height: round(image.size.height * scale))
+        let w = max(1.0, image.size.width)
+        let h = max(1.0, image.size.height)
+        let scale = min(1.0, maxSide / max(w, h))
+        let size = CGSize(width: max(1, round(w * scale)), height: max(1, round(h * scale)))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in

@@ -1155,11 +1155,53 @@ private final class PhotographicStyleMotionOrientationCore: @unchecked Sendable 
 public final class PhotographicStyleOrientationMonitor: ObservableObject {
     @Published public private(set) var orientation: PhotographicStyleInterfaceOrientation = .portrait
 
+    private final class CleanupResources: @unchecked Sendable {
+        private let lock = NSLock()
+        var motionSubscriptionID: UUID?
+        var deviceOrientationObserver: NSObjectProtocol?
+        var isGeneratingDeviceNotifications: Bool = false
+
+        func update(subID: UUID?, observer: NSObjectProtocol?, generating: Bool) {
+            lock.lock()
+            motionSubscriptionID = subID
+            deviceOrientationObserver = observer
+            isGeneratingDeviceNotifications = generating
+            lock.unlock()
+        }
+
+        func drain() -> (UUID?, NSObjectProtocol?, Bool) {
+            lock.lock()
+            let res = (motionSubscriptionID, deviceOrientationObserver, isGeneratingDeviceNotifications)
+            motionSubscriptionID = nil
+            deviceOrientationObserver = nil
+            isGeneratingDeviceNotifications = false
+            lock.unlock()
+            return res
+        }
+    }
+
     private let core = PhotographicStyleMotionOrientationCore()
+    private let cleanup = CleanupResources()
     private var motionSubscriptionID: UUID?
     private var deviceOrientationObserver: NSObjectProtocol?
+    private var isGeneratingDeviceNotifications: Bool = false
 
     public init() {}
+
+    deinit {
+        let (subID, obs, wasGenerating) = cleanup.drain()
+        if let subID {
+            DeviceMotionService.shared.unsubscribe(subID)
+        }
+        if let obs {
+            NotificationCenter.default.removeObserver(obs)
+        }
+        if wasGenerating {
+            DispatchQueue.main.async {
+                UIDevice.current.endGeneratingDeviceOrientationNotifications()
+            }
+        }
+    }
 
     /// Hàm thuần tính hướng cầm từ vector trọng lực thiết bị có hysteresis chống nháy ở vùng chéo ±45° & giữ nguyên khi đặt phẳng.
     public nonisolated static func evaluateOrientation(
@@ -1211,7 +1253,10 @@ public final class PhotographicStyleOrientationMonitor: ObservableObject {
     public func start() {
         guard motionSubscriptionID == nil else { return }
 
-        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        if !isGeneratingDeviceNotifications {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            isGeneratingDeviceNotifications = true
+        }
         let seed = Self.mapUIDeviceOrientation(UIDevice.current.orientation) ?? .portrait
         orientation = seed
         core.reset(seed: seed, active: true)
@@ -1241,10 +1286,16 @@ public final class PhotographicStyleOrientationMonitor: ObservableObject {
             }
         }
         motionSubscriptionID = subID
+        cleanup.update(
+            subID: motionSubscriptionID,
+            observer: deviceOrientationObserver,
+            generating: isGeneratingDeviceNotifications
+        )
     }
 
     public func stop() {
         core.reset(seed: .portrait, active: false)
+        _ = cleanup.drain()
         if let subID = motionSubscriptionID {
             motionSubscriptionID = nil
             DeviceMotionService.shared.unsubscribe(subID)
@@ -1253,7 +1304,10 @@ public final class PhotographicStyleOrientationMonitor: ObservableObject {
             NotificationCenter.default.removeObserver(obs)
             deviceOrientationObserver = nil
         }
-        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        if isGeneratingDeviceNotifications {
+            isGeneratingDeviceNotifications = false
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
         if orientation != .portrait {
             orientation = .portrait
         }

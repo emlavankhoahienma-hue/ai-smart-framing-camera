@@ -314,7 +314,7 @@ public enum CompositionGuideline: String, CaseIterable, Identifiable, Sendable {
         if lower.contains("harmonious") { return .harmoniousTriangle }
         if lower.contains("baroque") { return .baroqueDiagonal }
         if lower.contains("x diagonal") || lower.contains("x_diagonal") { return .xDiagonal }
-        if lower.contains("triangle") || lower.contains("pyramid") || lower.contains(" v") { return .triangleV }
+        if lower.contains("triangle") || lower.contains("pyramid") || lower == "v" || lower.hasSuffix(" v") || lower.contains(" v ") || lower.contains("triangle_v") { return .triangleV }
         if lower.contains("diagonal /") || lower.contains("slash") { return .diagonalBottomLeft }
         if lower.contains("diagonal \\") || lower.contains("backslash") || lower.contains("diagonal") { return .diagonalTopLeft }
         if lower.contains("frame in frame") || lower.contains("frame_in_frame") || lower.contains("portal") { return .frameInFrame }

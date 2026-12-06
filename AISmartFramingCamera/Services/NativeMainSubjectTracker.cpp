@@ -30,6 +30,7 @@ constexpr float kMaxBoxNorm = 0.94f;
 constexpr double kMaxOcclusionCoastSec = 2.25;
 
 inline float clampf(float v, float lo, float hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 

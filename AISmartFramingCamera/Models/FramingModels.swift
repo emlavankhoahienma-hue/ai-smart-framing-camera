@@ -1697,7 +1697,7 @@ public enum FilmPreset: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Captured Photo Item
 public struct CapturedPhotoItem: Identifiable, @unchecked Sendable {
-    public let id: UUID = UUID()
+    public let id: UUID
     public let originalImage: CGImage
     public let processedImage: CGImage
     /// Original camera file. DNG for RAW; JPEG/HEIF for processed captures.
@@ -1770,8 +1770,10 @@ public struct CapturedPhotoItem: Identifiable, @unchecked Sendable {
         aiColorParameters: AIColorParameters? = nil,
         predecodedDisplayImage: UIImage? = nil,
         predecodedOriginalDisplayImage: UIImage? = nil,
-        predecodedMiniMapImage: UIImage? = nil
+        predecodedMiniMapImage: UIImage? = nil,
+        id: UUID = UUID()
     ) {
+        self.id = id
         self.originalImage = originalImage
         self.processedImage = processedImage
         self.rawPhotoData = rawPhotoData
@@ -1955,6 +1957,9 @@ public struct HistogramTelemetry: Equatable, Sendable {
 
     public func isVisuallySimilar(to other: HistogramTelemetry) -> Bool {
         guard luma.count == other.luma.count,
+              red.count == luma.count,
+              green.count == luma.count,
+              blue.count == luma.count,
               red.count == other.red.count,
               green.count == other.green.count,
               blue.count == other.blue.count else { return false }
@@ -2433,6 +2438,9 @@ public final class AppPhotoStorageService: @unchecked Sendable {
         let thumbURL = thumbsDirectory.appendingPathComponent(thumbFilename)
         let metaURL = metadataDirectory.appendingPathComponent("\(id.uuidString).json")
 
+        // Generate thumbnail JPEG off-lock so concurrent readers are not stalled during compression.
+        let thumbData = generateThumbnailData(from: image, maxPixelSize: 512)
+
         storageLock.lock()
         defer { storageLock.unlock() }
 
@@ -2443,7 +2451,7 @@ public final class AppPhotoStorageService: @unchecked Sendable {
             return nil
         }
 
-        if let thumbData = generateThumbnailData(from: image, maxPixelSize: 512) {
+        if let thumbData {
             do {
                 try thumbData.write(to: thumbURL, options: .atomic)
             } catch {
@@ -2473,6 +2481,9 @@ public final class AppPhotoStorageService: @unchecked Sendable {
             try metaData.write(to: metaURL, options: .atomic)
         } catch {
             CameraLogger.warning("AppPhotoStorageService: Khong the ghi metadata: \(error.localizedDescription)", category: .photoKit)
+            try? fileManager.removeItem(at: photoURL)
+            try? fileManager.removeItem(at: thumbURL)
+            return nil
         }
 
         return record
@@ -2480,6 +2491,8 @@ public final class AppPhotoStorageService: @unchecked Sendable {
 
     /// Fetch all saved records sorted by newest first
     public func fetchAllRecords() -> [StoredPhotoRecord] {
+        storageLock.lock()
+        defer { storageLock.unlock() }
         guard let metaFiles = try? fileManager.contentsOfDirectory(at: metadataDirectory, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles) else {
             return []
         }
@@ -2566,7 +2579,13 @@ public final class AppPhotoStorageService: @unchecked Sendable {
         let orientedCI = CIImage(cgImage: rawCG).oriented(forExifOrientation: exifOrientation)
         let extent = orientedCI.extent
         guard !extent.isEmpty, extent.width > 0, extent.height > 0 else { return rawCG }
-        let colorSpace = rawCG.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace: CGColorSpace
+        if let cs = rawCG.colorSpace, cs.model == .rgb {
+            colorSpace = cs
+        } else {
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }
+        defer { Self.orientationCIContext.clearCaches() }
         return Self.orientationCIContext.createCGImage(
             orientedCI,
             from: extent,
@@ -2631,7 +2650,12 @@ public final class AppPhotoStorageService: @unchecked Sendable {
         let scale = min(CGFloat(maxPixelSize) / CGFloat(cgImage.width), CGFloat(maxPixelSize) / CGFloat(cgImage.height), 1.0)
         let targetWidth = max(1, Int(round(CGFloat(cgImage.width) * scale)))
         let targetHeight = max(1, Int(round(CGFloat(cgImage.height) * scale)))
-        let colorSpace = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace: CGColorSpace
+        if let cs = cgImage.colorSpace, cs.model == .rgb {
+            colorSpace = cs
+        } else {
+            colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }
         guard let context = CGContext(
             data: nil,
             width: targetWidth,

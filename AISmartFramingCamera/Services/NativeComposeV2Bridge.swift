@@ -519,6 +519,7 @@ public enum NativeComposeV2RGBExtractor {
         dstHeight: Int
     ) -> Bool {
         guard dstWidth >= 16, dstHeight >= 16 else { return false }
+        guard dstWidth > 0, dstHeight > 0 else { return false }
         let required = dstWidth * dstHeight * 3
         if dstRGB.count != required {
             dstRGB = [UInt8](repeating: 0, count: required)
@@ -528,8 +529,10 @@ public enum NativeComposeV2RGBExtractor {
         }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
+        let fmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let isNV12 = (fmt == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || fmt == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         let planeCount = CVPixelBufferGetPlaneCount(pixelBuffer)
-        if planeCount >= 2 {
+        if isNV12 && planeCount >= 2 {
             guard let yBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0)?.assumingMemoryBound(to: UInt8.self),
                   let uvBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1)?.assumingMemoryBound(to: UInt8.self) else {
                 return false
@@ -538,6 +541,9 @@ public enum NativeComposeV2RGBExtractor {
             let srcH = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
             let yStride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
             let uvStride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
+            guard srcW > 0, srcH > 0, yStride >= srcW, uvStride >= ((srcW + 1) / 2) * 2 else {
+                return false
+            }
             dstRGB.withUnsafeMutableBufferPointer { outBuf in
                 guard let outPtr = outBuf.baseAddress else { return }
                 ncv2_downsample_nv12_to_rgb(
@@ -548,13 +554,16 @@ public enum NativeComposeV2RGBExtractor {
                 )
             }
             return true
-        } else {
+        } else if fmt == kCVPixelFormatType_32BGRA {
             guard let base = CVPixelBufferGetBaseAddress(pixelBuffer)?.assumingMemoryBound(to: UInt8.self) else {
                 return false
             }
             let srcW = CVPixelBufferGetWidth(pixelBuffer)
             let srcH = CVPixelBufferGetHeight(pixelBuffer)
             let stride = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            guard srcW > 0, srcH > 0, stride >= srcW * 4 else {
+                return false
+            }
             dstRGB.withUnsafeMutableBufferPointer { outBuf in
                 guard let outPtr = outBuf.baseAddress else { return }
                 ncv2_downsample_bgra_to_rgb(
@@ -565,6 +574,7 @@ public enum NativeComposeV2RGBExtractor {
             }
             return true
         }
+        return false
     }
 
     /// Extracts upright RGB24 bytes from a `CGImage` scaled to `maxSide` on its longest axis while preserving aspect ratio.

@@ -1,11 +1,12 @@
 import Foundation
 import CoreGraphics
 
-// MARK: - Darkroom Navigation Tabs (4-Tab Clean Architecture)
+// MARK: - Darkroom Navigation Tabs (5-Tab Clean Architecture)
 public enum PhotoDarkroomMainTab: String, CaseIterable, Identifiable, Sendable {
     case looks = "Màu"
     case adjust = "Chỉnh"
     case effects = "Hiệu ứng"
+    case aiEdit = "Sửa AI"
     case crop = "Cắt"
 
     public var id: String { rawValue }
@@ -15,8 +16,66 @@ public enum PhotoDarkroomMainTab: String, CaseIterable, Identifiable, Sendable {
         case .looks: return "film"
         case .adjust: return "slider.horizontal.3"
         case .effects: return "circle.grid.2x1"
+        case .aiEdit: return "wand.and.stars"
         case .crop: return "crop"
         }
+    }
+}
+
+// MARK: - Local AI Brush Erase / Prompt Edit Models (Lightweight & iPhone XS RAM-Safe)
+public struct PhotoAIBrushStroke: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    /// Normalized points in [0, 1] x [0, 1] relative to photo dimensions (top-left origin).
+    public var points: [CGPoint]
+    /// Brush diameter as a fraction of the photo's shorter side (0.015 ... 0.22).
+    public var normalizedRadius: CGFloat
+    /// True = erase from mask, False = paint into mask.
+    public var isEraser: Bool
+
+    public init(
+        id: UUID = UUID(),
+        points: [CGPoint],
+        normalizedRadius: CGFloat,
+        isEraser: Bool = false
+    ) {
+        self.id = id
+        self.points = points
+        self.normalizedRadius = max(0.008, min(0.24, normalizedRadius))
+        self.isEraser = isEraser
+    }
+}
+
+public struct PhotoAIEditPatch: Identifiable, @unchecked Sendable {
+    public let id: UUID
+    /// Exact pixel rect inside the full-resolution photo where `patchImage` seamlessly replaces content.
+    public let cropRectPx: CGRect
+    /// Full-resolution pixel size of the base photo this patch targets.
+    public let targetPhotoSize: CGSize
+    /// Seamlessly aligned & 4-level Laplacian-blended patch BGRA CGImage (typically 1-4MB, never full 48MP!).
+    public let patchImage: CGImage
+    /// Human-readable short description of the edit (e.g. "Xóa vật thể" or user's prompt).
+    public let promptSummary: String
+    /// Model identifier that produced the edit.
+    public let modelUsed: String
+    /// Unmasked context-ring NCC score verifying geometric alignment.
+    public let ringNCC: Float
+
+    public init(
+        id: UUID = UUID(),
+        cropRectPx: CGRect,
+        targetPhotoSize: CGSize,
+        patchImage: CGImage,
+        promptSummary: String,
+        modelUsed: String,
+        ringNCC: Float
+    ) {
+        self.id = id
+        self.cropRectPx = cropRectPx
+        self.targetPhotoSize = targetPhotoSize
+        self.patchImage = patchImage
+        self.promptSummary = promptSummary
+        self.modelUsed = modelUsed
+        self.ringNCC = ringNCC
     }
 }
 
@@ -1917,11 +1976,15 @@ public struct VideoPreviewMetadata: Equatable, Sendable {
     }
 
     public var resolutionTierLabel: String {
-        Self.resolutionTierLabel(width: Int(round(displaySize.width)), height: Int(round(displaySize.height)))
+        let w = displaySize.width.isFinite ? Int(round(max(0, min(100_000, displaySize.width)))) : 0
+        let h = displaySize.height.isFinite ? Int(round(max(0, min(100_000, displaySize.height)))) : 0
+        return Self.resolutionTierLabel(width: w, height: h)
     }
 
     public var headerPrimaryLine: String {
-        let fpsText = nominalFPS >= 1.0 ? "\(Int(round(nominalFPS)))fps" : nil
+        let fpsText = (nominalFPS.isFinite && nominalFPS >= 1.0)
+            ? "\(Int(round(min(1000.0, nominalFPS))))fps"
+            : nil
         if let fpsText {
             return "\(resolutionTierLabel) · \(fpsText)"
         }
@@ -2794,8 +2857,9 @@ public enum QRCodePayloadParser {
     private static func parseGeoURI(_ text: String) -> QRCodePayloadKind? {
         guard text.lowercased().hasPrefix("geo:") else { return nil }
         let body = String(text.dropFirst(4))
-        let mainAndQuery = body.split(separator: "?", maxSplits: 1)
-        let coordPart = String(mainAndQuery[0])
+        let mainAndQuery = body.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let firstPart = mainAndQuery.first else { return nil }
+        let coordPart = String(firstPart)
         let coords = coordPart.split(separator: ",")
         guard coords.count >= 2,
               let lat = Double(coords[0].trimmingCharacters(in: .whitespaces)),

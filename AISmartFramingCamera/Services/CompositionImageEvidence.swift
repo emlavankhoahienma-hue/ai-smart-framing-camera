@@ -296,19 +296,30 @@ final class CompositionImageRenderer: @unchecked Sendable {
 
     private let depthModelLock = NSLock()
     private var cachedDepthModel: MLModel?
+    #if canImport(UIKit)
+    private var memoryWarningObserver: NSObjectProtocol?
+    #endif
 
     init() {
         CompositionMemoryBudget.registerCacheEvictor(id: "DepthAnythingV2", priority: 30) { [weak self] in
             self?.releaseDepthModel() ?? false
         }
         #if canImport(UIKit)
-        _ = NotificationCenter.default.addObserver(
+        memoryWarningObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
             queue: nil
         ) { [weak self] _ in
             _ = self?.releaseDepthModel()
             Self.clearSharedCaches()
+        }
+        #endif
+    }
+
+    deinit {
+        #if canImport(UIKit)
+        if let obs = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(obs)
         }
         #endif
     }
@@ -436,7 +447,8 @@ final class CompositionImageRenderer: @unchecked Sendable {
                                   colorSpace: CGColorSpaceCreateDeviceRGB())
                 inputFeature = MLFeatureValue(pixelBuffer: buffer)
             } else if let arrayConstraint = inputDesc.multiArrayConstraint,
-                      arrayConstraint.shape.count == 4 {
+                      arrayConstraint.shape.count == 4,
+                      arrayConstraint.shape[1].intValue == 3 {
                 let h = arrayConstraint.shape[2].intValue
                 let w = arrayConstraint.shape[3].intValue
                 guard h > 0, w > 0, let small = render(image, size: CGSize(width: w, height: h)) else { return nil }
@@ -454,12 +466,21 @@ final class CompositionImageRenderer: @unchecked Sendable {
                 }
                 let mean: [Float] = [0.485, 0.456, 0.406]
                 let std: [Float] = [0.229, 0.224, 0.225]
+                let cStride = mlArray.strides.count >= 4 ? mlArray.strides[1].intValue : (w * h)
+                let hStride = mlArray.strides.count >= 4 ? mlArray.strides[2].intValue : w
+                let wStride = mlArray.strides.count >= 4 ? mlArray.strides[3].intValue : 1
+                guard cStride > 0, hStride > 0, wStride > 0 else { return nil }
                 let dst = mlArray.dataPointer.assumingMemoryBound(to: Float.self)
-                let plane = w * h
-                for i in 0..<plane {
-                    for c in 0..<3 {
-                        let v = Float(rgba[i * 4 + c]) / 255.0
-                        dst[c * plane + i] = (v - mean[c]) / std[c]
+                for y in 0..<h {
+                    let rowSrc = y * w
+                    let rowDst = y * hStride
+                    for x in 0..<w {
+                        let px = (rowSrc + x) * 4
+                        let baseDst = rowDst + x * wStride
+                        for c in 0..<3 {
+                            let v = Float(rgba[px + c]) / 255.0
+                            dst[c * cStride + baseDst] = (v - mean[c]) / std[c]
+                        }
                     }
                 }
                 inputFeature = MLFeatureValue(multiArray: mlArray)
@@ -585,23 +606,32 @@ final class CompositionImageRenderer: @unchecked Sendable {
     }
 
     private func readDepthArray(_ array: MLMultiArray, width: Int, height: Int, targetSide: Int) -> [Double] {
+        guard width > 0, height > 0, targetSide > 0 else { return [] }
         var result = [Double](repeating: 0, count: targetSide * targetSide)
         let rowStride = array.strides.count >= 2 ? array.strides[array.strides.count - 2].intValue : width
         let colStride = array.strides.count >= 1 ? array.strides[array.strides.count - 1].intValue : 1
-        let isFloat16 = array.dataType == .float16
-        let ptrF32 = isFloat16 ? nil : array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
-        let ptrU16 = isFloat16 ? array.dataPointer.bindMemory(to: UInt16.self, capacity: array.count) : nil
+        guard rowStride > 0, colStride > 0 else { return result }
+
+        let dataType = array.dataType
+        let ptrF32: UnsafePointer<Float>? = (dataType == .float32) ? UnsafePointer(array.dataPointer.assumingMemoryBound(to: Float.self)) : nil
+        let ptrU16: UnsafePointer<UInt16>? = (dataType == .float16) ? UnsafePointer(array.dataPointer.assumingMemoryBound(to: UInt16.self)) : nil
+        let ptrF64: UnsafePointer<Double>? = (dataType == .double) ? UnsafePointer(array.dataPointer.assumingMemoryBound(to: Double.self)) : nil
 
         for y in 0..<targetSide {
             let sy = min(height - 1, y * height / targetSide)
             for x in 0..<targetSide {
                 let sx = min(width - 1, x * width / targetSide)
                 let offset = sy * rowStride + sx * colStride
+                guard offset >= 0 else { continue }
                 let value: Double
                 if let p32 = ptrF32 {
                     value = Double(p32[offset])
                 } else if let p16 = ptrU16 {
                     value = Self.float16ToDouble(p16[offset])
+                } else if let p64 = ptrF64 {
+                    value = p64[offset]
+                } else if offset < array.count {
+                    value = array[offset].doubleValue
                 } else {
                     value = 0.0
                 }

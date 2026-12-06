@@ -90,6 +90,7 @@ final class PhotographicCompositionModel {
     }
 
     private let model: MLModel
+    private let inferenceLock = NSLock()
     private let saliency = SpectralCompositionSaliency()
     private let input: MLMultiArray
     private let imageInput: MLMultiArray
@@ -114,7 +115,10 @@ final class PhotographicCompositionModel {
                 cancellation: CompositionAnalysisCancellation) -> Assessment? {
         guard !cancellation.isCancelled, image.width >= 6, image.height >= 6,
               max(image.width, image.height) <= 1024,
-              ProcessInfo.processInfo.thermalState != .critical,
+              ProcessInfo.processInfo.thermalState != .critical else { return nil }
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        guard !cancellation.isCancelled,
               let map = saliency.map(image: image),
               let rgb = CompositionPhotoPixels.resizedRGB(image: image, side: 224) else { return nil }
         let values = input.dataPointer.assumingMemoryBound(to: Float.self)

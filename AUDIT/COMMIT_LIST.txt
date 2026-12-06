@@ -1,0 +1,124 @@
+﻿e770c8d AUDIT: Hoan tat phan loai 541/541 phat hien (0 TODO) va ghi nhan sua loi Xcode F-169
+311ce24 F-169: Dung observedPlayer thay player (@Published main-actor) trong deinit de vuot loi isolation cua Xcode
+ac7c686 AUDIT: Dong bo 116 ban sua (12 CRITICAL, 87 HIGH, 10 MEDIUM, 7 LOW) truoc CI Final
+0823ef6 F-526: Xoa trang thai dead code toastMessage trong SettingsSheetView
+d5f5a0c F-470: Xoa bien pixelBufferPool khong bao gio gan va bo filter applyTempTint trung tinh 6500->6500
+ab45128 F-353: Xoa private dead code snapshotSettingsTab va DrawerHeroCard trong CameraMainView
+f247d79 F-515: Xoa bien private dead code basePipHeight trong DualCameraPIPOverlayView
+fc5fa48 F-460: Xoa bien private dead code minAvailableBytesObserved trong CameraLogger
+97d5829 F-320: Kiem tra bien graph.timestamps trong makeCorrectionAnchor tranh crash OOB
+881b158 F-524: Kiem tra isFinite truoc khi ep Int(round(processingMilliseconds)) trong StillPhotoTextOverlayView
+d53a9b0 F-513: Thay fatalError bang return nil trong init?(coder:) cua NativeTouchPulseHostView
+778aa67 F-319: Kiem tra ket qua CVPixelBufferLockBaseAddress tai ca 3 diem trong VideoMotionTrackingEngine
+ddc52ef F-523: Thay fatalError bang return nil trong init?(coder:) cua NativeTextOverlayCanvasView
+475b6fc F-392: Dong bo customModelInput va customEndpointInput khi applyEditedAPIKey tu doi provider
+4b84392 F-349: Tu dong dong fullScreenCover neu item nil trong CameraMainView tranh man hinh den
+bbac2b9 F-346: Kiem tra isFinite cho levels.left/right trong AudioVULevelMeterView
+58b31ed F-301: Kiem tra ket qua CVPixelBufferLockBaseAddress trong UltraSharpFrameSelector
+5c224b3 F-266: Kiem tra uvStride toi thieu cho srcW le trong ncv2_downsample_nv12_to_rgb
+f84cfa9 F-218: Kiem tra bien globalIdx va frameEnd trong solveTrackAndCameraPath
+3f24df7 F-210: Kiem tra isFinite truoc khi ep Int cho displaySize va nominalFPS trong VideoPreviewMetadata
+63083fc F-169: Bo sung deinit, dismantleUIView va kiem tra seek finished/activePlayer trong VideoPreviewSheetView
+cb45911 F-175: Them nhanh mac dinh *) bao loi trong run_native_ci_tests.sh tranh PASS gia
+1a1cbca F-174: Kep hop chon trong [0,1] va bao ve SubjectCutoutScrim tranh cornerRadius vuot bien
+bd97f5c F-177: Xac thuc start duy nhat va tim end sau start trong verify_tracking_boundary.py
+7968739 F-173: Kiem tra isFinite cho progress, duration va currentTime trong VideoMotionTrackingOverlayView
+fb7e18a F-171: Chuyen stageTapTracker.cancelAll xuong sau guard previewing de cham 5 lan Khung Master hoat dong
+beabb81 F-150: Giai phong cachedFullResUIImage, currentFullResCGImage va liftedTarget khi nhan memory warning
+29a5c46 F-149: Kiem tra capturedState va zoomScale khi callback render full-res hoan tat
+9346504 F-167: Sua nut toggle AWB-L va AF-L trong ProPhotoControlsOverlayView de mo khoa dung
+70a2965 F-164: Xoa file MP4 tam trong cachedVideoURLs khi dong PhotoboothTimelapsePreviewSheet hoac huy task
+45148c5 F-166: Kiem tra isFinite va kep gia tri truoc khi ep Int trong ProPhotoControlsOverlayView
+9de17f9 F-162: Luu/huy stylizeTask va kiem tra bien/slot.id sau moi await trong runStylizeBoothSlots
+fac60b5 F-157: Reset isOpeningMedia = false khi PHImageManager huy request trong PhotoGallerySheetView
+f843762 F-156: Dung static UIFeedbackGenerator trong StudioPrecisionTickSlider tranh tao moi o 120Hz
+3df6d2c F-154: Cache tinh AppLogo trong MasterWatermarkConfigSheet tranh doc PNG moi lan redraw
+933e95b F-151: Dung ForEach enumerated an toan, kep frame >= 0 va chuyen allowsHitTesting ra ZStack
+5a605e8 F-146: Them dismantleUIView/teardown va xoa buffer giu khi tat Metal preview
+1db1b87 F-138: Reset isModeTransitionInFlight va veil khi selectCaptureMode return som
+8702363 F-145: Day flushCaches va fallbackCIContext.clearCaches sang renderQueue trong clearHeldBuffers
+9e95f5d F-144: Cache icon bundle trong CustomAppIconView tranh doc PNG tu dia moi lan redraw
+eb9449e F-137: Kiem tra proj.isInFront va kep liveAim trong [0.005, 0.995] trong handleGeminiResponse
+2dc061a F-142: Dung co isDraggingTarget tranh dong bang khi keo tam muc tieu qua 44pt
+a314891 F-132: Them ultraSharpGeneration cho performUltraSharpPhotoCapture va don captureProcessingSettings khi huy
+4c4489f F-141: Loai bo subscript ForEach dong trong ARFramingOverlayView tranh crash Index out of range
+5db5dd0 F-131: Kiem tra Task.isCancelled va reset isAwaitingPhotoboothShot khi timeout trong startPhotoboothCaptureOrSequence
+d3e703c F-109: Chuyen memory warning unload ra background va khong khoa cung didFailLoad khi loi tam thoi
+2d2ded6 F-108: Dung strides cua MLMultiArray thay vi gia dinh packed trong VietOCRCoreMLRecognizer
+4491369 F-101: Tai su dung PhotoDarkroomRenderEngine.shared.ciContext trong StillPhotoLiftMaskBuilder
+37bedf8 F-094: Kiem tra dataType va stride cua MLMultiArray trong decodeYOLOEOutput
+dfee9a8 F-061: Ghi nhan loi va thoat sach khi pixelBufferPool hoac audio append that bai
+f4bb208 F-049: Xu ly ro dataType va strides cua MLMultiArray trong CompositionImageEvidence
+9e1f2ed F-111: Xoa khai bao trung imgW/imgH trong StillPhotoTextRecognitionEngine
+8e33e97 F-113: Them burstGeneration va kiem tra lai trang thai duoi captureLock trong UltraSharpCaptureController
+e343748 F-112: Goi finishBurst khi du shot hoac currentCameraService nil trong UltraSharpCaptureController
+0b1c777 F-120: Bao ve onSnapshotUpdated bang stateLock trong TrackingPerformanceMonitor
+82fc1f0 F-119: Kiem tra format BGRA va bytesPerRow truoc khi goi C++ trong SmartSceneExposureEngine
+e40323a F-098: Kiem tra writer.status trong vong while, adaptor.append va don file MP4 tam khi loi/huy
+bbc1b96 F-088: Kiem tra detections != nullptr va validate frameDetOffsets trong NativeVideoMotionTracker
+8973729 AUDIT: Dong bo F-038, F-063, F-083, F-090, F-111 truoc CI Checkpoint 2B
+21ec623 F-038: Go '_ =' thua tren withCString Void trong CameraLogger de pass -warnings-as-errors
+c69b9a7 F-111: Kiem tra isFinite truoc khi ep Int trong StillPhotoTextRecognitionEngine
+dc348ca F-090: Dung loadUnaligned trong NeuralAdaptiveColorEngine tranh crash lech can le bo nho
+dc86f75 F-083: Kiem tra dstWidth/dstHeight, dinh dang va stride trong NativeLumaExtractor.extract
+841f590 F-063: Kiem tra dinh dang pixel va stride trong NativeComposeV2RGBExtractor.extract
+d834286 AUDIT: Dong bo trang thai sau 38 ban sua CRITICAL+HIGH (truoc CI Checkpoint 2)
+8cff0e0 F-126: Tai su dung previewGPUContext thay vi tao CIContext moi trong makeCompactNV12Buffer
+a37df70 F-123: Bo timecode khoi cacheKey cho style khong hien timecode trong VideoInfoFrameCompositor
+f5aecfa F-121: Giu song CVMetalTexture den khi commandBuffer hoan tat trong UnifiedMetalColorEngine
+572ae54 F-105: Khoa inferenceLock trong PhotographicCompositionModel bao ve input/imageInput/saliency
+f4cc002 F-120: Thay pow(x<0, 2.0f) bang sqr(x) trong evaluateOrganicLightLeak tranh NaN Metal shader
+5a242f7 F-106: Kep camera.exposureDuration trong khoang hop le truoc setExposureModeCustom cua ProVideoManualControlsService
+309ce63 F-104: Dung Dictionary(uniquingKeysWith:) tranh fatalError trung ID trong PhotoboothSmartPlacementEngine
+f23aed1 F-102: Sua loi dangling pointer CGContext(&pixels/&buf) trong PhotoboothAssetManager
+f0e0048 F-099: Sua loi dangling pointer CGContext(&raw) trong PhotoDarkroomHistogram.compute
+148cc4f F-090: Chan NaN trong clampf/clampd cua NativeVideoMotionTracker tranh sinh CGRect NaN
+ac33a26 F-088: Chan NaN trong clampf cua NativeMainSubjectTracker tranh UB OOB trong sampleBilinear
+65de395 F-085: Chuyen wrapPi sang fmod O(1) va chan NaN/Inf trong NativeHorizonLockCore
+7c3647b F-082: Chan NaN trong isConvexConsistentWinding cua NativeOpticsCore
+5158c96 F-081: Kiem tra srcRowBytes/dstRowBytes trong NativeOpticsCore tranh doc/ghi vuot bien
+098a827 F-087: Chan NaN trong clampf/clampd cua NativeComposeV2Vision tranh dau doc SAT tu depth LiDAR
+714b703 F-080: Ho tro kenh co dau cho satLabA/satLabB trong IntegralMap cua NativeComposeV2Vision
+1207e17 F-086: Chan NaN trong clampd/clampf va PoseRingBuffer.push cua NativeComposeV2Director
+0b36e7f F-079: Chan lui lastTimestamp_ trong SphericalTangentESKF.predict khi nhan frame cu
+36bfe94 F-077: Sua loi dich chuyen kep transportAimWithSubjectDelta khi switchPlan trong NativeComposeV2Director
+948d8c0 F-076: Dong bo hoa onBoxesUpdated bang stateLock trong LiveSubjectDetectorEngine
+38b0751 F-075: Huy CoreMotion subscription trong deinit cua MainSubjectLockTracker
+5017166 F-074: Dong bo hoa onTrackUpdate/onTrackLost bang stateLock trong MainSubjectLockTracker
+28d7327 F-073: Huy subscription CoreMotion trong deinit va chong ghi de trung trong HorizonLock360Engine
+cbf3e59 F-072: Dong bo hoa onHUDUpdate bang lock trong HorizonLock360Engine
+cad10d0 F-070: Dat preferredRange = .standard trong MasterWatermarkRenderer giam 50% dinh RAM anh 48MP
+8c956bd F-048: Luu va go memoryWarningObserver trong deinit cua CompositionImageRenderer
+c47b81d F-044: Khoa inferenceLock trong CharmPhotographicModel bao ve patchInput va model.prediction
+3516ea1 F-039: Bao ve didPreviousSessionExitUncleanly/previousSessionAbnormalSummary bang abnormalStateLock
+e7102c6 F-041: Dat sessionFD = -1 truoc khi close khi cat xoay file log trong CameraLogger
+43c29f8 F-038: Dung buffer C tho cho cleanExitMarkerCPath de an toan trong POSIX signal handler
+1632fe2 F-031: Goi recordModelFailure khi gap HTTP 404/429/5xx trong AIComposeV2CloudAdvisor
+92c3c63 F-030: Doc @Published cau hinh GeminiService tren MainActor trong AIComposeV2CloudAdvisor
+966b15f F-034: Snapshot moc thoi gian frame ngay khi den truoc visualQueue.async trong AIComposeV2DirectorService
+786e04c F-033: Ap lai liveOptics sau ncv2_director_anchor_shot trong AIComposeV2DirectorService
+8d817d8 F-029: Chuyen giai phong CoreML models vao defer va bo sung GAICCompositionModel.clearCache trong AIComposeV2Engine
+0f75fe0 F-028: Cache NSRegularExpression trong VietnameseSmartEntityExtractor giam ~500 lan bien dich moi anh OCR
+56f61f5 F-026: Them deinit don observer va motion subscription trong PhotographicStyleOrientationMonitor
+10344b2 F-027: Can bang begin/endGeneratingDeviceOrientationNotifications trong PhotographicStyleOrientationMonitor
+70867ff F-025: Chan crash Index out of range khi parse ma QR geo: rong trong QRCodePayloadParser
+c4e9b8f F-024: Sua loi substring ' v' nuot vanishing/vertical trong CompositionGuideline.match
+89805b8 F-021: Gop 1 objectWillChange.send co nguong epsilon trong AIComposeV2OverlayState.updateLiveDirector
+38ece60 F-022: Truyen workflow_dispatch inputs qua env trong eval-gaicd.yml chong shell injection
+0932ba9 F-020: Fallback RGB colorSpace an toan va clearCaches cho orientationCIContext trong AppPhotoStorageService
+fd280d4 F-019: Bao ve fetchAllRecords bang storageLock, nen thumbnail ngoai lock va don file mo coi trong AppPhotoStorageService
+d1ad1ef F-018: Kiem tra do dai cac kenh RGB bang luma trong HistogramTelemetry.isVisuallySimilar
+51992df AUDIT: Cap nhat trang thai 17/17 CRITICAL truoc CI Checkpoint 1
+0d9b8e3 F-013: Chan tai tao AVPlayer sau onDisappear trong VideoPreviewSheetView tranh ro ri am thanh nen
+81c2a05 F-012: Chanh bao Vision va debounce render preview khi go chu trong PhotoboothEditorSheetView
+faee548 F-011: Sua loi dangling pointer CGContext(&lumaBytes) trong CapturedPhotoPreviewView
+dfcefa1 F-010: Kiem tra isHibernating tren renderQueue va drain truoc khi ngu dong tranh crash Metal nen
+e990493 F-009: Bao dam inflightSemaphore luon duoc signal ngay ca khi MetalFilmSimulationRenderer deinit
+d9cd638 F-008: Giai phong Metal transient truoc khi reset isProcessing va sau decodeEnhancedCGImage trong UltraSharpService
+4a47254 F-006: Kiem tra ket qua lockForConfiguration truoc khi setWhiteBalanceModeLocked trong ProPhotoManualControlsService
+2f579ae F-005: Sua race condition cancelReading va requestMediaDataWhenReady trong HighFidelityVideoExporter
+9a11490 F-004: Dong bo hoa writerAppendQueue va bao ve semaphore/group trong EffectVideoAssetRecorder
+08a7e7b F-003: Tach assetWriter tren recordQueue truoc finishWriting trong DualCameraAssetRecorder
+dee72e1 F-002: Khoa inferenceLock trong GAICCompositionModel tranh data race reusableBoxes
+e4df8de F-001: Khoa analyzeLock cho AIComposeV2Engine.analyze tranh data race CoreML
+9229d61 AUDIT: Hoan tat Giai doan 1 (160/160 file, 541 phat hien)

@@ -101,7 +101,11 @@ public final class TrackingPerformanceMonitor: @unchecked Sendable {
     private var latestDisplayZoom: Double = 1.0
     private var lastPublishTime: TimeInterval = 0
 
-    public var onSnapshotUpdated: ((TrackingPerfSnapshot) -> Void)?
+    private var _onSnapshotUpdated: ((TrackingPerfSnapshot) -> Void)?
+    public var onSnapshotUpdated: ((TrackingPerfSnapshot) -> Void)? {
+        get { stateLock.withLock { _onSnapshotUpdated } }
+        set { stateLock.withLock { _onSnapshotUpdated = newValue } }
+    }
 
     public init() {}
 
@@ -149,7 +153,7 @@ public final class TrackingPerformanceMonitor: @unchecked Sendable {
             if now - lastPublishTime >= 0.25 {
                 lastPublishTime = now
                 snapshotToEmit = buildSnapshotUnlocked()
-                callback = onSnapshotUpdated
+                callback = _onSnapshotUpdated
             }
         }
         if let snap = snapshotToEmit, let cb = callback {

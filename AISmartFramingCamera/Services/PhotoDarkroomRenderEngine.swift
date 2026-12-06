@@ -57,19 +57,24 @@ public struct PhotoDarkroomHistogram: Sendable, Equatable {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
 
-        guard let ctx = CGContext(
-            data: &raw,
-            width: sampleW,
-            height: sampleH,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        ) else {
-            return .empty
+        let drewHistogram: Bool = raw.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let ctx = CGContext(
+                      data: baseAddress,
+                      width: sampleW,
+                      height: sampleH,
+                      bitsPerComponent: 8,
+                      bytesPerRow: bytesPerRow,
+                      space: colorSpace,
+                      bitmapInfo: bitmapInfo
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .low
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+            return true
         }
-        ctx.interpolationQuality = .low
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+        guard drewHistogram else { return .empty }
 
         var lHist = [Double](repeating: 0, count: binCount)
         var rHist = [Double](repeating: 0, count: binCount)
@@ -1647,6 +1652,29 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
         }
     }
 
+    /// Rebuilds the 1440px working proxy and 132px thumbnail base after the underlying base image changes
+    /// (for example after AI Sharpen finishes or after applying/undoing a Darkroom AI Brush edit patch).
+    public func updateBaseSourceImage(
+        _ newBaseCG: CGImage,
+        completion: @escaping @MainActor @Sendable () -> Void
+    ) {
+        renderQueue.async { [weak self] in
+            guard let self, !self.checkTornDown() else { return }
+            autoreleasepool {
+                let proxyCG = Self.downsampleCG(newBaseCG, maxSide: 1440)
+                let thumbCG = Self.downsampleCG(proxyCG, maxSide: 132)
+                self.tokenLock.lock()
+                self.workingProxyCG = proxyCG
+                self.thumbnailBaseCG = thumbCG
+                self.tokenLock.unlock()
+                self.thumbCache.removeAllObjects()
+            }
+            Task { @MainActor in
+                completion()
+            }
+        }
+    }
+
     /// Coalesced background preview render: rapid 60Hz slider drags automatically skip stale intermediate frames!
     public func scheduleInteractivePreview(
         fallbackOriginal: CGImage,
@@ -2180,8 +2208,7 @@ public enum StillPhotoLiftMaskBuilder {
     ) -> CutoutPair? {
         _ = padFraction
         _ = minPadPx
-        let ciContext = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
-        defer { ciContext.clearCaches() }
+        let ciContext = PhotoDarkroomRenderEngine.shared.ciContext
         guard let bundle = buildCurvedQuadLiftBundle(
             from: sourceCG,
             quad: QRNormalizedQuad(rect: box),

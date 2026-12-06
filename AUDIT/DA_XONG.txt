@@ -1,0 +1,18 @@
+DA XONG DOT 2 - ALIGN STUDIO
+Thoi gian: 2026-12-06 11:45:00 +07:00
+Nhanh lam viec: audit/overnight-2026-12-04
+Nhanh main (giu nguyen 100%, khong merge, khong push): 8dda90e0624b2ee8a4109436286b1edee7bc9267
+
+Ket qua 23/23 phat hien Dot 2:
+- Da sua & CI xanh 100%: 19 (Lo A: F-016, F-196, F-195; Lo B: F-228, F-253, F-155, F-139, F-327, F-136, F-160; Lo C: F-014, F-183, F-181, F-197; Lo D: F-172, F-133, F-123, F-115, F-097)
+- SKIPPED: 3 (F-148 BAO DONG GIA; F-259 CO Y; F-325 CO Y)
+- NEEDS_HUMAN: 1 (F-143)
+
+CI xanh 4/4 luot (GitHub Actions macOS):
+- Lo A: 47604448972
+- Lo B: 47605883282
+- Lo C: 47607325893
+- Lo D/E (cuoi Dot 2): 47608617002 (IPA Artifact: AISmartFramingCamera-IPA, 455.5 MB, commit 488d776)
+
+Bao cao chi tiet & huong dan cai IPA test iPhone: AUDIT/BAO_CAO_DOT_2.md
+Luu y: Cac thay doi da kiem chung build/regression/stress-test tren CI macOS; can test thuc te tren iPhone theo checklist trong AUDIT/BAO_CAO_DOT_2.md truoc khi merge vao main.

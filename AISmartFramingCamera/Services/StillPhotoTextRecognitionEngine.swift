@@ -58,7 +58,9 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
             object: nil,
             queue: nil
         ) { [weak self] _ in
-            self?.unload()
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                self?.unload()
+            }
         }
         CompositionMemoryBudget.registerCacheEvictor(id: "VietOCREncoder", priority: 15) {
             VietOCRCoreMLRecognizer.shared.unloadReturningWasLoaded()
@@ -145,7 +147,7 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
             self.vocabChars = chars
             return (model, blob, chars)
         } catch {
-            didFailLoad = true
+            // Do not permanently latch didFailLoad for transient runtime errors (e.g. backgrounded/ANE busy).
             return nil
         }
     }
@@ -180,14 +182,22 @@ final class VietOCRCoreMLRecognizer: @unchecked Sendable {
             return nil
         }
 
-        let planeCount = Self.imageHeight * bucketW
+        let cStride = inputArray.strides.count >= 4 ? inputArray.strides[1].intValue : (Self.imageHeight * bucketW)
+        let hStride = inputArray.strides.count >= 4 ? inputArray.strides[2].intValue : bucketW
+        let wStride = inputArray.strides.count >= 4 ? inputArray.strides[3].intValue : 1
+        guard cStride > 0, hStride > 0, wStride > 0 else { return nil }
         let dstFloat = inputArray.dataPointer.assumingMemoryBound(to: Float.self)
         let inv255: Float = 1.0 / 255.0
-        for i in 0..<planeCount {
-            let v = Float(resizedLuma[i]) * inv255
-            dstFloat[i] = v
-            dstFloat[planeCount + i] = v
-            dstFloat[planeCount * 2 + i] = v
+        for y in 0..<Self.imageHeight {
+            let srcRow = y * bucketW
+            let dstRow = y * hStride
+            for x in 0..<bucketW {
+                let v = Float(resizedLuma[srcRow + x]) * inv255
+                let baseOff = dstRow + x * wStride
+                dstFloat[baseOff] = v
+                dstFloat[cStride + baseOff] = v
+                dstFloat[2 * cStride + baseOff] = v
+            }
         }
 
         // Acquire loaded model & serialize CoreML prediction cleanly
@@ -393,13 +403,16 @@ public enum StillPhotoTextRecognitionEngine {
     ) -> Bool {
         let w = displayCG.width
         let h = displayCG.height
-        guard w >= 32, h >= 32 else { return false }
+        guard w >= 32, h >= 32,
+              normalizedTouchPoint.x.isFinite, normalizedTouchPoint.y.isFinite else { return false }
 
         let patchFraction: CGFloat = 0.24
         let cropW = max(48, min(w, Int(round(CGFloat(w) * patchFraction))))
         let cropH = max(48, min(h, Int(round(CGFloat(h) * patchFraction))))
-        let cx = Int(round(normalizedTouchPoint.x * CGFloat(w)))
-        let cy = Int(round(normalizedTouchPoint.y * CGFloat(h)))
+        let clampedNX = max(0.0, min(1.0, normalizedTouchPoint.x))
+        let clampedNY = max(0.0, min(1.0, normalizedTouchPoint.y))
+        let cx = Int(round(clampedNX * CGFloat(w)))
+        let cy = Int(round(clampedNY * CGFloat(h)))
         let x0 = max(0, min(w - cropW, cx - cropW / 2))
         let y0 = max(0, min(h - cropH, cy - cropH / 2))
 
@@ -781,11 +794,17 @@ public enum StillPhotoTextRecognitionEngine {
         let pTR = CGPoint(x: trPx.x + upVec.x + rightVec.x, y: trPx.y + upVec.y + rightVec.y)
         let pBR = CGPoint(x: brPx.x - upVec.x + rightVec.x, y: brPx.y - upVec.y + rightVec.y)
         let pBL = CGPoint(x: blPx.x - upVec.x - rightVec.x, y: blPx.y - upVec.y - rightVec.y)
+        guard pTL.x.isFinite, pTL.y.isFinite, pTR.x.isFinite, pTR.y.isFinite,
+              pBR.x.isFinite, pBR.y.isFinite, pBL.x.isFinite, pBL.y.isFinite else { return nil }
 
-        let minX = max(0, Int(floor(min(min(pTL.x, pTR.x), min(pBR.x, pBL.x)))) - 2)
-        let minY = max(0, Int(floor(min(min(pTL.y, pTR.y), min(pBR.y, pBL.y)))) - 2)
-        let maxX = min(fullResCG.width, Int(ceil(max(max(pTL.x, pTR.x), max(pBR.x, pBL.x)))) + 2)
-        let maxY = min(fullResCG.height, Int(ceil(max(max(pTL.y, pTR.y), max(pBR.y, pBL.y)))) + 2)
+        let rawMinX = min(min(pTL.x, pTR.x), min(pBR.x, pBL.x))
+        let rawMinY = min(min(pTL.y, pTR.y), min(pBR.y, pBL.y))
+        let rawMaxX = max(max(pTL.x, pTR.x), max(pBR.x, pBL.x))
+        let rawMaxY = max(max(pTL.y, pTR.y), max(pBR.y, pBL.y))
+        let minX = max(0, Int(floor(max(0, min(imgW, rawMinX)))) - 2)
+        let minY = max(0, Int(floor(max(0, min(imgH, rawMinY)))) - 2)
+        let maxX = min(fullResCG.width, Int(ceil(max(0, min(imgW, rawMaxX)))) + 2)
+        let maxY = min(fullResCG.height, Int(ceil(max(0, min(imgH, rawMaxY)))) + 2)
 
         let cropW = maxX - minX
         let cropH = maxY - minY

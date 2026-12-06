@@ -20,6 +20,16 @@ private final class StudioVideoPlayerController: ObservableObject {
     private var endObserver: NSObjectProtocol? = nil
     private var activeURL: URL? = nil
     private var activeCompositionToken: UUID? = nil
+    private(set) var isInvalidated: Bool = false
+
+    func activate() {
+        isInvalidated = false
+    }
+
+    func invalidate() {
+        isInvalidated = true
+        teardown()
+    }
 
     func load(
         url: URL,
@@ -28,6 +38,7 @@ private final class StudioVideoPlayerController: ObservableObject {
         seekTo: Double? = nil,
         autoPlay: Bool
     ) {
+        guard !isInvalidated else { return }
         if activeURL == url && activeCompositionToken == compositionToken, let existing = player {
             if let seekSec = seekTo {
                 seek(to: seekSec)
@@ -82,11 +93,12 @@ private final class StudioVideoPlayerController: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let activePlayer = self.player else { return }
-                activePlayer.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                activePlayer.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                    guard finished else { return }
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
+                        guard let self, self.player === activePlayer else { return }
                         if self.isPlaying {
-                            self.player?.play()
+                            activePlayer.play()
                         }
                     }
                 }
@@ -144,6 +156,19 @@ private final class StudioVideoPlayerController: ObservableObject {
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    deinit {
+        if let observer = timeObserver, let targetPlayer = observedPlayer {
+            targetPlayer.removeTimeObserver(observer)
+        }
+        if let endObs = endObserver {
+            NotificationCenter.default.removeObserver(endObs)
+        }
+        // `player` is @Published (main-actor isolated wrapper) and cannot be touched in deinit;
+        // `observedPlayer` always references the same AVPlayer instance (set/cleared together in load/teardown).
+        observedPlayer?.pause()
+        observedPlayer?.replaceCurrentItem(with: nil)
+    }
+
     func teardown() {
         if let observer = timeObserver, let targetPlayer = observedPlayer {
             targetPlayer.removeTimeObserver(observer)
@@ -190,6 +215,10 @@ private struct StudioVideoLayerView: UIViewRepresentable {
         if uiView.playerLayer.player !== player {
             uiView.playerLayer.player = player
         }
+    }
+
+    static func dismantleUIView(_ uiView: PlayerLayerHostView, coordinator: ()) {
+        uiView.playerLayer.player = nil
     }
 
     final class PlayerLayerHostView: UIView {
@@ -342,6 +371,7 @@ public struct VideoPreviewSheetView: View {
                     : (isAlreadySavedInPhotos ? .off : VideoExportFrameStyle(from: viewModel.videoInfoFrameStyle))
                 activeFrameStyle = initialStyle
 
+                playback.activate()
                 if hasWindowedParams {
                     applyWindowedZoomCrop(autoSave: false)
                 } else if initialStyle != .off {
@@ -365,7 +395,7 @@ public struct VideoPreviewSheetView: View {
                 motionRecomputeTask?.cancel()
                 compareHoldTask?.cancel()
                 exportTask?.cancel()
-                playback.teardown()
+                playback.invalidate()
             }
         }
     }
@@ -651,10 +681,10 @@ public struct VideoPreviewSheetView: View {
                     maximumDistance: 24,
                     perform: {},
                     onPressingChanged: { pressing in
+                        guard motionMode == .previewing, activeMotionComposition != nil else { return }
                         if pressing {
                             stageTapTracker.cancelAll()
                         }
-                        guard motionMode == .previewing, activeMotionComposition != nil else { return }
                         handleHoldToCompareOriginal(pressing: pressing)
                     }
                 )
@@ -901,7 +931,7 @@ public struct VideoPreviewSheetView: View {
                     isShowingFrameDrawer = false
                     processVideoExport(
                         applyColorGrading: true,
-                        applyWindowCrop: hasWindowedParams && !isWindowedZoomAlreadyCropped && activeMotionTrackResult == nil,
+                        applyWindowCrop: hasWindowedParams && activeMotionTrackResult == nil,
                         frameStyle: activeFrameStyle,
                         autoSave: false,
                         autoShare: false
@@ -1204,7 +1234,7 @@ public struct VideoPreviewSheetView: View {
         } else {
             processVideoExport(
                 applyColorGrading: hasAppliedColorGrade,
-                applyWindowCrop: hasWindowedParams && !isWindowedZoomAlreadyCropped,
+                applyWindowCrop: hasWindowedParams,
                 frameStyle: style,
                 autoSave: false,
                 autoShare: false
@@ -1347,13 +1377,9 @@ public struct VideoPreviewSheetView: View {
             processingTitle = "Đang xử lý khung video chất lượng gốc..."
         }
 
-        // Always read from full-res original videoURL when applying motionTrackExportPlan to avoid double-encoding.
-        let sourceURL: URL
-        if motionPlan != nil {
-            sourceURL = videoURL
-        } else {
-            sourceURL = (isWindowedZoomAlreadyCropped && !applyWindowCrop) ? (processedVideoURL ?? videoURL) : videoURL
-        }
+        // Luôn đọc từ video gốc full-res (videoURL) để tránh nén lại nhiều lần,
+        // áp chồng màu phim nhiều lớp hoặc ghép chồng khung khi đổi/tắt kiểu khung sau Windowed Zoom.
+        let sourceURL: URL = videoURL
         let windowAspect = viewModel.lastRecordedVideoWindowedAspect ?? viewModel.recordedVideoWindowedKeyframes.last?.aspectRatio ?? viewModel.windowedZoomAspectRatio
         let deviceName = viewModel.masterWatermarkDeviceName.isEmpty ? "ALIGN STUDIO" : viewModel.masterWatermarkDeviceName
         let recordedKeyframes = viewModel.recordedVideoWindowedKeyframes
@@ -1412,6 +1438,7 @@ public struct VideoPreviewSheetView: View {
                 }
 
                 await MainActor.run {
+                    guard !Task.isCancelled, !self.playback.isInvalidated else { return }
                     self.exportTask = nil
                     self.isProcessingVideo = false
                     self.exportProgress = 1.0
@@ -1461,6 +1488,7 @@ public struct VideoPreviewSheetView: View {
                         CameraLogger.error("HighFidelityVideoExporter thất bại: \(error.localizedDescription)", category: .photoKit)
                         self.exportErrorMessage = "Xuất video thất bại: \(error.localizedDescription)"
                     }
+                    guard !self.playback.isInvalidated else { return }
                     if let comp = self.activeMotionComposition, let tok = self.activeMotionCompositionToken, self.activeMotionTrackResult != nil {
                         self.playback.load(url: self.videoURL, videoComposition: comp, compositionToken: tok, autoPlay: true)
                     } else if self.playback.player == nil {
@@ -1764,6 +1792,7 @@ public struct VideoPreviewSheetView: View {
                 for: videoURL,
                 plan: result.exportPlan
             )
+            guard !Task.isCancelled, !self.playback.isInvalidated else { return }
             let token = UUID()
             self.activeMotionComposition = composition
             self.activeMotionCompositionToken = token

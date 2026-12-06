@@ -23,14 +23,14 @@ public struct CompositionDebugOverlayView: View {
     }
 
     public var body: some View {
+        let faces = viewModel.detectedFaceRects
         ZStack(alignment: .topLeading) {
             // 1. Ve cac bounding box chan doan (Face / Hero / Objects)
-            ForEach(0..<viewModel.detectedFaceRects.count, id: \.self) { idx in
-                let r = viewModel.detectedFaceRects[idx]
+            ForEach(Array(faces.enumerated()), id: \.offset) { idx, r in
                 let lr = viewModel.convertMetadataRectToLayerRect(r, in: containerSize)
                 Rectangle()
                     .stroke(Color.green.opacity(0.85), lineWidth: 1.5)
-                    .frame(width: lr.width, height: lr.height)
+                    .frame(width: max(0, lr.width), height: max(0, lr.height))
                     .position(x: lr.midX, y: lr.midY)
                     .overlay(
                         Text("Face #\(idx + 1)")
@@ -77,7 +77,7 @@ public struct CompositionDebugOverlayView: View {
             )
             .padding(.top, 54)
             .padding(.leading, 12)
-            .allowsHitTesting(false)
         }
+        .allowsHitTesting(false)
     }
 }

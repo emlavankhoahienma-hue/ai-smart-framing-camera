@@ -97,6 +97,18 @@ public struct CustomAppIconView: View {
     let size: CGFloat
     let color: Color
 
+    @MainActor private static var iconCache: [String: UIImage?] = [:]
+
+    @MainActor
+    static func cachedBundleIcon(named name: String) -> UIImage? {
+        if let entry = iconCache[name] {
+            return entry
+        }
+        let img = UIImage(named: name) ?? Bundle.main.path(forResource: name, ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+        iconCache[name] = img
+        return img
+    }
+
     public init(name: String, fallbackSF: String, size: CGFloat, color: Color = .white) {
         self.name = name
         self.fallbackSF = fallbackSF
@@ -105,7 +117,7 @@ public struct CustomAppIconView: View {
     }
 
     public var body: some View {
-        if let uiImage = UIImage(named: name) ?? UIImage(contentsOfFile: Bundle.main.path(forResource: name, ofType: "png") ?? "") {
+        if let uiImage = Self.cachedBundleIcon(named: name) {
             Image(uiImage: uiImage)
                 .renderingMode(.template)
                 .resizable()
@@ -589,14 +601,14 @@ struct AIViewfinderButton: View {
                         .fill(activeHighlight ? AlignTheme.studioElevated : AlignTheme.studioSurface)
                         .frame(width: 38, height: 38)
 
-                    if let uiImage = UIImage(named: "nutAI") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nutAI", ofType: "png") ?? "") {
+                    if let uiImage = CustomAppIconView.cachedBundleIcon(named: "nutAI") {
                         Image(uiImage: uiImage)
                             .renderingMode(.template)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: 22, height: 22)
                             .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
-                    } else if let altImage = UIImage(named: "nuticonbocuc") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "nuticonbocuc", ofType: "png") ?? "") {
+                    } else if let altImage = CustomAppIconView.cachedBundleIcon(named: "nuticonbocuc") {
                         Image(uiImage: altImage)
                             .renderingMode(.template)
                             .resizable()

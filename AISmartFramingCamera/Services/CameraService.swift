@@ -627,6 +627,7 @@ public final class CameraService: NSObject {
         var error: Error?
         var failureReported = false
         var stillDelivered = false
+        var didNotifyStillCaptured = false
     }
     private var pendingPhoto: PhotoRequest?
     private var inFlightPhotoRequests: [Int64: PhotoRequest] = [:]
@@ -647,6 +648,7 @@ public final class CameraService: NSObject {
     private var appliedVideoFormatOption: VideoFormatOption?
 
     private var notificationObservers: [NSObjectProtocol] = []
+    private var multiCamNotificationObservers: [NSObjectProtocol] = []
 
     private override init() {
         super.init()
@@ -698,6 +700,7 @@ public final class CameraService: NSObject {
 
     deinit {
         notificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        multiCamNotificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
         zoomObservation?.invalidate()
         constituentObservation?.invalidate()
         smoothZoomDisplayLink?.invalidate()
@@ -1469,6 +1472,7 @@ public final class CameraService: NSObject {
 
     /// Hủy cấu hình MultiCam dở dang và khôi phục an toàn session đơn.
     private func abortDualSetup(_ session: AVCaptureMultiCamSession) {
+        clearMultiCamNotificationObservers()
         if session.isRunning { session.stopRunning() }
         session.beginConfiguration()
         session.connections.forEach { session.removeConnection($0) }
@@ -1805,6 +1809,7 @@ public final class CameraService: NSObject {
             self.secondaryDeviceInput = secondaryInput
             self.secondaryPreviewLayer = pipLayer
             self.isDualCameraActive = true
+            self.registerMultiCamNotificationObservers(for: multiSession)
             self.activeRAWCaptureTier = .unsupportedFallbackHEIF
             self.publishSessionRunning(multiSession.isRunning && !multiSession.isInterrupted, force: true)
 
@@ -1815,6 +1820,98 @@ public final class CameraService: NSObject {
                 completion(true)
             }
         }
+    }
+
+    private func clearMultiCamNotificationObservers() {
+        guard !multiCamNotificationObservers.isEmpty else { return }
+        multiCamNotificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        multiCamNotificationObservers.removeAll()
+    }
+
+    private func registerMultiCamNotificationObservers(for multiSession: AVCaptureMultiCamSession) {
+        clearMultiCamNotificationObservers()
+
+        let interruptedObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.wasInterruptedNotification,
+            object: multiSession,
+            queue: nil
+        ) { [weak self, weak multiSession] notification in
+            self?.sessionQueue.async { [weak self, weak multiSession] in
+                guard let self, let multiSession,
+                      self.isDualCameraActive, self.multiCamSession === multiSession else { return }
+                let rawReason = notification.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
+                let reason = rawReason.flatMap { AVCaptureSession.InterruptionReason(rawValue: $0) }
+                CameraLogger.warning("CameraService: MultiCamSession was interrupted. Ly do: \(String(describing: reason)) (raw: \(rawReason ?? -1))", category: .capture)
+
+                if reason == .audioDeviceInUseByAnotherClient {
+                    self.isAudioInputDisabledForCall = true
+                    if self.recordingState != .idle {
+                        self.recordingInterruptionError = CameraServiceError.recordingInterrupted
+                        self.stopRecordingInternal()
+                    }
+                    self.detachAudioFromMultiCam(multiSession)
+                    if !multiSession.isInterrupted && multiSession.isRunning && self.wantsSessionRunning {
+                        self.publishSessionRunning(true)
+                        return
+                    }
+                }
+
+                self.publishSessionRunning(false)
+                if self.recordingState != .idle {
+                    self.recordingInterruptionError = CameraServiceError.recordingInterrupted
+                    self.stopRecordingInternal()
+                }
+            }
+        }
+
+        let interruptionEndedObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.interruptionEndedNotification,
+            object: multiSession,
+            queue: nil
+        ) { [weak self, weak multiSession] _ in
+            self?.sessionQueue.async { [weak self, weak multiSession] in
+                guard let self, let multiSession,
+                      self.isDualCameraActive, self.multiCamSession === multiSession else { return }
+                CameraLogger.info("CameraService: MultiCamSession interruption ended", category: .capture)
+                self.isAudioInputDisabledForCall = false
+                if self.wantsSessionRunning && !multiSession.isRunning {
+                    multiSession.startRunning()
+                }
+                if self.wantsSessionRunning && self.currentCaptureMode.isVideo && !self.isMultiCamAudioAttached {
+                    multiSession.beginConfiguration()
+                    self.attachAudioToMultiCamWithinOpenConfig(multiSession)
+                    multiSession.commitConfiguration()
+                }
+                self.publishSessionRunning(self.wantsSessionRunning && multiSession.isRunning && !multiSession.isInterrupted)
+            }
+        }
+
+        let runtimeErrorObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.runtimeErrorNotification,
+            object: multiSession,
+            queue: nil
+        ) { [weak self, weak multiSession] notification in
+            let error = notification.userInfo?[AVCaptureSessionErrorKey] as? Error
+            self?.sessionQueue.async { [weak self, weak multiSession] in
+                guard let self, let multiSession,
+                      self.isDualCameraActive, self.multiCamSession === multiSession else { return }
+                self.publishSessionRunning(false)
+                if self.recordingState != .idle {
+                    self.recordingInterruptionError = error ?? CameraServiceError.recordingInterrupted
+                    self.stopRecordingInternal()
+                }
+                if let error {
+                    CameraLogger.error("CameraService: MultiCamSession runtime error", error: error, category: .capture)
+                }
+                let isMediaServicesReset = (error as? AVError)?.code == .mediaServicesWereReset
+                if isMediaServicesReset && self.wantsSessionRunning && !multiSession.isInterrupted {
+                    if !multiSession.isRunning { multiSession.startRunning() }
+                    self.publishSessionRunning(multiSession.isRunning)
+                }
+            }
+        }
+
+        multiCamNotificationObservers = [interruptedObserver, interruptionEndedObserver, runtimeErrorObserver]
     }
 
     private func attachAudioToMultiCamWithinOpenConfig(_ multiSession: AVCaptureMultiCamSession) {
@@ -1875,6 +1972,8 @@ public final class CameraService: NSObject {
                 return
             }
 
+            self.clearMultiCamNotificationObservers()
+
             if multiSession.isRunning {
                 multiSession.stopRunning()
             }
@@ -1929,7 +2028,6 @@ public final class CameraService: NSObject {
                 self.captureSession.startRunning()
             }
             if let cam = self.activeCamera {
-                self.configureConstituentDeviceSwitching(for: cam)
                 self.minZoom = cam.minAvailableVideoZoomFactor
                 self.maxZoom = min(cam.maxAvailableVideoZoomFactor, 10.0)
                 let cfg = self.buildCurrentZoomHardwareConfig(for: cam)
@@ -1942,6 +2040,7 @@ public final class CameraService: NSObject {
                     )
                 }
                 if let _ = try? cam.lockForConfiguration() {
+                    self.configureConstituentDeviceSwitching(for: cam)
                     _ = self.commitDeviceZoomUnlocked(
                         on: cam,
                         targetDeviceZoom: restored.deviceZoom,
@@ -2116,7 +2215,7 @@ public final class CameraService: NSObject {
     // MARK: - Camera Position (Switch Front / Back)
     public func switchCamera(completion: ((Bool) -> Void)? = nil) {
         sessionQueue.async { [weak self] in
-            guard let self, !self.isPhotoCaptureInFlight, self.recordingState == .idle,
+            guard let self, !self.isPhotoCaptureInFlight, self.inFlightPhotoRequests.isEmpty, self.recordingState == .idle,
                   !self.movieFileOutput.isRecording, !self.captureSession.isInterrupted,
                   self.videoDeviceInput != nil else {
                 if let completion { DispatchQueue.main.async { completion(false) } }
@@ -3788,7 +3887,7 @@ public final class CameraService: NSObject {
             return
         }
 
-        guard !isPhotoCaptureInFlight, recordingState == .idle,
+        guard !isPhotoCaptureInFlight, inFlightPhotoRequests.isEmpty, recordingState == .idle,
               !movieFileOutput.isRecording, videoDeviceInput != nil else { return }
         let mode = desiredCaptureMode
         if currentCaptureMode == mode {
@@ -4461,12 +4560,16 @@ public final class CameraService: NSObject {
             activeOutput.capturePhoto(with: settings, delegate: self)
             let requestID = settings.uniqueID
             self.sessionQueue.asyncAfter(deadline: .now() + 30) { [weak self] in
-                guard let self, var request = self.inFlightPhotoRequests[requestID] ?? self.pendingPhoto,
-                      request.id == requestID, !request.failureReported, !request.stillDelivered else { return }
-                request.failureReported = true
-                request.fileData = nil; request.processedData = nil; request.preview = nil
-                self.inFlightPhotoRequests[requestID] = request
-                if self.pendingPhoto?.id == requestID { self.pendingPhoto = request }
+                guard let self, let existing = self.inFlightPhotoRequests[requestID] ?? (self.pendingPhoto?.id == requestID ? self.pendingPhoto : nil),
+                      existing.id == requestID, !existing.failureReported, !existing.stillDelivered else { return }
+                self.inFlightPhotoRequests.removeValue(forKey: requestID)
+                if self.pendingPhoto?.id == requestID {
+                    self.pendingPhoto = nil
+                }
+                if self.inFlightPhotoRequests.isEmpty {
+                    self.isPhotoCaptureInFlight = false
+                }
+                self.applyCaptureModeIfPossible()
                 reject(CameraServiceError.captureTimedOut)
             }
         }
@@ -4835,9 +4938,10 @@ extension CameraService: AVCapturePhotoCaptureDelegate {
                 request.error = CameraServiceError.photoProcessingFailed
             }
 
-            let hasMainStillData = (request.fileData != nil) && (request.format != .dng || request.processedData != nil || isRaw)
-            if hasMainStillData {
-                // Giải phóng ngay cờ bận màn trập khi khung ảnh tĩnh đã thu xong (~100ms),
+            let hasMainStillData = (request.fileData != nil) && (request.format != .dng || request.processedData != nil)
+            if hasMainStillData && !request.didNotifyStillCaptured {
+                request.didNotifyStillCaptured = true
+                // Giải phóng ngay cờ bận màn trập khi khung ảnh tĩnh (hoặc cả cặp DNG + ảnh xem trước) đã thu xong,
                 // không khóa UI chờ 1.5s-3s đuôi video Live Photo encode khi máy nóng!
                 self.isPhotoCaptureInFlight = false
                 let fastPreview = previewCG ?? request.preview

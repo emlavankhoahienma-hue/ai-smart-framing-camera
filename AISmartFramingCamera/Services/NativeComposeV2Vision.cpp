@@ -20,10 +20,12 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kRadToDeg = 180.0 / kPi;
 
 inline float clampf(float v, float lo, float hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline double clampd(double v, double lo, double hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
@@ -73,9 +75,10 @@ inline void rgbToLab(uint8_t r8, uint8_t g8, uint8_t b8, float& outL, float& out
 
 class IntegralMap {
 public:
-    void build(const std::vector<float>& src, int w, int h) {
+    void build(const std::vector<float>& src, int w, int h, bool isSigned = false) {
         w_ = w;
         h_ = h;
+        signedValues_ = isSigned;
         const size_t stride = static_cast<size_t>(w + 1);
         sat_.assign(stride * static_cast<size_t>(h + 1), 0.0);
         for (int y = 0; y < h; ++y) {
@@ -107,7 +110,8 @@ public:
         const double B = sat_[static_cast<size_t>(y0) * s + static_cast<size_t>(x1)];
         const double C = sat_[static_cast<size_t>(y1) * s + static_cast<size_t>(x0)];
         const double D = sat_[static_cast<size_t>(y1) * s + static_cast<size_t>(x1)];
-        return std::max(0.0, D - B - C + A);
+        const double raw = D - B - C + A;
+        return signedValues_ ? raw : std::max(0.0, raw);
     }
 
     double meanNorm(float nx0, float ny0, float nx1, float ny1) const {
@@ -123,6 +127,7 @@ public:
 private:
     int w_ = 0;
     int h_ = 0;
+    bool signedValues_ = false;
     std::vector<double> sat_;
 };
 
@@ -610,8 +615,8 @@ struct ComposeV2VisionCore {
 
         // 3. Build 6-channel Summed-Area Tables for O(1) crop & region queries
         satLuma.build(labL, width, height);
-        satLabA.build(labA, width, height);
-        satLabB.build(labB, width, height);
+        satLabA.build(labA, width, height, true);
+        satLabB.build(labB, width, height, true);
         satChroma.build(chroma, width, height);
         satClutter.build(clutterMap, width, height);
         satWeight.build(visualWeight, width, height);

@@ -210,8 +210,6 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
 
         var initialState: NCV2DirectorStateC = .idle
         if let h = cppHandle {
-            ncv2_director_set_optics(h, liveOptics.fovLongDegrees, liveOptics.aspectWidthOverHeight, liveOptics.displayZoom)
-
             let aim = plan.worldAimPoint
             let subj = plan.subject
             let anchored: Bool
@@ -244,6 +242,10 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
                     Float(plan.recommendedZoom),
                     nil, 0, 0
                 )
+            }
+            if anchored {
+                // Re-apply liveOptics AFTER anchor_shot so any zoom change during analysis is not overwritten by captureOptics.
+                ncv2_director_set_optics(h, liveOptics.fovLongDegrees, liveOptics.aspectWidthOverHeight, liveOptics.displayZoom)
             }
             isSessionAnchored = anchored
             let evalNow = latestMotionTimestamp > 0 ? latestMotionTimestamp : Self.monotonicNow()
@@ -389,6 +391,8 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
         )
         latestRollDegrees = rollDegrees
         let opticsSnap = liveOptics
+        // Snapshot CoreMotion-aligned timestamp at frame arrival before async visualQueue processing.
+        let frameTsAtArrival = self.latestMotionTimestamp > 0 ? self.latestMotionTimestamp : now
         coreLock.unlock()
 
         let pbBox = AIComposeV2PixelBufferBox(pixelBuffer)
@@ -439,14 +443,13 @@ public final class AIComposeV2DirectorService: @unchecked Sendable {
                let currentPlan = self.activePlan {
                 let horizonSensitive = currentPlan.genre.isHorizonSensitive
                     || AIComposeV2LiveCoach.isHorizonSensitiveGuideline(currentPlan.guideline)
-                let frameTs = self.latestMotionTimestamp > 0 ? self.latestMotionTimestamp : now
                 let state: NCV2DirectorStateC = localRGB.withUnsafeBufferPointer { buf in
                     ncv2_director_update_visual_rgb(
                         h,
                         buf.baseAddress,
                         Int32(Self.rgbWidth),
                         Int32(Self.rgbHeight),
-                        frameTs,
+                        frameTsAtArrival,
                         opticsSnap,
                         Float(self.latestRollDegrees),
                         horizonSensitive

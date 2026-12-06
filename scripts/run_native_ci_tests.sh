@@ -22,6 +22,8 @@ SUITES=(
   "cpp-main-subject"
   "cpp-compose-v2-director"
   "cpp-compose-v2-vision"
+  "cpp-ai-sharpen"
+  "cpp-ai-edit-compositor"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -121,6 +123,22 @@ run_suite() {
           tests/NativeComposeV2VisionRegression.cpp \
           -o "${RUNNER_TEMP}/native-compose-v2-vision-regressions"
         "${RUNNER_TEMP}/native-compose-v2-vision-regressions"
+        ;;
+
+      cpp-ai-sharpen)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeAISharpenCore.cpp \
+          tests/NativeAISharpenCoreRegression.cpp \
+          -o "${RUNNER_TEMP}/native-ai-sharpen-core-regressions"
+        "${RUNNER_TEMP}/native-ai-sharpen-core-regressions"
+        ;;
+
+      cpp-ai-edit-compositor)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeAIEditCompositor.cpp \
+          tests/NativeAIEditCompositorRegression.cpp \
+          -o "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
+        "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
         ;;
 
       video-motion-tracking)
@@ -339,6 +357,10 @@ run_suite() {
         fi
         cp -f "$BENCH_BIN" "${RUNNER_TEMP}/real-photo-benchmark"
         chmod +x "${RUNNER_TEMP}/real-photo-benchmark"
+        ;;
+      *)
+        echo "Unknown native CI suite: $name" >&2
+        exit 2
         ;;
     esac
   ) >"$log_file" 2>&1

@@ -954,9 +954,13 @@ public final class ProPhotoManualControlsService: ObservableObject {
         pendingWBWorkItem = CameraService.shared.scheduleDeviceConfiguration { [weak self] camera in
             guard Self.supportsSafeHardwareCustomWB(camera) else {
                 if camera.isWhiteBalanceModeSupported(.locked) {
-                    try? camera.lockForConfiguration()
-                    camera.setWhiteBalanceModeLocked(with: AVCaptureDevice.currentWhiteBalanceGains, completionHandler: nil)
-                    camera.unlockForConfiguration()
+                    do {
+                        try camera.lockForConfiguration()
+                        defer { camera.unlockForConfiguration() }
+                        camera.setWhiteBalanceModeLocked(with: AVCaptureDevice.currentWhiteBalanceGains, completionHandler: nil)
+                    } catch {
+                        CameraLogger.warning("ProPhoto: Không thể khóa thiết bị để lock WB: \(error.localizedDescription)", category: .capture)
+                    }
                 }
                 DispatchQueue.main.async {
                     self?.isHardwareCustomWBSupported = false
@@ -1030,9 +1034,13 @@ public final class ProPhotoManualControlsService: ObservableObject {
             guard Self.supportsSafeHardwareCustomWB(camera) else {
                 // Tự động hạ cánh an toàn sang GPU WB nếu ống kính chuyển sang Virtual Multi-Camera
                 if camera.isWhiteBalanceModeSupported(.locked), camera.whiteBalanceMode != .locked {
-                    try? camera.lockForConfiguration()
-                    camera.setWhiteBalanceModeLocked(with: AVCaptureDevice.currentWhiteBalanceGains, completionHandler: nil)
-                    camera.unlockForConfiguration()
+                    do {
+                        try camera.lockForConfiguration()
+                        defer { camera.unlockForConfiguration() }
+                        camera.setWhiteBalanceModeLocked(with: AVCaptureDevice.currentWhiteBalanceGains, completionHandler: nil)
+                    } catch {
+                        CameraLogger.warning("ProPhoto: Không thể khóa thiết bị để lock WB fallback: \(error.localizedDescription)", category: .capture)
+                    }
                 }
                 DispatchQueue.main.async {
                     self?.isHardwareCustomWBSupported = false

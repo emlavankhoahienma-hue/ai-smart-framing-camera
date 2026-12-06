@@ -113,6 +113,7 @@ public final class MasterWatermarkRenderer: @unchecked Sendable {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         format.opaque = true
+        format.preferredRange = .standard
 
         let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
         let renderedImage = renderer.image { ctx in
@@ -161,6 +162,7 @@ public final class MasterWatermarkRenderer: @unchecked Sendable {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         format.opaque = true
+        format.preferredRange = .standard
 
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
         let img = renderer.image { ctx in

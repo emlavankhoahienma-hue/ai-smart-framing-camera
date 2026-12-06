@@ -6,9 +6,11 @@ public struct ARFramingOverlayView: View {
 
     @State private var pinchBaseZoom: CGFloat = 1.0
     @State private var isPinching: Bool = false
+    @GestureState private var isMagnifyingGestureActive: Bool = false
     @State private var pendingSingleTapTask: Task<Void, Never>? = nil
     @State private var lastTapTime: CFTimeInterval = 0
     @State private var lastTapScreenPoint: CGPoint = .zero
+    @State private var isDraggingTarget: Bool = false
 
     public var body: some View {
         GeometryReader { proxy in
@@ -107,19 +109,23 @@ public struct ARFramingOverlayView: View {
                 }
 
                 if case .analyzing = viewModel.aiSessionState {
-                    ForEach(0..<viewModel.localSuggestionRects.count, id: \.self) { index in
-                        let sourceRect = viewModel.localSuggestionRects[index]
-                        if !viewModel.localSuggestionRects.prefix(index).contains(sourceRect),
-                           !sourceRect.isEmpty, sourceRect.maxX > 0, sourceRect.maxY > 0,
-                           sourceRect.minX < 1, sourceRect.minY < 1 {
-                            let rect = viewModel.convertMetadataRectToLayerRect(sourceRect, in: size)
-                            CornerBracketsShape(bracketLength: 16)
-                                .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1, lineCap: .round))
-                                .frame(width: rect.width, height: rect.height)
-                                .position(x: rect.midX, y: rect.midY)
-                                .allowsHitTesting(false)
-                                .animation(.interpolatingSpring(stiffness: 160, damping: 27), value: rect)
+                    let uniqueRects: [CGRect] = {
+                        var out: [CGRect] = []
+                        for r in viewModel.localSuggestionRects {
+                            if !out.contains(r), !r.isEmpty, r.maxX > 0, r.maxY > 0, r.minX < 1, r.minY < 1 {
+                                out.append(r)
+                            }
                         }
+                        return out
+                    }()
+                    ForEach(Array(uniqueRects.enumerated()), id: \.offset) { _, sourceRect in
+                        let rect = viewModel.convertMetadataRectToLayerRect(sourceRect, in: size)
+                        CornerBracketsShape(bracketLength: 16)
+                            .stroke(Color.white.opacity(0.85), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                            .frame(width: max(0, rect.width), height: max(0, rect.height))
+                            .position(x: rect.midX, y: rect.midY)
+                            .allowsHitTesting(false)
+                            .animation(.interpolatingSpring(stiffness: 160, damping: 27), value: rect)
                     }
                 }
 
@@ -308,13 +314,21 @@ public struct ARFramingOverlayView: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 8)
                     .onChanged { val in
-                        guard viewModel.showTargetCircle, !viewModel.captureMode.isVideo, let targetPoint = viewModel.currentTargetPoint else { return }
-                        let currentScreen = convertBufferPointToScreen(targetPoint, in: size)
-                        let dist = hypot(val.startLocation.x - currentScreen.x, val.startLocation.y - currentScreen.y)
-                        if dist <= 44 {
-                            let newNorm = convertScreenPointToBuffer(val.location, in: size)
-                            viewModel.adjustTargetPoint(to: newNorm)
+                        guard viewModel.showTargetCircle, !viewModel.captureMode.isVideo, let targetPoint = viewModel.currentTargetPoint else {
+                            isDraggingTarget = false
+                            return
                         }
+                        if !isDraggingTarget {
+                            let currentScreen = convertBufferPointToScreen(targetPoint, in: size)
+                            let dist = hypot(val.startLocation.x - currentScreen.x, val.startLocation.y - currentScreen.y)
+                            guard dist <= 44 else { return }
+                            isDraggingTarget = true
+                        }
+                        let newNorm = convertScreenPointToBuffer(val.location, in: size)
+                        viewModel.adjustTargetPoint(to: newNorm)
+                    }
+                    .onEnded { _ in
+                        isDraggingTarget = false
                     }
             )
             .simultaneousGesture(
@@ -334,6 +348,9 @@ public struct ARFramingOverlayView: View {
             )
             .simultaneousGesture(
                 MagnificationGesture()
+                    .updating($isMagnifyingGestureActive) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { scale in
                         guard !viewModel.isWindowedZoomActive else { return }
                         if !isPinching {
@@ -349,6 +366,7 @@ public struct ARFramingOverlayView: View {
                     .onEnded { scale in
                         guard !viewModel.isWindowedZoomActive else {
                             isPinching = false
+                            viewModel.cancelStuckPinchIfNeeded()
                             return
                         }
                         let minZ = viewModel.minAvailableDisplayZoom
@@ -359,6 +377,12 @@ public struct ARFramingOverlayView: View {
                         pinchBaseZoom = targetZoom
                     }
             )
+            .onChangeCompatible(of: isMagnifyingGestureActive) { active in
+                if !active && isPinching {
+                    isPinching = false
+                    viewModel.cancelStuckPinchIfNeeded()
+                }
+            }
             .clipped()
             .animation(.easeOut(duration: 0.25), value: viewModel.showTargetCircle)
             .onChangeCompatible(of: size) { newSize in viewModel.viewfinderSize = newSize }

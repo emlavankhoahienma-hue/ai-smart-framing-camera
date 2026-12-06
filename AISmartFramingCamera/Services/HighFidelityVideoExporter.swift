@@ -484,98 +484,135 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
 
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                box.videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                videoQueue.async {
                     guard !box.videoFinished else { return }
-                    while box.videoInput.isReadyForMoreMediaData {
-                        if box.isCancelled() {
-                            box.videoFinished = true
-                            box.videoInput.markAsFinished()
-                            group.leave()
-                            return
-                        }
-                        var shouldBreak = false
-                        autoreleasepool {
-                            guard let sampleBuffer = box.videoOutput.copyNextSampleBuffer() else {
+                    if box.isCancelled() {
+                        box.videoFinished = true
+                        box.videoInput.markAsFinished()
+                        group.leave()
+                        return
+                    }
+                    box.videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                        guard !box.videoFinished else { return }
+                        while box.videoInput.isReadyForMoreMediaData {
+                            if box.isCancelled() {
                                 box.videoFinished = true
                                 box.videoInput.markAsFinished()
-                                shouldBreak = true
                                 group.leave()
                                 return
                             }
+                            var shouldBreak = false
+                            autoreleasepool {
+                                guard let sampleBuffer = box.videoOutput.copyNextSampleBuffer() else {
+                                    box.videoFinished = true
+                                    box.videoInput.markAsFinished()
+                                    shouldBreak = true
+                                    group.leave()
+                                    return
+                                }
 
-                            let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-                            guard let srcPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
-                                  let pool = box.adaptor.pixelBufferPool else {
-                                return
-                            }
+                                let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+                                guard let srcPixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+                                    return
+                                }
+                                guard let pool = box.adaptor.pixelBufferPool else {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không khởi tạo được pixelBufferPool xuất video")
+                                    )
+                                    box.videoFinished = true
+                                    box.videoInput.markAsFinished()
+                                    shouldBreak = true
+                                    group.leave()
+                                    return
+                                }
 
-                            var dstPixelBuffer: CVPixelBuffer?
-                            let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dstPixelBuffer)
-                            guard status == kCVReturnSuccess, let outBuffer = dstPixelBuffer else {
-                                return
-                            }
+                                var dstPixelBuffer: CVPixelBuffer?
+                                let status = CVPixelBufferPoolCreatePixelBuffer(nil, pool, &dstPixelBuffer)
+                                guard status == kCVReturnSuccess, let outBuffer = dstPixelBuffer else {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không cấp phát được pixel buffer (status=\(status))")
+                                    )
+                                    box.videoFinished = true
+                                    box.videoInput.markAsFinished()
+                                    shouldBreak = true
+                                    group.leave()
+                                    return
+                                }
 
-                            let frameTime = max(0.0, pts.seconds.isFinite ? pts.seconds : 0.0)
-                            let composedCI = Self.processFrame(
-                                pixelBuffer: srcPixelBuffer,
-                                orientation: orientation,
-                                frameTime: frameTime,
-                                videoContentSize: videoContentSize,
-                                finalOutputSize: finalOutputSize,
-                                masterBarHeight: masterBarHeight,
-                                cachedMasterFooterCI: box.cachedMasterFooterCI,
-                                exportFPS: exportFPS,
-                                options: options
-                            )
-
-                            box.ciContext.render(
-                                composedCI,
-                                to: outBuffer,
-                                bounds: renderBounds,
-                                colorSpace: box.colorSpace
-                            )
-
-                            if !box.adaptor.append(outBuffer, withPresentationTime: pts) {
-                                box.recordErrorIfNeeded(
-                                    box.writer.error ?? ExportError.writerFailed("Không ghi được frame video")
+                                let frameTime = max(0.0, pts.seconds.isFinite ? pts.seconds : 0.0)
+                                let composedCI = Self.processFrame(
+                                    pixelBuffer: srcPixelBuffer,
+                                    orientation: orientation,
+                                    frameTime: frameTime,
+                                    videoContentSize: videoContentSize,
+                                    finalOutputSize: finalOutputSize,
+                                    masterBarHeight: masterBarHeight,
+                                    cachedMasterFooterCI: box.cachedMasterFooterCI,
+                                    exportFPS: exportFPS,
+                                    options: options
                                 )
-                                box.videoFinished = true
-                                box.videoInput.markAsFinished()
-                                shouldBreak = true
-                                group.leave()
-                                return
-                            }
 
-                            let progress = min(0.98, max(0.02, frameTime / totalSeconds))
-                            progressHandler(progress)
+                                box.ciContext.render(
+                                    composedCI,
+                                    to: outBuffer,
+                                    bounds: renderBounds,
+                                    colorSpace: box.colorSpace
+                                )
+
+                                if !box.adaptor.append(outBuffer, withPresentationTime: pts) {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không ghi được frame video")
+                                    )
+                                    box.videoFinished = true
+                                    box.videoInput.markAsFinished()
+                                    shouldBreak = true
+                                    group.leave()
+                                    return
+                                }
+
+                                let progress = min(0.98, max(0.02, frameTime / totalSeconds))
+                                progressHandler(progress)
+                            }
+                            if shouldBreak { break }
                         }
-                        if shouldBreak { break }
                     }
                 }
 
                 if hasAudio {
-                    box.audioInput?.requestMediaDataWhenReady(on: audioQueue) {
+                    audioQueue.async {
                         guard !box.audioFinished,
                               let aIn = box.audioInput,
                               let aOut = box.audioOutput else { return }
-                        while aIn.isReadyForMoreMediaData {
-                            if box.isCancelled() {
-                                box.audioFinished = true
-                                aIn.markAsFinished()
-                                group.leave()
-                                return
-                            }
-                            guard let audioSample = aOut.copyNextSampleBuffer() else {
-                                box.audioFinished = true
-                                aIn.markAsFinished()
-                                group.leave()
-                                return
-                            }
-                            if !aIn.append(audioSample) {
-                                box.audioFinished = true
-                                aIn.markAsFinished()
-                                group.leave()
-                                return
+                        if box.isCancelled() {
+                            box.audioFinished = true
+                            aIn.markAsFinished()
+                            group.leave()
+                            return
+                        }
+                        aIn.requestMediaDataWhenReady(on: audioQueue) {
+                            guard !box.audioFinished else { return }
+                            while aIn.isReadyForMoreMediaData {
+                                if box.isCancelled() {
+                                    box.audioFinished = true
+                                    aIn.markAsFinished()
+                                    group.leave()
+                                    return
+                                }
+                                guard let audioSample = aOut.copyNextSampleBuffer() else {
+                                    box.audioFinished = true
+                                    aIn.markAsFinished()
+                                    group.leave()
+                                    return
+                                }
+                                if !aIn.append(audioSample) {
+                                    box.recordErrorIfNeeded(
+                                        box.writer.error ?? ExportError.writerFailed("Không ghi được mẫu âm thanh")
+                                    )
+                                    box.audioFinished = true
+                                    aIn.markAsFinished()
+                                    group.leave()
+                                    return
+                                }
                             }
                         }
                     }
@@ -618,7 +655,8 @@ public final class HighFidelityVideoExporter: @unchecked Sendable {
             }
         } onCancel: {
             box.markCancelled()
-            box.reader.cancelReading()
+            // Do NOT call box.reader.cancelReading() concurrently with copyNextSampleBuffer();
+            // group.notify cancels reader/writer safely after both serial queues have finished.
             videoQueue.async {
                 if !box.videoFinished {
                     box.videoFinished = true

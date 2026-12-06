@@ -376,6 +376,38 @@ public struct AlignSaveOriginalIcon: View {
     }
 }
 
+public struct AlignOpticalSharpenIcon: View {
+    let color: Color
+    public init(color: Color = .white) { self.color = color }
+
+    public var body: some View {
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.5
+            let r: CGFloat = 7.4
+
+            // Clean optical prism diamond (1.4pt monoline, zero AI sparkle cliché)
+            var diamond = Path()
+            diamond.move(to: CGPoint(x: cx, y: cy - r))
+            diamond.addLine(to: CGPoint(x: cx + r, y: cy))
+            diamond.addLine(to: CGPoint(x: cx, y: cy + r))
+            diamond.addLine(to: CGPoint(x: cx - r, y: cy))
+            diamond.closeSubpath()
+            ctx.stroke(diamond, with: .color(color), style: alignStrokeStyle(1.4))
+
+            // Fine optical focus ticks & center crisp point
+            let inner: CGFloat = 3.0
+            var cross = Path()
+            cross.move(to: CGPoint(x: cx, y: cy - inner))
+            cross.addLine(to: CGPoint(x: cx, y: cy + inner))
+            cross.move(to: CGPoint(x: cx - inner, y: cy))
+            cross.addLine(to: CGPoint(x: cx + inner, y: cy))
+            ctx.stroke(cross, with: .color(color), style: alignStrokeStyle(1.25))
+        }
+        .frame(width: 20, height: 20)
+    }
+}
+
 public struct AlignSubjectBoxIcon: View {
     let color: Color
     public init(color: Color = .white) { self.color = color }

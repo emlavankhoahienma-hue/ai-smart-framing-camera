@@ -51,7 +51,6 @@ public final class DualCameraAssetRecorder: @unchecked Sendable {
     private var isRecordingInternal = false
     private var sessionStartTime: CMTime?
     private var lastVideoPTS: CMTime?
-    private var pixelBufferPool: CVPixelBufferPool?
     private var isEncodingFrame = false
 
     private let stateLock = NSLock()
@@ -230,7 +229,7 @@ public final class DualCameraAssetRecorder: @unchecked Sendable {
             }
 
             var targetBuffer: CVPixelBuffer?
-            if let pool = adaptor.pixelBufferPool ?? self.pixelBufferPool {
+            if let pool = adaptor.pixelBufferPool {
                 CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &targetBuffer)
             }
             let inWidth = CVPixelBufferGetWidth(primaryBuffer)
@@ -345,20 +344,24 @@ public final class DualCameraAssetRecorder: @unchecked Sendable {
             self.videoInput?.markAsFinished()
             self.audioInput?.markAsFinished()
 
+            // Detach active writer references synchronously on recordQueue before async finishWriting
+            // so a subsequent startRecording() cannot have its new writer wiped by this completion.
+            self.stateLock.lock()
+            self.assetWriter = nil
+            self.videoInput = nil
+            self.videoAdaptor = nil
+            self.audioInput = nil
+            self.sessionStartTime = nil
+            self.lastVideoPTS = nil
+            self.currentOutputURL = nil
+            self.stateLock.unlock()
+
             writer.finishWriting { [weak self] in
-                guard let self else { return }
-                self.stateLock.lock()
-                self.assetWriter = nil
-                self.videoInput = nil
-                self.videoAdaptor = nil
-                self.audioInput = nil
-                self.sessionStartTime = nil
-                self.lastVideoPTS = nil
-                self.currentOutputURL = nil
-                self.stateLock.unlock()
-                self.recordQueue.async { [weak self] in
-                    guard let self, self.hasCreatedCIContext, !self.isRecording else { return }
-                    self.ciContext.clearCaches()
+                if let self {
+                    self.recordQueue.async { [weak self] in
+                        guard let self, self.hasCreatedCIContext, !self.isRecording else { return }
+                        self.ciContext.clearCaches()
+                    }
                 }
 
                 if writer.status == .failed {
@@ -550,7 +553,6 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
     private var activeTargetDimensions = CMVideoDimensions(width: 1080, height: 1920)
     private var activeTargetFPS: Double = 30.0
     private var activeOutputPixelFormat: OSType = kCVPixelFormatType_32BGRA
-    private var pixelBufferPool: CVPixelBufferPool?
     private var frameSeedCounter: UInt32 = 0
 
     private let stateLock = NSLock()
@@ -680,11 +682,12 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
                 let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
                 aInput.expectsMediaDataInRealTime = true
 
+                let resolvedAudioInput: AVAssetWriterInput?
                 if writer.canAdd(aInput) {
                     writer.add(aInput)
-                    self.audioInput = aInput
+                    resolvedAudioInput = aInput
                 } else {
-                    self.audioInput = nil
+                    resolvedAudioInput = nil
                 }
 
                 guard writer.startWriting() else {
@@ -697,6 +700,10 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
                     self.assetWriter = writer
                     self.videoInput = vInput
                     self.videoAdaptor = adaptor
+                    self.audioInput = resolvedAudioInput
+                    self.sessionStartTime = nil
+                    self.lastVideoPTS = nil
+                    self.recordedFrameCount = 0
                     self.activeOutputPixelFormat = pixelFormat
                 }
 
@@ -721,17 +728,18 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
         // so 4K 60fps never collapses to 30fps while capping peak memory strictly to 2 frames.
         guard inflightSemaphore.wait(timeout: .now()) == .success else { return }
 
-        inflightGroup.enter()
+        let sem = self.inflightSemaphore
+        let grp = self.inflightGroup
+        grp.enter()
         recordQueue.async { [weak self] in
-            guard let self else { return }
-
             var handedOffToGPU = false
             defer {
                 if !handedOffToGPU {
-                    self.inflightSemaphore.signal()
-                    self.inflightGroup.leave()
+                    sem.signal()
+                    grp.leave()
                 }
             }
+            guard let self else { return }
 
             self.stateLock.lock()
             let recordingNow = self.isRecordingInternal
@@ -756,11 +764,15 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
             let frameSeed = Float(self.frameSeedCounter % 997) * 0.0137
             self.stateLock.unlock()
 
-            guard let writer = self.assetWriter, let vInput = self.videoInput, let adaptor = self.videoAdaptor else { return }
+            let writerState: (AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor)? = self.writerAppendQueue.sync {
+                guard let w = self.assetWriter, let vi = self.videoInput, let ad = self.videoAdaptor else { return nil }
+                return (w, vi, ad)
+            }
+            guard let (writer, vInput, adaptor) = writerState else { return }
             guard writer.status == .writing, vInput.isReadyForMoreMediaData else { return }
 
             var targetBuffer: CVPixelBuffer?
-            if let pool = adaptor.pixelBufferPool ?? self.pixelBufferPool {
+            if let pool = adaptor.pixelBufferPool {
                 CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &targetBuffer)
             }
             let outW = max(2, Int(targetDims.width) & ~1)
@@ -820,11 +832,15 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
                     handedOffToGPU = true
                     cmdBuffer.addCompletedHandler { [weak self] cb in
                         _ = videoBuffer
-                        guard let self else { return }
+                        guard let self else {
+                            sem.signal()
+                            grp.leave()
+                            return
+                        }
                         self.writerAppendQueue.async {
                             defer {
-                                self.inflightSemaphore.signal()
-                                self.inflightGroup.leave()
+                                sem.signal()
+                                grp.leave()
                             }
                             guard cb.status == .completed,
                                   let w = self.assetWriter,
@@ -992,21 +1008,26 @@ public final class EffectVideoAssetRecorder: @unchecked Sendable {
                 self.videoInput?.markAsFinished()
                 self.audioInput?.markAsFinished()
 
+                // Detach writer references synchronously on writerAppendQueue before async finishWriting
+                // so a subsequent startRecording() cannot have its new writer wiped by this completion.
+                self.assetWriter = nil
+                self.videoInput = nil
+                self.videoAdaptor = nil
+                self.audioInput = nil
+                self.sessionStartTime = nil
+                self.lastVideoPTS = nil
+                self.recordedFrameCount = 0
+                self.stateLock.lock()
+                self.lastSubmittedPTS = nil
+                self.currentOutputURL = nil
+                self.stateLock.unlock()
+
                 writer.finishWriting { [weak self] in
-                    guard let self else { return }
-                    self.writerAppendQueue.async {
-                        self.assetWriter = nil
-                        self.videoInput = nil
-                        self.videoAdaptor = nil
-                        self.audioInput = nil
-                        self.sessionStartTime = nil
-                        self.lastVideoPTS = nil
-                        self.lastSubmittedPTS = nil
-                        self.currentOutputURL = nil
-                    }
-                    self.recordQueue.async { [weak self] in
-                        guard let self, self.hasCreatedCIContext, !self.isRecording else { return }
-                        self.ciContext.clearCaches()
+                    if let self {
+                        self.recordQueue.async { [weak self] in
+                            guard let self, self.hasCreatedCIContext, !self.isRecording else { return }
+                            self.ciContext.clearCaches()
+                        }
                     }
 
                     if writer.status == .failed {

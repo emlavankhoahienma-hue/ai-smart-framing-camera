@@ -181,7 +181,12 @@ public final class ProVideoManualControlsService: ObservableObject {
 
                 let targetDuration: CMTime
                 if autoShutter {
-                    targetDuration = camera.exposureDuration
+                    let currentDur = camera.exposureDuration
+                    if currentDur.isValid && !currentDur.isIndefinite && currentDur.seconds.isFinite && currentDur.seconds > 0 {
+                        targetDuration = max(camera.activeFormat.minExposureDuration, min(currentDur, camera.activeFormat.maxExposureDuration))
+                    } else {
+                        targetDuration = AVCaptureDevice.currentExposureDuration
+                    }
                 } else {
                     let reciprocal = Self.clamp(requestedShutter, lower: 1, upper: 1_000_000, fallback: 60)
                     let requestedDuration = CMTime(seconds: 1 / reciprocal, preferredTimescale: 1_000_000)

@@ -130,6 +130,7 @@ final class CharmPhotographicModel {
     private let model: MLModel
     private let embedding: [Float]
     private let positionCachePrefix: String
+    private let inferenceLock = NSLock()
     private var patchInput: MLMultiArray?
 
     init(url: URL, positionURL: URL) throws {
@@ -148,8 +149,11 @@ final class CharmPhotographicModel {
     }
 
     func assess(_ image: CGImage, cancellation: CompositionAnalysisCancellation) -> Assessment? {
-        guard !cancellation.isCancelled, ProcessInfo.processInfo.thermalState != .critical,
-              let inputs = inputs(image) else { return nil }
+        guard !cancellation.isCancelled, ProcessInfo.processInfo.thermalState != .critical else { return nil }
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        guard !cancellation.isCancelled,
+              let inputs = inputsLocked(image) else { return nil }
         guard let provider = try? MLDictionaryFeatureProvider(dictionary: [
                 "patches": MLFeatureValue(multiArray: inputs.patches),
                 "positions": MLFeatureValue(multiArray: inputs.positions)]),
@@ -173,8 +177,11 @@ final class CharmPhotographicModel {
     /// chuẩn hóa về lưới 14x14 để hợp nhất vào S_sync; trả về nil nếu checkpoint chỉ xuất `aestheticDistribution`.
     func extractPatchAttention(_ image: CGImage, cancellation: CompositionAnalysisCancellation) -> [Double]? {
         guard !cancellation.isCancelled, ProcessInfo.processInfo.thermalState != .critical,
-              model.modelDescription.outputDescriptionsByName["patchAttention"] != nil,
-              let inputs = inputs(image),
+              model.modelDescription.outputDescriptionsByName["patchAttention"] != nil else { return nil }
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        guard !cancellation.isCancelled,
+              let inputs = inputsLocked(image),
               let provider = try? MLDictionaryFeatureProvider(dictionary: [
                   "patches": MLFeatureValue(multiArray: inputs.patches),
                   "positions": MLFeatureValue(multiArray: inputs.positions)]),
@@ -205,6 +212,12 @@ final class CharmPhotographicModel {
     }
 
     func inputs(_ image: CGImage) -> (patches: MLMultiArray, positions: MLMultiArray)? {
+        inferenceLock.lock()
+        defer { inferenceLock.unlock() }
+        return inputsLocked(image)
+    }
+
+    private func inputsLocked(_ image: CGImage) -> (patches: MLMultiArray, positions: MLMultiArray)? {
         guard image.width > 0, image.height > 0 else { return nil }
         let scale = min(1, 336 / Double(max(image.width, image.height)))
         let width = max(1, Int(Double(image.width) * scale)), height = max(1, Int(Double(image.height) * scale))

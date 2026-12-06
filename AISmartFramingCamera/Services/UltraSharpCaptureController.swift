@@ -36,6 +36,7 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
     private var capturedCompressedShots: [UltraSharpCompressedShot] = []
     private var isBurstInFlight: Bool = false
     private var isCancelled: Bool = false
+    private var burstGeneration: UInt64 = 0
 
     private var onFrameReceived: (@Sendable (UltraSharpFrame, Int, Int) -> Void)?
     private var onBurstFinished: (@Sendable (Result<[UltraSharpFrame], Error>) -> Void)?
@@ -130,6 +131,8 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
         }
         isBurstInFlight = true
         isCancelled = false
+        burstGeneration &+= 1
+        let expectedGen = burstGeneration
         isCompressedStreamingMode = true
         capturedFrames.removeAll(keepingCapacity: false)
         capturedCompressedShots.removeAll(keepingCapacity: false)
@@ -145,10 +148,10 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
             guard let self = self else { return }
             let camera = (cameraService.captureSession.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device }).first
             guard camera != nil else {
-                self.finishBurst(error: CameraServiceError.cameraNotReady)
+                self.finishBurst(error: CameraServiceError.cameraNotReady, expectedGeneration: expectedGen)
                 return
             }
-            self.triggerNextPhotoShot(cameraService: cameraService, shotIndex: 0)
+            self.triggerNextPhotoShot(cameraService: cameraService, shotIndex: 0, generation: expectedGen)
         }
     }
 
@@ -168,6 +171,8 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
         }
         isBurstInFlight = true
         isCancelled = false
+        burstGeneration &+= 1
+        let expectedGen = burstGeneration
         isCompressedStreamingMode = false
         capturedFrames.removeAll(keepingCapacity: false)
         capturedCompressedShots.removeAll(keepingCapacity: false)
@@ -183,16 +188,16 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
             guard let self = self else { return }
             let camera = (cameraService.captureSession.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device }).first
             guard camera != nil else {
-                self.finishBurst(error: CameraServiceError.cameraNotReady)
+                self.finishBurst(error: CameraServiceError.cameraNotReady, expectedGeneration: expectedGen)
                 return
             }
-            self.triggerNextPhotoShot(cameraService: cameraService, shotIndex: 0)
+            self.triggerNextPhotoShot(cameraService: cameraService, shotIndex: 0, generation: expectedGen)
         }
     }
 
-    private func triggerNextPhotoShot(cameraService: CameraService, shotIndex: Int) {
+    private func triggerNextPhotoShot(cameraService: CameraService, shotIndex: Int, generation: UInt64) {
         captureLock.lock()
-        guard isBurstInFlight, !isCancelled else {
+        guard isBurstInFlight, !isCancelled, burstGeneration == generation else {
             captureLock.unlock()
             return
         }
@@ -200,17 +205,17 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
         captureLock.unlock()
 
         guard shotIndex < total else {
-            finishBurst(error: nil)
+            finishBurst(error: nil, expectedGeneration: generation)
             return
         }
 
         guard let photoOutput = cameraService.captureSession.outputs.compactMap({ $0 as? AVCapturePhotoOutput }).first,
               let camera = (cameraService.captureSession.inputs.compactMap { ($0 as? AVCaptureDeviceInput)?.device }).first else {
-            finishBurst(error: CameraServiceError.cameraNotReady)
+            finishBurst(error: CameraServiceError.cameraNotReady, expectedGeneration: generation)
             return
         }
         guard let connection = photoOutput.connection(with: .video), connection.isActive, connection.isEnabled else {
-            finishBurst(error: CameraServiceError.cameraNotReady)
+            finishBurst(error: CameraServiceError.cameraNotReady, expectedGeneration: generation)
             return
         }
 
@@ -255,6 +260,7 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
         captureLock.lock()
         let inFlight = self.isBurstInFlight
         let cancelled = self.isCancelled
+        let expectedGen = self.burstGeneration
         let compressedMode = self.isCompressedStreamingMode
         let currentIndex = compressedMode ? self.capturedCompressedShots.count : self.capturedFrames.count
         let total = self.targetBurstCount
@@ -265,9 +271,9 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
         if let error = error {
             CameraLogger.error("UltraSharpCaptureController: Lỗi chụp frame index \(currentIndex): \(error.localizedDescription)", category: .capture)
             if currentIndex >= 1 {
-                finishBurst(error: nil)
+                finishBurst(error: nil, expectedGeneration: expectedGen)
             } else {
-                finishBurst(error: error)
+                finishBurst(error: error, expectedGeneration: expectedGen)
             }
             return
         }
@@ -279,7 +285,7 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
 
         if compressedMode {
             guard let encodedData = photo.fileDataRepresentation(), !encodedData.isEmpty else {
-                if currentIndex >= 1 { finishBurst(error: nil) } else { finishBurst(error: CameraServiceError.photoProcessingFailed) }
+                if currentIndex >= 1 { finishBurst(error: nil, expectedGeneration: expectedGen) } else { finishBurst(error: CameraServiceError.photoProcessingFailed, expectedGeneration: expectedGen) }
                 return
             }
 
@@ -297,6 +303,10 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
             )
 
             captureLock.lock()
+            guard self.isBurstInFlight, !self.isCancelled, self.burstGeneration == expectedGen else {
+                captureLock.unlock()
+                return
+            }
             self.capturedCompressedShots.append(shot)
             let newCount = self.capturedCompressedShots.count
             let callback = self.onCompressedShotReceived
@@ -305,16 +315,23 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
 
             callback?(shot, newCount, total)
 
-            guard let cameraService = service else { return }
+            if newCount >= total {
+                finishBurst(error: nil, expectedGeneration: expectedGen)
+                return
+            }
+            guard let cameraService = service else {
+                finishBurst(error: CameraServiceError.cameraNotReady, expectedGeneration: expectedGen)
+                return
+            }
             sessionQueue.async { [weak self] in
-                self?.triggerNextPhotoShot(cameraService: cameraService, shotIndex: newCount)
+                self?.triggerNextPhotoShot(cameraService: cameraService, shotIndex: newCount, generation: expectedGen)
             }
         } else {
             guard let data = photo.fileDataRepresentation(),
                   let pixelBuffer: CVPixelBuffer = autoreleasepool(invoking: {
                       Self.decodeFullResolutionPixelBuffer(from: data, maxPixelSize: 3072)
                   }) else {
-                if currentIndex >= 1 { finishBurst(error: nil) } else { finishBurst(error: CameraServiceError.photoProcessingFailed) }
+                if currentIndex >= 1 { finishBurst(error: nil, expectedGeneration: expectedGen) } else { finishBurst(error: CameraServiceError.photoProcessingFailed, expectedGeneration: expectedGen) }
                 return
             }
 
@@ -329,6 +346,10 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
             )
 
             captureLock.lock()
+            guard self.isBurstInFlight, !self.isCancelled, self.burstGeneration == expectedGen else {
+                captureLock.unlock()
+                return
+            }
             self.capturedFrames.append(ultraFrame)
             let newCount = self.capturedFrames.count
             let callback = self.onFrameReceived
@@ -337,9 +358,16 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
 
             callback?(ultraFrame, newCount, total)
 
-            guard let cameraService = service else { return }
+            if newCount >= total {
+                finishBurst(error: nil, expectedGeneration: expectedGen)
+                return
+            }
+            guard let cameraService = service else {
+                finishBurst(error: CameraServiceError.cameraNotReady, expectedGeneration: expectedGen)
+                return
+            }
             sessionQueue.async { [weak self] in
-                self?.triggerNextPhotoShot(cameraService: cameraService, shotIndex: newCount)
+                self?.triggerNextPhotoShot(cameraService: cameraService, shotIndex: newCount, generation: expectedGen)
             }
         }
     }
@@ -473,13 +501,23 @@ public final class UltraSharpCaptureController: NSObject, AVCapturePhotoCaptureD
             return
         }
         isCancelled = true
+        let expectedGen = burstGeneration
         captureLock.unlock()
 
-        finishBurst(error: CameraServiceError.captureTimedOut)
+        finishBurst(error: CameraServiceError.captureTimedOut, expectedGeneration: expectedGen)
     }
 
-    private func finishBurst(error: Error?) {
+    private func finishBurst(error: Error?, expectedGeneration: UInt64? = nil) {
         captureLock.lock()
+        if let expectedGeneration, self.burstGeneration != expectedGeneration {
+            captureLock.unlock()
+            return
+        }
+        guard self.isBurstInFlight || self.onBurstFinished != nil || self.onCompressedBurstFinished != nil else {
+            captureLock.unlock()
+            return
+        }
+        self.burstGeneration &+= 1
         let compressedMode = self.isCompressedStreamingMode
         let frames = self.capturedFrames
         let shots = self.capturedCompressedShots

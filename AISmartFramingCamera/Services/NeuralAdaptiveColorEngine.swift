@@ -221,7 +221,6 @@ public struct NeuralAdaptiveColorProfile: Equatable, Sendable {
         let oneMinusT = 1.0 - t
 
         fullStrengthCubeData.withUnsafeBytes { rawBuf in
-            let src = rawBuf.bindMemory(to: Float32.self)
             var idx = 0
             for bi in 0..<dim {
                 let idB = Float(bi) * invStep
@@ -229,9 +228,12 @@ public struct NeuralAdaptiveColorProfile: Equatable, Sendable {
                     let idG = Float(gi) * invStep
                     for ri in 0..<dim {
                         let idR = Float(ri) * invStep
-                        out[idx] = idR * oneMinusT + src[idx] * t
-                        out[idx + 1] = idG * oneMinusT + src[idx + 1] * t
-                        out[idx + 2] = idB * oneMinusT + src[idx + 2] * t
+                        let sR = rawBuf.loadUnaligned(fromByteOffset: idx * 4, as: Float32.self)
+                        let sG = rawBuf.loadUnaligned(fromByteOffset: (idx + 1) * 4, as: Float32.self)
+                        let sB = rawBuf.loadUnaligned(fromByteOffset: (idx + 2) * 4, as: Float32.self)
+                        out[idx] = idR * oneMinusT + sR * t
+                        out[idx + 1] = idG * oneMinusT + sG * t
+                        out[idx + 2] = idB * oneMinusT + sB * t
                         out[idx + 3] = 1.0
                         idx += 4
                     }
@@ -397,12 +399,12 @@ public final class NeuralAdaptiveColorEngine: @unchecked Sendable {
     /// Decodes the 32-byte `'3DLT'` header + FP16 payload into contiguous Float32 `[3 * 33^3 * 3]`.
     public static func decodeBasisBinary(_ data: Data) -> [Float]? {
         guard data.count >= 32 else { return nil }
-        let magic = data.withUnsafeBytes { $0.load(fromByteOffset: 0, as: UInt32.self).littleEndian }
-        let version = data.withUnsafeBytes { $0.load(fromByteOffset: 4, as: UInt32.self).littleEndian }
-        let count = Int(data.withUnsafeBytes { $0.load(fromByteOffset: 8, as: UInt32.self).littleEndian })
-        let dim = Int(data.withUnsafeBytes { $0.load(fromByteOffset: 12, as: UInt32.self).littleEndian })
-        let channels = Int(data.withUnsafeBytes { $0.load(fromByteOffset: 16, as: UInt32.self).littleEndian })
-        let scalarBytes = Int(data.withUnsafeBytes { $0.load(fromByteOffset: 20, as: UInt32.self).littleEndian })
+        let magic = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self).littleEndian }
+        let version = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self).littleEndian }
+        let count = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self).littleEndian })
+        let dim = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 12, as: UInt32.self).littleEndian })
+        let channels = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 16, as: UInt32.self).littleEndian })
+        let scalarBytes = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 20, as: UInt32.self).littleEndian })
 
         guard magic == basisMagic, version == 1, count == basisCount, dim == lutDimension,
               channels == 3, scalarBytes == 2 else {
@@ -415,9 +417,8 @@ public final class NeuralAdaptiveColorEngine: @unchecked Sendable {
 
         var floats = [Float](repeating: 0, count: floatCount)
         data.withUnsafeBytes { rawBuf in
-            let f16Ptr = rawBuf.baseAddress!.advanced(by: 32).assumingMemoryBound(to: UInt16.self)
             for i in 0..<floatCount {
-                let bits = UInt16(littleEndian: f16Ptr[i])
+                let bits = UInt16(littleEndian: rawBuf.loadUnaligned(fromByteOffset: 32 + i * 2, as: UInt16.self))
                 floats[i] = float16BitsToFloat32(bits)
             }
         }

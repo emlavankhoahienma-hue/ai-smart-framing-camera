@@ -39,8 +39,9 @@ public struct VideoMonochromeScrubber: View {
     }
 
     public var body: some View {
-        let safeDuration = max(duration, 0.1)
-        let clamped = min(max(currentTime, 0.0), safeDuration)
+        let safeDuration = duration.isFinite ? max(duration, 0.1) : 0.1
+        let safeCurrent = currentTime.isFinite ? currentTime : 0.0
+        let clamped = min(max(safeCurrent, 0.0), safeDuration)
         let fraction = min(max(clamped / safeDuration, 0.0), 1.0)
 
         HStack(spacing: 12) {
@@ -191,12 +192,11 @@ public struct VideoMotionBoxOverlayLayer: View {
                                     let maxX = max(start.x, end.x)
                                     let minY = min(start.y, end.y)
                                     let maxY = max(start.y, end.y)
-                                    let box = CGRect(
-                                        x: minX,
-                                        y: minY,
-                                        width: max(0.08, maxX - minX),
-                                        height: max(0.08, maxY - minY)
-                                    ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+                                    let w = min(1.0, max(0.08, maxX - minX))
+                                    let h = min(1.0, max(0.08, maxY - minY))
+                                    let clampedX = max(0.0, min(1.0 - w, minX))
+                                    let clampedY = max(0.0, min(1.0 - h, minY))
+                                    let box = CGRect(x: clampedX, y: clampedY, width: w, height: h)
                                     dragStartNorm = nil
                                     dragCurrentNorm = nil
                                     onCustomBoxPicked(box)
@@ -416,9 +416,15 @@ private struct SubjectCutoutScrim: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.addRect(rect)
+        guard cutoutRect.width > 0, cutoutRect.height > 0,
+              cutoutRect.minX.isFinite, cutoutRect.minY.isFinite,
+              cutoutRect.width.isFinite, cutoutRect.height.isFinite else {
+            return path
+        }
+        let safeRadius = max(0, min(cornerRadius, cutoutRect.width * 0.5, cutoutRect.height * 0.5))
         path.addRoundedRect(
             in: cutoutRect,
-            cornerSize: CGSize(width: cornerRadius, height: cornerRadius)
+            cornerSize: CGSize(width: safeRadius, height: safeRadius)
         )
         return path
     }
@@ -450,12 +456,13 @@ public struct VideoMotionFilmstripScrubber: View {
     }
 
     public var body: some View {
-        let safeDuration = max(duration, 0.1)
-        let fraction = min(max(currentTime / safeDuration, 0.0), 1.0)
+        let safeDuration = duration.isFinite ? max(duration, 0.1) : 0.1
+        let safeCurrent = currentTime.isFinite ? min(max(currentTime, 0.0), safeDuration) : 0.0
+        let fraction = min(max(safeCurrent / safeDuration, 0.0), 1.0)
 
         VStack(spacing: 8) {
             // Compact floating timestamp pill matching Samsung f_03
-            Text("\(VideoPreviewMetadata.formatDuration(currentTime)) / \(VideoPreviewMetadata.formatDuration(safeDuration))")
+            Text("\(VideoPreviewMetadata.formatDuration(safeCurrent)) / \(VideoPreviewMetadata.formatDuration(safeDuration))")
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(.white.opacity(0.86))
                 .padding(.horizontal, 10)
@@ -630,7 +637,8 @@ public struct VideoMotionBorderlessProgressOverlay: View {
     }
 
     public var body: some View {
-        let pct = Int(round(min(max(progress, 0.0), 1.0) * 100.0))
+        let safeProgress = progress.isFinite ? min(max(progress, 0.0), 1.0) : 0.0
+        let pct = Int(round(safeProgress * 100.0))
 
         ZStack {
             Color.black.opacity(0.48)

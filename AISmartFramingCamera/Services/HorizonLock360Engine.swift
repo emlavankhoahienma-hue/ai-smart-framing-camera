@@ -53,18 +53,33 @@ public final class HorizonLock360Engine: @unchecked Sendable {
     private var constant360Flag: Bool = false
     private var subscriptionID: UUID? = nil
     private var lastHUDPublishTime: CFTimeInterval = 0
+    private var _onHUDUpdate: (@Sendable (Double, Bool) -> Void)?
 
-    public var onHUDUpdate: (@Sendable (Double, Bool) -> Void)?
+    public var onHUDUpdate: (@Sendable (Double, Bool) -> Void)? {
+        get { lock.withLock { _onHUDUpdate } }
+        set { lock.withLock { _onHUDUpdate = newValue } }
+    }
 
     public init() {}
 
     deinit {
-        lock.withLock {
+        let subToRemove: UUID? = lock.withLock {
+            let old = subscriptionID
+            subscriptionID = nil
+            activeFlag = false
             if let h = cppHandle {
                 nhlc_destroy(h)
                 cppHandle = nil
             }
+            return old
         }
+        #if canImport(UIKit)
+        if let subToRemove {
+            DeviceMotionService.shared.unsubscribe(subToRemove)
+        }
+        #else
+        _ = subToRemove
+        #endif
     }
 
     public var isActive: Bool {
@@ -110,7 +125,7 @@ public final class HorizonLock360Engine: @unchecked Sendable {
                 self?.ingestMotionSample(sample)
             }
             let keep = lock.withLock { () -> Bool in
-                guard activeFlag else { return false }
+                guard activeFlag, subscriptionID == nil else { return false }
                 subscriptionID = subID
                 return true
             }
@@ -163,7 +178,7 @@ public final class HorizonLock360Engine: @unchecked Sendable {
             if (now - lastHUDPublishTime) >= (1.0 / 30.0) {
                 lastHUDPublishTime = now
                 let out = nhlc_compute_transform(h, 1080, 1920, 1080, 1920, false, constant360Flag)
-                return (Double(out.rollDegreesDisplay), out.isOverheadFrozen != 0, onHUDUpdate)
+                return (Double(out.rollDegreesDisplay), out.isOverheadFrozen != 0, _onHUDUpdate)
             }
             return nil
         }

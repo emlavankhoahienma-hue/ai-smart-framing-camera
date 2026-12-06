@@ -28,7 +28,6 @@ public struct SettingsSheetView: View {
 
     @State private var isMasterExpanded: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
-    @State private var toastMessage: String? = nil
 
     private let canvasColor = Color.black
     private let surfaceColor = Color(white: 0.105)
@@ -95,6 +94,27 @@ public struct SettingsSheetView: View {
 
                             flatToggleRow(title: "Lưu kèm ảnh gốc", isOn: $viewModel.isSaveOriginalPhotoEnabled) {
                                 AlignSaveOriginalIcon(color: .white.opacity(0.88))
+                            }
+
+                            flatToggleRow(title: "Làm nét ảnh", isOn: $viewModel.isAISharpenEnabled) {
+                                AlignOpticalSharpenIcon(color: .white.opacity(0.88))
+                            }
+
+                            if viewModel.isAISharpenEnabled && !geminiService.hasImageEditProviderKey {
+                                NavigationLink(destination: AIEngineSettingsView(viewModel: viewModel)) {
+                                    HStack(spacing: 8) {
+                                        Text("Cần thêm khóa Pollinations hoặc Gemini trong Động cơ AI")
+                                            .font(.system(size: 12.5, weight: .regular))
+                                            .foregroundColor(Color.white.opacity(0.48))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        AlignCleanChevron(color: Color.white.opacity(0.36))
+                                    }
+                                    .padding(.leading, 56)
+                                    .padding(.trailing, 20)
+                                    .padding(.bottom, 10)
+                                }
+                                .buttonStyle(.plain)
                             }
 
                             flatToggleRow(title: "Khung nhận diện chủ thể", isOn: $viewModel.showDetectionBoxes) {
@@ -174,30 +194,9 @@ public struct SettingsSheetView: View {
                         .padding(.bottom, 36)
                     }
                 }
-
-                if let msg = toastMessage {
-                    VStack {
-                        Spacer()
-                        ToastBanner(message: msg)
-                            .padding(.bottom, 24)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                    .allowsHitTesting(false)
-                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .preferredColorScheme(.dark)
-            .onChangeCompatible(of: toastMessage) { newMsg in
-                guard let newMsg, !newMsg.isEmpty else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 2_100_000_000)
-                    withAnimation(.easeInOut(duration: 0.22)) {
-                        if toastMessage == newMsg {
-                            toastMessage = nil
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1099,8 +1098,12 @@ public struct AIEngineSettingsView: View {
            geminiService.selectedProvider != .pollinations,
            let detected = AICloudProvider.detectProvider(fromKey: trimmed),
            detected != geminiService.selectedProvider {
+            isSyncingInputsFromProvider = true
             geminiService.selectedProvider = detected
             selectedModel = geminiService.selectedModel
+            customModelInput = geminiService.customModelName
+            customEndpointInput = geminiService.customEndpointURL
+            DispatchQueue.main.async { self.isSyncingInputsFromProvider = false }
         }
         if geminiService.apiKey != trimmed {
             geminiService.apiKey = trimmed

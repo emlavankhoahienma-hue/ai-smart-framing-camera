@@ -68,6 +68,10 @@ public struct CameraPreviewView: UIViewRepresentable {
         )
     }
 
+    public static func dismantleUIView(_ uiView: PreviewContainerView, coordinator: Coordinator) {
+        uiView.teardown()
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -297,6 +301,9 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         self.isHibernating = hibernating
         stateLock.unlock()
         if hibernating {
+            // Drain any in-progress command encoding on renderQueue before entering background
+            // so no commandBuffer.commit() can execute after background transition.
+            renderQueue.sync {}
             clearHeldBuffers()
         } else {
             resetPresentationDirtyState()
@@ -312,9 +319,12 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         lastProcessedBuffer = nil
         lastPresentedOnce = false
         lastRenderParams = nil
-        UnifiedMetalColorEngine.shared.flushCaches()
-        if hasCreatedFallbackCIContext {
-            fallbackCIContext.clearCaches()
+        renderQueue.async { [weak self] in
+            UnifiedMetalColorEngine.shared.flushCaches()
+            guard let self else { return }
+            if self.hasCreatedFallbackCIContext {
+                self.fallbackCIContext.clearCaches()
+            }
         }
     }
 
@@ -414,11 +424,22 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
         let pbBox = MetalFrameDispatchBox(value: pixelBuffer)
         let drawableBox = MetalFrameDispatchBox(value: currentDrawable)
         let useDirectUnifiedMetal = UnifiedMetalColorEngine.shared.isReady
+        let semaphore = self.inflightSemaphore
 
         renderQueue.async { [weak self] in
-            guard let self else { return }
+            guard let self else {
+                semaphore.signal()
+                return
+            }
+            self.stateLock.lock()
+            let hibernatingNow = self.isHibernating
+            self.stateLock.unlock()
+            if hibernatingNow {
+                semaphore.signal()
+                return
+            }
             guard let commandBuffer = self.commandQueue.makeCommandBuffer() else {
-                self.inflightSemaphore.signal()
+                semaphore.signal()
                 return
             }
 
@@ -426,12 +447,12 @@ final class MetalFilmSimulationRenderer: NSObject, MTKViewDelegate, @unchecked S
             let drawable = drawableBox.value
 
             // Giữ tham chiếu mạnh tới CVPixelBuffer cho đến khi GPU đọc xong IOSurface, đồng thời giải phóng semaphore
-            commandBuffer.addCompletedHandler { [weak self] cb in
+            commandBuffer.addCompletedHandler { cb in
                 _ = pb
                 if cb.status == .error {
                     CameraLogger.error("METAL_CMD_ERROR status=error", error: cb.error, category: .capture)
                 }
-                self?.inflightSemaphore.signal()
+                semaphore.signal()
             }
 
             var encoded = false
@@ -583,6 +604,16 @@ public class PreviewContainerView: UIView {
         focusRingView.layer.cornerRadius = 35
         focusRingView.alpha = 0
         addSubview(focusRingView)
+    }
+
+    public func teardown() {
+        metalView?.isPaused = true
+        metalView?.delegate = nil
+        metalRenderer?.clearHeldBuffers()
+        metalRenderer = nil
+        dualPrimaryContainerView.setPreviewLayer(nil)
+        multiCamOverlayLayer = nil
+        previewLayer?.session = nil
     }
 
     public func setupLayer(session: AVCaptureSession) {
@@ -753,10 +784,12 @@ public class PreviewContainerView: UIView {
                         if !self.lastDesiredMetalRender {
                             mtk.isHidden = true
                             mtk.alpha = 1.0
+                            self.metalRenderer?.clearHeldBuffers()
                         }
                     }
                 } else if !mtk.isPaused {
                     mtk.isPaused = true
+                    self.metalRenderer?.clearHeldBuffers()
                 }
             }
         }

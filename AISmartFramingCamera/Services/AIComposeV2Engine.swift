@@ -71,6 +71,7 @@ public struct AIComposeV2QuickGrounding: Sendable {
 
 public final class AIComposeV2Engine: @unchecked Sendable {
     public static let shared = AIComposeV2Engine()
+    private let analyzeLock = NSLock()
     private let depthRenderer = CompositionImageRenderer()
 
     public init() {}
@@ -125,6 +126,9 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         config: AIComposeV2Config = .default,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> AIComposeV2Result? {
+        analyzeLock.lock()
+        defer { analyzeLock.unlock() }
+
         let startTime = Self.monotonicTime()
         let cancellation = CompositionAnalysisCancellation(softTimeoutSeconds: 2.8)
         if isCancelled() {
@@ -144,6 +148,16 @@ public final class AIComposeV2Engine: @unchecked Sendable {
             return nil
         }
         guard let cgImage = resolvedCGImage else { return nil }
+
+        // Always release heavy one-shot CoreML models even on cancellation or early return.
+        defer {
+            depthRenderer.releaseDepthModel()
+            OpenWorldSubjectDetector.shared.releaseCachedModel()
+            GAICCompositionModel.clearCache()
+            CharmPhotographicModel.clearCache()
+            PhotographicCompositionModel.clearCache()
+            _ = CompositionMemoryBudget.trimForReserve()
+        }
 
         let safeCurrentZoom = max(1.0, min(5.0, currentZoom))
         let safeMaxZoom = max(safeCurrentZoom, min(5.0, maxZoom))
@@ -219,13 +233,6 @@ public final class AIComposeV2Engine: @unchecked Sendable {
         ) else {
             return nil
         }
-
-        // Proactively release heavy one-shot CoreML models after planning
-        depthRenderer.releaseDepthModel()
-        OpenWorldSubjectDetector.shared.releaseCachedModel()
-        CharmPhotographicModel.clearCache()
-        PhotographicCompositionModel.clearCache()
-        _ = CompositionMemoryBudget.trimForReserve()
 
         let elapsedMs = max(0.1, (Self.monotonicTime() - startTime) * 1000.0)
         return AIComposeV2Result(

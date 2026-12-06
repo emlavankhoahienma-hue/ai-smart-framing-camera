@@ -48,6 +48,7 @@ public struct PhotoboothEditorSheetView: View {
     @State private var selectedAIPortraitStyle: PhotoboothAIStylePreset = .koreanStudio
     @State private var aiFeedbackMessage: String? = nil
     @State private var isStylizingSlots: Bool = false
+    @State private var stylizeTask: Task<Void, Never>? = nil
 
     // Save / Share / Timelapse
     @State private var isSavingStrip: Bool = false
@@ -62,6 +63,10 @@ public struct PhotoboothEditorSheetView: View {
     @State private var slotSemanticMaps: [PhotoboothSlotSemanticMap] = []
     @State private var isSmartAnchorEnabled: Bool = true
     @State private var isAnalyzingFaces: Bool = false
+    @State private var visionAnchorTask: Task<Void, Never>? = nil
+    @State private var stripPreviewDebounceTask: Task<Void, Never>? = nil
+    @State private var lastVisionAnchorKey: String = ""
+    @State private var lastRenderedCaption: String = ""
 
     public init(viewModel: CameraViewModel) {
         self.viewModel = viewModel
@@ -175,7 +180,9 @@ public struct PhotoboothEditorSheetView: View {
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
-            .sheet(isPresented: $showShareSheet) {
+            .sheet(isPresented: $showShareSheet, onDismiss: {
+                shareImage = nil
+            }) {
                 if let shareImage {
                     PhotoboothShareSheet(items: [shareImage])
                 }
@@ -187,18 +194,37 @@ public struct PhotoboothEditorSheetView: View {
                 )
             }
             .onAppear {
+                lastRenderedCaption = viewModel.photoboothStripConfig.customCaption
                 rebuildBaseStripPreviewCache()
-                refreshVisionSlotAnchors()
+                refreshVisionSlotAnchors(force: true)
             }
-            .onChangeCompatible(of: viewModel.photoboothStripConfig) { _ in
+            .onDisappear {
+                visionAnchorTask?.cancel()
+                visionAnchorTask = nil
+                stripPreviewDebounceTask?.cancel()
+                stripPreviewDebounceTask = nil
+                stylizeTask?.cancel()
+                stylizeTask = nil
+            }
+            .onChangeCompatible(of: viewModel.photoboothStripConfig) { newConfig in
                 justSavedStrip = false
-                rebuildBaseStripPreviewCache()
-                refreshVisionSlotAnchors()
+                let captionChanged = (newConfig.customCaption != lastRenderedCaption)
+                lastRenderedCaption = newConfig.customCaption
+                if captionChanged {
+                    scheduleDebouncedBaseStripPreviewRebuild()
+                } else {
+                    stripPreviewDebounceTask?.cancel()
+                    stripPreviewDebounceTask = nil
+                    rebuildBaseStripPreviewCache()
+                }
+                refreshVisionSlotAnchors(force: false)
             }
             .onChangeCompatible(of: baseStripRevision) { _ in
                 justSavedStrip = false
+                stripPreviewDebounceTask?.cancel()
+                stripPreviewDebounceTask = nil
                 rebuildBaseStripPreviewCache()
-                refreshVisionSlotAnchors()
+                refreshVisionSlotAnchors(force: true)
             }
         }
     }
@@ -1248,6 +1274,15 @@ public struct PhotoboothEditorSheetView: View {
 
     // MARK: - Interactive Logic Helpers
 
+    private func scheduleDebouncedBaseStripPreviewRebuild() {
+        stripPreviewDebounceTask?.cancel()
+        stripPreviewDebounceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard !Task.isCancelled else { return }
+            rebuildBaseStripPreviewCache()
+        }
+    }
+
     private func rebuildBaseStripPreviewCache() {
         // Kết xuất bản xem trước 960px để phóng to soi chi tiết tới 4.5x vẫn sắc nét và mượt 120Hz
         let stripCG = PhotoboothStripRenderer.renderStrip(
@@ -1262,15 +1297,22 @@ public struct PhotoboothEditorSheetView: View {
         }
     }
 
-    private func refreshVisionSlotAnchors() {
-        let currentSlots = viewModel.photoboothSlots
+    private func refreshVisionSlotAnchors(force: Bool = true) {
         let currentConfig = viewModel.photoboothStripConfig
+        let anchorKey = "\(baseStripRevision)|\(currentConfig.layout.rawValue)|\(Int((currentConfig.marginScale * 1000).rounded()))"
+        if !force && anchorKey == lastVisionAnchorKey {
+            return
+        }
+        lastVisionAnchorKey = anchorKey
+        let currentSlots = viewModel.photoboothSlots
+        visionAnchorTask?.cancel()
         isAnalyzingFaces = true
-        Task {
+        visionAnchorTask = Task {
             let maps = await PhotoboothSmartPlacementEngine.analyzeSlots(
                 slots: currentSlots,
                 config: currentConfig
             )
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 self.slotSemanticMaps = maps
                 self.isAnalyzingFaces = false
@@ -1442,24 +1484,38 @@ public struct PhotoboothEditorSheetView: View {
     }
 
     private func runStylizeBoothSlots() {
+        stylizeTask?.cancel()
         aiFeedbackMessage = nil
         isStylizingSlots = true
         let targetStyle = selectedAIPortraitStyle
-        Task {
+        let snapshots: [(Int, PhotoboothSlotPhoto)] = viewModel.photoboothSlots.enumerated().compactMap { idx, slot in
+            guard let slot else { return nil }
+            return (idx, slot)
+        }
+        stylizeTask = Task {
             var updatedCount = 0
             var firstError: String? = nil
-            for i in 0..<viewModel.photoboothSlots.count {
-                guard var slot = viewModel.photoboothSlots[i] else { continue }
+            for (i, slot) in snapshots {
+                guard !Task.isCancelled else { break }
                 let res = await assetManager.stylizeBoothPhotoWithAI(slot.originalImage, style: targetStyle)
+                guard !Task.isCancelled else { break }
                 if let outCG = res.image {
-                    slot.aiStyledImage = outCG
-                    slot.isAIStyleActive = true
-                    viewModel.photoboothSlots[i] = slot
-                    updatedCount += 1
+                    if i < viewModel.photoboothSlots.count,
+                       var liveSlot = viewModel.photoboothSlots[i],
+                       liveSlot.id == slot.id {
+                        liveSlot.aiStyledImage = outCG
+                        liveSlot.isAIStyleActive = true
+                        viewModel.photoboothSlots[i] = liveSlot
+                        updatedCount += 1
+                    }
                 } else if firstError == nil {
                     firstError = res.errorMessage
                     break
                 }
+            }
+            guard !Task.isCancelled else {
+                isStylizingSlots = false
+                return
             }
             isStylizingSlots = false
             if updatedCount > 0 {
@@ -1815,8 +1871,15 @@ private struct PhotoboothTimelapsePreviewSheet: View {
             }
             .onDisappear {
                 renderTask?.cancel()
+                renderTask = nil
                 player?.pause()
                 player = nil
+                let urlsToDelete = Set(cachedVideoURLs.values).union(exportedVideoURL.map { [$0] } ?? [])
+                for url in urlsToDelete {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                cachedVideoURLs.removeAll()
+                exportedVideoURL = nil
             }
             .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
                 guard let finishedItem = notification.object as? AVPlayerItem,
@@ -1880,7 +1943,10 @@ private struct PhotoboothTimelapsePreviewSheet: View {
                 ) { pct in
                     self.renderProgress = pct
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
                 await MainActor.run {
                     self.cachedVideoURLs[cacheKey] = url
                     self.activateCachedPlayer(with: url)

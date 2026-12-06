@@ -47,10 +47,12 @@ constexpr int kHogBins = 8;
 constexpr int kHogDim = 4 * kHogBins; // 2x2 spatial quadrants x 8 orientation bins = 32-dim
 
 inline double clampd(double v, double lo, double hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline float clampf(float v, float lo, float hi) {
+    if (!std::isfinite(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
@@ -202,6 +204,7 @@ public:
     }
 
     void push(Quat q, double ts) {
+        if (!std::isfinite(ts)) return;
         const Quat qn = quatNormalize(q);
         if (count_ > 0) {
             const PoseSample& prev = atBack(0);
@@ -336,7 +339,8 @@ public:
     /// Advances state to `ts`. For stationary subjects, angular velocity smoothly decays to zero
     /// so the target NEVER overshoots or drifts away!
     void predict(double ts) {
-        if (!initialized_) return;
+        if (!initialized_ || !std::isfinite(ts)) return;
+        if (ts <= lastTimestamp_) return;
         const double dt = clampd(ts - lastTimestamp_, 0.0, 0.15);
         lastTimestamp_ = ts;
         if (dt <= 1e-5) return;
@@ -874,9 +878,8 @@ struct ComposeV2DirectorCore {
             ? Quat{1.0, 0.0, 0.0, 0.0}
             : poseRing.interpolate(captureTs);
         const Vec3 devAimRay = capOptics.unprojectDeviceRay(clampf(aimX, 0.04f, 0.96f), clampf(aimY, 0.04f, 0.96f));
-        // Preserve any real-world subject displacement already tracked by ESKF when switching plans
-        const Vec3 baseWorldAim = vecNormalize(quatRotate(qCapture, devAimRay));
-        worldAimRay = transportAimWithSubjectDelta(baseWorldAim);
+        // Store untransported world aim ray; currentWorldAimRay() applies transportAimWithSubjectDelta() dynamically.
+        worldAimRay = vecNormalize(quatRotate(qCapture, devAimRay));
 
         targetAnchorX = clampf(inTargetAnchorX, 0.10f, 0.90f);
         targetAnchorY = clampf(inTargetAnchorY, 0.10f, 0.90f);
@@ -1443,7 +1446,8 @@ void ncv2_downsample_nv12_to_rgb(
     int32_t dstH
 ) {
     if (!srcY || !srcUV || !dstRGB || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return;
-    if (yStride < srcW || uvStride < srcW) return;
+    const int32_t minUVStride = std::max<int32_t>(2, (srcW + 1) & ~1);
+    if (yStride < srcW || uvStride < minUVStride) return;
     const float scaleX = static_cast<float>(srcW) / static_cast<float>(dstW);
     const float scaleY = static_cast<float>(srcH) / static_cast<float>(dstH);
 
