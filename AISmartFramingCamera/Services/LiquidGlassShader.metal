@@ -542,7 +542,7 @@ fragment half4 liquidGlassFragment(
 
 // MARK: - 120 FPS SwiftUI [[stitchable]] Shaders (Zero CAMetalLayer, Zero IOSurface, Zero Background Purge!)
 
-#ifndef NLG_STANDALONE_METAL_TEST
+// MARK: - 120 FPS Unified Padded Crystal Tab Droplet (Shared 1:1 by SwiftUI [[stitchable]] & macOS GPU CI Test!)
 
 static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
     float2 he = max(float2(2.0f), halfExt);
@@ -551,9 +551,137 @@ static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
     return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;
 }
 
+struct LGTabDropletGeo {
+    float insideAlpha;
+    float shadowAlpha;
+    float2 samplePos;
+    float rimSpec;
+    float innerFresnel;
+    float outerDarkEdge;
+    float domeGlow;
+    float dither;
+};
+
+static inline LGTabDropletGeo lgEvalTabDropletGeo(
+    float2 position,
+    float2 viewSize,
+    float2 lensCenter,
+    float2 lensHalfSize,
+    float activeLift,
+    float2 lightDirXY,
+    float pixelScale
+) {
+    LGTabDropletGeo g;
+    float lift = clamp(activeLift, 0.0f, 1.0f);
+    float scale = max(1.0f, pixelScale);
+    float aa = clamp(1.00f / scale, 0.32f, 0.68f);
+
+    float d = lgCapsuleSDF2D(position, lensCenter, lensHalfSize);
+    g.insideAlpha = smoothstep(aa, -aa, d);
+
+    // Continuous soft floating contact shadow inside the padded 14pt canvas (ZERO clipping!)
+    float dSh = lgCapsuleSDF2D(position - float2(0.0f, 1.3f + lift * 2.0f), lensCenter, lensHalfSize);
+    g.shadowAlpha = (d < 12.0f)
+        ? exp(-max(0.0f, dSh) * 0.38f) * (0.10f + 0.24f * lift) * (1.0f - g.insideAlpha)
+        : 0.0f;
+
+    if (g.insideAlpha <= 1e-4f) {
+        g.samplePos = position;
+        g.rimSpec = 0.0f;
+        g.innerFresnel = 0.0f;
+        g.outerDarkEdge = 0.0f;
+        g.domeGlow = 0.0f;
+        g.dither = 0.0f;
+        return g;
+    }
+
+    // Smooth analytic 4-tap outward SDF gradient
+    constexpr float eps = 0.45f;
+    float dR = lgCapsuleSDF2D(position + float2(eps, 0.0f), lensCenter, lensHalfSize);
+    float dL = lgCapsuleSDF2D(position - float2(eps, 0.0f), lensCenter, lensHalfSize);
+    float dD = lgCapsuleSDF2D(position + float2(0.0f, eps), lensCenter, lensHalfSize);
+    float dU = lgCapsuleSDF2D(position - float2(0.0f, eps), lensCenter, lensHalfSize);
+    float2 grad = float2(dR - dL, dD - dU);
+    float gLen = length(grad);
+    grad = (gLen > 1e-4f) ? (grad / gLen) : float2(0.0f);
+
+    // Bounded C^1/C^2 water-meniscus profile (NO singularity near d=0 -> silky edge everywhere!)
+    float edgePt = max(0.0f, -d);
+    float bevelW = mix(5.2f, 10.5f, lift);
+    float u = clamp(edgePt / bevelW, 0.0f, 1.0f);
+    float t = 1.0f - u;
+    float slope = 1.45f * pow(t, 1.85f) * mix(0.24f, 1.0f, lift);
+    float3 N = normalize(float3(grad * slope, 1.0f));
+
+    // Clean convex optical magnification + curved edge Snell meniscus bending (SINGLE achromatic sample -> ZERO rainbow/color fringes!)
+    float magnify = mix(1.018f, 1.115f, lift);
+    float2 rel = position - lensCenter;
+    float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.32f);
+    float2 bendShift = grad * pow(t, 2.05f) * mix(0.55f, 5.4f, lift);
+    g.samplePos = clamp(position - magShift - bendShift, float2(0.5f), viewSize - float2(0.5f));
+
+    // Directional studio lighting (pure neutral white-silver, band-limited strictly inside AA silhouette)
+    float2 Lxy = normalize(lightDirXY);
+    LGBandRim rim = lgEvalBandLimitedRim(edgePt, grad, Lxy);
+
+    float2 relNorm = rel / max(float2(6.0f), lensHalfSize);
+    float domeAlign = clamp(dot(-relNorm, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
+    g.domeGlow = domeAlign * domeAlign * mix(0.028f, 0.045f, lift);
+
+    // Subtle internal Fresnel reflection along curved perimeter wall (center stays crystal clear!)
+    float omc = clamp(1.0f - N.z, 0.0f, 1.0f);
+    float fresnelMask = smoothstep(0.15f, 0.95f, edgePt);
+    g.innerFresnel = pow(omc, 2.15f) * mix(0.05f, 0.28f, lift) * fresnelMask;
+
+    // Band-limited dual-arc crystal rim highlight (0.0 at d=0, smooth peak ~1.0pt inside!)
+    g.rimSpec = rim.lipMask * (rim.primaryArc * mix(0.22f, 0.52f, lift) + rim.secondaryArc * mix(0.09f, 0.26f, lift) + mix(0.032f, 0.095f, lift))
+              + rim.shoulderMask * rim.primaryArc * mix(0.04f, 0.12f, lift);
+
+    // Subtle dark optical meniscus contour along non-lit edge for crisp glass thickness
+    float tirRamp = smoothstep(0.15f, 0.65f, edgePt);
+    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.6f) * mix(0.08f, 0.22f, lift) * (1.0f - rim.primaryArc * 0.72f);
+    g.dither = lgMicroDither(position * scale);
+    return g;
+}
+
+static inline half4 lgApplyDropletShadow(half4 outerBase, float shadowAlpha) {
+    if (shadowAlpha <= 1e-4f) return outerBase;
+    half sh = half(shadowAlpha);
+    half3 rgb = outerBase.rgb * (1.0h - sh * 0.62h);
+    half a = clamp(outerBase.a + sh * 0.50h * (1.0h - outerBase.a), 0.0h, 1.0h);
+    return half4(min(rgb, half3(a)), a);
+}
+
+static inline half4 lgComposeTabDroplet(half4 outerBase, half4 refrSample, LGTabDropletGeo g, float activeLift) {
+    float lift = clamp(activeLift, 0.0f, 1.0f);
+    half4 shadowOuter = lgApplyDropletShadow(outerBase, g.shadowAlpha);
+
+    // Crisp refracted track + text (100% achromatic neutral crystal — zero rainbow smear!)
+    half refrA = clamp(refrSample.a, 0.0h, 1.0h);
+    half3 refrRGB = min(half3(refrA), refrSample.rgb * half(mix(1.02f, 1.07f, lift)));
+
+    // Dual-state glass body: sleek quiet smoked pill at rest -> melts crystal-clear transparent water when held!
+    half bodyLift = half(mix(0.115f, 0.018f, lift) + g.domeGlow);
+    half volMinA  = half(mix(0.18f, 0.11f, lift));
+    half baseA    = clamp(refrA + volMinA * (1.0h - refrA), 0.0h, 1.0h);
+
+    // Screen-like neutral lift elevates dark track smoothly at rest without washing out crisp white text
+    half3 baseRGB = clamp(refrRGB + max(half3(0.0h), half3(baseA) - refrRGB) * bodyLift, 0.0h, half3(baseA));
+    baseRGB *= half(1.0f - g.outerDarkEdge);
+
+    // Front-surface neutral silver-white Fresnel wall + directional specular rim ON TOP of glass
+    half frontLight = half(clamp(g.rimSpec + g.innerFresnel, 0.0f, 0.85f));
+    half compA = clamp(baseA + frontLight * (1.0h - baseA) * 0.85h, 0.0h, 1.0h);
+    half3 compRGB = clamp(baseRGB + half3(frontLight * 0.68h) + half3(g.dither), 0.0h, half3(compA));
+
+    return mix(shadowOuter, half4(compRGB, compA), half(g.insideAlpha));
+}
+
+// MARK: - 120 FPS SwiftUI [[stitchable]] Shaders (Zero CAMetalLayer, Zero IOSurface, Zero Background Purge!)
+
+#ifndef NLG_STANDALONE_METAL_TEST
+
 /// 120 FPS Native CoreAnimation Dark-Chrome Liquid Glass Surface (.colorEffect).
-/// Used for controls over #000000 chrome (TopCameraBar, Mode Switcher track & orbs in Photo/Pro mode) ->
-/// 0 CAMetalLayer, 0 IOSurface, 0 CADisplayLink, 0.0% idle GPU, IMPOSSIBLE to disappear on exit/re-entry!
 [[ stitchable ]] half4 liquidGlassDarkChromeSurface(
     float2 position,
     half4 currentColor,
@@ -569,10 +697,28 @@ static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
     return lgEvalDarkChromeCrystal(position, viewSize, cornerRadius, pressAmount, activeBoost, lightDirXY, pixelScale, elevation);
 }
 
-/// 120 FPS Unified Crystal Magnifying Sliding Liquid Glass Droplet (.layerEffect).
-/// Powers BOTH `ẢNH | PRO | VIDEO` AND `.5 | 1x | 2 | 3` zoom selector!
-/// IMPORTANT: Caller MUST apply `.compositingGroup()` BEFORE `.layerEffect(...)` so multi-child text renders
-/// as a single unified layer with ZERO tile overlap seams!
+/// 120 FPS Achromatic Crystal-Clear Liquid Glass Droplet for `ẢNH | PRO | VIDEO` (.layerEffect).
+/// Runs over a padded `.compositingGroup()` containing BOTH track + labels -> zero clipping, zero top-rim color fringes!
+[[ stitchable ]] half4 liquidGlassTabDroplet(
+    float2 position,
+    SwiftUI::Layer layer,
+    float2 viewSize,
+    float2 lensCenter,
+    float2 lensHalfSize,
+    float activeLift,
+    float2 lightDirXY,
+    float pixelScale
+) {
+    LGTabDropletGeo g = lgEvalTabDropletGeo(position, viewSize, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale);
+    half4 outerBase = layer.sample(position);
+    if (g.insideAlpha <= 1e-4f) {
+        return lgApplyDropletShadow(outerBase, g.shadowAlpha);
+    }
+    half4 refr = layer.sample(g.samplePos);
+    return lgComposeTabDroplet(outerBase, refr, g, activeLift);
+}
+
+/// Legacy compatibility entry point delegating to the upgraded achromatic crystal droplet math.
 [[ stitchable ]] half4 liquidGlassSlidingLens(
     float2 position,
     SwiftUI::Layer layer,
@@ -582,108 +728,20 @@ static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
     float activeLift,
     float2 lightDirXY,
     float pixelScale,
-    float lensStyleMode // 0 = dark-chrome tab droplet (ẢNH/PRO/VIDEO), 1 = ultra-clear live-view zoom droplet (.5/1x/2/3)
+    float lensStyleMode
 ) {
-    float lift = clamp(activeLift, 0.0f, 1.0f);
-    float scale = max(1.0f, pixelScale);
-    float aa = clamp(1.00f / scale, 0.32f, 0.68f);
-
-    float d = lgCapsuleSDF2D(position, lensCenter, lensHalfSize);
-    float insideAlpha = smoothstep(aa, -aa, d);
-
-    // Base un-lensed layer + continuous soft floating shadow beneath the crystal droplet
+    (void)lensStyleMode;
+    LGTabDropletGeo g = lgEvalTabDropletGeo(position, viewSize, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale);
     half4 outerBase = layer.sample(position);
-    if (d > -aa && d < 8.5f) {
-        float dSh = lgCapsuleSDF2D(position - float2(0.0f, 1.25f), lensCenter, lensHalfSize);
-        float sh = exp(-max(0.0f, dSh) * 0.52f) * (0.18f + 0.14f * lift) * (1.0f - insideAlpha);
-        outerBase.rgb *= half(1.0f - sh * 0.68f);
-        outerBase.a = clamp(outerBase.a + half(sh * 0.42f * (1.0f - float(outerBase.a))), 0.0h, 1.0h);
+    if (g.insideAlpha <= 1e-4f) {
+        return lgApplyDropletShadow(outerBase, g.shadowAlpha);
     }
-
-    if (insideAlpha <= 1e-4f) {
-        return outerBase;
-    }
-
-    // Analytic outward 2D SDF gradient of the crystal droplet
-    constexpr float eps = 0.45f;
-    float dR = lgCapsuleSDF2D(position + float2(eps, 0.0f), lensCenter, lensHalfSize);
-    float dL = lgCapsuleSDF2D(position - float2(eps, 0.0f), lensCenter, lensHalfSize);
-    float dD = lgCapsuleSDF2D(position + float2(0.0f, eps), lensCenter, lensHalfSize);
-    float dU = lgCapsuleSDF2D(position - float2(0.0f, eps), lensCenter, lensHalfSize);
-    float2 grad = float2(dR - dL, dD - dU);
-    float gLen = length(grad);
-    grad = (gLen > 1e-4f) ? (grad / gLen) : float2(0.0f);
-
-    // Apple C^2 Superellipse Meniscus Refraction
-    float edgePt = max(0.0f, -d);
-    float bevelW = mix(7.5f, 12.5f, lift);
-    float u = clamp(edgePt / bevelW, 0.0f, 1.0f);
-    float t = 1.0f - u;
-    float t2 = t * t;
-    float t3 = t2 * t;
-    float t4 = t2 * t2;
-    float slopeMag = (t3 / pow(max(0.07f, 1.0f - t4), 0.70f));
-
-    // Smooth convex optical magnification (1.05x resting -> 1.14x dragging) + curved rim bending
-    float magnify = mix(1.05f, 1.145f, lift);
-    float2 rel = position - lensCenter;
-    float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.35f);
-    float2 bendShift = grad * slopeMag * mix(1.8f, 5.0f, lift);
-    float2 samplePosG = clamp(position - magShift - bendShift, float2(0.5f), viewSize - float2(0.5f));
-
-    // Physical Cauchy RGB prism strictly when bright text/edges cross the curved meniscus rim
-    float dispPt = mix(0.35f, 1.65f, lift) * smoothstep(0.20f, 0.90f, t);
-    float2 samplePosR = clamp(samplePosG + grad * dispPt, float2(0.5f), viewSize - float2(0.5f));
-    float2 samplePosB = clamp(samplePosG - grad * dispPt, float2(0.5f), viewSize - float2(0.5f));
-
-    half4 sR = layer.sample(samplePosR);
-    half4 sG = layer.sample(samplePosG);
-    half4 sB = layer.sample(samplePosB);
-
-    // Premultiplied-alpha safe RGB prism combination
-    half refrA = clamp(max(sG.a, (sR.a + sG.a + sB.a) * 0.48h), 0.0h, 1.0h);
-    half3 refrRGB = min(half3(sR.r, sG.g, sB.b), half3(refrA));
-    refrRGB = min(half3(refrA), refrRGB * half(mix(1.10f, 1.22f, lift)));
-
-    // Band-Limited Bell-Curve Directional Specular Lip (0.0 at d=0 -> ZERO jagged 1-pixel rim jump!)
-    float2 Lxy = normalize(lightDirXY);
-    LGBandRim rim = lgEvalBandLimitedRim(edgePt, grad, Lxy);
-
-    float2 relNorm = rel / max(float2(6.0f), lensHalfSize);
-    float domeSheen = clamp(dot(-relNorm, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
-    bool isLiveZoomDroplet = (lensStyleMode > 0.5f);
-
-    // Translucent crystal droplet body fill (calibrated cleanly for dark chrome vs live-view zoom)
-    float bodyA = isLiveZoomDroplet
-        ? mix(0.20f, 0.13f, lift)
-        : mix(0.21f, 0.14f, lift);
-    float domeBoost = domeSheen * domeSheen * mix(0.06f, 0.09f, lift);
-
-    // Smooth band-limited specular highlight strictly inside edge (0.0 at d=0, peak at ~0.75pt!)
-    float rimSpec = rim.lipMask * (rim.primaryArc * 0.62f + rim.secondaryArc * 0.28f + 0.09f) * mix(0.90f, 1.18f, lift)
-                  + rim.shoulderMask * rim.primaryArc * mix(0.10f, 0.18f, lift);
-
-    float dither = lgMicroDither(position * scale);
-
-    // Premultiplied composition: glass crystal body + directional rim + crisp refracted text on top
-    float glassFillA = clamp(bodyA + rimSpec * 0.52f, 0.0f, 0.92f);
-    half3 glassFillPremul = clamp(
-        half3(0.94h, 0.96h, 1.00h) * half(bodyA + domeBoost + rimSpec * 0.58f) + half3(dither),
-        0.0h,
-        half(glassFillA)
-    );
-
-    // Porter-Duff Source-Over: refracted crisp text OVER crystal glass droplet fill
-    half3 compRGB = refrRGB + glassFillPremul * (1.0h - refrA);
-    half compA = clamp(refrA + half(glassFillA) * (1.0h - refrA), 0.0h, 1.0h);
-    compRGB = clamp(compRGB * half(1.0f - rim.outerDarkTIR * 0.65f), 0.0h, compA);
-
-    half4 lensCol = half4(compRGB, compA);
-    return mix(outerBase, lensCol, half(insideAlpha));
+    half4 refr = layer.sample(g.samplePos);
+    return lgComposeTabDroplet(outerBase, refr, g, activeLift);
 }
 
 #else
-// Standalone macOS Metal CI Test Kernel exposing the exact same `lgEvalDarkChromeCrystal` math for automated rim audits!
+// Standalone macOS Metal CI Test Kernels exposing the EXACT production MSL math for automated rim & zero-color-fringe audits!
 kernel void liquidGlassTestDarkChromeKernel(
     texture2d<half, access::write> outTex [[texture(0)]],
     constant float4& paramsA [[buffer(0)]], // (viewW, viewH, cornerRadius, pixelScale)
@@ -697,5 +755,31 @@ kernel void liquidGlassTestDarkChromeKernel(
     float2 posPt = (float2(gid) + 0.5f) / scale;
     half4 col = lgEvalDarkChromeCrystal(posPt, paramsA.xy, paramsA.z, paramsB.x, paramsB.y, paramsB.zw, scale, 1.02f);
     outTex.write(col, gid);
+}
+
+kernel void liquidGlassTestTabDropletKernel(
+    texture2d<half, access::sample> inTex  [[texture(0)]],
+    texture2d<half, access::write>  outTex [[texture(1)]],
+    constant float4& paramsA [[buffer(0)]], // (viewW, viewH, lensCenterX, lensCenterY)
+    constant float4& paramsB [[buffer(1)]], // (lensHalfW, lensHalfH, activeLift, pixelScale)
+    constant float4& paramsC [[buffer(2)]], // (lightX, lightY, 0, 0)
+    uint2 gid [[thread_position_in_grid]]
+) {
+    uint w = outTex.get_width();
+    uint h = outTex.get_height();
+    if (gid.x >= w || gid.y >= h) return;
+    constexpr sampler linSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+    float scale = max(1.0f, paramsB.w);
+    float2 viewSize = max(float2(1.0f), paramsA.xy);
+    float2 posPt = (float2(gid) + 0.5f) / scale;
+
+    LGTabDropletGeo g = lgEvalTabDropletGeo(posPt, viewSize, paramsA.zw, paramsB.xy, paramsB.z, paramsC.xy, scale);
+    half4 outerBase = inTex.sample(linSampler, posPt / viewSize);
+    if (g.insideAlpha <= 1e-4f) {
+        outTex.write(lgApplyDropletShadow(outerBase, g.shadowAlpha), gid);
+        return;
+    }
+    half4 refr = inTex.sample(linSampler, g.samplePos / viewSize);
+    outTex.write(lgComposeTabDroplet(outerBase, refr, g, paramsB.z), gid);
 }
 #endif

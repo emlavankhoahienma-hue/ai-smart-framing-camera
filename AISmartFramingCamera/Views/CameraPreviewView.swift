@@ -18,20 +18,6 @@ public struct CameraPreviewView: UIViewRepresentable {
         view.addGestureRecognizer(pinch)
         viewModel.previewLayer = view.previewLayer
         viewModel.previewContainerView = view
-        if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass {
-            view.liquidGlassProviderToken = LiquidGlassMetalEngine.shared.attachCameraBackdropProvider(
-                pixelBufferProvider: { [weak viewModel] in
-                    viewModel?.cameraService.currentMultiCamPixelBuffer() ?? viewModel?.latestCameraPixelBuffer()
-                },
-                viewportRectProvider: { [weak view] in
-                    guard let view, let win = view.window else { return .zero }
-                    return view.convert(view.bounds, to: win)
-                },
-                // AVCaptureVideoDataOutput already applies `connection.isVideoMirrored = (position == .front)` in CameraService,
-                // so never double-mirror here!
-                isFrontCameraProvider: { false }
-            )
-        }
         return view
     }
 
@@ -620,11 +606,7 @@ public class PreviewContainerView: UIView {
         addSubview(focusRingView)
     }
 
-    public var liquidGlassProviderToken: UUID? = nil
-
     public func teardown() {
-        LiquidGlassMetalEngine.shared.detachCameraBackdropProvider(token: liquidGlassProviderToken)
-        liquidGlassProviderToken = nil
         metalView?.isPaused = true
         metalView?.delegate = nil
         metalRenderer?.clearHeldBuffers()

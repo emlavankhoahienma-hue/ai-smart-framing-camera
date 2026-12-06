@@ -2278,7 +2278,7 @@ public struct AlignTheme {
     public static let studioPositive = Color(red: 0.24, green: 0.78, blue: 0.44)          // Calm Optical Lock Green
 }
 
-// MARK: - Reusable Liquid Glass Surfaces (iOS 26 Native Liquid Glass + iOS 17–18 C++20/Metal Optical Engine)
+// MARK: - Reusable Clean Native Dark Studio Surfaces (Liquid Glass temporarily scoped strictly to ẢNH | PRO | VIDEO tab bar)
 public struct StudioGlassCapsule: View {
     public var role: LiquidGlassRole
     public var tintOpacity: Double
@@ -2304,16 +2304,12 @@ public struct StudioGlassCapsule: View {
     }
 
     public var body: some View {
-        LiquidGlassBackgroundSurface(
-            role: role,
-            variant: variant,
-            tint: AlignTheme.studioGlassTint,
-            tintOpacity: tintOpacity,
-            borderOpacity: borderOpacity,
-            shapeKind: .capsule,
-            interactive: interactive,
-            backdropMode: backdropMode
-        )
+        let smokeAlpha = max(0.32, min(0.76, tintOpacity * 0.85 + 0.14))
+        let hairlineAlpha = borderOpacity > 0.01 ? min(0.16, borderOpacity) : 0.10
+        Capsule()
+            .fill(.ultraThinMaterial)
+            .overlay(Capsule().fill(AlignTheme.studioGlassTint.opacity(smokeAlpha)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(hairlineAlpha), lineWidth: 0.55))
     }
 }
 
@@ -2345,16 +2341,13 @@ public struct StudioGlassRoundedSurface: View {
     }
 
     public var body: some View {
-        LiquidGlassBackgroundSurface(
-            role: role,
-            variant: variant,
-            tint: AlignTheme.studioGlassTint,
-            tintOpacity: tintOpacity,
-            borderOpacity: borderOpacity,
-            shapeKind: .roundedRect(cornerRadius),
-            interactive: interactive,
-            backdropMode: backdropMode
-        )
+        let smokeAlpha = max(0.38, min(0.80, tintOpacity * 0.85 + 0.14))
+        let hairlineAlpha = borderOpacity > 0.01 ? min(0.16, borderOpacity) : 0.10
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(.ultraThinMaterial)
+            .overlay(shape.fill(AlignTheme.studioGlassTint.opacity(smokeAlpha)))
+            .overlay(shape.strokeBorder(Color.white.opacity(hairlineAlpha), lineWidth: 0.55))
     }
 }
 

@@ -139,21 +139,32 @@ struct CameraModeSegmentedSwitcher: View {
     @State private var photoTabTapCount: Int = 0
     @State private var lastPhotoTabTapTime: TimeInterval = 0
 
-    // Interactive 120 FPS Liquid Glass crystal lens state (iOS 17–18 `.layerEffect` + iOS 26 drag scrub)
+    // Interactive 120 FPS Liquid Glass crystal droplet state (iOS 17–18 padded `.layerEffect` + iOS 26 drag scrub)
     @State private var lensCenterX: CGFloat = 34.0
     @State private var activeLift: CGFloat = 0.0
     @State private var lensHalfWidth: CGFloat = 31.0
+    @State private var lensHalfHeight: CGFloat = 16.5
+    @State private var lightDirX: CGFloat = -0.42
     @State private var isDraggingLens: Bool = false
     @State private var dragHasMoved: Bool = false
     @State private var lastDragX: CGFloat = 0.0
+    @State private var lastDragTime: CFTimeInterval = 0.0
     @State private var hoveredMode: SwitcherMode? = nil
-    @State private var tapPulseToken: Int = 0
 
     private static let trackPadding: CGFloat = 3.0
     private static let segmentWidth: CGFloat = 62.0
     private static let segmentSpacing: CGFloat = 2.0
     private static let trackHeight: CGFloat = 40.0
     private static let trackWidth: CGFloat = trackPadding * 2.0 + segmentWidth * 3.0 + segmentSpacing * 2.0 // 196pt
+    // Extra 14pt outer canvas padding on ALL 4 sides lets the held water droplet expand cleanly above & below
+    // the 40pt track with ZERO top/bottom clipping and ZERO border clamping artifacts!
+    private static let canvasPad: CGFloat = 14.0
+    private static let canvasWidth: CGFloat = trackWidth + canvasPad * 2.0   // 224pt
+    private static let canvasHeight: CGFloat = trackHeight + canvasPad * 2.0 // 68pt
+    private static let restHalfW: CGFloat = 31.0
+    private static let restHalfH: CGFloat = 16.5
+    private static let heldHalfW: CGFloat = 35.0
+    private static let heldHalfH: CGFloat = 22.8
 
     private enum SwitcherMode: String, CaseIterable, Identifiable, Equatable {
         case photo = "ẢNH"
@@ -252,33 +263,27 @@ struct CameraModeSegmentedSwitcher: View {
         }
     }
 
-    private func animateLensGlideTo(_ mode: SwitcherMode, pulseLift: Bool) {
+    private func animateLensGlideTo(_ mode: SwitcherMode, fromTap: Bool) {
         let targetX = centerX(for: mode)
-        let travelDist = abs(targetX - lensCenterX)
+        let travel = targetX - lensCenterX
+        let reduceMotion = envObserver.isReduceMotionEnabled
 
-        if pulseLift && travelDist > 4.0 && !envObserver.isReduceMotionEnabled {
-            tapPulseToken &+= 1
-            let token = tapPulseToken
-            // Lift & stretch the crystal droplet as it glides over intermediate letters (`PRO`), then settle!
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
-                activeLift = 0.88
-                lensHalfWidth = 34.5
-            }
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.74)) {
-                lensCenterX = targetX
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                guard tapPulseToken == token, !isDraggingLens else { return }
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
-                    activeLift = 0.0
-                    lensHalfWidth = 31.0
-                }
-            }
-        } else {
-            withAnimation(envObserver.isReduceMotionEnabled ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.78)) {
+        if fromTap && abs(travel) > 4.0 && !reduceMotion {
+            // Smooth fluid spring settle with gentle horizontal momentum (zero artificial asyncAfter timer!)
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
                 lensCenterX = targetX
                 activeLift = 0.0
-                lensHalfWidth = 31.0
+                lensHalfWidth = Self.restHalfW
+                lensHalfHeight = Self.restHalfH
+                lightDirX = -0.42
+            }
+        } else {
+            withAnimation(reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.74)) {
+                lensCenterX = targetX
+                activeLift = 0.0
+                lensHalfWidth = Self.restHalfW
+                lensHalfHeight = Self.restHalfH
+                lightDirX = -0.42
             }
         }
     }
@@ -339,124 +344,151 @@ struct CameraModeSegmentedSwitcher: View {
     }
     #endif
 
-    // MARK: - iOS 17–18 120 FPS Crystal Magnifying Sliding Liquid Glass Switcher (Zero Vertical Seam, Alias-Free!)
+    // MARK: - iOS 17–18 120 FPS Padded Crystal Liquid Glass Switcher (0 IOSurface, 0 CAMetalLayer, 0 Color Fringes!)
     private var ios17LiquidGlassModeSwitcher: some View {
         let proAvailability = viewModel.featureAvailability(.proPhoto)
         let opticalActive = envObserver.isOpticalActive
         let highlightMode = displayedHighlightedMode
+        let isVideoLiveBackdrop = viewModel.visualCaptureMode.isVideo
 
-        return ZStack {
-            // 1. Outer Floating Liquid Glass Track:
-            //    - Photo/Pro over #000000: 120fps SwiftUI band-limited Dark Studio Crystal (0 IOSurface, 0 VRAM!)
-            //    - Video over 9:16 live camera: seamless double-buffered IOSurface live refraction!
-            LiquidGlassBackgroundSurface(
-                role: .modeSwitcherTrack,
-                variant: .regular,
-                tint: AlignTheme.studioGlassTint,
-                tintOpacity: 0.20,
-                borderOpacity: 0.0,
-                shapeKind: .capsule,
-                interactive: false,
-                backdropMode: .automatic
-            )
+        return Color.clear
             .frame(width: Self.trackWidth, height: Self.trackHeight)
-
-            // 2. Crisp Typography Layer Refracted & Magnified at 120 FPS by unified `LiquidGlassSlidingLensModifier`
-            //    (`.compositingGroup()` + full-bounds micro-alpha backing inside modifier guarantees ZERO child-tile seams!)
-            HStack(spacing: Self.segmentSpacing) {
-                ForEach(SwitcherMode.allCases) { item in
-                    let isSelected = (highlightMode == item)
-                    let isDisabledPro = (item == .proPhoto) && !proAvailability.isAvailable
-
-                    Text(item.rawValue)
-                        .font(.system(size: 11.4, weight: isSelected ? .bold : .semibold, design: .rounded))
-                        .foregroundColor(
-                            isSelected
-                                ? .white
-                                : (isDisabledPro ? Color.white.opacity(0.32) : Color.white.opacity(0.64))
-                        )
-                        .frame(width: Self.segmentWidth, height: 34)
-                        .background {
-                            if !opticalActive && isSelected {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.18))
-                                    .matchedGeometryEffect(id: "fallback_mode_pill", in: modeAnimationNamespace)
-                            }
-                        }
-                        .accessibilityLabel("Chế độ \(item.rawValue)")
+            .background {
+                // Live native hardware blur behind the track ONLY in 9:16 Video mode (outside .compositingGroup() so UIVisualEffectView stays live!)
+                if isVideoLiveBackdrop {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .frame(width: Self.trackWidth, height: Self.trackHeight)
                 }
             }
-            .padding(Self.trackPadding)
-            .frame(width: Self.trackWidth, height: Self.trackHeight)
-            .modifier(
-                LiquidGlassSlidingLensModifier(
-                    lensCenterX: lensCenterX,
-                    lensCenterY: Self.trackHeight * 0.5,
-                    lensHalfWidth: lensHalfWidth,
-                    lensHalfHeight: 16.8 + activeLift * 1.4,
-                    activeLift: activeLift,
-                    viewSize: CGSize(width: Self.trackWidth, height: Self.trackHeight),
-                    lightDirXY: CGPoint(x: -0.46, y: -0.78),
-                    isLiveZoomStyle: false,
-                    isEnabled: opticalActive
+            .overlay {
+                // Unified 224x68pt padded canvas containing BOTH the outer track AND the 3 labels:
+                // When held/dragged, the crystal water droplet expands +2.8pt above & below the 40pt track,
+                // genuinely refracting both the track rim and the typography with ZERO clipping and ZERO color fringes!
+                ZStack {
+                    // 1. Sleek smoked obsidian outer track (subtle 0.6pt neutral rim refracted cleanly by the water bead!)
+                    Capsule()
+                        .fill(isVideoLiveBackdrop ? Color.black.opacity(0.30) : Color(white: 0.105).opacity(0.95))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.6)
+                        )
+                        .frame(width: Self.trackWidth, height: Self.trackHeight)
+
+                    // 2. Crisp Typography Layer
+                    HStack(spacing: Self.segmentSpacing) {
+                        ForEach(SwitcherMode.allCases) { item in
+                            let isSelected = (highlightMode == item)
+                            let isDisabledPro = (item == .proPhoto) && !proAvailability.isAvailable
+
+                            Text(item.rawValue)
+                                .font(.system(size: 11.4, weight: isSelected ? .bold : .semibold, design: .rounded))
+                                .foregroundColor(
+                                    isSelected
+                                        ? .white
+                                        : (isDisabledPro ? Color.white.opacity(0.32) : Color.white.opacity(0.62))
+                                )
+                                .frame(width: Self.segmentWidth, height: 34)
+                                .background {
+                                    if !opticalActive && isSelected {
+                                        Capsule()
+                                            .fill(Color.white.opacity(0.16))
+                                            .matchedGeometryEffect(id: "fallback_mode_pill", in: modeAnimationNamespace)
+                                    }
+                                }
+                                .accessibilityLabel("Chế độ \(item.rawValue)")
+                        }
+                    }
+                    .padding(Self.trackPadding)
+                    .frame(width: Self.trackWidth, height: Self.trackHeight)
+                }
+                .frame(width: Self.canvasWidth, height: Self.canvasHeight)
+                .modifier(
+                    LiquidGlassSlidingLensModifier(
+                        lensCenterX: lensCenterX + Self.canvasPad,
+                        lensCenterY: Self.canvasHeight * 0.5,
+                        lensHalfWidth: lensHalfWidth,
+                        lensHalfHeight: lensHalfHeight,
+                        activeLift: activeLift,
+                        viewSize: CGSize(width: Self.canvasWidth, height: Self.canvasHeight),
+                        lightDirXY: CGPoint(x: lightDirX, y: -0.82),
+                        isLiveZoomStyle: false,
+                        isEnabled: opticalActive
+                    )
                 )
-            )
-        }
-        .frame(width: Self.trackWidth, height: Self.trackHeight)
-        .contentShape(Capsule())
-        .gesture(interactiveTabScrubGesture)
-        .onAppear {
-            lensCenterX = centerX(for: activeSwitcherMode)
-            activeLift = 0.0
-            lensHalfWidth = 31.0
-        }
-        .onChangeCompatible(of: activeSwitcherMode) { nextMode in
-            if !isDraggingLens && abs(lensCenterX - centerX(for: nextMode)) > 1.0 {
-                animateLensGlideTo(nextMode, pulseLift: true)
+                .allowsHitTesting(false)
             }
-        }
+            .contentShape(Capsule())
+            .gesture(interactiveTabScrubGesture)
+            .onAppear {
+                lensCenterX = centerX(for: activeSwitcherMode)
+                activeLift = 0.0
+                lensHalfWidth = Self.restHalfW
+                lensHalfHeight = Self.restHalfH
+                lightDirX = -0.42
+            }
+            .onChangeCompatible(of: activeSwitcherMode) { nextMode in
+                if !isDraggingLens && abs(lensCenterX - centerX(for: nextMode)) > 1.0 {
+                    animateLensGlideTo(nextMode, fromTap: true)
+                }
+            }
     }
 
-    // Unified Tap + Interactive Horizontal Finger Drag/Scrub Gesture (60/120 FPS fluid crystal tracking)
+    // Unified Tap + Interactive Horizontal Finger Drag/Scrub Gesture (120 FPS velocity-coupled volume-preserving liquid physics)
     private var interactiveTabScrubGesture: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { value in
                 let locX = value.location.x
+                let now = CACurrentMediaTime()
+                let reduceMotion = envObserver.isReduceMotionEnabled
+
                 if !isDraggingLens {
                     isDraggingLens = true
                     dragHasMoved = false
                     lastDragX = locX
+                    lastDragTime = now
                     hoveredMode = activeSwitcherMode
-                    if !envObserver.isReduceMotionEnabled {
-                        withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
-                            activeLift = 0.78
-                            lensHalfWidth = 32.8
+                    if !reduceMotion {
+                        // Finger-down immediately melts resting pill into an expanded crystal-clear water droplet!
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.68)) {
+                            activeLift = 1.0
+                            lensHalfWidth = Self.heldHalfW
+                            lensHalfHeight = Self.heldHalfH
                         }
                     }
                 }
 
-                if abs(value.translation.width) >= 6.0 {
+                if abs(value.translation.width) >= 5.0 {
                     dragHasMoved = true
                     let minX = centerX(for: .photo)
                     let maxX = centerX(for: .video)
-                    // Soft rubber-band resistance beyond outer tabs
+                    // Organic rubber-band resistance beyond outer tabs
                     let boundedX: CGFloat
                     if locX < minX {
-                        boundedX = minX - (minX - locX) * 0.22
+                        boundedX = minX - (minX - locX) * 0.20
                     } else if locX > maxX {
-                        boundedX = maxX + (locX - maxX) * 0.22
+                        boundedX = maxX + (locX - maxX) * 0.20
                     } else {
                         boundedX = locX
                     }
 
-                    let velX = abs(locX - lastDragX)
+                    let dt = max(1.0 / 120.0, now - lastDragTime)
+                    let signedVelX = (locX - lastDragX) / CGFloat(dt)
                     lastDragX = locX
-                    let targetStretchW = min(36.0, 32.5 + velX * 0.42)
+                    lastDragTime = now
 
-                    withAnimation(.interactiveSpring(response: 0.14, dampingFraction: 0.82)) {
+                    // Volume-preserving horizontal liquid stretch & subtle vertical squash + velocity specular shimmer
+                    let stretch = reduceMotion ? 0.0 : min(5.5, abs(signedVelX) * 0.0085)
+                    let targetW = Self.heldHalfW + stretch
+                    let targetH = max(19.6, Self.heldHalfH - stretch * 0.36)
+                    let targetLightX = max(-0.72, min(-0.10, -0.42 + (signedVelX / 900.0) * 0.30))
+
+                    withAnimation(.interactiveSpring(response: 0.14, dampingFraction: 0.78)) {
                         lensCenterX = boundedX
                         activeLift = 1.0
-                        lensHalfWidth = targetStretchW
+                        lensHalfWidth = targetW
+                        lensHalfHeight = targetH
+                        lightDirX = targetLightX
                     }
 
                     let candidate = modeForLocalX(locX)
@@ -484,7 +516,7 @@ struct CameraModeSegmentedSwitcher: View {
                     : resolvedTarget
 
                 commitModeSelection(resolvedTarget, fromTap: !wasDrag)
-                animateLensGlideTo(finalVisualMode, pulseLift: !wasDrag)
+                animateLensGlideTo(finalVisualMode, fromTap: !wasDrag)
             }
     }
 }
@@ -511,12 +543,12 @@ struct MainCaptureButton: View {
     // MARK: - Photo Capture Control
     private var photoCaptureControl: some View {
         ZStack {
-            // 1. Sliding Track Slot (Active when dragging to left AI Compose dock)
+            // 1. Sliding Track Slot (Active when dragging to left AI Compose dock — Clean Dark Studio Capsule)
             if isDraggingToAI {
                 Capsule()
-                    .fill(Color.black.opacity(0.45))
+                    .fill(Color(white: 0.14).opacity(0.92))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.55))
                     .frame(width: 76, height: 46)
-                    .alignLiquidGlass(.regular, tintOpacity: 0.24, in: .capsule)
                     .offset(x: -30)
                     .opacity(trackOpacity)
                     .animation(.easeOut(duration: 0.15), value: dragOffset)
@@ -713,7 +745,11 @@ struct MainCaptureButton: View {
                     .animation(.spring(response: 0.25, dampingFraction: 0.72), value: hasReachedDock)
             }
             .frame(width: 44, height: 44)
-            .alignLiquidGlass(hasReachedDock ? .clear : .regular, tintOpacity: hasReachedDock ? 0.14 : 0.22, in: .circle)
+            .background(
+                Circle()
+                    .fill(hasReachedDock ? Color.white.opacity(0.20) : Color(white: 0.14).opacity(0.92))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(hasReachedDock ? 0.22 : 0.12), lineWidth: 0.55))
+            )
             .offset(x: -56)
             .scaleEffect(dockScale)
             .opacity(dockOpacity)
@@ -795,7 +831,14 @@ struct GalleryThumbnailButton: View {
                         )
                     }
                     .frame(width: 46, height: 46)
-                    .alignLiquidGlass(.regular, tintOpacity: 0.22, in: .roundedRect(12.5), interactive: false)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12.5, style: .continuous)
+                            .fill(AlignTheme.studioSurface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12.5, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.55)
+                            )
+                    )
                 }
             }
             .frame(width: 50, height: 50)
@@ -835,7 +878,7 @@ struct CameraFlipButton: View {
             .frame(width: 46, height: 46)
             .contentShape(Circle())
         }
-        .buttonStyle(LiquidGlassOrbButtonStyle(variant: .regular, tintOpacity: 0.22, in: .circle, pressedScale: 0.91))
+        .buttonStyle(CleanStudioOrbButtonStyle(isHighlighted: false, pressedScale: 0.91))
         .frame(width: 50, height: 50)
         .opacity(availability.isAvailable ? 1.0 : 0.36)
         .accessibilityLabel("Đổi camera trước và sau")
@@ -903,14 +946,7 @@ struct AIViewfinderButton: View {
             .frame(width: 40, height: 40)
             .contentShape(Circle())
         }
-        .buttonStyle(
-            LiquidGlassOrbButtonStyle(
-                variant: activeHighlight ? .clear : .regular,
-                tintOpacity: activeHighlight ? 0.14 : 0.22,
-                in: .circle,
-                pressedScale: 0.91
-            )
-        )
+        .buttonStyle(CleanStudioOrbButtonStyle(isHighlighted: activeHighlight, pressedScale: 0.91))
         .frame(width: 44, height: 44)
         .animation(.easeOut(duration: 0.18), value: activeHighlight)
         .opacity(availability.isAvailable ? 1.0 : 0.34)
@@ -991,14 +1027,7 @@ public struct SelectedCameraBadgeButton: View {
             .frame(width: 40, height: 40)
             .contentShape(Circle())
         }
-        .buttonStyle(
-            LiquidGlassOrbButtonStyle(
-                variant: activeHighlight ? .clear : .regular,
-                tintOpacity: activeHighlight ? 0.14 : 0.22,
-                in: .circle,
-                pressedScale: 0.91
-            )
-        )
+        .buttonStyle(CleanStudioOrbButtonStyle(isHighlighted: activeHighlight, pressedScale: 0.91))
         .frame(width: 44, height: 44)
         .opacity(availability.isAvailable ? 1.0 : 0.34)
         .accessibilityLabel(viewModel.isFilmSimulationActive ? "Bảng màu máy ảnh \(viewModel.selectedFilmPreset.displayName)" : "Màu giả lập đang tắt, chạm để mở bảng màu")

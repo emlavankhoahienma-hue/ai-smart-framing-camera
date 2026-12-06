@@ -60,7 +60,6 @@ public struct CapturedPhotoPreviewView: View {
     @State private var activeMaskDustTargetCG: CGImage? = nil
     @State private var pendingCommitAIPatch: PhotoAIEditPatch? = nil
     @State private var pendingCommitAIIsErase: Bool = true
-    @State private var heroPhotoGlobalRect: CGRect = .zero
 
     // User Custom Recipes & Favorites (Persisted via PhotoDarkroomRecipeStore)
     @State private var customRecipes: [PhotoDarkroomRecipe] = []
@@ -498,7 +497,6 @@ public struct CapturedPhotoPreviewView: View {
                 textSessionCache.invalidate()
                 StillPhotoInteractiveLiftEngine.clearCaches()
                 StillPhotoTextRecognitionEngine.clearCaches()
-                LiquidGlassMetalEngine.shared.clearStaticBackdrop(ownerID: "photoPreview")
                 coordinator.teardown()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
@@ -804,26 +802,6 @@ public struct CapturedPhotoPreviewView: View {
     private var heroPhotoViewport: some View {
         GeometryReader { geo in
             ZStack {
-                Color.clear
-                    .onAppear {
-                        let rect = StillPhotoQRGeometry.fittedImageRect(imageSize: cachedDisplayUIImage.size, in: geo.size)
-                        let origin = geo.frame(in: .global).origin
-                        let fittedGlobal = CGRect(x: origin.x + rect.minX, y: origin.y + rect.minY, width: rect.width, height: rect.height)
-                        heroPhotoGlobalRect = fittedGlobal
-                        if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass, let cg = cachedDisplayUIImage.cgImage {
-                            LiquidGlassMetalEngine.shared.publishStaticBackdrop(cgImage: cg, viewportRectInWindow: fittedGlobal, ownerID: "photoPreview")
-                        }
-                    }
-                    .onChangeCompatible(of: geo.size) { nextSize in
-                        let rect = StillPhotoQRGeometry.fittedImageRect(imageSize: cachedDisplayUIImage.size, in: nextSize)
-                        let origin = geo.frame(in: .global).origin
-                        let fittedGlobal = CGRect(x: origin.x + rect.minX, y: origin.y + rect.minY, width: rect.width, height: rect.height)
-                        heroPhotoGlobalRect = fittedGlobal
-                        if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass, let cg = cachedDisplayUIImage.cgImage {
-                            LiquidGlassMetalEngine.shared.publishStaticBackdrop(cgImage: cg, viewportRectInWindow: fittedGlobal, ownerID: "photoPreview")
-                        }
-                    }
-
                 if isActivelyCropping {
                     ZStack {
                         Image(uiImage: cachedDisplayUIImage)
@@ -1766,15 +1744,6 @@ public struct CapturedPhotoPreviewView: View {
             self.histogramSnapshot = hist
             if self.zoomScale <= 2.2 {
                 self.cachedFullResUIImage = displayUI
-            }
-            if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass,
-               self.heroPhotoGlobalRect.width > 32,
-               let cg = displayUI.cgImage {
-                LiquidGlassMetalEngine.shared.publishStaticBackdrop(
-                    cgImage: cg,
-                    viewportRectInWindow: self.heroPhotoGlobalRect,
-                    ownerID: "photoPreview"
-                )
             }
         }
     }

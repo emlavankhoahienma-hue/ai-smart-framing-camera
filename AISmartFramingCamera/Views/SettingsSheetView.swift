@@ -124,7 +124,7 @@ public struct SettingsSheetView: View {
 
                             if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass {
                                 flatToggleRow(
-                                    title: "Kính lỏng (Liquid Glass)",
+                                    title: "Kính lỏng (Thanh chế độ)",
                                     isOn: Binding(
                                         get: { isIOS17LiquidGlassEnabled },
                                         set: { next in

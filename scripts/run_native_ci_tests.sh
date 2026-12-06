@@ -164,7 +164,7 @@ run_suite() {
         xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
           -target "$(uname -m)-apple-macos14.0" \
           "${RUNNER_TEMP}/NativeLiquidGlassCore_metal.o" \
-          -lc++ -framework Metal -framework IOSurface -framework CoreGraphics -framework CoreVideo -framework ImageIO -framework QuartzCore \
+          -lc++ -framework Metal -framework IOSurface -framework CoreGraphics -framework CoreText -framework CoreVideo -framework ImageIO -framework QuartzCore \
           AISmartFramingCamera/Services/NativeLiquidGlassBridge.swift \
           tests/LiquidGlassMetalLifecycleRegression.swift \
           -o "${RUNNER_TEMP}/metal-liquid-glass-lifecycle-regressions"

@@ -72,6 +72,35 @@ public struct LiquidGlassTactileButtonStyle: ButtonStyle {
     }
 }
 
+/// Clean native Apple Dark Studio orb button (non-Liquid Glass — 0 Metal, 0 IOSurface, neutral hairline).
+public struct CleanStudioOrbButtonStyle: ButtonStyle {
+    public let isHighlighted: Bool
+    public let pressedScale: CGFloat
+
+    public init(isHighlighted: Bool = false, pressedScale: CGFloat = 0.91) {
+        self.isHighlighted = isHighlighted
+        self.pressedScale = pressedScale
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(
+                ZStack {
+                    Circle()
+                        .fill(isHighlighted ? Color.white.opacity(0.18) : Color(white: 0.13).opacity(0.92))
+                    Circle()
+                        .strokeBorder(
+                            Color.white.opacity(isHighlighted ? 0.20 : 0.11),
+                            lineWidth: 0.55
+                        )
+                }
+            )
+            .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
+            .brightness(configuration.isPressed ? 0.05 : 0.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
 /// Zero-gesture-conflict Liquid Glass `ButtonStyle` for floating camera buttons & orbs:
 /// - iOS 26+: 100% native `.glassEffect(finalGlass.interactive(), in: shape)`
 /// - iOS 17–18: drives BOTH the 120 FPS dark-chrome shader AND live IOSurface physics directly from `configuration.isPressed`.
@@ -228,7 +257,7 @@ private struct LiquidGlassDarkChromeLayer: View {
     }
 }
 
-// MARK: - 120 FPS Unified Sliding Crystal Lens Modifier (`.compositingGroup()` Prevents ALL Child Tile Seams!)
+// MARK: - 120 FPS Padded Achromatic Crystal Liquid Glass Droplet Modifier (`ẢNH | PRO | VIDEO`)
 
 public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
     public var lensCenterX: CGFloat
@@ -243,14 +272,22 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
 
     @Environment(\.displayScale) private var displayScale
 
-    public var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+    public var animatableData: AnimatablePair<
+        AnimatablePair<CGFloat, CGFloat>,
+        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>
+    > {
         get {
-            AnimatablePair(lensCenterX, AnimatablePair(activeLift, lensHalfWidth))
+            AnimatablePair(
+                AnimatablePair(lensCenterX, activeLift),
+                AnimatablePair(AnimatablePair(lensHalfWidth, lensHalfHeight), lightDirXY.x)
+            )
         }
         set {
-            lensCenterX = newValue.first
-            activeLift = newValue.second.first
-            lensHalfWidth = newValue.second.second
+            lensCenterX = newValue.first.first
+            activeLift = newValue.first.second
+            lensHalfWidth = newValue.second.first.first
+            lensHalfHeight = newValue.second.first.second
+            lightDirXY.x = newValue.second.second
         }
     }
 
@@ -261,7 +298,7 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
         lensHalfHeight: CGFloat,
         activeLift: CGFloat,
         viewSize: CGSize,
-        lightDirXY: CGPoint = CGPoint(x: -0.46, y: -0.78),
+        lightDirXY: CGPoint = CGPoint(x: -0.42, y: -0.82),
         isLiveZoomStyle: Bool = false,
         isEnabled: Bool = true
     ) {
@@ -279,9 +316,8 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
     @ViewBuilder
     public func body(content: Content) -> some View {
         if isEnabled && viewSize.width > 8 && viewSize.height > 8 {
-            // CRITICAL: Full-bounds micro-alpha backing + `.compositingGroup()` forces SwiftUI to allocate
-            // ONE single continuous full-size backing layer BEFORE `.layerEffect` runs ->
-            // 100% eliminates BOTH the x=279 child-tile overlap seam AND tight-text bounding-box clipping!
+            // Full-bounds micro-alpha backing + `.compositingGroup()` guarantees ONE continuous padded layer
+            // before `.layerEffect` runs -> zero child-tile seams, zero top/bottom clipping when expanded!
             ZStack {
                 Rectangle()
                     .fill(Color.white.opacity(0.0001))
@@ -291,16 +327,15 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
             .frame(width: viewSize.width, height: viewSize.height)
             .compositingGroup()
             .layerEffect(
-                ShaderLibrary.liquidGlassSlidingLens(
+                ShaderLibrary.liquidGlassTabDroplet(
                     .float2(Float(viewSize.width), Float(viewSize.height)),
                     .float2(Float(lensCenterX), Float(lensCenterY)),
                     .float2(Float(max(4, lensHalfWidth)), Float(max(4, lensHalfHeight))),
                     .float(Float(max(0, min(1, activeLift)))),
                     .float2(Float(lightDirXY.x), Float(lightDirXY.y)),
-                    .float(Float(max(1.0, displayScale))),
-                    .float(isLiveZoomStyle ? 1.0 : 0.0)
+                    .float(Float(max(1.0, displayScale)))
                 ),
-                maxSampleOffset: CGSize(width: 18, height: 18)
+                maxSampleOffset: CGSize(width: 14, height: 14)
             )
         } else {
             content

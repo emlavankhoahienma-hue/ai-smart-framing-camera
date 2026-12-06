@@ -21,6 +21,7 @@
 import Foundation
 import Metal
 import CoreGraphics
+import CoreText
 import CoreVideo
 import IOSurface
 import ImageIO
@@ -410,6 +411,7 @@ guard let fBGRA = library.makeFunction(name: "liquidGlassIngestBGRA"),
       let fDown = library.makeFunction(name: "liquidGlassKawaseDown"),
       let fUp   = library.makeFunction(name: "liquidGlassKawaseUp"),
       let fDark = library.makeFunction(name: "liquidGlassTestDarkChromeKernel"),
+      let fTab  = library.makeFunction(name: "liquidGlassTestTabDropletKernel"),
       let vFunc = library.makeFunction(name: "liquidGlassVertex"),
       let fFunc = library.makeFunction(name: "liquidGlassFragment") else {
     fputs("FAIL: Missing expected Metal shader functions\n", stderr)
@@ -420,6 +422,7 @@ let bgraPipe = try! device.makeComputePipelineState(function: fBGRA)
 let downPipe = try! device.makeComputePipelineState(function: fDown)
 let upPipe   = try! device.makeComputePipelineState(function: fUp)
 let darkPipe = try! device.makeComputePipelineState(function: fDark)
+let tabPipe  = try! device.makeComputePipelineState(function: fTab)
 
 let rDesc = MTLRenderPipelineDescriptor()
 rDesc.vertexFunction = vFunc
@@ -893,6 +896,220 @@ do {
     print(String(format: "  [Perf 120f] v2(8-CmdBuf)=%.2fms(p95 %.2fms) | v3-Photo(1-Batch/1-Live)=%.2fms(p95 %.2fms) | v3-Video(1-Batch/5-Live)=%.2fms(p95 %.2fms)",
                  v2Med, v2P95, v3PMed, v3PP95, v3VMed, v3VP95))
     check(v3PMed < 8.33 && v3VMed < 8.33, "v3 Photo & Video GPU frame times comfortably fit within 120 FPS (8.33ms) budget")
+}
+
+// =========================================================================
+// TEST 4: PRODUCTION `ẢNH | PRO | VIDEO` TAB DROPLET AUDIT (ZERO COLOR FRINGE, ZERO CLIPPING, CRYSTAL CLARITY & GPU SPEED!)
+// =========================================================================
+do {
+    let artifactDir = ProcessInfo.processInfo.environment["NLG_ARTIFACT_DIR"]
+
+    func makePaddedTabTrackTexture(scale: CGFloat, highlightIndex: Int) -> (tex: MTLTexture, w: Int, h: Int) {
+        let trackW: CGFloat = 196.0
+        let trackH: CGFloat = 40.0
+        let pad: CGFloat = 14.0
+        let canvasW = trackW + pad * 2.0 // 224pt
+        let canvasH = trackH + pad * 2.0 // 68pt
+        let pxW = Int((canvasW * scale).rounded())
+        let pxH = Int((canvasH * scale).rounded())
+
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        var raw = [UInt8](repeating: 0, count: pxW * pxH * 4)
+        raw.withUnsafeMutableBytes { buf in
+            guard let ptr = buf.baseAddress,
+                  let ctx = CGContext(data: ptr, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: pxW * 4, space: cs, bitmapInfo: info) else {
+                return
+            }
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+            // Flip to top-left origin matching Metal texture coordinates
+            ctx.translateBy(x: 0, y: CGFloat(pxH))
+            ctx.scaleBy(x: scale, y: -scale)
+
+            // 1. Sleek smoked obsidian outer capsule (196x40pt centered at (112, 34))
+            let trackRect = CGRect(x: pad, y: pad, width: trackW, height: trackH)
+            let pillPath = CGPath(roundedRect: trackRect, cornerWidth: trackH * 0.5, cornerHeight: trackH * 0.5, transform: nil)
+            ctx.setFillColor(CGColor(red: 0.105, green: 0.105, blue: 0.105, alpha: 0.95))
+            ctx.addPath(pillPath)
+            ctx.fillPath()
+
+            // Subtle 0.6pt neutral outer hairline
+            let strokeRect = trackRect.insetBy(dx: 0.3, dy: 0.3)
+            let strokePath = CGPath(roundedRect: strokeRect, cornerWidth: strokeRect.height * 0.5, cornerHeight: strokeRect.height * 0.5, transform: nil)
+            ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.11))
+            ctx.setLineWidth(0.6)
+            ctx.addPath(strokePath)
+            ctx.strokePath()
+
+            // 2. Crisp typography labels ("ẢNH", "PRO", "VIDEO")
+            let labels = ["ẢNH", "PRO", "VIDEO"]
+            let centersX: [CGFloat] = [pad + 34.0, pad + 98.0, pad + 162.0]
+            let fontBold = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 11.4, nil)
+            let fontSemi = CTFontCreateWithName("HelveticaNeue-Medium" as CFString, 11.4, nil)
+
+            ctx.textMatrix = CGAffineTransform(scaleX: 1.0, y: -1.0)
+            for (idx, title) in labels.enumerated() {
+                let isSel = (idx == highlightIndex)
+                let col = CGColor(red: 1, green: 1, blue: 1, alpha: isSel ? 1.0 : 0.62)
+                let attrs: [CFString: Any] = [
+                    kCTFontAttributeName: isSel ? fontBold : fontSemi,
+                    kCTForegroundColorAttributeName: col
+                ]
+                let cfStr = CFAttributedStringCreate(kCFAllocatorDefault, title as CFString, attrs as CFDictionary)!
+                let line = CTLineCreateWithAttributedString(cfStr)
+                var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+                let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+                let tx = centersX[idx] - width * 0.5
+                let ty = canvasH * 0.5 + (ascent - descent) * 0.5
+                ctx.textPosition = CGPoint(x: tx, y: ty)
+                CTLineDraw(line, ctx)
+            }
+        }
+
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: pxW, height: pxH, mipmapped: false)
+        desc.usage = [.shaderRead]
+        desc.storageMode = .shared
+        let tex = device.makeTexture(descriptor: desc)!
+        tex.replace(region: MTLRegionMake2D(0, 0, pxW, pxH), mipmapLevel: 0, withBytes: raw, bytesPerRow: pxW * 4)
+        return (tex, pxW, pxH)
+    }
+
+    func runTabDroplet(
+        inTex: MTLTexture,
+        scale: CGFloat,
+        centerX: Float,
+        halfW: Float,
+        halfH: Float,
+        lift: Float,
+        lightX: Float
+    ) -> [UInt8] {
+        let pxW = inTex.width
+        let pxH = inTex.height
+        let outDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: pxW, height: pxH, mipmapped: false)
+        outDesc.usage = [.shaderWrite, .shaderRead]
+        outDesc.storageMode = .shared
+        let outTex = device.makeTexture(descriptor: outDesc)!
+
+        var pA = SIMD4<Float>(224.0, 68.0, centerX, 34.0)
+        var pB = SIMD4<Float>(halfW, halfH, lift, Float(scale))
+        var pC = SIMD4<Float>(lightX, -0.82, 0.0, 0.0)
+
+        let cmd = queue.makeCommandBuffer()!
+        let enc = cmd.makeComputeCommandEncoder()!
+        enc.setComputePipelineState(tabPipe)
+        enc.setTexture(inTex, index: 0)
+        enc.setTexture(outTex, index: 1)
+        enc.setBytes(&pA, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        enc.setBytes(&pB, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        enc.setBytes(&pC, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        dispatch2D(enc, pipe: tabPipe, width: pxW, height: pxH)
+        enc.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        return readBGRA(texture: outTex)
+    }
+
+    let track3x = makePaddedTabTrackTexture(scale: 3.0, highlightIndex: 0)
+    let restBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 31.0, halfH: 16.5, lift: 0.0, lightX: -0.42)
+    let heldBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 35.0, halfH: 22.8, lift: 1.0, lightX: -0.42)
+    let dragBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 84.0, halfW: 39.2, halfH: 21.3, lift: 1.0, lightX: -0.20)
+
+    // 1. Prove ZERO rainbow/color fringes on held & dragged canvases (especially top rim!)
+    func maxRGBChannelSpread(_ bgra: [UInt8]) -> Int {
+        var maxSpread = 0
+        var i = 0
+        while i + 3 < bgra.count {
+            let b = Int(bgra[i]), g = Int(bgra[i + 1]), r = Int(bgra[i + 2])
+            let s = max(abs(r - g), max(abs(g - b), abs(r - b)))
+            if s > maxSpread { maxSpread = s }
+            i += 4
+        }
+        return maxSpread
+    }
+
+    let heldSpread = maxRGBChannelSpread(heldBGRA)
+    let dragSpread = maxRGBChannelSpread(dragBGRA)
+
+    // 2. Prove ZERO top/bottom border clipping when held & expanded (+2.8pt above track!)
+    var maxBorderAlpha = 0
+    for x in 0..<track3x.w {
+        let topA = Int(heldBGRA[x * 4 + 3])
+        let botA = Int(heldBGRA[((track3x.h - 1) * track3x.w + x) * 4 + 3])
+        maxBorderAlpha = max(maxBorderAlpha, max(topA, botA))
+    }
+
+    // 3. Prove dual-state crystal-clear water morph on hold (dark background inside droplet gets CLEARER, not milky!)
+    // Sample dark track area inside droplet to the left of "ẢNH" text: x = 25pt (75px), y = 34pt (102px)
+    let interiorIdx = (102 * track3x.w + 75) * 4
+    let restInteriorLuma = (Double(restBGRA[interiorIdx]) + Double(restBGRA[interiorIdx + 1]) + Double(restBGRA[interiorIdx + 2])) / 3.0
+    let heldInteriorLuma = (Double(heldBGRA[interiorIdx]) + Double(heldBGRA[interiorIdx + 1]) + Double(heldBGRA[interiorIdx + 2])) / 3.0
+
+    // 4. Prove genuine top overhang above the 40pt track (y = 12pt -> 36px, track starts at y = 14pt -> 42px) AND silky top rim!
+    let overhangX = Int(48.0 * 3.0)
+    var overhangPeakLuma = 0.0
+    var heldTopMaxVertStep = 0.0
+    var prevTopL = 0.0
+    for y in 0..<60 {
+        let idx = (y * track3x.w + overhangX) * 4
+        let l = (Double(heldBGRA[idx]) + Double(heldBGRA[idx + 1]) + Double(heldBGRA[idx + 2])) / 3.0
+        if y < 42 && l > overhangPeakLuma { overhangPeakLuma = l }
+        let step = abs(l - prevTopL)
+        if step > heldTopMaxVertStep { heldTopMaxVertStep = step }
+        prevTopL = l
+    }
+
+    // 5. Real GPU 200-frame micro-benchmark of the single-pass `liquidGlassTestTabDropletKernel` at 3x (672x204)
+    let benchOutDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: track3x.w, height: track3x.h, mipmapped: false)
+    benchOutDesc.usage = [.shaderWrite]
+    benchOutDesc.storageMode = .private
+    let benchOutTex = device.makeTexture(descriptor: benchOutDesc)!
+    var tabTimesMs: [Double] = []
+    tabTimesMs.reserveCapacity(200)
+    for f in 0..<200 {
+        var pA = SIMD4<Float>(224.0, 68.0, 48.0 + Float(f % 114), 34.0)
+        var pB = SIMD4<Float>(37.5, 21.8, 1.0, 3.0)
+        var pC = SIMD4<Float>(-0.28, -0.82, 0.0, 0.0)
+        let t0 = CACurrentMediaTime()
+        let cmd = queue.makeCommandBuffer()!
+        let enc = cmd.makeComputeCommandEncoder()!
+        enc.setComputePipelineState(tabPipe)
+        enc.setTexture(track3x.tex, index: 0)
+        enc.setTexture(benchOutTex, index: 1)
+        enc.setBytes(&pA, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        enc.setBytes(&pB, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        enc.setBytes(&pC, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        dispatch2D(enc, pipe: tabPipe, width: track3x.w, height: track3x.h)
+        enc.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        tabTimesMs.append((CACurrentMediaTime() - t0) * 1000.0)
+    }
+    let sortedTabMs = tabTimesMs.sorted()
+    let tabMedMs = sortedTabMs[sortedTabMs.count / 2]
+    let tabP95Ms = sortedTabMs[Int(Double(sortedTabMs.count - 1) * 0.95)]
+
+    print(String(format: "  [TabDroplet 3x] rgbSpread(held=%d, drag=%d)/255 borderClipAlpha=%d interiorLuma(rest=%.1f -> held=%.1f) overhangPeak=%.1f topVertStep=%.1f/px gpu=%.2fms(p95 %.2fms)",
+                 heldSpread, dragSpread, maxBorderAlpha, restInteriorLuma, heldInteriorLuma, overhangPeakLuma, heldTopMaxVertStep, tabMedMs, tabP95Ms))
+
+    check(heldSpread <= 2 && dragSpread <= 2, "Tab Droplet held/dragged top rim has ZERO rainbow/color fringes (maxRGBSpread <= 2/255)")
+    check(maxBorderAlpha == 0, "Padded 224x68pt canvas prevents ALL top/bottom clipping when droplet expands above track")
+    check(heldInteriorLuma < restInteriorLuma - 10.0, "Held droplet melts crystal-clear transparent (interior luma drops cleanly vs resting pill — not milky!)")
+    check(overhangPeakLuma >= 55.0 && heldTopMaxVertStep < 68.0, "Held overhanging top rim renders smooth luminous crystal highlight above the 40pt track")
+    check(tabMedMs < 2.0, "Single-pass 3x Tab Droplet shader runs well under 2ms GPU budget (0ms when idle!)")
+
+    if let dir = artifactDir {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let baseURL = URL(fileURLWithPath: dir)
+        savePNG(bgra: restBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_rest_3x.png"))
+        savePNG(bgra: heldBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_held_3x.png"))
+        savePNG(bgra: dragBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_drag_3x.png"))
+        saveZoomedCropPNG(
+            bgra: heldBGRA, width: track3x.w, height: track3x.h,
+            cropX: 24, cropY: 16, cropW: 240, cropH: 96, zoom: 4,
+            to: baseURL.appendingPathComponent("liquid_glass_tab_held_top_rim_4x.png")
+        )
+    }
 }
 
 if gFailures > 0 {
