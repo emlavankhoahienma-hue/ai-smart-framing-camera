@@ -1929,7 +1929,6 @@ public final class CameraService: NSObject {
                 self.captureSession.startRunning()
             }
             if let cam = self.activeCamera {
-                self.configureConstituentDeviceSwitching(for: cam)
                 self.minZoom = cam.minAvailableVideoZoomFactor
                 self.maxZoom = min(cam.maxAvailableVideoZoomFactor, 10.0)
                 let cfg = self.buildCurrentZoomHardwareConfig(for: cam)
@@ -1942,6 +1941,7 @@ public final class CameraService: NSObject {
                     )
                 }
                 if let _ = try? cam.lockForConfiguration() {
+                    self.configureConstituentDeviceSwitching(for: cam)
                     _ = self.commitDeviceZoomUnlocked(
                         on: cam,
                         targetDeviceZoom: restored.deviceZoom,
