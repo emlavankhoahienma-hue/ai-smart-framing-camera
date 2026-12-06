@@ -1980,7 +1980,7 @@ public struct CapturedPhotoPreviewView: View {
         refreshHistogramAsync(for: cachedMiniMapUIImage.cgImage ?? cachedOriginalDisplayUIImage.cgImage ?? item.originalImage)
     }
 
-    private static func makeDownsampledCG(_ cgImage: CGImage, maxSide: Int) -> CGImage? {
+    nonisolated private static func makeDownsampledCG(_ cgImage: CGImage, maxSide: Int) -> CGImage? {
         let w = cgImage.width
         let h = cgImage.height
         guard w >= 8, h >= 8 else { return nil }
