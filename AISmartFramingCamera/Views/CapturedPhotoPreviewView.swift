@@ -14,9 +14,14 @@ public struct CapturedPhotoPreviewView: View {
     public var viewModel: CameraViewModel?
     @Environment(\.dismiss) private var dismiss
 
-    // Unified Non-Destructive Edit State & Undo/Redo Stack
+    // Unified Non-Destructive Edit State & Unified Undo/Redo Timeline (Tone + AI Brush Patches)
+    private struct DarkroomUndoSnapshot {
+        let editState: PhotoDarkroomEditState
+        let aiEditPatches: [PhotoAIEditPatch]
+    }
     @State private var editState: PhotoDarkroomEditState
-    @State private var historyStack = PhotoDarkroomHistoryStack(maxDepth: 40)
+    @State private var undoTimeline: [DarkroomUndoSnapshot] = []
+    @State private var redoTimeline: [DarkroomUndoSnapshot] = []
     @State private var activeAIColorParams: AIColorParameters? = nil
     @State private var cachedNeuralColorProfile: NeuralAdaptiveColorProfile? = nil
     @State private var isAnalyzingAIColor: Bool = false
@@ -24,6 +29,7 @@ public struct CapturedPhotoPreviewView: View {
     // Darkroom Studio Navigation States (Studio Closed by Default so Photo Shines!)
     @State private var isEditDrawerOpen: Bool = false
     @State private var editSessionStartState: PhotoDarkroomEditState? = nil
+    @State private var editSessionStartPatches: [PhotoAIEditPatch]? = nil
     @State private var activeMainTab: PhotoDarkroomMainTab = .adjust
     @State private var lastNonCropTab: PhotoDarkroomMainTab = .adjust
     @State private var activeLooksSubTab: PhotoLooksSubTab = .films
@@ -33,6 +39,24 @@ public struct CapturedPhotoPreviewView: View {
     @State private var isTuningFilmIntensity: Bool = false
     @State private var selectedHSLChannel: PhotoHSLColorChannel = .red
     @State private var selectedCurveChannel: PhotoCurveChannel = .rgb
+
+    // Darkroom AI Brush Erase & Prompt Edit ("Sửa AI") States
+    @State private var aiEditPatches: [PhotoAIEditPatch] = []
+    @State private var aiBrushStrokes: [PhotoAIBrushStroke] = []
+    @State private var aiBrushIsEraser: Bool = false
+    @State private var aiBrushNormalizedRadius: CGFloat = 0.048
+    @State private var isAdjustingAIBrushSize: Bool = false
+    @State private var aiEditPromptText: String = ""
+    @State private var isRunningAIBrushEdit: Bool = false
+    @State private var aiBrushEditTask: Task<Void, Never>? = nil
+    @State private var activeMaskDustID: UUID = UUID()
+    @State private var activeMaskDustOrigCG: CGImage? = nil
+    @State private var activeMaskDustAlpha: Data? = nil
+    @State private var activeMaskDustWidth: Int = 0
+    @State private var activeMaskDustHeight: Int = 0
+    @State private var activeMaskDustTargetCG: CGImage? = nil
+    @State private var pendingCommitAIPatch: PhotoAIEditPatch? = nil
+    @State private var pendingCommitAIIsErase: Bool = true
 
     // User Custom Recipes & Favorites (Persisted via PhotoDarkroomRecipeStore)
     @State private var customRecipes: [PhotoDarkroomRecipe] = []
@@ -154,11 +178,30 @@ public struct CapturedPhotoPreviewView: View {
     }
 
     private var hasModifiedSinceOpen: Bool {
-        editState.isModifiedComparedTo(initialPresetRaw: item.appliedPreset.rawValue)
+        editState.isModifiedComparedTo(initialPresetRaw: item.appliedPreset.rawValue) || !aiEditPatches.isEmpty
+    }
+
+    private var rawDarkroomBaseCGImage: CGImage {
+        if let sharpened = appliedAISharpenResult, item.appliedPreset == .standard {
+            return sharpened.sharpenedImage
+        }
+        return item.originalImage
     }
 
     private var isActivelyCropping: Bool {
         isEditDrawerOpen && activeMainTab == .crop && item.saveFormat != .dng
+    }
+
+    private var isActivelyAIEditing: Bool {
+        isEditDrawerOpen && activeMainTab == .aiEdit && item.saveFormat != .dng
+    }
+
+    private var canUndoDarkroom: Bool {
+        !undoTimeline.isEmpty && !isRunningAIBrushEdit
+    }
+
+    private var canRedoDarkroom: Bool {
+        !redoTimeline.isEmpty && !isRunningAIBrushEdit
     }
 
     private var activeLookBadgeTitle: String {
@@ -222,7 +265,7 @@ public struct CapturedPhotoPreviewView: View {
                                 schedulePreviewRender()
                             },
                             onCommitChange: { previousState in
-                                historyStack.pushUndoSnapshot(previousState, newState: editState)
+                                recordUndoSnapshot(previousState: previousState)
                             },
                             onOpenCatalogSheet: {
                                 isShowingCatalogSheet = true
@@ -250,7 +293,21 @@ public struct CapturedPhotoPreviewView: View {
                                 }
                             },
                             aiEngineSummary: cachedNeuralColorProfile?.engineSummary,
-                            isAnalyzingAI: isAnalyzingAIColor
+                            isAnalyzingAI: isAnalyzingAIColor,
+                            aiBrushStrokes: $aiBrushStrokes,
+                            aiBrushIsEraser: $aiBrushIsEraser,
+                            aiBrushNormalizedRadius: $aiBrushNormalizedRadius,
+                            isAdjustingAIBrushSize: $isAdjustingAIBrushSize,
+                            aiEditPromptText: $aiEditPromptText,
+                            isProcessingAIBrushEdit: isRunningAIBrushEdit,
+                            hasImageEditProviderKey: GeminiService.shared.hasImageEditProviderKey,
+                            appliedAIEditPatchCount: aiEditPatches.count,
+                            onApplyAIBrushEdit: {
+                                runAIBrushEdit()
+                            },
+                            onCancelAIBrushEdit: {
+                                cancelAIBrushEdit()
+                            }
                         )
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else {
@@ -282,7 +339,7 @@ public struct CapturedPhotoPreviewView: View {
                         editState.filmIntensity = 1.0
                         editState.activeRecipeID = nil
                         editState.activeRecipeName = nil
-                        historyStack.pushUndoSnapshot(before, newState: editState)
+                        recordUndoSnapshot(previousState: before)
                         hasSavedNewEnhancement = false
                         fullResNeedsRefresh = true
                         cachedShareURL = nil
@@ -291,7 +348,7 @@ public struct CapturedPhotoPreviewView: View {
                     onSelectRecipe: { recipe in
                         let before = editState
                         editState = recipe.apply(preservingCropFrom: editState)
-                        historyStack.pushUndoSnapshot(before, newState: editState)
+                        recordUndoSnapshot(previousState: before)
                         hasSavedNewEnhancement = false
                         fullResNeedsRefresh = true
                         cachedShareURL = nil
@@ -426,6 +483,7 @@ public struct CapturedPhotoPreviewView: View {
                 CameraLogger.lifecycle("VIEW_DISAPPEAR", detail: "CapturedPhotoPreviewView", category: .photoKit)
                 isPlayingOpticalSharpenReveal = false
                 pendingRevealSharpenResult = nil
+                cancelAIBrushEdit()
                 touchTracker.cancelPendingMultiTap()
                 photoQRScanTask?.cancel()
                 photoQRToastTask?.cancel()
@@ -486,6 +544,23 @@ public struct CapturedPhotoPreviewView: View {
                     schedulePreviewRender()
                 }
             }
+            .onChangeCompatible(of: isActivelyAIEditing) { editingAI in
+                if editingAI {
+                    isSplitCompareMode = false
+                    isPeekingOriginal = false
+                    resetZoomAndPan()
+                } else {
+                    isAdjustingAIBrushSize = false
+                    if isRunningAIBrushEdit {
+                        cancelAIBrushEdit()
+                    }
+                }
+                if !editState.tools.crop.isIdentity
+                    || editState.effects.frameStyle.isEnabled
+                    || editState.effects.dateStamp.isEnabled {
+                    schedulePreviewRender()
+                }
+            }
         }
     }
 
@@ -532,6 +607,7 @@ public struct CapturedPhotoPreviewView: View {
         case .adjust: return "ĐIỀU CHỈNH"
         case .looks: return "BỘ LỌC"
         case .effects: return "HIỆU ỨNG"
+        case .aiEdit: return "SỬA AI"
         case .crop: return "CẮT XÉN"
         }
     }
@@ -541,15 +617,30 @@ public struct CapturedPhotoPreviewView: View {
             // Row 1: Quiet [Hủy] on Left — Single Focal Apple Photos Gold [Xong] on Right
             HStack {
                 Button(action: {
-                    if let snapshot = editSessionStartState, snapshot != editState {
-                        editState = snapshot
-                        historyStack.clear()
+                    cancelAIBrushEdit()
+                    aiBrushStrokes.removeAll()
+                    aiEditPromptText = ""
+                    let startPatches = editSessionStartPatches ?? []
+                    let patchesChanged = startPatches.map(\.id) != aiEditPatches.map(\.id)
+                    let stateChanged = (editSessionStartState != nil && editSessionStartState != editState)
+                    if stateChanged || patchesChanged {
+                        if let snapshot = editSessionStartState {
+                            editState = snapshot
+                        }
+                        aiEditPatches = startPatches
+                        undoTimeline.removeAll()
+                        redoTimeline.removeAll()
                         hasSavedNewEnhancement = false
                         fullResNeedsRefresh = true
                         cachedShareURL = nil
-                        schedulePreviewRender()
+                        if patchesChanged {
+                            rebuildCoordinatorBaseAndRenderPreview()
+                        } else {
+                            schedulePreviewRender()
+                        }
                     }
                     editSessionStartState = nil
+                    editSessionStartPatches = nil
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                         isEditDrawerOpen = false
                         selectedEffect = nil
@@ -572,7 +663,10 @@ public struct CapturedPhotoPreviewView: View {
                 Spacer()
 
                 Button(action: {
+                    cancelAIBrushEdit()
+                    aiBrushStrokes.removeAll()
                     editSessionStartState = nil
+                    editSessionStartPatches = nil
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
                         isEditDrawerOpen = false
                         selectedEffect = nil
@@ -609,36 +703,36 @@ public struct CapturedPhotoPreviewView: View {
                             StudioOpticalIconView(
                                 .undo,
                                 size: 14.5,
-                                color: historyStack.canUndo ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
+                                color: canUndoDarkroom ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
                             )
                             .frame(width: 28, height: 28)
                             .background(
                                 Circle().stroke(
-                                    Color.white.opacity(historyStack.canUndo ? 0.62 : 0.22),
+                                    Color.white.opacity(canUndoDarkroom ? 0.62 : 0.22),
                                     lineWidth: 1.2
                                 )
                             )
                         }
                         .buttonStyle(.plain)
-                        .disabled(!historyStack.canUndo)
+                        .disabled(!canUndoDarkroom)
                         .accessibilityLabel("Hoàn tác")
 
                         Button(action: { performRedo() }) {
                             StudioOpticalIconView(
                                 .redo,
                                 size: 14.5,
-                                color: historyStack.canRedo ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
+                                color: canRedoDarkroom ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
                             )
                             .frame(width: 28, height: 28)
                             .background(
                                 Circle().stroke(
-                                    Color.white.opacity(historyStack.canRedo ? 0.62 : 0.22),
+                                    Color.white.opacity(canRedoDarkroom ? 0.62 : 0.22),
                                     lineWidth: 1.2
                                 )
                             )
                         }
                         .buttonStyle(.plain)
-                        .disabled(!historyStack.canRedo)
+                        .disabled(!canRedoDarkroom)
                         .accessibilityLabel("Làm lại")
                     }
 
@@ -748,7 +842,7 @@ public struct CapturedPhotoPreviewView: View {
                             onCommit: { previousCrop in
                                 var previousEdit = editState
                                 previousEdit.tools.crop = previousCrop
-                                historyStack.pushUndoSnapshot(previousEdit, newState: editState)
+                                recordUndoSnapshot(previousState: previousEdit)
                                 hasSavedNewEnhancement = false
                                 fullResNeedsRefresh = true
                                 cachedShareURL = nil
@@ -799,6 +893,26 @@ public struct CapturedPhotoPreviewView: View {
                     }
                     .allowsHitTesting(false)
                     .transition(.opacity)
+                } else if isEditDrawerOpen, let toast = photoQRToastMessage {
+                    VStack {
+                        HStack(spacing: 6) {
+                            Image(systemName: isSharpenToastNeutralIcon ? "checkmark" : "info.circle")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Color.white.opacity(0.88))
+                            Text(toast)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(Color.white.opacity(0.94))
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6.5)
+                        .background(StudioGlassCapsule(tintOpacity: 0.78, borderOpacity: 0.14))
+                        .padding(.top, 12)
+                        .padding(.horizontal, 16)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
                 }
 
                 // Peeking Original Indicator
@@ -825,6 +939,7 @@ public struct CapturedPhotoPreviewView: View {
                             PhotoDarkroomLookBadgePill(title: activeLookBadgeTitle) {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                     editSessionStartState = editState
+                                    editSessionStartPatches = aiEditPatches
                                     isEditDrawerOpen = true
                                     activeMainTab = .looks
                                     activeLooksSubTab = (editState.activeRecipeID != nil) ? .recipes : .films
@@ -1029,7 +1144,7 @@ public struct CapturedPhotoPreviewView: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size.width, height: size.height)
 
-                // C++20 60 FPS Monochrome Optical Glass Focus-Plane Sharpening Reveal (Pixel-Locked to Zoom & Pan)
+                // C++20 60 FPS Monochrome Optical Lens Refraction Ripple Reveal (Pixel-Locked to Zoom & Pan)
                 if isPlayingOpticalSharpenReveal,
                    !isPeekingOriginal,
                    !isEditDrawerOpen,
@@ -1038,11 +1153,45 @@ public struct CapturedPhotoPreviewView: View {
                         originalImage: currentFullResCGImage,
                         sharpenedImage: reveal.sharpenedRevealProxyCGImage,
                         focalPoint: reveal.focalPoint,
-                        duration: 1.05
+                        duration: 0.95
                     ) {
                         commitSharpenedPhotoAfterReveal(reveal, showToast: true)
                     }
                     .id(reveal.photoID)
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(false)
+                }
+
+                // Interactive Darkroom AI Brush / Eraser Mask Overlay (Pixel-Locked to Zoom & Pan)
+                if isActivelyAIEditing && !isPeekingOriginal && activeMaskDustOrigCG == nil {
+                    PhotoAIBrushEditOverlayView(
+                        imageSize: activeUIImage.size,
+                        strokes: $aiBrushStrokes,
+                        isEraser: aiBrushIsEraser,
+                        normalizedRadius: aiBrushNormalizedRadius,
+                        isShowingSizeGuide: isAdjustingAIBrushSize,
+                        isInteractionEnabled: !isRunningAIBrushEdit
+                    )
+                    .frame(width: size.width, height: size.height)
+                }
+
+                // C++20 60 FPS Monochrome Dust-to-Focus Dissolve (Waiting inside painted mask -> Rim-inward dissolve)
+                if isActivelyAIEditing,
+                   let origDust = activeMaskDustOrigCG,
+                   let alphaDust = activeMaskDustAlpha,
+                   activeMaskDustWidth > 0,
+                   activeMaskDustHeight > 0 {
+                    MaskDustRevealView(
+                        originalImage: origDust,
+                        maskAlpha: alphaDust,
+                        maskWidth: activeMaskDustWidth,
+                        maskHeight: activeMaskDustHeight,
+                        targetEditedImage: activeMaskDustTargetCG,
+                        resolveDuration: 0.85
+                    ) {
+                        commitAIBrushEditAfterDissolve()
+                    }
+                    .id(activeMaskDustID)
                     .frame(width: size.width, height: size.height)
                     .allowsHitTesting(false)
                 }
@@ -1193,6 +1342,7 @@ public struct CapturedPhotoPreviewView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .named("capturedPhotoHeroSpace"))
                 .onChanged { val in
+                    if isActivelyAIEditing { return }
                     // Latch parent-drag lockout on the very first event of each drag so dragging a text
                     // cursor handle or sweeping words NEVER slides or jumps the zoomed photo!
                     if touchTracker.activeParentDragStartLocation != val.startLocation {
@@ -1220,6 +1370,7 @@ public struct CapturedPhotoPreviewView: View {
                     }
                 }
                 .onEnded { val in
+                    if isActivelyAIEditing { return }
                     let wasLockedOut = touchTracker.isCurrentParentDragLockedOut
                         || (isTextSelectionMode && (touchTracker.isDraggingTextSelection || touchTracker.twoFingerBasePanOffset != nil))
                     touchTracker.activeParentDragStartLocation = nil
@@ -1245,14 +1396,14 @@ public struct CapturedPhotoPreviewView: View {
         .highPriorityGesture(
             SpatialTapGesture(count: 1)
                 .onEnded { event in
-                    guard !isTextSelectionMode else { return }
+                    guard !isTextSelectionMode && !isActivelyAIEditing else { return }
                     dismissDragOffsetY = 0
                     handleHeroCanvasTap(at: event.location, in: size)
                 },
-            including: isTextSelectionMode ? .subviews : .all
+            including: (isTextSelectionMode || isActivelyAIEditing) ? .subviews : .all
         )
         .onLongPressGesture(minimumDuration: 0.24, maximumDistance: 16, pressing: { pressing in
-            if isTextSelectionMode { return }
+            if isTextSelectionMode || isActivelyAIEditing { return }
             if pressing {
                 touchTracker.cancelPendingMultiTap()
             }
@@ -1334,6 +1485,7 @@ public struct CapturedPhotoPreviewView: View {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         resetZoomAndPan()
                         editSessionStartState = editState
+                        editSessionStartPatches = aiEditPatches
                         activeMainTab = .adjust
                         isEditDrawerOpen = true
                     }
@@ -1537,12 +1689,25 @@ public struct CapturedPhotoPreviewView: View {
         favoriteRecipeIDs = PhotoDarkroomRecipeStore.shared.loadFavoriteRecipeIDs()
     }
 
+    private func currentAIEditPreviewState() -> PhotoDarkroomEditState {
+        var state = editState
+        state.tools.crop = .identity
+        state.effects.frameStyle = .off
+        state.effects.dateStamp = .off
+        return state
+    }
+
     private func schedulePreviewRender() {
         clearStillPhotoQROverlay(resetScanCache: true)
         var previewState = editState
         // While interactively dragging crop handles, show full oriented frame (rotation/flip/straighten active, rect uncropped, frame/date hidden)
         if isActivelyCropping {
             previewState.tools.crop.normalizedRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+            previewState.effects.frameStyle = .off
+            previewState.effects.dateStamp = .off
+        } else if isActivelyAIEditing {
+            // While painting AI brush strokes, show full uncropped/unframed photo so stroke coordinates map 1:1 to base pixels
+            previewState.tools.crop = .identity
             previewState.effects.frameStyle = .off
             previewState.effects.dateStamp = .off
         }
@@ -1554,7 +1719,7 @@ public struct CapturedPhotoPreviewView: View {
         let customLogo = viewModel?.masterWatermarkCustomLogoImage
 
         coordinator.scheduleInteractivePreview(
-            fallbackOriginal: item.originalImage,
+            fallbackOriginal: rawDarkroomBaseCGImage,
             state: previewState,
             metadata: meta,
             aiColorParams: aiParams,
@@ -1571,29 +1736,53 @@ public struct CapturedPhotoPreviewView: View {
         }
     }
 
+    private func rebuildCoordinatorBaseAndRenderPreview() {
+        let baseCG = rawDarkroomBaseCGImage
+        let patches = aiEditPatches
+        DispatchQueue.global(qos: .userInitiated).async {
+            let proxyBase = Self.makeDownsampledCG(baseCG, maxSide: 1440) ?? baseCG
+            let patchedProxy = patches.isEmpty
+                ? proxyBase
+                : NativeAIEditCompositorBridge.applyPatches(patches, onto: proxyBase)
+            self.coordinator.updateBaseSourceImage(patchedProxy) {
+                self.schedulePreviewRender()
+            }
+        }
+    }
+
     private func refreshFullResForDeepZoom() {
         isDevelopingPreview = true
         let capturedState = editState
+        let capturedPatches = aiEditPatches
+        let capturedBase = rawDarkroomBaseCGImage
         let neuralProfile = capturedState.isAIEnhanced ? cachedNeuralColorProfile : nil
         let aiParams: AIColorParameters? = (capturedState.isAIEnhanced && neuralProfile == nil)
             ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
             : nil
-        coordinator.renderFullResolutionAsync(
-            original: item.originalImage,
-            state: capturedState,
-            metadata: renderMetadata,
-            aiColorParams: aiParams,
-            neuralColorProfile: neuralProfile,
-            customWatermarkLogo: viewModel?.masterWatermarkCustomLogoImage
-        ) { fullCG in
-            if self.editState == capturedState {
-                self.currentFullResCGImage = fullCG
-                self.fullResNeedsRefresh = false
-                if self.zoomScale > 2.2 {
-                    self.cachedFullResUIImage = UIImage(cgImage: fullCG)
+        let capturedMeta = renderMetadata
+        let capturedLogo = viewModel?.masterWatermarkCustomLogoImage
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let patchedOriginal = capturedPatches.isEmpty
+                ? capturedBase
+                : NativeAIEditCompositorBridge.applyPatches(capturedPatches, onto: capturedBase)
+            self.coordinator.renderFullResolutionAsync(
+                original: patchedOriginal,
+                state: capturedState,
+                metadata: capturedMeta,
+                aiColorParams: aiParams,
+                neuralColorProfile: neuralProfile,
+                customWatermarkLogo: capturedLogo
+            ) { fullCG in
+                if self.editState == capturedState && self.aiEditPatches.map(\.id) == capturedPatches.map(\.id) {
+                    self.currentFullResCGImage = fullCG
+                    self.fullResNeedsRefresh = false
+                    if self.zoomScale > 2.2 {
+                        self.cachedFullResUIImage = UIImage(cgImage: fullCG)
+                    }
                 }
+                self.isDevelopingPreview = false
             }
-            self.isDevelopingPreview = false
         }
     }
 
@@ -1610,25 +1799,29 @@ public struct CapturedPhotoPreviewView: View {
         let needsNeural = editState.isAIEnhanced
         let existingNeural = cachedNeuralColorProfile
         let capturedState = editState
-        let capturedOriginal = item.originalImage
+        let capturedPatches = aiEditPatches
+        let capturedBase = rawDarkroomBaseCGImage
         let capturedMeta = renderMetadata
         let capturedLogo = viewModel?.masterWatermarkCustomLogoImage
         let fallbackParams = activeAIColorParams ?? item.sceneType.aiFullColorParameters
 
         if needsNeural && existingNeural == nil {
             DispatchQueue.global(qos: .userInitiated).async {
-                let computedProfile = NeuralAdaptiveColorEngine.shared.analyze(cgImage: capturedOriginal)
+                let patchedOriginal = capturedPatches.isEmpty
+                    ? capturedBase
+                    : NativeAIEditCompositorBridge.applyPatches(capturedPatches, onto: capturedBase)
+                let computedProfile = NeuralAdaptiveColorEngine.shared.analyze(cgImage: patchedOriginal)
                 DispatchQueue.main.async {
                     self.cachedNeuralColorProfile = computedProfile
                     self.coordinator.renderFullResolutionAsync(
-                        original: capturedOriginal,
+                        original: patchedOriginal,
                         state: capturedState,
                         metadata: capturedMeta,
                         aiColorParams: nil,
                         neuralColorProfile: computedProfile,
                         customWatermarkLogo: capturedLogo
                     ) { fullCG in
-                        if self.editState == capturedState {
+                        if self.editState == capturedState && self.aiEditPatches.map(\.id) == capturedPatches.map(\.id) {
                             self.currentFullResCGImage = fullCG
                             self.fullResNeedsRefresh = false
                         }
@@ -1641,31 +1834,56 @@ public struct CapturedPhotoPreviewView: View {
         }
 
         let aiParams: AIColorParameters? = (needsNeural && existingNeural == nil) ? fallbackParams : nil
-        coordinator.renderFullResolutionAsync(
-            original: capturedOriginal,
-            state: capturedState,
-            metadata: capturedMeta,
-            aiColorParams: aiParams,
-            neuralColorProfile: needsNeural ? existingNeural : nil,
-            customWatermarkLogo: capturedLogo
-        ) { fullCG in
-            if self.editState == capturedState {
-                self.currentFullResCGImage = fullCG
-                self.fullResNeedsRefresh = false
+        DispatchQueue.global(qos: .userInitiated).async {
+            let patchedOriginal = capturedPatches.isEmpty
+                ? capturedBase
+                : NativeAIEditCompositorBridge.applyPatches(capturedPatches, onto: capturedBase)
+            self.coordinator.renderFullResolutionAsync(
+                original: patchedOriginal,
+                state: capturedState,
+                metadata: capturedMeta,
+                aiColorParams: aiParams,
+                neuralColorProfile: needsNeural ? existingNeural : nil,
+                customWatermarkLogo: capturedLogo
+            ) { fullCG in
+                if self.editState == capturedState && self.aiEditPatches.map(\.id) == capturedPatches.map(\.id) {
+                    self.currentFullResCGImage = fullCG
+                    self.fullResNeedsRefresh = false
+                }
+                self.isDevelopingPreview = false
+                completion(fullCG)
             }
-            self.isDevelopingPreview = false
-            completion(fullCG)
         }
     }
 
+    private func recordUndoSnapshot(
+        previousState: PhotoDarkroomEditState,
+        previousPatches: [PhotoAIEditPatch]? = nil
+    ) {
+        let prevPatches = previousPatches ?? aiEditPatches
+        if previousState == editState && prevPatches.map(\.id) == aiEditPatches.map(\.id) {
+            return
+        }
+        undoTimeline.append(DarkroomUndoSnapshot(editState: previousState, aiEditPatches: prevPatches))
+        if undoTimeline.count > 40 {
+            undoTimeline.removeFirst(undoTimeline.count - 40)
+        }
+        redoTimeline.removeAll()
+    }
+
     private func performUndo() {
-        guard let prev = historyStack.undo(current: editState) else { return }
-        editState = prev
+        guard canUndoDarkroom, let prev = undoTimeline.popLast() else { return }
+        redoTimeline.append(DarkroomUndoSnapshot(editState: editState, aiEditPatches: aiEditPatches))
+        let patchesChanged = prev.aiEditPatches.map(\.id) != aiEditPatches.map(\.id)
+        editState = prev.editState
+        aiEditPatches = prev.aiEditPatches
         hasSavedNewEnhancement = false
         fullResNeedsRefresh = true
         cachedShareURL = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+        if patchesChanged {
+            rebuildCoordinatorBaseAndRenderPreview()
+        } else if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
             analyzeNeuralColorProfileAsync()
         } else {
             schedulePreviewRender()
@@ -1673,13 +1891,18 @@ public struct CapturedPhotoPreviewView: View {
     }
 
     private func performRedo() {
-        guard let next = historyStack.redo(current: editState) else { return }
-        editState = next
+        guard canRedoDarkroom, let next = redoTimeline.popLast() else { return }
+        undoTimeline.append(DarkroomUndoSnapshot(editState: editState, aiEditPatches: aiEditPatches))
+        let patchesChanged = next.aiEditPatches.map(\.id) != aiEditPatches.map(\.id)
+        editState = next.editState
+        aiEditPatches = next.aiEditPatches
         hasSavedNewEnhancement = false
         fullResNeedsRefresh = true
         cachedShareURL = nil
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+        if patchesChanged {
+            rebuildCoordinatorBaseAndRenderPreview()
+        } else if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
             analyzeNeuralColorProfileAsync()
         } else {
             schedulePreviewRender()
@@ -1697,7 +1920,7 @@ public struct CapturedPhotoPreviewView: View {
         } else {
             activeAIColorParams = nil
         }
-        historyStack.pushUndoSnapshot(before, newState: editState)
+        recordUndoSnapshot(previousState: before)
         hasSavedNewEnhancement = false
         fullResNeedsRefresh = true
         cachedShareURL = nil
@@ -1726,7 +1949,10 @@ public struct CapturedPhotoPreviewView: View {
     }
 
     private func resetToOriginalPhoto() {
+        cancelAIBrushEdit()
         let before = editState
+        let beforePatches = aiEditPatches
+        let hadPatches = !aiEditPatches.isEmpty
         editState = PhotoDarkroomEditState(
             presetRawValue: FilmPreset.standard.rawValue,
             filmIntensity: 1.0,
@@ -1734,18 +1960,50 @@ public struct CapturedPhotoPreviewView: View {
             effects: .neutral,
             tools: .neutral
         )
+        aiEditPatches.removeAll()
+        aiBrushStrokes.removeAll()
+        aiEditPromptText = ""
         activeAIColorParams = nil
-        historyStack.pushUndoSnapshot(before, newState: editState)
+        recordUndoSnapshot(previousState: before, previousPatches: beforePatches)
         isPeekingOriginal = false
         isSplitCompareMode = false
-        currentFullResCGImage = item.originalImage
+        currentFullResCGImage = rawDarkroomBaseCGImage
         fullResNeedsRefresh = false
         cachedDisplayUIImage = cachedOriginalDisplayUIImage
         cachedFullResUIImage = cachedOriginalDisplayUIImage
         cachedShareURL = nil
         hasSavedNewEnhancement = false
         clearStillPhotoQROverlay(resetScanCache: true)
+        if hadPatches {
+            rebuildCoordinatorBaseAndRenderPreview()
+        }
         refreshHistogramAsync(for: cachedMiniMapUIImage.cgImage ?? cachedOriginalDisplayUIImage.cgImage ?? item.originalImage)
+    }
+
+    private static func makeDownsampledCG(_ cgImage: CGImage, maxSide: Int) -> CGImage? {
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w >= 8, h >= 8 else { return nil }
+        let longest = max(w, h)
+        if longest <= maxSide { return cgImage }
+        let scale = Double(maxSide) / Double(longest)
+        let tw = max(8, Int((Double(w) * scale).rounded()))
+        let th = max(8, Int((Double(h) * scale).rounded()))
+        let cs = NativeAISharpenBridge.preferredRGBColorSpace(for: cgImage)
+        guard let ctx = CGContext(
+            data: nil,
+            width: tw,
+            height: th,
+            bitsPerComponent: 8,
+            bytesPerRow: tw * 4,
+            space: cs,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        ) else {
+            return nil
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: tw, height: th))
+        return ctx.makeImage()
     }
 
     private func refreshHistogramAsync(for image: CGImage) {
@@ -2061,7 +2319,7 @@ public struct CapturedPhotoPreviewView: View {
             editState.effects.frameStyle = .off
         }
 
-        historyStack.pushUndoSnapshot(before, newState: editState)
+        recordUndoSnapshot(previousState: before)
         hasSavedNewEnhancement = false
         fullResNeedsRefresh = true
         cachedShareURL = nil
@@ -2594,11 +2852,239 @@ public struct CapturedPhotoPreviewView: View {
         isPlayingOpticalSharpenReveal = false
         pendingRevealSharpenResult = nil
 
+        if item.appliedPreset == .standard && aiEditPatches.isEmpty {
+            coordinator.updateBaseSourceImage(result.sharpenedImage) {}
+        }
+
         refreshHistogramAsync(for: cachedMiniMapUIImage.cgImage ?? result.sharpenedImage)
         if showToast {
             viewModel?.haptics.triggerLight()
             showPhotoQRToast("Đã làm nét ảnh", neutralIcon: true)
         }
+    }
+
+    // MARK: - Darkroom AI Brush Erase & Prompt Edit Pipeline ("Sửa AI")
+
+    private func runAIBrushEdit() {
+        guard !isRunningAIBrushEdit else { return }
+        let strokesSnapshot = aiBrushStrokes
+        guard strokesSnapshot.contains(where: { !$0.isEraser && !$0.points.isEmpty }) else { return }
+
+        let promptSnapshot = aiEditPromptText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isErase = promptSnapshot.isEmpty
+        let rawBaseCG = rawDarkroomBaseCGImage
+        let existingPatches = aiEditPatches
+        let previewState = currentAIEditPreviewState()
+        let meta = renderMetadata
+        let neuralProfile = previewState.isAIEnhanced ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (previewState.isAIEnhanced && neuralProfile == nil)
+            ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
+            : nil
+        let customLogo = viewModel?.masterWatermarkCustomLogoImage
+
+        aiBrushEditTask?.cancel()
+        isRunningAIBrushEdit = true
+        isAdjustingAIBrushSize = false
+        pendingCommitAIPatch = nil
+        pendingCommitAIIsErase = isErase
+        activeMaskDustTargetCG = nil
+
+        aiBrushEditTask = Task {
+            do {
+                // Step 1 (Fast ~6ms off-main): Prepare 1080px toned display proxy + rasterized mask so
+                // C++20 Dust-to-Focus waiting particles start strictly inside the painted region immediately!
+                let dustPrep: (origProxy: CGImage, untonedProxy: CGImage, maskAlpha: Data, w: Int, h: Int)? = await Task.detached(priority: .userInitiated) {
+                    let baseProxy = Self.makeDownsampledCG(rawBaseCG, maxSide: 1080) ?? rawBaseCG
+                    let untonedPatched = existingPatches.isEmpty
+                        ? baseProxy
+                        : NativeAIEditCompositorBridge.applyPatches(existingPatches, onto: baseProxy)
+                    let tonedOrig = PhotoDarkroomRenderEngine.shared.render(
+                        cgImage: untonedPatched,
+                        state: previewState,
+                        metadata: meta,
+                        isInteractiveProxy: true,
+                        applyGeometryCrop: false,
+                        applyFramesAndDate: false,
+                        aiColorParams: aiParams,
+                        neuralColorProfile: neuralProfile,
+                        customWatermarkLogo: customLogo
+                    )
+                    guard let alpha = NativeAIEditCompositorBridge.rasterizeMaskAlpha(
+                        strokes: strokesSnapshot,
+                        width: tonedOrig.width,
+                        height: tonedOrig.height
+                    ) else { return nil }
+                    return (tonedOrig, untonedPatched, alpha, tonedOrig.width, tonedOrig.height)
+                }.value
+
+                try Task.checkCancellation()
+                guard let dustPrep else {
+                    throw AIImageEditGatewayError.encodingFailed
+                }
+
+                await MainActor.run {
+                    self.activeMaskDustID = UUID()
+                    self.activeMaskDustOrigCG = dustPrep.origProxy
+                    self.activeMaskDustAlpha = dustPrep.maskAlpha
+                    self.activeMaskDustWidth = dustPrep.w
+                    self.activeMaskDustHeight = dustPrep.h
+                    self.activeMaskDustTargetCG = nil
+                }
+
+                // Step 2 (Background): Build full-res base with prior patches + Context-Aware Smart Crop
+                let prepared: (fullBaseSize: CGSize, job: NativeAIEditCompositorBridge.PreparedBrushEditJob)? = await Task.detached(priority: .userInitiated) {
+                    let fullBase = existingPatches.isEmpty
+                        ? rawBaseCG
+                        : NativeAIEditCompositorBridge.applyPatches(existingPatches, onto: rawBaseCG)
+                    guard let job = NativeAIEditCompositorBridge.prepareSmartCropJob(
+                        sourceImage: fullBase,
+                        strokes: strokesSnapshot,
+                        maxAISide: 1024
+                    ) else { return nil }
+                    return (CGSize(width: fullBase.width, height: fullBase.height), job)
+                }.value
+
+                try Task.checkCancellation()
+                guard let prepared else {
+                    throw AIImageEditGatewayError.encodingFailed
+                }
+
+                // Step 3 (Network): Send ONLY the local smart crop + binary mask guide to Multi-Provider Gateway
+                let gatewayTask: AIImageEditTaskKind = isErase ? .brushErase : .brushPromptEdit(instruction: promptSnapshot)
+                let aiResp = try await AIImageEditGateway.shared.executeImageEdit(
+                    cleanImage: prepared.job.sendCleanCropCG,
+                    maskGuideImage: prepared.job.sendMaskGuideCG,
+                    task: gatewayTask,
+                    preferredWidth: Int(prepared.job.plan.sendW),
+                    preferredHeight: Int(prepared.job.plan.sendH)
+                )
+                try Task.checkCancellation()
+
+                // Step 4 (Background C++20): 5-Layer Surgical Registration + ZNCC Gate + 4-Level Laplacian Compositing
+                let compositeOutcome: (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC)? = await Task.detached(priority: .userInitiated) {
+                    guard let comp = NativeAIEditCompositorBridge.alignAndCompositePatch(
+                        job: prepared.job,
+                        aiReturnedImage: aiResp.image,
+                        isEraseMode: isErase
+                    ) else { return nil }
+
+                    let patch = PhotoAIEditPatch(
+                        cropRectPx: prepared.job.plan.cropRectPx,
+                        targetPhotoSize: prepared.fullBaseSize,
+                        patchImage: comp.patchImage,
+                        prompt: promptSnapshot,
+                        providerBadge: aiResp.provider.shortBadge,
+                        modelUsed: aiResp.modelUsed
+                    )
+
+                    let untonedTarget = NativeAIEditCompositorBridge.applyPatches([patch], onto: dustPrep.untonedProxy)
+                    let tonedTarget = PhotoDarkroomRenderEngine.shared.render(
+                        cgImage: untonedTarget,
+                        state: previewState,
+                        metadata: meta,
+                        isInteractiveProxy: true,
+                        applyGeometryCrop: false,
+                        applyFramesAndDate: false,
+                        aiColorParams: aiParams,
+                        neuralColorProfile: neuralProfile,
+                        customWatermarkLogo: customLogo
+                    )
+                    return (patch, tonedTarget, comp.diagnostics)
+                }.value
+
+                try Task.checkCancellation()
+                guard let outcome = compositeOutcome else {
+                    throw AIImageEditGatewayError.encodingFailed
+                }
+
+                guard outcome.diag.passedGate == 1 else {
+                    CameraLogger.warning(
+                        "AIBrushEdit gate rejected patch [\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)] ringNCC=\(String(format: "%.3f", outcome.diag.ringNCC)) shift=(\(String(format: "%.1f", outcome.diag.shiftX)),\(String(format: "%.1f", outcome.diag.shiftY))) scale=(\(String(format: "%.3f", outcome.diag.scaleX)),\(String(format: "%.3f", outcome.diag.scaleY)))",
+                        category: .ai
+                    )
+                    throw AIImageEditGatewayError.alignmentGateRejected(ringNCC: outcome.diag.ringNCC)
+                }
+
+                CameraLogger.success(
+                    "AIBrushEdit composite OK [\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)] · \(aiResp.elapsedMs)ms · NCC=\(String(format: "%.3f", outcome.diag.ringNCC)) · shift=(\(String(format: "%.1f", outcome.diag.shiftX)),\(String(format: "%.1f", outcome.diag.shiftY))) · scale=(\(String(format: "%.3f", outcome.diag.scaleX)),\(String(format: "%.3f", outcome.diag.scaleY))) · cpp=\(String(format: "%.1fms", outcome.diag.elapsedMs))",
+                    category: .ai
+                )
+
+                // Step 5 (MainActor): Feed target into MaskDustRevealView -> triggers 0.85s Rim-Inward Dust-to-Focus Dissolve!
+                await MainActor.run {
+                    guard self.isRunningAIBrushEdit else { return }
+                    self.pendingCommitAIPatch = outcome.patch
+                    self.activeMaskDustTargetCG = outcome.tonedTargetProxy
+                }
+            } catch {
+                await MainActor.run {
+                    let wasCancelled = (error is CancellationError) || {
+                        if case AIImageEditGatewayError.cancelled = error { return true }
+                        return false
+                    }()
+                    self.clearMaskDustOverlay()
+                    self.isRunningAIBrushEdit = false
+                    self.pendingCommitAIPatch = nil
+                    self.aiBrushEditTask = nil
+                    if !wasCancelled {
+                        self.viewModel?.haptics.triggerError()
+                        self.showPhotoQRToast(error.localizedDescription, neutralIcon: false)
+                    }
+                }
+            }
+        }
+    }
+
+    private func cancelAIBrushEdit() {
+        aiBrushEditTask?.cancel()
+        aiBrushEditTask = nil
+        isRunningAIBrushEdit = false
+        pendingCommitAIPatch = nil
+        clearMaskDustOverlay()
+    }
+
+    private func commitAIBrushEditAfterDissolve() {
+        guard let patch = pendingCommitAIPatch else {
+            clearMaskDustOverlay()
+            isRunningAIBrushEdit = false
+            aiBrushEditTask = nil
+            return
+        }
+        let isErase = pendingCommitAIIsErase
+        let previousPatches = aiEditPatches
+
+        aiEditPatches.append(patch)
+        recordUndoSnapshot(previousState: editState, previousPatches: previousPatches)
+        pendingCommitAIPatch = nil
+        aiBrushStrokes.removeAll()
+        aiEditPromptText = ""
+        hasSavedNewEnhancement = false
+        fullResNeedsRefresh = true
+        cachedShareURL = nil
+        isRunningAIBrushEdit = false
+        aiBrushEditTask = nil
+
+        // Immediately sync displayed proxy from resolved frame so there is zero blink when removing overlay
+        if let resolvedCG = activeMaskDustTargetCG {
+            let ui = UIImage(cgImage: resolvedCG)
+            cachedDisplayUIImage = ui
+            if zoomScale <= 2.2 {
+                cachedFullResUIImage = ui
+            }
+        }
+        clearMaskDustOverlay()
+        rebuildCoordinatorBaseAndRenderPreview()
+
+        viewModel?.haptics.triggerLight()
+        showPhotoQRToast(isErase ? "Đã xóa vật thể" : "Đã sửa ảnh AI", neutralIcon: true)
+    }
+
+    private func clearMaskDustOverlay() {
+        activeMaskDustOrigCG = nil
+        activeMaskDustAlpha = nil
+        activeMaskDustWidth = 0
+        activeMaskDustHeight = 0
+        activeMaskDustTargetCG = nil
     }
 
     private func showPhotoQRToast(_ message: String, neutralIcon: Bool = false) {

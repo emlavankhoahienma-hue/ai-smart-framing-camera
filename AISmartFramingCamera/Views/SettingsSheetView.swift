@@ -100,10 +100,10 @@ public struct SettingsSheetView: View {
                                 AlignOpticalSharpenIcon(color: .white.opacity(0.88))
                             }
 
-                            if viewModel.isAISharpenEnabled && geminiService.googleGeminiAPIKey().isEmpty {
+                            if viewModel.isAISharpenEnabled && !geminiService.hasImageEditProviderKey {
                                 NavigationLink(destination: AIEngineSettingsView(viewModel: viewModel)) {
                                     HStack(spacing: 8) {
-                                        Text("Cần thêm khóa Gemini trong Động cơ AI")
+                                        Text("Cần thêm khóa Pollinations hoặc Gemini trong Động cơ AI")
                                             .font(.system(size: 12.5, weight: .regular))
                                             .foregroundColor(Color.white.opacity(0.48))
                                             .lineLimit(1)

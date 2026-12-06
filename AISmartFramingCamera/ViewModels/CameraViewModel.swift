@@ -10198,7 +10198,7 @@ extension CameraViewModel: CameraServiceDelegate {
         let captureDisplayZoom = settings.captureDisplayZoom
         let wantsAISharpen = isAISharpenEnabled && format != .dng && !isPhotoboothModeActive
         let geminiSharpenKey = wantsAISharpen ? geminiService.googleGeminiAPIKey() : ""
-        let shouldRunAISharpen = wantsAISharpen && !geminiSharpenKey.isEmpty && NetworkMonitor.shared.checkConnection().isConnected
+        let shouldRunAISharpen = wantsAISharpen && geminiService.hasImageEditProviderKey && NetworkMonitor.shared.checkConnection().isConnected
 
         // Chuyển sang luồng phụ userInitiated để render CoreImage, không làm đơ Main UI
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in

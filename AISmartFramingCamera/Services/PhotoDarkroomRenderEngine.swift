@@ -1652,6 +1652,29 @@ public final class PhotoDarkroomSessionCoordinator: @unchecked Sendable {
         }
     }
 
+    /// Rebuilds the 1440px working proxy and 132px thumbnail base after the underlying base image changes
+    /// (for example after AI Sharpen finishes or after applying/undoing a Darkroom AI Brush edit patch).
+    public func updateBaseSourceImage(
+        _ newBaseCG: CGImage,
+        completion: @escaping @MainActor @Sendable () -> Void
+    ) {
+        renderQueue.async { [weak self] in
+            guard let self, !self.checkTornDown() else { return }
+            autoreleasepool {
+                let proxyCG = Self.downsampleCG(newBaseCG, maxSide: 1440)
+                let thumbCG = Self.downsampleCG(proxyCG, maxSide: 132)
+                self.tokenLock.lock()
+                self.workingProxyCG = proxyCG
+                self.thumbnailBaseCG = thumbCG
+                self.tokenLock.unlock()
+                self.thumbCache.removeAllObjects()
+            }
+            Task { @MainActor in
+                completion()
+            }
+        }
+    }
+
     /// Coalesced background preview render: rapid 60Hz slider drags automatically skip stale intermediate frames!
     public func scheduleInteractivePreview(
         fallbackOriginal: CGImage,

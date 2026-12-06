@@ -87,7 +87,7 @@ public struct KeychainHelper {
 }
 
 // MARK: - 2026 Multi-Provider AI Gateway Architecture
-public enum AICloudProvider: String, CaseIterable, Identifiable, Codable {
+public enum AICloudProvider: String, CaseIterable, Identifiable, Codable, Sendable {
     case pollinations = "pollinations"
     case googleGemini = "google_gemini"
     case groq         = "groq"
@@ -1213,31 +1213,50 @@ public final class GeminiService: ObservableObject {
         return !apiKey.isEmpty
     }
 
-    /// Returns any configured Google AI Studio (Gemini) API key from Keychain (active selection,
-    /// saved `.googleGemini` profile, or provider-level key) even when another AI provider is active.
-    public func googleGeminiAPIKey() -> String {
-        if selectedProvider == .googleGemini {
+    /// Returns any configured API key for a specific `AICloudProvider` from Keychain (active selection,
+    /// saved profile for that provider, or provider-level key) even when another provider is currently active.
+    public func apiKey(for provider: AICloudProvider) -> String {
+        if selectedProvider == provider {
             let active = apiKey
             if !active.isEmpty { return active }
         }
-        for profile in savedProfiles where profile.provider == .googleGemini {
-            if let key = KeychainHelper.standard.read(forKey: keychainKeyForProvider(.googleGemini, profileID: profile.id))?
+        for profile in savedProfiles where profile.provider == provider {
+            if let key = KeychainHelper.standard.read(forKey: keychainKeyForProvider(provider, profileID: profile.id))?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
                !key.isEmpty {
                 return key
             }
         }
-        if let provVal = KeychainHelper.standard.read(forKey: keychainKeyForProvider(.googleGemini))?
+        if let provVal = KeychainHelper.standard.read(forKey: keychainKeyForProvider(provider))?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !provVal.isEmpty {
             return provVal
         }
-        if let legacy = KeychainHelper.standard.read(forKey: "gemini_api_key")?
+        if provider == .googleGemini,
+           let legacy = KeychainHelper.standard.read(forKey: "gemini_api_key")?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !legacy.isEmpty {
+            return legacy
+        }
+        if provider == .openRouter,
+           let legacy = KeychainHelper.standard.read(forKey: "openrouter_api_key")?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !legacy.isEmpty {
             return legacy
         }
         return ""
+    }
+
+    /// Returns any configured Google AI Studio (Gemini) API key from Keychain.
+    public func googleGeminiAPIKey() -> String {
+        apiKey(for: .googleGemini)
+    }
+
+    /// True if the user has configured at least one provider capable of AI photo sharpening / brush editing.
+    public var hasImageEditProviderKey: Bool {
+        !apiKey(for: .pollinations).isEmpty ||
+        !apiKey(for: .googleGemini).isEmpty ||
+        !apiKey(for: .openRouter).isEmpty
     }
 
     public var activeEndpointURLString: String {

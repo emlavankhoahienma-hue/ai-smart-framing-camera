@@ -21,6 +21,7 @@ public enum StudioOpticalIcon: String, CaseIterable, Identifiable, Sendable {
     case tabLook            // #11 Tab Màu phim (35mm Filmstrip)
     case tabAdjust          // #12 Tab Chỉnh ảnh (Sliders)
     case tabEffects         // #13 Tab Hiệu ứng (Dual Optical Filter Rings)
+    case tabAIEdit          // Tab Sửa AI (Monoline Precision Retouch Brush)
     case tabCrop            // #14 Tab Cắt & Xoay
     case catalogGrid        // #15 Danh mục tất cả
     case favoriteHeart      // #16 Yêu thích
@@ -232,6 +233,25 @@ public struct StudioOpticalIconView: View {
                 stroke(circle(9.5, 12.0, 5.4))
                 stroke(circle(14.5, 12.0, 5.4), opacity: 0.72)
                 fill(circle(12.0, 12.0, 1.65))
+
+            case .tabAIEdit:
+                // Clean Apple-Photos-style monoline retouch brush (slanted handle + soft teardrop tip, zero cliché sparkles)
+                var handle = Path()
+                handle.move(to: pt(19.2, 4.8))
+                handle.addLine(to: pt(11.6, 12.4))
+                handle.move(to: pt(16.6, 4.6))
+                handle.addLine(to: pt(19.4, 7.4))
+                handle.addLine(to: pt(12.6, 14.2))
+                handle.addLine(to: pt(9.8, 11.4))
+                handle.closeSubpath()
+                stroke(handle)
+                var tip = Path()
+                tip.move(to: pt(9.8, 11.8))
+                tip.addCurve(to: pt(4.6, 19.2), control1: pt(6.6, 12.6), control2: pt(5.8, 16.4))
+                tip.addCurve(to: pt(12.2, 14.2), control1: pt(8.4, 19.6), control2: pt(11.6, 17.4))
+                tip.closeSubpath()
+                fill(tip, opacity: 0.28)
+                stroke(tip)
 
             case .tabCrop:
                 // Iconic Apple Photos crop brackets + subtle rotate arc arrows
@@ -695,6 +715,7 @@ public extension PhotoDarkroomMainTab {
         case .looks: return .tabLook
         case .adjust: return .tabAdjust
         case .effects: return .tabEffects
+        case .aiEdit: return .tabAIEdit
         case .crop: return .tabCrop
         }
     }

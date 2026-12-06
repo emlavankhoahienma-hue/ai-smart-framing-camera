@@ -838,6 +838,18 @@ public struct PhotoDarkroomStudioDeckView: View {
     public let aiEngineSummary: String?
     public let isAnalyzingAI: Bool
 
+    // Darkroom AI Brush Erase & Prompt Edit ("Sửa AI" tab)
+    @Binding public var aiBrushStrokes: [PhotoAIBrushStroke]
+    @Binding public var aiBrushIsEraser: Bool
+    @Binding public var aiBrushNormalizedRadius: CGFloat
+    @Binding public var isAdjustingAIBrushSize: Bool
+    @Binding public var aiEditPromptText: String
+    public let isProcessingAIBrushEdit: Bool
+    public let hasImageEditProviderKey: Bool
+    public let appliedAIEditPatchCount: Int
+    public let onApplyAIBrushEdit: () -> Void
+    public let onCancelAIBrushEdit: () -> Void
+
     @State private var dragStartState: PhotoDarkroomEditState? = nil
     @State private var activeDetailSubParam: DetailSubParam = .sharpness
     @State private var activeHSLSubAxis: HSLSubAxis = .saturation
@@ -871,7 +883,17 @@ public struct PhotoDarkroomStudioDeckView: View {
         onToggleAIEnhance: @escaping () -> Void,
         onConfirmCrop: @escaping () -> Void,
         aiEngineSummary: String? = nil,
-        isAnalyzingAI: Bool = false
+        isAnalyzingAI: Bool = false,
+        aiBrushStrokes: Binding<[PhotoAIBrushStroke]> = .constant([]),
+        aiBrushIsEraser: Binding<Bool> = .constant(false),
+        aiBrushNormalizedRadius: Binding<CGFloat> = .constant(0.048),
+        isAdjustingAIBrushSize: Binding<Bool> = .constant(false),
+        aiEditPromptText: Binding<String> = .constant(""),
+        isProcessingAIBrushEdit: Bool = false,
+        hasImageEditProviderKey: Bool = false,
+        appliedAIEditPatchCount: Int = 0,
+        onApplyAIBrushEdit: @escaping () -> Void = {},
+        onCancelAIBrushEdit: @escaping () -> Void = {}
     ) {
         self._editState = editState
         self._activeMainTab = activeMainTab
@@ -900,6 +922,16 @@ public struct PhotoDarkroomStudioDeckView: View {
         self.onConfirmCrop = onConfirmCrop
         self.aiEngineSummary = aiEngineSummary
         self.isAnalyzingAI = isAnalyzingAI
+        self._aiBrushStrokes = aiBrushStrokes
+        self._aiBrushIsEraser = aiBrushIsEraser
+        self._aiBrushNormalizedRadius = aiBrushNormalizedRadius
+        self._isAdjustingAIBrushSize = isAdjustingAIBrushSize
+        self._aiEditPromptText = aiEditPromptText
+        self.isProcessingAIBrushEdit = isProcessingAIBrushEdit
+        self.hasImageEditProviderKey = hasImageEditProviderKey
+        self.appliedAIEditPatchCount = appliedAIEditPatchCount
+        self.onApplyAIBrushEdit = onApplyAIBrushEdit
+        self.onCancelAIBrushEdit = onCancelAIBrushEdit
     }
 
     private func beginInteractiveDragIfNeeded() {
@@ -928,19 +960,23 @@ public struct PhotoDarkroomStudioDeckView: View {
             if selectedTool == .hsl { return 124 }
             return 138
         }
+        if activeMainTab == .aiEdit {
+            return 126
+        }
         if activeMainTab == .looks && !isTuningFilmIntensity {
             return 108
         }
         return 104
     }
 
-    private static let applePhotosTabOrder: [PhotoDarkroomMainTab] = [.adjust, .looks, .effects, .crop]
+    private static let applePhotosTabOrder: [PhotoDarkroomMainTab] = [.adjust, .looks, .effects, .aiEdit, .crop]
 
     private func applePhotosTabTitle(for tab: PhotoDarkroomMainTab) -> String {
         switch tab {
         case .adjust: return "Điều chỉnh"
         case .looks: return "Bộ lọc"
         case .effects: return "Hiệu ứng"
+        case .aiEdit: return "Sửa AI"
         case .crop: return "Cắt xén"
         }
     }
@@ -970,6 +1006,19 @@ public struct PhotoDarkroomStudioDeckView: View {
                     } else {
                         effectsIconStrip
                     }
+                case .aiEdit:
+                    PhotoAIEditDeckView(
+                        strokes: $aiBrushStrokes,
+                        isEraser: $aiBrushIsEraser,
+                        normalizedRadius: $aiBrushNormalizedRadius,
+                        isAdjustingBrushSize: $isAdjustingAIBrushSize,
+                        promptText: $aiEditPromptText,
+                        isProcessing: isProcessingAIBrushEdit,
+                        hasConfiguredProviderKey: hasImageEditProviderKey,
+                        appliedPatchCount: appliedAIEditPatchCount,
+                        onApply: onApplyAIBrushEdit,
+                        onCancel: onCancelAIBrushEdit
+                    )
                 case .crop:
                     if let sub = selectedCropSubTool {
                         inPlaceCropSubToolView(for: sub)
@@ -1037,7 +1086,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                             .font(.system(size: 10.5, weight: isSelected ? .medium : .regular, design: .default))
                             .foregroundColor(isSelected ? .white : Color.white.opacity(0.42))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .minimumScaleFactor(0.80)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 2)
@@ -1046,7 +1095,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 10)
         .frame(height: 52)
     }
 

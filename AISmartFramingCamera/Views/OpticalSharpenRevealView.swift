@@ -24,7 +24,7 @@ public struct OpticalSharpenRevealView: UIViewRepresentable {
         originalImage: CGImage,
         sharpenedImage: CGImage,
         focalPoint: CGPoint = CGPoint(x: 0.5, y: 0.45),
-        duration: CFTimeInterval = 1.05,
+        duration: CFTimeInterval = 0.95,
         onCompleted: @escaping () -> Void
     ) {
         self.originalImage = originalImage
@@ -60,7 +60,7 @@ public final class OpticalRevealCanvasUIView: UIView {
     private var revealSession: NativeOpticalRevealSession?
     private var displayLink: CADisplayLink?
     private var startTimestamp: CFTimeInterval = 0
-    private var duration: CFTimeInterval = 1.05
+    private var duration: CFTimeInterval = 0.95
     private var onCompleted: (() -> Void)?
     private var hasStarted: Bool = false
     private var isStopped: Bool = false

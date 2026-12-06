@@ -204,6 +204,43 @@ public func nas_reveal_render_frame(
 @_silgen_name("nas_reveal_destroy")
 public func nas_reveal_destroy(_ ctx: UnsafeMutableRawPointer?)
 
+@_silgen_name("nas_mask_dust_create")
+public func nas_mask_dust_create(
+    _ origBGRA: UnsafePointer<UInt8>,
+    _ maskAlpha: UnsafePointer<UInt8>,
+    _ width: Int32,
+    _ height: Int32,
+    _ bgraStride: Int32,
+    _ maskStride: Int32
+) -> UnsafeMutableRawPointer?
+
+@_silgen_name("nas_mask_dust_set_target")
+public func nas_mask_dust_set_target(
+    _ ctx: UnsafeMutableRawPointer?,
+    _ editedBGRA: UnsafePointer<UInt8>,
+    _ editedStride: Int32
+) -> Int32
+
+@_silgen_name("nas_mask_dust_render_waiting")
+public func nas_mask_dust_render_waiting(
+    _ ctx: UnsafeRawPointer?,
+    _ timeSec: Float,
+    _ dstBGRA: UnsafeMutablePointer<UInt8>,
+    _ dstStride: Int32
+) -> Int32
+
+@_silgen_name("nas_mask_dust_render_resolve")
+public func nas_mask_dust_render_resolve(
+    _ ctx: UnsafeRawPointer?,
+    _ progress: Float,
+    _ timeSec: Float,
+    _ dstBGRA: UnsafeMutablePointer<UInt8>,
+    _ dstStride: Int32
+) -> Int32
+
+@_silgen_name("nas_mask_dust_destroy")
+public func nas_mask_dust_destroy(_ ctx: UnsafeMutableRawPointer?)
+
 // MARK: - High-Level Swift Bridge Helpers
 
 public enum NativeAISharpenBridge {
@@ -529,6 +566,159 @@ public final class NativeOpticalRevealSession {
     public func invalidate() {
         if let h = handle {
             nas_reveal_destroy(h)
+            handle = nil
+        }
+    }
+
+    deinit {
+        invalidate()
+    }
+}
+
+// MARK: - RAII 60 FPS Monochrome Dust-to-Focus Dissolve Session (AI Brush Erase / Edit)
+
+public final class NativeMaskDustSession {
+    private var handle: UnsafeMutableRawPointer?
+    public let width: Int
+    public let height: Int
+    private let rowBytes: Int
+    private let colorSpace: CGColorSpace
+    private static let bgraBitmapInfo = CGBitmapInfo(
+        rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+    )
+
+    public init?(
+        original: CGImage,
+        maskAlpha: Data,
+        maskWidth: Int,
+        maskHeight: Int
+    ) {
+        guard maskWidth >= 8, maskHeight >= 8, maskAlpha.count >= maskWidth * maskHeight else {
+            return nil
+        }
+        let cs = NativeAISharpenBridge.preferredRGBColorSpace(for: original)
+        let rowBytes = maskWidth * 4
+        var origBuf = Data(count: rowBytes * maskHeight)
+        let okDraw = origBuf.withUnsafeMutableBytes { rawBuf -> Bool in
+            guard let base = rawBuf.baseAddress,
+                  let ctx = CGContext(
+                    data: base,
+                    width: maskWidth,
+                    height: maskHeight,
+                    bitsPerComponent: 8,
+                    bytesPerRow: rowBytes,
+                    space: cs,
+                    bitmapInfo: Self.bgraBitmapInfo.rawValue
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .high
+            ctx.draw(original, in: CGRect(x: 0, y: 0, width: maskWidth, height: maskHeight))
+            return true
+        }
+        guard okDraw else { return nil }
+
+        let created: UnsafeMutableRawPointer? = origBuf.withUnsafeBytes { oRaw in
+            maskAlpha.withUnsafeBytes { mRaw in
+                guard let oPtr = oRaw.bindMemory(to: UInt8.self).baseAddress,
+                      let mPtr = mRaw.bindMemory(to: UInt8.self).baseAddress else {
+                    return nil
+                }
+                return nas_mask_dust_create(
+                    oPtr,
+                    mPtr,
+                    Int32(maskWidth),
+                    Int32(maskHeight),
+                    Int32(rowBytes),
+                    Int32(maskWidth)
+                )
+            }
+        }
+        guard let created else { return nil }
+        self.handle = created
+        self.width = maskWidth
+        self.height = maskHeight
+        self.rowBytes = rowBytes
+        self.colorSpace = cs
+    }
+
+    @discardableResult
+    public func setTargetImage(_ edited: CGImage) -> Bool {
+        guard let handle else { return false }
+        var editedBuf = Data(count: rowBytes * height)
+        let okDraw = editedBuf.withUnsafeMutableBytes { rawBuf -> Bool in
+            guard let base = rawBuf.baseAddress,
+                  let ctx = CGContext(
+                    data: base,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: rowBytes,
+                    space: colorSpace,
+                    bitmapInfo: Self.bgraBitmapInfo.rawValue
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .high
+            ctx.draw(edited, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard okDraw else { return false }
+        return editedBuf.withUnsafeBytes { raw in
+            guard let ptr = raw.bindMemory(to: UInt8.self).baseAddress else { return false }
+            return nas_mask_dust_set_target(handle, ptr, Int32(rowBytes)) == 1
+        }
+    }
+
+    public func renderWaitingFrame(timeSec: Float) -> CGImage? {
+        guard let handle else { return nil }
+        var frameData = Data(count: rowBytes * height)
+        let ok: Int32 = frameData.withUnsafeMutableBytes { raw in
+            guard let dst = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return nas_mask_dust_render_waiting(handle, timeSec, dst, Int32(rowBytes))
+        }
+        guard ok == 1, let provider = CGDataProvider(data: frameData as CFData) else { return nil }
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: rowBytes,
+            space: colorSpace,
+            bitmapInfo: Self.bgraBitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+
+    public func renderResolveFrame(progress: Float, timeSec: Float) -> CGImage? {
+        guard let handle else { return nil }
+        var frameData = Data(count: rowBytes * height)
+        let ok: Int32 = frameData.withUnsafeMutableBytes { raw in
+            guard let dst = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return nas_mask_dust_render_resolve(handle, progress, timeSec, dst, Int32(rowBytes))
+        }
+        guard ok == 1, let provider = CGDataProvider(data: frameData as CFData) else { return nil }
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: rowBytes,
+            space: colorSpace,
+            bitmapInfo: Self.bgraBitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+
+    public func invalidate() {
+        if let h = handle {
+            nas_mask_dust_destroy(h)
             handle = nil
         }
     }

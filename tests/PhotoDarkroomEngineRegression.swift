@@ -1409,9 +1409,9 @@ struct PhotoDarkroomEngineRegression {
               "Rich document extracts Wi-Fi+SSID, SPX tracking, caps receipt prices keeping total, merges 4-field Contact draft, and prioritizes phone first",
               detail: "count=\(richEntities.count) first=\(richEntities.first?.kind.rawValue ?? "nil") vndCount=\(gotRichVND.count)")
 
-        // 19. 4-Tab Zero-Stacking Darkroom Navigation & Tool Contract Regression
-        check(PhotoDarkroomMainTab.allCases == [.looks, .adjust, .effects, .crop],
-              "PhotoDarkroomMainTab exposes exact 4-tab hierarchy (Màu · Chỉnh · Hiệu ứng · Cắt)",
+        // 19. 5-Tab Zero-Stacking Darkroom Navigation & Tool Contract Regression
+        check(PhotoDarkroomMainTab.allCases == [.looks, .adjust, .effects, .aiEdit, .crop],
+              "PhotoDarkroomMainTab exposes exact 5-tab hierarchy (Màu · Chỉnh · Hiệu ứng · Sửa AI · Cắt)",
               detail: PhotoDarkroomMainTab.allCases.map(\.rawValue).joined(separator: ","))
         check(PhotoToolKind.adjustCases.count == 16 && !PhotoToolKind.adjustCases.contains(.crop),
               "PhotoToolKind.adjustCases contains all 16 pro Apple-Photos-style tone/color/detail tools without duplicating Crop",

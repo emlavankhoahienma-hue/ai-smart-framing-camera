@@ -610,11 +610,30 @@ struct NASRevealContext {
     int32_t rowBytes;
     std::vector<uint8_t> origPixels;     // Packed BGRA (width * 4 per row)
     std::vector<uint8_t> sharpPixels;    // Packed BGRA (width * 4 per row)
-    std::vector<uint8_t> arrivalMap;     // [0..255] smooth curved optical lens-plane arrival order
+    std::vector<uint8_t> arrivalMap;     // [0..255] radial elliptical optical lens wave arrival order
     std::vector<uint8_t> edgeStrength;   // [0..255] clean structural contours for monochrome refraction lock
+    std::vector<int8_t> dirX;            // [-127..127] outward radial unit vector X for optical glass refraction
+    std::vector<int8_t> dirY;            // [-127..127] outward radial unit vector Y for optical glass refraction
     uint16_t smoothLUT[65];              // 0..256 smoothstep blend weight over BAND_WIDTH = 64
     uint16_t contourLUT[65];             // sin^2 bell for clean edge contour lock sheen
-    uint16_t glassLineLUT[65];           // sin^8 ultra-fine optical glass focus plane hairline (pure R=G=B)
+    uint16_t glassLineLUT[65];           // sin^6 pure monochrome silver-white optical glass ridge
+    int16_t refractLUT[65];              // Signed Q8 pixel displacement (sin(2*pi*u)*sin(pi*u) * 2.6px)
+};
+
+struct NASMaskDustContext {
+    int32_t width;
+    int32_t height;
+    int32_t rowBytes;
+    int32_t hasTarget;
+    std::vector<uint8_t> origPixels;
+    std::vector<uint8_t> editedPixels;
+    std::vector<uint8_t> maskAlpha;      // Packed 8-bit brush mask
+    std::vector<uint8_t> rimDepth;       // [0..255] normalized inward distance from mask rim (0=rim, 255=core)
+    std::vector<uint16_t> pixelSeed;     // Deterministic per-pixel phase seed for organic monochrome particles
+    int32_t maskMinX;
+    int32_t maskMinY;
+    int32_t maskMaxX;
+    int32_t maskMaxY;
 };
 
 // MARK: - Public C-ABI Implementations
@@ -1334,6 +1353,8 @@ NASRevealContext* nas_reveal_create(
         ctx->sharpPixels.resize(totalBytes);
         ctx->arrivalMap.resize(pixelCount);
         ctx->edgeStrength.resize(pixelCount);
+        ctx->dirX.resize(pixelCount);
+        ctx->dirY.resize(pixelCount);
     } catch (...) {
         delete ctx;
         return nullptr;
@@ -1352,23 +1373,27 @@ NASRevealContext* nas_reveal_create(
         );
     }
 
-    // Build smoothstep + crisp pure-monochrome optical glass focus-plane LUTs (BAND_WIDTH = 64)
+    // Build Optical Lens Refraction Ripple LUTs (BAND_WIDTH = 64):
+    // - smoothLUT: C1 smoothstep original -> sharpened
+    // - refractLUT: physical glass lens slope sin(2*pi*u) * sin(pi*u) -> smooth +/-2.6px optical bend (0 at both edges!)
+    // - glassLineLUT: crisp neutral monochrome specular rim (max +26/255, ZERO color tint)
+    // - contourLUT: subtle subject contour refraction lock (max +24/255, ZERO color tint)
+    const float maxRefractPx = clampf(static_cast<float>(std::max(width, height)) * 0.0026f, 1.8f, 3.0f);
     for (int32_t i = 0; i <= 64; ++i) {
         const float u = static_cast<float>(i) * (1.0f / 64.0f);
         const float s = u * u * (3.0f - 2.0f * u);
         ctx->smoothLUT[i] = static_cast<uint16_t>(std::round(s * 256.0f));
         const float bell = std::sin(u * kPi);
         const float bell2 = bell * bell;
-        const float bell4 = bell2 * bell2;
-        const float bell8 = bell4 * bell4;
-        // Contour refraction sheen along clean structural edges (peaking at +32/255 pure monochrome)
+        const float bell6 = bell2 * bell2 * bell2;
         ctx->contourLUT[i] = static_cast<uint16_t>(std::round(bell2 * 256.0f));
-        // Narrow optical glass lens-plane hairline (peaking at +24/255 pure neutral white, ZERO color)
-        ctx->glassLineLUT[i] = static_cast<uint16_t>(std::round(bell8 * 24.0f));
+        ctx->glassLineLUT[i] = static_cast<uint16_t>(std::round(bell6 * 26.0f));
+        // Q8 signed pixel offset: positive ahead of center, negative behind center -> authentic convex glass lens ripple!
+        const float refract = std::sin(u * 2.0f * kPi) * bell * maxRefractPx;
+        ctx->refractLUT[i] = static_cast<int16_t>(std::round(refract * 256.0f));
     }
 
-    // Extract & gently pre-smooth sharp luma (3x3 [1,2,1]/4) so Sobel isolates clean subject contours
-    // with ZERO noisy wall/grain speckles during the optical sweep!
+    // Pre-smooth sharp luma (3x3 [1,2,1]/4) so Sobel isolates clean subject contours with zero noisy speckles
     std::vector<float> rawLuma(pixelCount);
     std::vector<float> tmpLuma(pixelCount);
     std::vector<float> smoothLuma(pixelCount);
@@ -1382,10 +1407,22 @@ NASRevealContext* nas_reveal_create(
     }
     blur121(rawLuma.data(), tmpLuma.data(), smoothLuma.data(), width, height);
 
-    const float fx = clampf(focalX, 0.18f, 0.82f);
-    (void)focalY;
+    const float fx = clampf(focalX, 0.16f, 0.84f);
+    const float fy = clampf(focalY, 0.16f, 0.84f);
+    const float aspect = static_cast<float>(width) / static_cast<float>(std::max(1, height));
     const float invW = 1.0f / static_cast<float>(width);
     const float invH = 1.0f / static_cast<float>(height);
+
+    // Compute exact max radial distance from focal core to corners so the full lens ripple clears all 4 corners cleanly
+    const float cornersX[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    const float cornersY[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    float maxCornerDist = 0.4f;
+    for (int32_t c = 0; c < 4; ++c) {
+        const float dx = (cornersX[c] - fx) * aspect;
+        const float dy = cornersY[c] - fy;
+        maxCornerDist = std::max(maxCornerDist, std::sqrt(dx * dx + dy * dy));
+    }
+    const float invMaxDist = 1.0f / std::max(maxCornerDist, 0.1f);
 
     for (int32_t y = 0; y < height; ++y) {
         const int32_t ym = (y > 0) ? (y - 1) : 0;
@@ -1402,17 +1439,30 @@ NASRevealContext* nas_reveal_create(
             const float gx = -r0[xm] - 2.0f * r1[xm] - r2[xm] + r0[xp] + 2.0f * r1[xp] + r2[xp];
             const float gy = -r0[xm] - 2.0f * r0[x] - r0[xp] + r2[xm] + 2.0f * r2[x] + r2[xp];
             const float edgeMag = clampf(std::sqrt(gx * gx + gy * gy) * 1.45f, 0.0f, 1.0f);
-            const float cleanEdge = smoothstepf(0.14f, 0.50f, edgeMag);
+            const float cleanEdge = smoothstepf(0.14f, 0.52f, edgeMag);
 
-            // Smooth curved optical lens-plane sweep gliding top -> bottom, bowed gently around focalX:
-            // Zero noisy pixel speckles; clean structural contours lead the focus plane subtly.
             const float nx = (static_cast<float>(x) + 0.5f) * invW;
-            const float dx = nx - fx;
-            const float lensCurve = clampf(dx * dx * 0.42f, 0.0f, 0.14f);
-            const float arrival = clampf(0.82f * ny + lensCurve + 0.04f * (1.0f - cleanEdge), 0.0f, 1.0f);
+            const float dx = (nx - fx) * aspect;
+            const float dy = ny - fy;
+            const float dist = std::sqrt(dx * dx + dy * dy);
+            const float normDist = clampf(dist * invMaxDist, 0.0f, 1.0f);
 
-            ctx->arrivalMap[rowOff + static_cast<std::size_t>(x)] = static_cast<uint8_t>(std::round(arrival * 255.0f));
-            ctx->edgeStrength[rowOff + static_cast<std::size_t>(x)] = static_cast<uint8_t>(std::round(cleanEdge * 255.0f));
+            // Unit outward radial vector in pixel space for authentic optical lens refraction bend
+            float ux = 0.0f;
+            float uy = 0.0f;
+            if (dist > 1e-4f) {
+                const float invD = 1.0f / dist;
+                ux = dx * invD;
+                uy = dy * invD;
+            }
+            const std::size_t idx = rowOff + static_cast<std::size_t>(x);
+            ctx->dirX[idx] = static_cast<int8_t>(clampi(static_cast<int32_t>(std::round(ux * 127.0f)), -127, 127));
+            ctx->dirY[idx] = static_cast<int8_t>(clampi(static_cast<int32_t>(std::round(uy * 127.0f)), -127, 127));
+
+            // Organic optical ripple emanating cleanly from focal core outward (tiny 3% contour lead, zero scatter)
+            const float arrival = clampf(0.97f * normDist + 0.03f * (1.0f - cleanEdge), 0.0f, 1.0f);
+            ctx->arrivalMap[idx] = static_cast<uint8_t>(std::round(arrival * 255.0f));
+            ctx->edgeStrength[idx] = static_cast<uint8_t>(std::round(cleanEdge * 255.0f));
         }
     }
 
@@ -1455,7 +1505,7 @@ int32_t nas_reveal_render_frame(
         return 1;
     }
 
-    // Smooth optical cubic S-curve so the glass focus plane glides deliberately across the full photo.
+    // Optical quintic-cubic S-curve: authoritative ripple launch from focal core, crisp glass lock at corners.
     const float p = clampf(progress, 0.0f, 1.0f);
     const float eased = p * p * (3.0f - 2.0f * p);
 
@@ -1465,14 +1515,19 @@ int32_t nas_reveal_render_frame(
     const uint16_t* smoothLUT = ctx->smoothLUT;
     const uint16_t* contourLUT = ctx->contourLUT;
     const uint16_t* glassLineLUT = ctx->glassLineLUT;
+    const int16_t* refractLUT = ctx->refractLUT;
+    const uint8_t* origBase = ctx->origPixels.data();
+    const uint8_t* sharpBase = ctx->sharpPixels.data();
 
     for (int32_t y = 0; y < h; ++y) {
         const std::size_t pixelRow = static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
-        const uint8_t* oRow = ctx->origPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
-        const uint8_t* sRow = ctx->sharpPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
+        const uint8_t* oRow = origBase + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
+        const uint8_t* sRow = sharpBase + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
         uint8_t* dRow = dstBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride);
         const uint8_t* aRow = ctx->arrivalMap.data() + pixelRow;
         const uint8_t* eRow = ctx->edgeStrength.data() + pixelRow;
+        const int8_t* dxRow = ctx->dirX.data() + pixelRow;
+        const int8_t* dyRow = ctx->dirY.data() + pixelRow;
 
         for (int32_t x = 0; x < w; ++x) {
             const int32_t rel = front - static_cast<int32_t>(aRow[x]);
@@ -1492,15 +1547,21 @@ int32_t nas_reveal_render_frame(
                 const uint32_t alpha = smoothLUT[rel];       // [0..256]
                 const uint32_t invAlpha = 256u - alpha;
 
-                // Pure achromatic silver-white optical refraction (ZERO color tint, ZERO rainbow/gradient!):
-                // - Fine optical glass focus-plane hairline (<= +24/255)
-                // - Structural contour refraction sheen ONLY on clean subject edges (<= +31/255)
-                const uint32_t edgeGlint = (static_cast<uint32_t>(contourLUT[rel]) * static_cast<uint32_t>(eRow[x])) >> 11;
-                const uint32_t glint = static_cast<uint32_t>(glassLineLUT[rel]) + edgeGlint;
+                // Physical optical lens glass refraction: integer Q8 displacement along outward radial vector
+                const int32_t dispQ8 = static_cast<int32_t>(refractLUT[rel]);
+                const int32_t offXQ8 = (dispQ8 * static_cast<int32_t>(dxRow[x])) >> 7; // Q8 pixel delta
+                const int32_t offYQ8 = (dispQ8 * static_cast<int32_t>(dyRow[x])) >> 7;
+                const int32_t sx = clampi(x + ((offXQ8 + 128) >> 8), 0, w - 1);
+                const int32_t sy = clampi(y + ((offYQ8 + 128) >> 8), 0, h - 1);
+                const std::size_t sampleOff = static_cast<std::size_t>(sy) * static_cast<std::size_t>(rowBytes) + static_cast<std::size_t>(sx) * 4u;
 
-                const uint32_t b = ((static_cast<uint32_t>(oRow[pIdx])     * invAlpha + static_cast<uint32_t>(sRow[pIdx])     * alpha) >> 8) + glint;
-                const uint32_t g = ((static_cast<uint32_t>(oRow[pIdx + 1]) * invAlpha + static_cast<uint32_t>(sRow[pIdx + 1]) * alpha) >> 8) + glint;
-                const uint32_t r = ((static_cast<uint32_t>(oRow[pIdx + 2]) * invAlpha + static_cast<uint32_t>(sRow[pIdx + 2]) * alpha) >> 8) + glint;
+                // Pure achromatic silver-white glass refraction ridge + clean structural contour lock (ZERO RGB tint!)
+                const uint32_t edgeGlint = (static_cast<uint32_t>(contourLUT[rel]) * static_cast<uint32_t>(eRow[x])) >> 11;
+                const uint32_t glint = static_cast<uint32_t>(glassLineLUT[rel]) + ((edgeGlint * 3u) >> 2);
+
+                const uint32_t b = ((static_cast<uint32_t>(origBase[sampleOff])     * invAlpha + static_cast<uint32_t>(sharpBase[sampleOff])     * alpha) >> 8) + glint;
+                const uint32_t g = ((static_cast<uint32_t>(origBase[sampleOff + 1]) * invAlpha + static_cast<uint32_t>(sharpBase[sampleOff + 1]) * alpha) >> 8) + glint;
+                const uint32_t r = ((static_cast<uint32_t>(origBase[sampleOff + 2]) * invAlpha + static_cast<uint32_t>(sharpBase[sampleOff + 2]) * alpha) >> 8) + glint;
 
                 dRow[pIdx]     = static_cast<uint8_t>(b > 255u ? 255u : b);
                 dRow[pIdx + 1] = static_cast<uint8_t>(g > 255u ? 255u : g);
@@ -1514,6 +1575,326 @@ int32_t nas_reveal_render_frame(
 }
 
 void nas_reveal_destroy(NASRevealContext* ctx) {
+    delete ctx;
+}
+
+// MARK: - Monochrome Dust-to-Focus Dissolve Effect (for Darkroom AI Brush Erase / Edit)
+
+NASMaskDustContext* nas_mask_dust_create(
+    const uint8_t* origBGRA,
+    const uint8_t* maskAlpha,
+    int32_t width,
+    int32_t height,
+    int32_t bgraStride,
+    int32_t maskStride
+) {
+    if (!origBGRA || !maskAlpha || !validateDimensions(width, height, bgraStride) || maskStride < width) {
+        return nullptr;
+    }
+
+    NASMaskDustContext* ctx = new (std::nothrow) NASMaskDustContext();
+    if (!ctx) {
+        return nullptr;
+    }
+
+    const int32_t rowBytes = width * 4;
+    const std::size_t pixelCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    const std::size_t totalBytes = static_cast<std::size_t>(rowBytes) * static_cast<std::size_t>(height);
+
+    ctx->width = width;
+    ctx->height = height;
+    ctx->rowBytes = rowBytes;
+    ctx->hasTarget = 0;
+    ctx->maskMinX = width;
+    ctx->maskMinY = height;
+    ctx->maskMaxX = -1;
+    ctx->maskMaxY = -1;
+
+    try {
+        ctx->origPixels.resize(totalBytes);
+        ctx->maskAlpha.resize(pixelCount);
+        ctx->rimDepth.resize(pixelCount, 0);
+        ctx->pixelSeed.resize(pixelCount, 0);
+    } catch (...) {
+        delete ctx;
+        return nullptr;
+    }
+
+    for (int32_t y = 0; y < height; ++y) {
+        std::memcpy(
+            ctx->origPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes),
+            origBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(bgraStride),
+            static_cast<std::size_t>(rowBytes)
+        );
+        const uint8_t* mSrc = maskAlpha + static_cast<std::size_t>(y) * static_cast<std::size_t>(maskStride);
+        uint8_t* mDst = ctx->maskAlpha.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        std::memcpy(mDst, mSrc, static_cast<std::size_t>(width));
+        for (int32_t x = 0; x < width; ++x) {
+            if (mDst[x] > 4u) {
+                if (x < ctx->maskMinX) ctx->maskMinX = x;
+                if (x > ctx->maskMaxX) ctx->maskMaxX = x;
+                if (y < ctx->maskMinY) ctx->maskMinY = y;
+                if (y > ctx->maskMaxY) ctx->maskMaxY = y;
+            }
+        }
+    }
+
+    // Fast 2-pass Chamfer inward distance transform inside maskAlpha so dissolve sweeps cleanly from outer rim -> core
+    constexpr int32_t kInfDist = 100000;
+    std::vector<int32_t> dist(pixelCount, 0);
+    for (std::size_t i = 0; i < pixelCount; ++i) {
+        dist[i] = (ctx->maskAlpha[i] > 8u) ? kInfDist : 0;
+    }
+    for (int32_t y = 0; y < height; ++y) {
+        const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        for (int32_t x = 0; x < width; ++x) {
+            const std::size_t idx = row + static_cast<std::size_t>(x);
+            if (dist[idx] == 0) continue;
+            int32_t best = dist[idx];
+            if (x > 0) best = std::min(best, dist[idx - 1] + 2);
+            if (y > 0) {
+                best = std::min(best, dist[idx - static_cast<std::size_t>(width)] + 2);
+                if (x > 0) best = std::min(best, dist[idx - static_cast<std::size_t>(width) - 1u] + 3);
+                if (x + 1 < width) best = std::min(best, dist[idx - static_cast<std::size_t>(width) + 1u] + 3);
+            }
+            dist[idx] = best;
+        }
+    }
+    int32_t maxDist = 2;
+    for (int32_t y = height - 1; y >= 0; --y) {
+        const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        for (int32_t x = width - 1; x >= 0; --x) {
+            const std::size_t idx = row + static_cast<std::size_t>(x);
+            if (dist[idx] == 0) continue;
+            int32_t best = dist[idx];
+            if (x + 1 < width) best = std::min(best, dist[idx + 1] + 2);
+            if (y + 1 < height) {
+                best = std::min(best, dist[idx + static_cast<std::size_t>(width)] + 2);
+                if (x > 0) best = std::min(best, dist[idx + static_cast<std::size_t>(width) - 1u] + 3);
+                if (x + 1 < width) best = std::min(best, dist[idx + static_cast<std::size_t>(width) + 1u] + 3);
+            }
+            dist[idx] = best;
+            if (best < kInfDist && best > maxDist) maxDist = best;
+        }
+    }
+
+    const float invMaxD = 255.0f / static_cast<float>(std::max(2, maxDist));
+    for (int32_t y = 0; y < height; ++y) {
+        const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        for (int32_t x = 0; x < width; ++x) {
+            const std::size_t idx = row + static_cast<std::size_t>(x);
+            const int32_t d = std::min(dist[idx], maxDist);
+            ctx->rimDepth[idx] = static_cast<uint8_t>(clampi(static_cast<int32_t>(std::round(static_cast<float>(d) * invMaxD)), 0, 255));
+            // Coherent 2x2 micro-cell hash seed for crisp silver crystalline dust particles (not noisy 1px snow!)
+            const uint32_t cx = static_cast<uint32_t>(x >> 1);
+            const uint32_t cy = static_cast<uint32_t>(y >> 1);
+            uint32_t h = cx * 374761393u + cy * 668265263u + 1442695041u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= (h >> 16);
+            ctx->pixelSeed[idx] = static_cast<uint16_t>(h & 0xFFFFu);
+        }
+    }
+
+    return ctx;
+}
+
+int32_t nas_mask_dust_set_target(
+    NASMaskDustContext* ctx,
+    const uint8_t* editedBGRA,
+    int32_t editedStride
+) {
+    if (!ctx || !editedBGRA || editedStride < ctx->rowBytes) {
+        return 0;
+    }
+    const std::size_t totalBytes = static_cast<std::size_t>(ctx->rowBytes) * static_cast<std::size_t>(ctx->height);
+    try {
+        ctx->editedPixels.resize(totalBytes);
+    } catch (...) {
+        return 0;
+    }
+    for (int32_t y = 0; y < ctx->height; ++y) {
+        std::memcpy(
+            ctx->editedPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(ctx->rowBytes),
+            editedBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(editedStride),
+            static_cast<std::size_t>(ctx->rowBytes)
+        );
+    }
+    ctx->hasTarget = 1;
+    return 1;
+}
+
+int32_t nas_mask_dust_render_waiting(
+    const NASMaskDustContext* ctx,
+    float timeSec,
+    uint8_t* dstBGRA,
+    int32_t dstStride
+) {
+    if (!ctx || !dstBGRA || dstStride < ctx->rowBytes) {
+        return 0;
+    }
+    const int32_t w = ctx->width;
+    const int32_t h = ctx->height;
+    const int32_t rowBytes = ctx->rowBytes;
+
+    // Copy entire image first (guarantees bit-exact preservation outside brush mask!)
+    for (int32_t y = 0; y < h; ++y) {
+        std::memcpy(
+            dstBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride),
+            ctx->origPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes),
+            static_cast<std::size_t>(rowBytes)
+        );
+    }
+    if (ctx->maskMaxX < ctx->maskMinX || ctx->maskMaxY < ctx->maskMinY) {
+        return 1;
+    }
+
+    // Only touch the tight bounding box of the brush mask -> ultra-low CPU (< 0.8ms/frame!)
+    const float t = std::max(0.0f, timeSec);
+    const uint32_t phaseShift = static_cast<uint32_t>(std::round(t * 28.0f));
+    const float breathe = 0.5f + 0.5f * std::sin(t * 2.6f);
+    const uint32_t veilBoost = static_cast<uint32_t>(std::round(14.0f + breathe * 12.0f));
+
+    for (int32_t y = ctx->maskMinY; y <= ctx->maskMaxY; ++y) {
+        const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
+        const uint8_t* mRow = ctx->maskAlpha.data() + rowOff;
+        const uint16_t* sRow = ctx->pixelSeed.data() + rowOff;
+        const uint8_t* oRow = ctx->origPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
+        uint8_t* dRow = dstBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride);
+
+        for (int32_t x = ctx->maskMinX; x <= ctx->maskMaxX; ++x) {
+            const uint32_t m = mRow[x];
+            if (m <= 4u) continue;
+
+            // Gentle monochrome silver-white frosted glass veil + subtle shimmering crystalline specks (0% RGB color!)
+            const uint32_t seed = sRow[x];
+            const uint32_t tri = ((seed + phaseShift * 13u) & 255u);
+            const uint32_t wave = (tri < 128u) ? tri : (255u - tri); // 0..127 triangle wave
+            // Sparse crystalline specks (only ~8% of 2x2 cells catch bright neutral silver glint at a time)
+            const bool isSpeck = (seed & 0x3Fu) < 5u;
+            const uint32_t speckBoost = isSpeck ? ((wave * 44u) >> 7) : 0u;
+            const uint32_t totalLift = ((veilBoost + speckBoost) * m) >> 8;
+
+            const int32_t p = x * 4;
+            const uint32_t b = static_cast<uint32_t>(oRow[p + 0]) + totalLift;
+            const uint32_t g = static_cast<uint32_t>(oRow[p + 1]) + totalLift;
+            const uint32_t r = static_cast<uint32_t>(oRow[p + 2]) + totalLift;
+
+            dRow[p + 0] = static_cast<uint8_t>(b > 255u ? 255u : b);
+            dRow[p + 1] = static_cast<uint8_t>(g > 255u ? 255u : g);
+            dRow[p + 2] = static_cast<uint8_t>(r > 255u ? 255u : r);
+            dRow[p + 3] = oRow[p + 3];
+        }
+    }
+
+    return 1;
+}
+
+int32_t nas_mask_dust_render_resolve(
+    const NASMaskDustContext* ctx,
+    float progress,
+    float timeSec,
+    uint8_t* dstBGRA,
+    int32_t dstStride
+) {
+    if (!ctx || !dstBGRA || dstStride < ctx->rowBytes || ctx->hasTarget == 0) {
+        return 0;
+    }
+
+    const int32_t w = ctx->width;
+    const int32_t h = ctx->height;
+    const int32_t rowBytes = ctx->rowBytes;
+
+    if (progress >= 1.0f) {
+        for (int32_t y = 0; y < h; ++y) {
+            std::memcpy(
+                dstBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride),
+                ctx->editedPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes),
+                static_cast<std::size_t>(rowBytes)
+            );
+        }
+        return 1;
+    }
+
+    // Copy original everywhere outside mask first
+    for (int32_t y = 0; y < h; ++y) {
+        std::memcpy(
+            dstBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride),
+            ctx->origPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes),
+            static_cast<std::size_t>(rowBytes)
+        );
+    }
+    if (ctx->maskMaxX < ctx->maskMinX || ctx->maskMaxY < ctx->maskMinY) {
+        return 1;
+    }
+
+    const float p = clampf(progress, 0.0f, 1.0f);
+    const float eased = p * p * (3.0f - 2.0f * p);
+    constexpr int32_t kBand = 64;
+    const int32_t front = static_cast<int32_t>(std::round(eased * static_cast<float>(255 + kBand)));
+    const uint32_t phaseShift = static_cast<uint32_t>(std::round(std::max(0.0f, timeSec) * 34.0f));
+
+    for (int32_t y = ctx->maskMinY; y <= ctx->maskMaxY; ++y) {
+        const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
+        const uint8_t* mRow = ctx->maskAlpha.data() + rowOff;
+        const uint8_t* rRow = ctx->rimDepth.data() + rowOff;
+        const uint16_t* sRow = ctx->pixelSeed.data() + rowOff;
+        const uint8_t* oRow = ctx->origPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
+        const uint8_t* eRow = ctx->editedPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
+        uint8_t* dRow = dstBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride);
+
+        for (int32_t x = ctx->maskMinX; x <= ctx->maskMaxX; ++x) {
+            const uint32_t m = mRow[x];
+            if (m <= 4u) continue;
+
+            const int32_t pIdx = x * 4;
+            // Dissolve sweeps inward from mask rim (rimDepth=0) to core (rimDepth=255)
+            const int32_t jitter = static_cast<int32_t>(sRow[x] & 15u) - 8;
+            const int32_t rel = front - (static_cast<int32_t>(rRow[x]) + jitter);
+
+            if (rel >= kBand) {
+                // Settled edited pixel
+                dRow[pIdx + 0] = eRow[pIdx + 0];
+                dRow[pIdx + 1] = eRow[pIdx + 1];
+                dRow[pIdx + 2] = eRow[pIdx + 2];
+                dRow[pIdx + 3] = eRow[pIdx + 3];
+            } else if (rel <= 0) {
+                // Still dissolving dust veil awaiting inward wavefront
+                const uint32_t seed = sRow[x];
+                const uint32_t tri = ((seed + phaseShift * 13u) & 255u);
+                const uint32_t wave = (tri < 128u) ? tri : (255u - tri);
+                const bool isSpeck = (seed & 0x3Fu) < 5u;
+                const uint32_t lift = (((18u + (isSpeck ? ((wave * 40u) >> 7) : 0u)) * m) >> 8);
+                const uint32_t b = static_cast<uint32_t>(oRow[pIdx + 0]) + lift;
+                const uint32_t g = static_cast<uint32_t>(oRow[pIdx + 1]) + lift;
+                const uint32_t r = static_cast<uint32_t>(oRow[pIdx + 2]) + lift;
+                dRow[pIdx + 0] = static_cast<uint8_t>(b > 255u ? 255u : b);
+                dRow[pIdx + 1] = static_cast<uint8_t>(g > 255u ? 255u : g);
+                dRow[pIdx + 2] = static_cast<uint8_t>(r > 255u ? 255u : r);
+                dRow[pIdx + 3] = oRow[pIdx + 3];
+            } else {
+                // Active collapse band: smoothstep orig -> edited + fine monochrome crystalline condensation flash
+                const float u = static_cast<float>(rel) * (1.0f / static_cast<float>(kBand));
+                const uint32_t alpha = static_cast<uint32_t>(std::round((u * u * (3.0f - 2.0f * u)) * 256.0f));
+                const uint32_t invAlpha = 256u - alpha;
+                const float bell = std::sin(u * kPi);
+                const uint32_t crest = static_cast<uint32_t>(std::round(bell * bell * 28.0f));
+                const uint32_t lift = (crest * m) >> 8;
+
+                const uint32_t b = ((static_cast<uint32_t>(oRow[pIdx + 0]) * invAlpha + static_cast<uint32_t>(eRow[pIdx + 0]) * alpha) >> 8) + lift;
+                const uint32_t g = ((static_cast<uint32_t>(oRow[pIdx + 1]) * invAlpha + static_cast<uint32_t>(eRow[pIdx + 1]) * alpha) >> 8) + lift;
+                const uint32_t r = ((static_cast<uint32_t>(oRow[pIdx + 2]) * invAlpha + static_cast<uint32_t>(eRow[pIdx + 2]) * alpha) >> 8) + lift;
+                dRow[pIdx + 0] = static_cast<uint8_t>(b > 255u ? 255u : b);
+                dRow[pIdx + 1] = static_cast<uint8_t>(g > 255u ? 255u : g);
+                dRow[pIdx + 2] = static_cast<uint8_t>(r > 255u ? 255u : r);
+                dRow[pIdx + 3] = eRow[pIdx + 3];
+            }
+        }
+    }
+
+    return 1;
+}
+
+void nas_mask_dust_destroy(NASMaskDustContext* ctx) {
     delete ctx;
 }
 

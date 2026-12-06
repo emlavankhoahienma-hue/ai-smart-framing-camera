@@ -423,14 +423,18 @@ void testMonochromeOpticalReveal() {
     check(maxOvershootCrest >= 12 && maxOvershootCrest <= 60,
           "Reveal monochrome optical glass hairline is clearly visible (12..60/255) yet strictly neutral");
 
-    // Verify smooth optical lens-plane sweeps cleanly from top region toward bottom region
-    check(nas_reveal_render_frame(ctx, 0.42f, frame.data(), w * 4) == 1, "Reveal mid-sweep frame renders");
-    const double topDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w / 2 - 40, 24, w / 2 + 40, 104);
-    const double bottomDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w / 2 - 40, h - 104, w / 2 + 40, h - 24);
-    std::printf("  [Reveal Lens-Plane Sweep @ p=0.42] topErr=%.2f bottomErr=%.2f\n", topDiffFromSharp, bottomDiffFromSharp);
-    check(topDiffFromSharp < bottomDiffFromSharp, "Optical glass focus plane glides cleanly top-to-bottom");
+    // Verify Optical Lens Refraction Ripple radiates outward from focal core (0.5, 0.45) to far corners
+    check(nas_reveal_render_frame(ctx, 0.36f, frame.data(), w * 4) == 1, "Reveal mid-ripple frame renders");
+    const int32_t coreX = w / 2;
+    const int32_t coreY = static_cast<int32_t>(static_cast<float>(h) * 0.45f);
+    const double coreDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, coreX - 36, coreY - 36, coreX + 36, coreY + 36);
+    const double cornerDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w - 96, h - 96, w - 24, h - 24);
+    std::printf("  [Reveal Lens Refraction Ripple @ p=0.36] coreErr=%.2f cornerErr=%.2f\n",
+                coreDiffFromSharp, cornerDiffFromSharp);
+    check(coreDiffFromSharp < cornerDiffFromSharp,
+          "Optical Lens Refraction Ripple settles focal core cleanly before outer corners");
 
-    // Benchmark 40 frames (60 FPS budget = 16.6ms; target < 5ms even on single core)
+    // Benchmark 40 frames (60 FPS budget = 16.6ms; target < 12ms even on single core)
     const auto t0 = std::chrono::steady_clock::now();
     for (int32_t f = 1; f <= 40; ++f) {
         const float p = static_cast<float>(f) / 41.0f;
@@ -455,6 +459,131 @@ void testMonochromeOpticalReveal() {
     check(true, "20x create/render/destroy lifecycle cycles completed cleanly");
 }
 
+void testMonochromeMaskDustDissolve() {
+    constexpr int32_t w = 360;
+    constexpr int32_t h = 480;
+    const std::size_t pxCount = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    std::vector<uint8_t> orig(pxCount * 4u);
+    std::vector<uint8_t> edited(pxCount * 4u);
+    std::vector<uint8_t> mask(pxCount, 0);
+
+    const int32_t cx = w / 2;
+    const int32_t cy = h / 2;
+    constexpr int32_t rad = 72;
+
+    for (int32_t y = 0; y < h; ++y) {
+        for (int32_t x = 0; x < w; ++x) {
+            const std::size_t pIdx = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+            const std::size_t bIdx = pIdx * 4u;
+            const int32_t dx = x - cx;
+            const int32_t dy = y - cy;
+            const bool inside = (dx * dx + dy * dy) <= (rad * rad);
+            mask[pIdx] = inside ? 255 : 0;
+
+            const uint8_t vo = inside ? 110 : 88;
+            const uint8_t ve = inside ? 176 : 88;
+            orig[bIdx + 0] = orig[bIdx + 1] = orig[bIdx + 2] = vo;
+            orig[bIdx + 3] = 255;
+            edited[bIdx + 0] = edited[bIdx + 1] = edited[bIdx + 2] = ve;
+            edited[bIdx + 3] = 255;
+        }
+    }
+
+    // Invalid arg safety
+    check(nas_mask_dust_create(nullptr, mask.data(), w, h, w * 4, w) == nullptr,
+          "mask_dust_create rejects null orig");
+    nas_mask_dust_destroy(nullptr);
+
+    NASMaskDustContext* ctx = nas_mask_dust_create(orig.data(), mask.data(), w, h, w * 4, w);
+    check(ctx != nullptr, "nas_mask_dust_create succeeds on 360x480 masked proxy");
+
+    std::vector<uint8_t> frame(orig.size());
+    // Resolve must fail cleanly before set_target is called
+    check(nas_mask_dust_render_resolve(ctx, 0.5f, 1.0f, frame.data(), w * 4) == 0,
+          "mask_dust_render_resolve rejects call before target image is attached");
+
+    // Waiting frame: strictly bit-exact outside mask, visible pure-monochrome shimmer inside mask
+    check(nas_mask_dust_render_waiting(ctx, 0.75f, frame.data(), w * 4) == 1,
+          "nas_mask_dust_render_waiting renders cleanly");
+    int32_t maxOutsideDiff = 0;
+    int32_t maxChromaTint = 0;
+    int32_t maxInsideLift = 0;
+    for (std::size_t i = 0; i < pxCount; ++i) {
+        const std::size_t b = i * 4u;
+        const int32_t chB = frame[b + 0];
+        const int32_t chG = frame[b + 1];
+        const int32_t chR = frame[b + 2];
+        maxChromaTint = std::max(maxChromaTint, std::max(std::abs(chR - chG), std::abs(chG - chB)));
+        if (mask[i] == 0) {
+            maxOutsideDiff = std::max(maxOutsideDiff, std::abs(chG - static_cast<int32_t>(orig[b + 1])));
+        } else {
+            maxInsideLift = std::max(maxInsideLift, chG - static_cast<int32_t>(orig[b + 1]));
+        }
+    }
+    std::printf("  [Mask Dust Waiting] maxOutsideDiff=%d maxChromaTint=%d maxInsideLift=+%d/255\n",
+                maxOutsideDiff, maxChromaTint, maxInsideLift);
+    check(maxOutsideDiff == 0, "Waiting dust particles NEVER modify pixels outside mask");
+    check(maxChromaTint == 0, "Waiting dust particles are 100% pure monochrome (zero RGB tint)");
+    check(maxInsideLift >= 12 && maxInsideLift <= 80,
+          "Waiting dust particles produce clearly visible subtle silver shimmer inside mask");
+
+    // Attach target edited image & verify rim-inward dissolve + exact endpoint
+    check(nas_mask_dust_set_target(ctx, edited.data(), w * 4) == 1,
+          "nas_mask_dust_set_target attaches edited proxy");
+
+    check(nas_mask_dust_render_resolve(ctx, 1.0f, 1.2f, frame.data(), w * 4) == 1 &&
+          std::memcmp(frame.data(), edited.data(), edited.size()) == 0,
+          "Mask dust resolve progress=1.0 is bit-for-bit identical to edited image");
+
+    check(nas_mask_dust_render_resolve(ctx, 0.36f, 1.2f, frame.data(), w * 4) == 1,
+          "Mask dust mid-resolve frame renders cleanly");
+
+    // Verify outside remains bit-exact AND outer rim of circle settles before deep center core
+    int32_t midOutsideDiff = 0;
+    int32_t midChromaTint = 0;
+    for (std::size_t i = 0; i < pxCount; ++i) {
+        const std::size_t b = i * 4u;
+        const int32_t chB = frame[b + 0];
+        const int32_t chG = frame[b + 1];
+        const int32_t chR = frame[b + 2];
+        midChromaTint = std::max(midChromaTint, std::max(std::abs(chR - chG), std::abs(chG - chB)));
+        if (mask[i] == 0) {
+            midOutsideDiff = std::max(midOutsideDiff, std::abs(chG - static_cast<int32_t>(orig[b + 1])));
+        }
+    }
+    const double rimErr = meanAbsDiffInBox(frame, edited, w, cx + rad - 14, cy - 8, cx + rad - 2, cy + 8);
+    const double coreErr = meanAbsDiffInBox(frame, edited, w, cx - 10, cy - 10, cx + 10, cy + 10);
+    std::printf("  [Mask Dust Resolve @ p=0.36] rimErr=%.2f coreErr=%.2f outsideDiff=%d chromaTint=%d\n",
+                rimErr, coreErr, midOutsideDiff, midChromaTint);
+    check(midOutsideDiff == 0 && midChromaTint == 0,
+          "Mask dust resolve stays bit-exact outside mask with zero RGB tint");
+    check(rimErr < coreErr,
+          "Mask dust dissolve collapses cleanly from outer rim inward to core");
+
+    // Benchmark 40 resolve frames
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int32_t f = 1; f <= 40; ++f) {
+        const float p = static_cast<float>(f) / 41.0f;
+        nas_mask_dust_render_resolve(ctx, p, 1.0f + p, frame.data(), w * 4);
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    const double avgMs = std::chrono::duration<double, std::milli>(t1 - t0).count() / 40.0;
+    std::printf("  [Mask Dust Resolve 360x480] avgFrame=%.2fms (budget 16.6ms @ 60fps)\n", avgMs);
+    check(avgMs < 8.0, "Mask dust resolve runs well within 60 FPS budget");
+
+    nas_mask_dust_destroy(ctx);
+
+    for (int32_t c = 0; c < 15; ++c) {
+        NASMaskDustContext* tmp = nas_mask_dust_create(orig.data(), mask.data(), 120, 120, 120 * 4, 120);
+        std::vector<uint8_t> smallOut(120u * 120u * 4u);
+        if (!tmp || nas_mask_dust_render_waiting(tmp, 0.5f, smallOut.data(), 120 * 4) != 1) {
+            ++gFailures;
+        }
+        nas_mask_dust_destroy(tmp);
+    }
+    check(true, "15x mask_dust create/render/destroy cycles completed cleanly");
+}
+
 } // namespace
 
 int main() {
@@ -463,6 +592,7 @@ int main() {
     testTier1FusionAndHallucinationGate();
     testTier2OpticalRestoreAndTileContinuity();
     testMonochromeOpticalReveal();
+    testMonochromeMaskDustDissolve();
 
     if (gFailures > 0) {
         std::fprintf(stderr, "FAILED: %d regression(s)\n", gFailures);

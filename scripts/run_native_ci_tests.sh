@@ -23,6 +23,7 @@ SUITES=(
   "cpp-compose-v2-director"
   "cpp-compose-v2-vision"
   "cpp-ai-sharpen"
+  "cpp-ai-edit-compositor"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -130,6 +131,14 @@ run_suite() {
           tests/NativeAISharpenCoreRegression.cpp \
           -o "${RUNNER_TEMP}/native-ai-sharpen-core-regressions"
         "${RUNNER_TEMP}/native-ai-sharpen-core-regressions"
+        ;;
+
+      cpp-ai-edit-compositor)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeAIEditCompositor.cpp \
+          tests/NativeAIEditCompositorRegression.cpp \
+          -o "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
+        "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
         ;;
 
       video-motion-tracking)

@@ -138,6 +138,50 @@ int32_t nas_reveal_render_frame(
 // Releases all memory owned by the reveal compositor context. Safe to pass NULL.
 void nas_reveal_destroy(NASRevealContext* ctx);
 
+// Opaque handle for the 60 FPS Monochrome Dust-to-Focus Dissolve effect (for AI Brush Erase / Edit).
+typedef struct NASMaskDustContext NASMaskDustContext;
+
+// Creates a waiting + resolve optical particle compositor strictly confined to `maskAlpha > 0`.
+// `editedBGRA` may be NULL at creation (waiting state) and supplied later via `nas_mask_dust_set_target`.
+NASMaskDustContext* nas_mask_dust_create(
+    const uint8_t* origBGRA,
+    const uint8_t* maskAlpha,
+    int32_t width,
+    int32_t height,
+    int32_t bgraStride,
+    int32_t maskStride
+);
+
+// Supplies the composited AI-edited BGRA frame when the cloud request completes.
+// Returns 1 on success, 0 on invalid arguments.
+int32_t nas_mask_dust_set_target(
+    NASMaskDustContext* ctx,
+    const uint8_t* editedBGRA,
+    int32_t editedStride
+);
+
+// Renders a 60 FPS monochrome organic crystalline dust waiting frame at `timeSec >= 0`.
+// Pixels outside `maskAlpha` are bit-exact copies of `origBGRA`.
+int32_t nas_mask_dust_render_waiting(
+    const NASMaskDustContext* ctx,
+    float timeSec,
+    uint8_t* dstBGRA,
+    int32_t dstStride
+);
+
+// Renders a 60 FPS Dust-to-Focus Dissolve frame at `progress` in [0.0, 1.0],
+// collapsing particles smoothly from the outer mask rim inward to reveal `editedBGRA`.
+int32_t nas_mask_dust_render_resolve(
+    const NASMaskDustContext* ctx,
+    float progress,
+    float timeSec,
+    uint8_t* dstBGRA,
+    int32_t dstStride
+);
+
+// Releases all memory owned by the mask dust context. Safe to pass NULL.
+void nas_mask_dust_destroy(NASMaskDustContext* ctx);
+
 #ifdef __cplusplus
 }
 #endif
