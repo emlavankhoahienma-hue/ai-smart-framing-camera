@@ -2413,6 +2413,16 @@ public final class CameraViewModel: ObservableObject {
         haptics.triggerSelectionChange()
     }
 
+    /// Đảm bảo cờ `isPinchingZoom` không bao giờ kẹt `true` khi SwiftUI hủy `MagnificationGesture` mà không gọi `.onEnded`.
+    public func cancelStuckPinchIfNeeded() {
+        pinchSettleWorkItem?.cancel()
+        pinchSettleWorkItem = nil
+        if isPinchingZoom {
+            isPinchingZoom = false
+            manualZoomSettledAt = CACurrentMediaTime()
+        }
+    }
+
     public func setVideoAwareZoomFromButton(_ rawDisplayZoom: CGFloat, smooth: Bool = true) {
         if captureMode.isVideo && isShutterPressing {
             isShutterPressing = false
@@ -3160,14 +3170,16 @@ public final class CameraViewModel: ObservableObject {
         guard targetZoom.isFinite, targetZoom > 0, currentZoom.isFinite,
               !isPinchingZoom, !zoomAwaitingVerification else { return }
         // Hard rule: Auto-zoom NEVER drops below 1.0x (manual user taps/pinch still allow 0.5x).
-        let safeTargetZoom = max(1.0, targetZoom)
+        let safeTargetZoom = min(maxAvailableDisplayZoom, max(1.0, targetZoom))
         CameraLogger.checkpoint(
             "VM.triggerZoomReveal",
             detail: String(format: "from=%.2fx to=%.2fx (req=%.2fx)", Double(displayZoom), Double(safeTargetZoom), Double(targetZoom)),
             category: .capture
         )
         let targetDeviceZoom = cameraService.convertDisplayZoomToDeviceZoom(safeTargetZoom)
-        guard abs(targetDeviceZoom - currentZoom) > 0.05 || abs(safeTargetZoom - displayZoom) > 0.05 else { return }
+        let resolvedRevealDisplayZoom = cameraService.convertDeviceZoomToDisplayZoom(targetDeviceZoom)
+        // Khớp với ZoomTransitionController.Policy.autoDeadband (0.12x) để không rơi vào vòng chờ 4.2s khi chênh lệch nhỏ
+        guard abs(resolvedRevealDisplayZoom - displayZoom) >= 0.12 else { return }
         hasExecutedAutoZoomForSession = true
         postZoomRecovery.reset()
         autoCaptureTask?.cancel()
@@ -3177,7 +3189,7 @@ public final class CameraViewModel: ObservableObject {
         zoomFallbackAfter = .infinity
         zoomStartFrameTimestamp = frameProcessor.latestTrackingFrameSnapshot()?.1.timestamp ?? CACurrentMediaTime()
         postZoomFaceMinimumTimestamp = -Double.infinity
-        pendingTargetZoomForReveal = cameraService.convertDeviceZoomToDisplayZoom(targetDeviceZoom)
+        pendingTargetZoomForReveal = resolvedRevealDisplayZoom
         presentZoomChangeHUD(displayZoom: safeTargetZoom)
         alignmentGate.reset()
         zoomRevealStartDisplayZoom = max(0.5, displayZoom)
@@ -3218,7 +3230,54 @@ public final class CameraViewModel: ObservableObject {
                 smooth: true,
                 allowPhysicalSwitch: true,
                 reason: "AI.triggerZoomReveal"
-            )
+            ) { [weak self] actualDeviceZoom in
+                guard let self,
+                      self.targetPinGeneration == pinGeneration,
+                      self.zoomAwaitingVerification else { return }
+                let settledDisp: CGFloat
+                if let actualDev = actualDeviceZoom {
+                    settledDisp = self.cameraService.convertDeviceZoomToDisplayZoom(actualDev)
+                    if !self.cameraService.isZoomTransitioningOrSettling {
+                        self.currentZoom = actualDev
+                        self.displayZoom = settledDisp
+                    }
+                } else {
+                    settledDisp = self.displayZoom
+                }
+                // Nếu ZoomTransitionController từ chối lệnh zoom (cooldown đảo chiều, hysteresis chuyển ống kính,
+                // giới hạn 10 lần/phút hoặc camera kẹp maxZoom), mở khóa ngay lập tức thay vì treo 4.2s + 1.8s!
+                let wasRejectedOrClamped = actualDeviceZoom == nil ||
+                    (abs(settledDisp - self.pendingTargetZoomForReveal) > 0.12 && !self.cameraService.isZoomTransitioningOrSettling)
+                if wasRejectedOrClamped {
+                    CameraLogger.warning(
+                        String(format: "VM.triggerZoomReveal: zoom rejected/clamped (actual=%.2fx vs target=%.2fx) -> unlock immediately",
+                               Double(settledDisp), Double(self.pendingTargetZoomForReveal)),
+                        category: .ai
+                    )
+                    self.zoomVerificationTask?.cancel()
+                    self.zoomVerificationTask = nil
+                    self.zoomVerified = true
+                    self.zoomAwaitingVerification = false
+                    self.zoomFallbackAfter = .infinity
+                    self.pendingSuggestedZoom = settledDisp
+                    self.aiSuggestedZoom = settledDisp
+                    self.alignmentGate.reset()
+                    if self.isTargetLocked {
+                        self.alignmentGate.lockTarget()
+                    }
+                    self.lastFailedCaptureOpticalTimestamp = -.infinity
+                    self.lastFailedCaptureAttemptTime = -.infinity
+                    self.issueAutoFocus()
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        self.isRevealingZoomTarget = false
+                        self.isZoomRampPhase = false
+                        self.zoomExpansionProgress = 0.0
+                        self.lockOnProgress = 0.0
+                    }
+                    self.selectedZoomPreset = self.resolveClosestZoomPreset(for: settledDisp)
+                    self.applyPlannedEVBiasIfNeeded()
+                }
+            }
 
             withAnimation(.easeInOut(duration: smoothDuration)) {
                 self.zoomExpansionProgress = 1.0
@@ -3684,12 +3743,13 @@ public final class CameraViewModel: ObservableObject {
         if tick.didJustBecomeReady && !aiComposeV2DidTriggerReadyHaptic {
             aiComposeV2DidTriggerReadyHaptic = true
             haptics.triggerSelectionChange()
-            if isAutoCaptureOnAlignEnabled && !aiComposeV2DidAutoCapture && !isShutterPressing {
-                aiComposeV2DidAutoCapture = true
-                takePhotoManual()
-            }
         } else if !tick.coachingUpdate.isAligned {
             aiComposeV2DidTriggerReadyHaptic = false
+        }
+        if (tick.didJustBecomeReady || tick.coachingUpdate.isReadyToCapture),
+           isAutoCaptureOnAlignEnabled, !aiComposeV2DidAutoCapture, !isShutterPressing {
+            aiComposeV2DidAutoCapture = true
+            takePhotoManual()
         }
     }
 
@@ -4046,8 +4106,9 @@ public final class CameraViewModel: ObservableObject {
         HapticFeedbackService.shared.triggerMagneticSnap()
 
         // Phase 4: Đồng bộ chu trình Khóa tâm Hard Lock với chuyển Zoom quang học Z* mượt mà 60fps
-        let targetZoom = pendingSuggestedZoom
-        if isAutoZoomEnabled, abs(displayZoom - targetZoom) > 0.05, !hasExecutedAutoZoomForSession, !zoomAwaitingVerification, canZoomCurrentSubject(to: targetZoom) {
+        // Chỉ khởi chạy zoom reveal khi chênh lệch >= 0.125x (khớp autoDeadband=0.12 của ZoomTransitionController)
+        let targetZoom = min(maxAvailableDisplayZoom, max(1.0, pendingSuggestedZoom))
+        if isAutoZoomEnabled, abs(displayZoom - targetZoom) >= 0.125, !hasExecutedAutoZoomForSession, !zoomAwaitingVerification, canZoomCurrentSubject(to: targetZoom) {
             triggerZoomRevealAnimation(targetZoom: targetZoom)
         } else {
             // Pha 3: Nếu không cần zoom ống kính, thực thi ngay bước chỉnh sáng thông minh
@@ -6268,6 +6329,7 @@ public final class CameraViewModel: ObservableObject {
         UnifiedMetalColorEngine.shared.flushCaches()
 
         unlockHardTargetLock()
+        isPinchingZoom = false
         latestScanResp = nil
         if isWindowedZoomActive { isWindowedZoomActive = false }
         targetPinGeneration &+= 1
@@ -7850,6 +7912,7 @@ public final class CameraViewModel: ObservableObject {
         default: isManualRePin = false
         }
         targetPinGeneration &+= 1
+        isPinchingZoom = false
         alignmentGate.reset()
         pinZoomPlanTask?.cancel()
         pinZoomPlanTask = nil
@@ -8151,18 +8214,23 @@ public final class CameraViewModel: ObservableObject {
     }
 
     private var hasFreshOpticalLock: Bool {
-        let age = CACurrentMediaTime() - latestOpticalFrameTimestamp
-        guard pendingManualZoomTarget == nil,
-              latestOpticalFrameTimestamp > manualZoomSettledAt + 0.05 else { return false }
-        if ((0...0.35).contains(age) || (0...0.55).contains(age)),
+        let now = CACurrentMediaTime()
+        guard pendingManualZoomTarget == nil else { return false }
+        let age = now - latestOpticalFrameTimestamp
+        if latestOpticalFrameTimestamp > manualZoomSettledAt + 0.05,
+           (0...0.55).contains(age),
            latestOpticalCalibration?.isValid == true,
            let point = latestOpticalPoint,
            (0...1).contains(point.x), (0...1).contains(point.y) {
             return true
         }
-        // Fallback: If Spatial Fusion has confirmed lock and target is on-screen
+        // Fallback: Sau khi manual zoom đã ổn định (>= 0.15s) và không trong quá trình đổi ống kính,
+        // tin tưởng Spatial Fusion (Gyro 200Hz + tia 3D) khi mục tiêu nằm trong khung hình để không bao giờ
+        // bị kẹt đơ trên bề mặt ít chi tiết/thiếu sáng sau khi người dùng từng zoom tay.
         let spatial = SpatialTrackingEngine.shared
         if spatial.isTrackingActive,
+           now >= manualZoomSettledAt + 0.15,
+           !cameraService.isZoomTransitioningOrSettling,
            let current = currentTargetPoint,
            (0...1).contains(current.x), (0...1).contains(current.y) {
             return true
@@ -8267,9 +8335,12 @@ public final class CameraViewModel: ObservableObject {
         guard state == .ready, (hasFreshOpticalLock || isTargetLocked), !isPreparingPinZoom,
               !zoomAwaitingVerification else { return }
         if isAutoZoomEnabled && !hasExecutedAutoZoomForSession {
-            let desired = cameraService.convertDeviceZoomToDisplayZoom(
-                cameraService.convertDisplayZoomToDeviceZoom(pendingSuggestedZoom))
-            if abs(desired - displayZoom) > 0.10 {
+            let desired = min(
+                maxAvailableDisplayZoom,
+                max(1.0, cameraService.convertDeviceZoomToDisplayZoom(
+                    cameraService.convertDisplayZoomToDeviceZoom(pendingSuggestedZoom)))
+            )
+            if abs(desired - displayZoom) >= 0.125 {
                 pendingSuggestedZoom = desired
                 aiSuggestedZoom = desired
                 applyAISuggestedZoom(desired, force: true)
@@ -8326,7 +8397,7 @@ public final class CameraViewModel: ObservableObject {
             if cropSafe { self.postZoomRecovery.reset() }
             if self.aiSessionState == .alignmentPerfect && !self.isShutterPressing &&
                 (self.hasFreshOpticalLock || self.isTargetLocked) && self.alignmentGate.isAligned &&
-                self.alignmentDistance <= max(self.alignmentRadius, 0.048) * 1.8 &&
+                self.alignmentDistance <= max(self.alignmentRadius, 0.072) * 1.5 &&
                 !self.zoomAwaitingVerification && self.zoomVerified &&
                 !self.isPinchingZoom && !self.isPreparingPinZoom &&
                 self.allowsAutoCaptureForCurrentTarget && self.isAutoCaptureOnAlignEnabled &&
@@ -8369,6 +8440,9 @@ public final class CameraViewModel: ObservableObject {
                     latestOpticalBox = CGRect(x: max(0, point.x - 0.08), y: max(0, point.y - 0.08), width: 0.16, height: 0.16)
                     latestOpticalCalibration = latestOpticalCalibration ?? TrackingCalibration.fallback(fovLongDegrees: cameraService.effectiveVideoFieldOfView, zoom: Double(displayZoom))
                     alignmentGate.reset()
+                    if self.isTargetLocked {
+                        alignmentGate.lockTarget()
+                    }
                     lastFailedCaptureOpticalTimestamp = -.infinity
                     lastFailedCaptureAttemptTime = -.infinity
 

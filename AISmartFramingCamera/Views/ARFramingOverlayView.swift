@@ -6,6 +6,7 @@ public struct ARFramingOverlayView: View {
 
     @State private var pinchBaseZoom: CGFloat = 1.0
     @State private var isPinching: Bool = false
+    @GestureState private var isMagnifyingGestureActive: Bool = false
     @State private var pendingSingleTapTask: Task<Void, Never>? = nil
     @State private var lastTapTime: CFTimeInterval = 0
     @State private var lastTapScreenPoint: CGPoint = .zero
@@ -347,6 +348,9 @@ public struct ARFramingOverlayView: View {
             )
             .simultaneousGesture(
                 MagnificationGesture()
+                    .updating($isMagnifyingGestureActive) { _, state, _ in
+                        state = true
+                    }
                     .onChanged { scale in
                         guard !viewModel.isWindowedZoomActive else { return }
                         if !isPinching {
@@ -362,6 +366,7 @@ public struct ARFramingOverlayView: View {
                     .onEnded { scale in
                         guard !viewModel.isWindowedZoomActive else {
                             isPinching = false
+                            viewModel.cancelStuckPinchIfNeeded()
                             return
                         }
                         let minZ = viewModel.minAvailableDisplayZoom
@@ -372,6 +377,12 @@ public struct ARFramingOverlayView: View {
                         pinchBaseZoom = targetZoom
                     }
             )
+            .onChangeCompatible(of: isMagnifyingGestureActive) { active in
+                if !active && isPinching {
+                    isPinching = false
+                    viewModel.cancelStuckPinchIfNeeded()
+                }
+            }
             .clipped()
             .animation(.easeOut(duration: 0.25), value: viewModel.showTargetCircle)
             .onChangeCompatible(of: size) { newSize in viewModel.viewfinderSize = newSize }
