@@ -2861,6 +2861,7 @@ public final class CameraViewModel: ObservableObject {
     }
     @Published public var ultraSharpProgressPercentage: Float = 0.0
     private var ultraSharpGeneration: UInt64 = 0
+    private var ultraSharpPendingCaptureSeq: UInt64? = nil
 
     public var zoomRevealRect: CGRect {
         guard isRevealingZoomTarget, pendingTargetZoomForReveal > 0 else {
@@ -5161,7 +5162,10 @@ public final class CameraViewModel: ObservableObject {
             isShutterPressing = true
         }
         photoCapturePhase = .preparing
-        captureProcessingSettings = currentPhotoProcessingSettings()
+        if let prevSeq = ultraSharpPendingCaptureSeq {
+            removeQueuedPhotoCapture(sequenceID: prevSeq)
+        }
+        ultraSharpPendingCaptureSeq = enqueuePhotoCaptureSettings()
         hasTriggeredInstantShutterForCurrentCapture = false
         ultraSharpGeneration &+= 1
         let expectedGeneration = ultraSharpGeneration
@@ -5189,6 +5193,7 @@ public final class CameraViewModel: ObservableObject {
 
                     switch result {
                     case .success(let fusionResult):
+                        self.ultraSharpPendingCaptureSeq = nil
                         let outputFormat: PhotoSaveFormat = .heif
                         self.cameraService(
                             self.cameraService,
@@ -5208,7 +5213,10 @@ public final class CameraViewModel: ObservableObject {
                         }
 
                     case .failure(let error):
-                        self.captureProcessingSettings = nil
+                        if let seq = self.ultraSharpPendingCaptureSeq {
+                            self.removeQueuedPhotoCapture(sequenceID: seq)
+                            self.ultraSharpPendingCaptureSeq = nil
+                        }
                         self.photoCapturePhase = .preparing
                         self.showHUDNotice("Lỗi Ultra Sharp: \(error.localizedDescription)")
                     }
@@ -5222,7 +5230,10 @@ public final class CameraViewModel: ObservableObject {
         UltraSharpService.shared.cancelCurrentOperation()
         ultraSharpProgressString = nil
         ultraSharpProgressPercentage = 0.0
-        captureProcessingSettings = nil
+        if let seq = ultraSharpPendingCaptureSeq {
+            removeQueuedPhotoCapture(sequenceID: seq)
+            ultraSharpPendingCaptureSeq = nil
+        }
         isShutterPressing = false
         aiSessionState = .idle
         photoCapturePhase = .preparing
@@ -9464,8 +9475,39 @@ public final class CameraViewModel: ObservableObject {
         let baseOpticalZoom: CGFloat
         let isSimulatedUltraWide: Bool
         let simulatedUltraWideFactor: CGFloat
+        let windowCenter: CGPoint
+        let filmIntensity: Float
+        let isHorizonLock: Bool
+        let isMasterWatermark: Bool
+        let watermarkDevice: String
+        let watermarkTheme: WatermarkTheme
+        let watermarkLogo: WatermarkLogoStyle
+        let watermarkCustomLogo: UIImage?
+        let captureDisplayZoom: CGFloat
     }
-    private var captureProcessingSettings: PhotoProcessingSettings?
+
+    private struct QueuedPhotoCapture {
+        let sequenceID: UInt64
+        let settings: PhotoProcessingSettings
+    }
+    private var pendingPhotoCaptureQueue: [QueuedPhotoCapture] = []
+    private var activePhotoCaptureSequenceID: UInt64 = 0
+
+    @discardableResult
+    private func enqueuePhotoCaptureSettings() -> UInt64 {
+        activePhotoCaptureSequenceID &+= 1
+        let seq = activePhotoCaptureSequenceID
+        pendingPhotoCaptureQueue.append(
+            QueuedPhotoCapture(sequenceID: seq, settings: currentPhotoProcessingSettings())
+        )
+        return seq
+    }
+
+    private func removeQueuedPhotoCapture(sequenceID: UInt64) {
+        if let idx = pendingPhotoCaptureQueue.firstIndex(where: { $0.sequenceID == sequenceID }) {
+            pendingPhotoCaptureQueue.remove(at: idx)
+        }
+    }
 
     private func currentPhotoProcessingSettings() -> PhotoProcessingSettings {
         let hasActivePreset = isFilmSimulationActive || isAIFullColorEnabled || selectedFilmPreset != .standard
@@ -9485,7 +9527,16 @@ public final class CameraViewModel: ObservableObject {
             score: stateBeforeCapture == .alignmentPerfect ? 1 : (framingResult?.alignmentScore ?? 0.8),
             baseOpticalZoom: isWindowedZoomActive ? 1.0 : displayZoom,
             isSimulatedUltraWide: isSimulatedUltraWideActive,
-            simulatedUltraWideFactor: simulatedUltraWideFactor)
+            simulatedUltraWideFactor: simulatedUltraWideFactor,
+            windowCenter: windowedZoomNormalizedCenter,
+            filmIntensity: Float(filmSimulationIntensity),
+            isHorizonLock: isHorizonLockEnabled,
+            isMasterWatermark: isMasterWatermarkEnabled,
+            watermarkDevice: masterWatermarkDeviceName,
+            watermarkTheme: masterWatermarkTheme,
+            watermarkLogo: masterWatermarkLogoStyle,
+            watermarkCustomLogo: masterWatermarkCustomLogoImage,
+            captureDisplayZoom: displayZoom)
     }
 
     private func captureNativePhoto(highResolution: Bool) {
@@ -9503,7 +9554,7 @@ public final class CameraViewModel: ObservableObject {
     private func executeNativePhotoCapture(highResolution: Bool) {
         photoCapturePhase = .preparing
         hasTriggeredInstantShutterForCurrentCapture = false
-        captureProcessingSettings = currentPhotoProcessingSettings()
+        _ = enqueuePhotoCaptureSettings()
         cameraService.capturePhoto(
             isDNG: selectedPhotoFormat == .dng,
             isHEIF: true,
@@ -9534,7 +9585,6 @@ public final class CameraViewModel: ObservableObject {
             guard let self else { return }
             guard self.isScreenFlashOverlayVisible else {
                 if self.isShutterPressing || self.aiSessionState == .capturing {
-                    self.captureProcessingSettings = nil
                     self.isShutterPressing = false
                     self.unlockHardTargetLock()
                     if self.aiSessionState == .capturing {
@@ -9870,8 +9920,9 @@ extension CameraViewModel: CameraServiceDelegate {
         photoCapturePhase = .processing
         CameraLogger.info("Bắt đầu xử lý bộ lọc ảnh màu AI (Kích thước: \(photo.width)x\(photo.height), LivePhoto: \(livePhotoMovieURL != nil ? "CÓ" : "KHÔNG"))", category: .capture)
 
-        let settings = captureProcessingSettings ?? currentPhotoProcessingSettings()
-        captureProcessingSettings = nil
+        let consumedCapture = pendingPhotoCaptureQueue.isEmpty ? nil : pendingPhotoCaptureQueue.removeFirst()
+        let captureSeq = consumedCapture?.sequenceID
+        let settings = consumedCapture?.settings ?? currentPhotoProcessingSettings()
         let finalColorParams = format == .dng ? nil : settings.params
         let effectivePreset = settings.preset
         let activeScene = settings.scene
@@ -9884,17 +9935,17 @@ extension CameraViewModel: CameraServiceDelegate {
         let windowFocal = settings.focalLength
         let windowAspect = settings.aspect
         let windowBaseZoom = settings.baseOpticalZoom
-        let windowCenter = self.windowedZoomNormalizedCenter
+        let windowCenter = settings.windowCenter
         let hasColorEdits = isFilmActive && (effectivePreset != .standard || finalColorParams != nil)
-        let appliedIntensity = Float(self.filmSimulationIntensity)
-        let isHorizonLock = self.isHorizonLockEnabled
+        let appliedIntensity = settings.filmIntensity
+        let isHorizonLock = settings.isHorizonLock
         let horizonMotion = isHorizonLock ? DeviceMotionService.shared.currentHorizonParams() : (roll: Float(0), zoom: Float(1), shakeX: Float(0), shakeY: Float(0))
-        let isMasterWatermark = self.isMasterWatermarkEnabled && format != .dng
-        let watermarkDevice = self.masterWatermarkDeviceName
-        let watermarkTheme = self.masterWatermarkTheme
-        let watermarkLogo = self.masterWatermarkLogoStyle
-        let watermarkCustomLogo = self.masterWatermarkCustomLogoImage
-        let captureDisplayZoom = self.displayZoom
+        let isMasterWatermark = settings.isMasterWatermark && format != .dng
+        let watermarkDevice = settings.watermarkDevice
+        let watermarkTheme = settings.watermarkTheme
+        let watermarkLogo = settings.watermarkLogo
+        let watermarkCustomLogo = settings.watermarkCustomLogo
+        let captureDisplayZoom = settings.captureDisplayZoom
 
         // Chuyển sang luồng phụ userInitiated để render CoreImage, không làm đơ Main UI
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -10041,24 +10092,31 @@ extension CameraViewModel: CameraServiceDelegate {
             // Mở khóa nút chụp và cập nhật UI ngay lập tức trước khi ghi đĩa nền để triệt tiêu độ trễ Live Photo
             DispatchQueue.main.async {
                 CameraLogger.success("Render bộ lọc hoàn tất, hiển thị xem trước & lưu ảnh (LivePhoto: \(item.isLivePhoto))", category: .capture)
-                self.isShutterPressing = false
-                if !self.hasTriggeredInstantShutterForCurrentCapture {
-                    self.hasTriggeredInstantShutterForCurrentCapture = true
-                    self.haptics.triggerShutterClick()
-                }
-                self.unlockHardTargetLock()
-                if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
-                    self.setExposure(0.0)
-                    self.plannedEVBias = 0.0
-                    self.plannedLightingScene = "normal"
-                    self.plannedLightingDescription = ""
+                let isLatestCapture = (captureSeq == nil || captureSeq == self.activePhotoCaptureSequenceID)
+                if isLatestCapture {
+                    self.isShutterPressing = false
+                    if !self.hasTriggeredInstantShutterForCurrentCapture {
+                        self.hasTriggeredInstantShutterForCurrentCapture = true
+                        self.haptics.triggerShutterClick()
+                    }
+                    self.unlockHardTargetLock()
+                    if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
+                        self.setExposure(0.0)
+                        self.plannedEVBias = 0.0
+                        self.plannedLightingScene = "normal"
+                        self.plannedLightingDescription = ""
+                    }
                 }
                 withAnimation {
                     self.latestCapturedPhoto = item
-                    self.aiSessionState = .done
+                    if isLatestCapture {
+                        self.aiSessionState = .done
+                    }
                 }
                 self.pendingPhotoPreview = true
-                self.applyPendingCaptureModeIfPossible()
+                if isLatestCapture {
+                    self.applyPendingCaptureModeIfPossible()
+                }
                 self.presentPendingMediaPreviewIfPossible()
                 self.savePhotoToLibrary(item)
             }
@@ -10092,19 +10150,45 @@ extension CameraViewModel: CameraServiceDelegate {
     }
 
     public func cameraService(_ service: CameraService, didFailCaptureWithError error: Error) {
-        deactivateScreenFlash()
-        self.unlockHardTargetLock()
-        if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
-            self.setExposure(0.0)
-            self.plannedEVBias = 0.0
-            self.plannedLightingScene = "normal"
-            self.plannedLightingDescription = ""
+        let isBusyReject: Bool
+        if case .captureAlreadyInProgress = error as? CameraServiceError {
+            isBusyReject = true
+        } else {
+            isBusyReject = false
+        }
+        let failedCapture: QueuedPhotoCapture?
+        if pendingPhotoCaptureQueue.isEmpty {
+            failedCapture = nil
+        } else if isBusyReject {
+            failedCapture = pendingPhotoCaptureQueue.removeLast()
+        } else {
+            failedCapture = pendingPhotoCaptureQueue.removeFirst()
+        }
+        let isLatestCapture = (failedCapture == nil || failedCapture?.sequenceID == activePhotoCaptureSequenceID)
+
+        guard aiSessionState == .capturing || failedCapture != nil else { return }
+
+        if isLatestCapture {
+            deactivateScreenFlash()
+            self.unlockHardTargetLock()
+            if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
+                self.setExposure(0.0)
+                self.plannedEVBias = 0.0
+                self.plannedLightingScene = "normal"
+                self.plannedLightingDescription = ""
+            }
         }
         // AVCapture can reject a new request while an earlier capture is
-        // finishing. Restore this request's UI state instead of stranding it
-        // in .capturing; repeated failure callbacks are ignored below.
-        guard aiSessionState == .capturing else { return }
-        captureProcessingSettings = nil
+        // finishing. If still frame already unlocked UI to .done (or a newer
+        // capture is now active), still pop this failed capture and show the
+        // error without clobbering a newer capture's UI state.
+        guard aiSessionState == .capturing && isLatestCapture else {
+            saveErrorMessage = "Chụp ảnh thất bại: \(error.localizedDescription). Vui lòng thử lại."
+            if isLatestCapture {
+                applyPendingCaptureModeIfPossible()
+            }
+            return
+        }
         isShutterPressing = false
         let hadLiveTarget: Bool
         switch stateBeforeCapture {
