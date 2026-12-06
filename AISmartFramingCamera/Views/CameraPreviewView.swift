@@ -19,7 +19,7 @@ public struct CameraPreviewView: UIViewRepresentable {
         viewModel.previewLayer = view.previewLayer
         viewModel.previewContainerView = view
         if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass {
-            LiquidGlassMetalEngine.shared.attachCameraBackdropProvider(
+            view.liquidGlassProviderToken = LiquidGlassMetalEngine.shared.attachCameraBackdropProvider(
                 pixelBufferProvider: { [weak viewModel] in
                     viewModel?.cameraService.currentMultiCamPixelBuffer() ?? viewModel?.latestCameraPixelBuffer()
                 },
@@ -620,8 +620,11 @@ public class PreviewContainerView: UIView {
         addSubview(focusRingView)
     }
 
+    public var liquidGlassProviderToken: UUID? = nil
+
     public func teardown() {
-        LiquidGlassMetalEngine.shared.detachCameraBackdropProvider()
+        LiquidGlassMetalEngine.shared.detachCameraBackdropProvider(token: liquidGlassProviderToken)
+        liquidGlassProviderToken = nil
         metalView?.isPaused = true
         metalView?.delegate = nil
         metalRenderer?.clearHeldBuffers()

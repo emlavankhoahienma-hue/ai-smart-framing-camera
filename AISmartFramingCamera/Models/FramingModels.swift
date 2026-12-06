@@ -2280,6 +2280,7 @@ public struct AlignTheme {
 
 // MARK: - Reusable Liquid Glass Surfaces (iOS 26 Native Liquid Glass + iOS 17–18 C++20/Metal Optical Engine)
 public struct StudioGlassCapsule: View {
+    public var role: LiquidGlassRole
     public var tintOpacity: Double
     public var borderOpacity: Double
     public var variant: LiquidGlassOpticalVariant
@@ -2287,12 +2288,14 @@ public struct StudioGlassCapsule: View {
     public var backdropMode: LiquidGlassBackdropMode
 
     public init(
-        tintOpacity: Double = 0.34,
+        tintOpacity: Double = 0.24,
         borderOpacity: Double = 0.0,
         variant: LiquidGlassOpticalVariant = .regular,
         interactive: Bool = false,
-        backdropMode: LiquidGlassBackdropMode = .automatic
+        backdropMode: LiquidGlassBackdropMode = .automatic,
+        role: LiquidGlassRole = .floatingHudCapsule
     ) {
+        self.role = role
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
         self.variant = variant
@@ -2302,6 +2305,7 @@ public struct StudioGlassCapsule: View {
 
     public var body: some View {
         LiquidGlassBackgroundSurface(
+            role: role,
             variant: variant,
             tint: AlignTheme.studioGlassTint,
             tintOpacity: tintOpacity,
@@ -2314,6 +2318,7 @@ public struct StudioGlassCapsule: View {
 }
 
 public struct StudioGlassRoundedSurface: View {
+    public var role: LiquidGlassRole
     public var cornerRadius: CGFloat
     public var tintOpacity: Double
     public var borderOpacity: Double
@@ -2323,12 +2328,14 @@ public struct StudioGlassRoundedSurface: View {
 
     public init(
         cornerRadius: CGFloat = 24,
-        tintOpacity: Double = 0.76,
+        tintOpacity: Double = 0.34,
         borderOpacity: Double = 0.0,
         variant: LiquidGlassOpticalVariant = .regular,
         interactive: Bool = false,
-        backdropMode: LiquidGlassBackdropMode = .automatic
+        backdropMode: LiquidGlassBackdropMode = .automatic,
+        role: LiquidGlassRole = .floatingHudCapsule
     ) {
+        self.role = role
         self.cornerRadius = cornerRadius
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
@@ -2339,6 +2346,7 @@ public struct StudioGlassRoundedSurface: View {
 
     public var body: some View {
         LiquidGlassBackgroundSurface(
+            role: role,
             variant: variant,
             tint: AlignTheme.studioGlassTint,
             tintOpacity: tintOpacity,

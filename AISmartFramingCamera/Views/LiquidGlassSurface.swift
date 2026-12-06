@@ -2,29 +2,33 @@
 //  LiquidGlassSurface.swift
 //  AISmartFramingCamera
 //
-//  Unified Apple-Calibrated Liquid Glass Surface, Single-Clock GPU Batcher & Sliding Tab Lens (v2 Rebuild):
+//  Unified Apple-Calibrated Liquid Glass Surface, Zero-CAMetalLayer IOSurface Batcher & 120 FPS Sliding Lens (v3 Rebuild):
 //    - iOS 26+: 100% Native Apple Liquid Glass (`.glassEffect`, `GlassEffectContainer`, `.glassEffectID`, `.glassEffectUnion`).
 //               Zero emulation code, zero C++/Metal overhead!
 //    - iOS 17–18:
-//      * ONE single centralized `LiquidGlassDisplayClock` (1 CADisplayLink + 1 batched MTLCommandBuffer per vsync!)
-//      * Full native 3x Retina scale + 8pt unclipped floating ambient shadow margin + synchronous resize redraw (0 flicker!)
-//      * Hysteresis-locked Tier A live camera/photo refraction (585x1040 crisp half-Retina backdrop) vs sleek Tier B glass
-//      * 120 FPS SwiftUI `[[stitchable]]` `.layerEffect` (`LiquidGlassTabLensModifier`) for sliding crystal tab lens!
-//      * Reusable `LiquidGlassTactileButtonStyle` for silky Apple spring press feedback on individual floating buttons.
+//      * ZERO `CAMetalLayer`s for glass surfaces!
+//      * Dark-chrome base (over #000000): 120 FPS SwiftUI `[[stitchable]] liquidGlassDarkChromeSurface` `.colorEffect`
+//        (0 IOSurface, 0 CADisplayLink, 0 VRAM, IMPOSSIBLE to disappear on exit/re-entry!).
+//      * Live-camera/photo refraction (Tier A): Lazy double-buffered `IOSurface` (`CALayer.contents = ioSurface`) rendered via
+//        ONE centralized `LiquidGlassDisplayClock` + ONE batched `MTLCommandBuffer` per vsync!
+//        Atomically swaps `layer.contents` ONLY when `cmdBuf.status == .completed` -> ZERO blank frames, ZERO progressive loss!
+//      * Reactive `LiquidGlassEnvironmentObserver`: atomic graceful degradation/recovery on thermal/LowPower/ReduceTransparency!
+//      * 120 FPS Unified Sliding Crystal Lens (`LiquidGlassSlidingLensModifier`) with `.compositingGroup()` (ZERO tile overlap seam!).
 //
 
 import SwiftUI
 import UIKit
 import Metal
 import QuartzCore
+import IOSurface
 import simd
 
 // MARK: - Public Configuration Types
 
 public enum LiquidGlassBackdropMode: Sendable, Equatable {
-    case automatic      // Tier A live backdrop whenever intersecting camera/photo viewport, sleek dark glass otherwise
+    case automatic      // Tier A live IOSurface refraction whenever intersecting camera/photo, 120fps SwiftUI dark crystal otherwise
     case liveBackdrop   // Prefer live camera/photo GPU refraction
-    case systemMaterial // Native UIVisualEffectView blur + razor-thin Metal directional lip (best for scrolling lists)
+    case systemMaterial // Native UIVisualEffectView blur + band-limited directional rim (best for scrolling sheets)
 }
 
 public enum LiquidGlassShapeKind: Sendable, Equatable {
@@ -39,6 +43,14 @@ public enum LiquidGlassShapeKind: Sendable, Equatable {
             return minHalf
         case .roundedRect(let r):
             return min(r, minHalf)
+        }
+    }
+
+    public var debugLabel: String {
+        switch self {
+        case .capsule: return "capsule"
+        case .circle: return "circle"
+        case .roundedRect(let r): return "rr(\(Int(r)))"
         }
     }
 }
@@ -62,9 +74,9 @@ public struct LiquidGlassTactileButtonStyle: ButtonStyle {
 
 /// Zero-gesture-conflict Liquid Glass `ButtonStyle` for floating camera buttons & orbs:
 /// - iOS 26+: 100% native `.glassEffect(finalGlass.interactive(), in: shape)`
-/// - iOS 17–18: feeds SwiftUI's native `configuration.isPressed` directly into C++20 spring meniscus
-///   physics & capillary center ripple with zero `DragGesture` tap-swallowing conflict!
+/// - iOS 17–18: drives BOTH the 120 FPS dark-chrome shader AND live IOSurface physics directly from `configuration.isPressed`.
 public struct LiquidGlassOrbButtonStyle: ButtonStyle {
+    public let role: LiquidGlassRole
     public let variant: LiquidGlassOpticalVariant
     public let tint: Color
     public let tintOpacity: Double
@@ -73,16 +85,19 @@ public struct LiquidGlassOrbButtonStyle: ButtonStyle {
     public let pressedScale: CGFloat
 
     public init(
-        variant: LiquidGlassOpticalVariant = .regular,
+        role: LiquidGlassRole = .floatingActionOrb,
+        variant: LiquidGlassOpticalVariant? = nil,
         tint: Color = AlignTheme.studioGlassTint,
-        tintOpacity: Double = 0.22,
+        tintOpacity: Double? = nil,
         in shapeKind: LiquidGlassShapeKind = .circle,
         backdrop: LiquidGlassBackdropMode = .automatic,
         pressedScale: CGFloat = 0.92
     ) {
-        self.variant = variant
+        let spec = LiquidGlassSpec.spec(for: role)
+        self.role = role
+        self.variant = variant ?? spec.variant
         self.tint = tint
-        self.tintOpacity = tintOpacity
+        self.tintOpacity = tintOpacity ?? spec.liveTintOpacity
         self.shapeKind = shapeKind
         self.backdropMode = backdrop
         self.pressedScale = pressedScale
@@ -91,6 +106,7 @@ public struct LiquidGlassOrbButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         LiquidGlassOrbButtonBody(
             configuration: configuration,
+            role: role,
             variant: variant,
             tint: tint,
             tintOpacity: tintOpacity,
@@ -103,6 +119,7 @@ public struct LiquidGlassOrbButtonStyle: ButtonStyle {
 
 private struct LiquidGlassOrbButtonBody: View {
     let configuration: ButtonStyle.Configuration
+    let role: LiquidGlassRole
     let variant: LiquidGlassOpticalVariant
     let tint: Color
     let tintOpacity: Double
@@ -144,6 +161,7 @@ private struct LiquidGlassOrbButtonBody: View {
             .background(
                 GeometryReader { geo in
                     LiquidGlassBackgroundSurface(
+                        role: role,
                         variant: variant,
                         tint: tint,
                         tintOpacity: tintOpacity,
@@ -174,11 +192,44 @@ private struct LiquidGlassOrbButtonBody: View {
     }
 }
 
-// MARK: - 120 FPS Animatable SwiftUI `.layerEffect` Sliding Crystal Tab Lens (iOS 17–18)
+// MARK: - 120 FPS Pure-SwiftUI Dark-Chrome Studio Crystal Backing (0 CAMetalLayer, 0 IOSurface, 0 CADisplayLink!)
 
-/// Animatable modifier driving `ShaderLibrary.liquidGlassTabLens` smoothly at locked 60/120 FPS
-/// on BOTH interactive finger drag AND tap spring transitions across `ẢNH | PRO | VIDEO`.
-public struct LiquidGlassTabLensModifier: ViewModifier, Animatable {
+private struct LiquidGlassDarkChromeLayer: View {
+    let shapeKind: LiquidGlassShapeKind
+    let isPressed: Bool
+    let isActiveBoost: Bool
+    let elevation: Float
+
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            let r = shapeKind.resolvedCornerRadius(for: size)
+            if size.width > 2 && size.height > 2 {
+                // Non-clear backing guarantees SwiftUI never optimizes away `.colorEffect`!
+                Rectangle()
+                    .fill(Color.white)
+                    .frame(width: size.width, height: size.height)
+                    .colorEffect(
+                        ShaderLibrary.liquidGlassDarkChromeSurface(
+                            .float2(Float(size.width), Float(size.height)),
+                            .float(Float(r)),
+                            .float(isPressed ? 1.0 : 0.0),
+                            .float(isActiveBoost ? 1.0 : 0.0),
+                            .float2(-0.46, -0.78),
+                            .float(Float(max(1.0, displayScale)))
+                        )
+                    )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - 120 FPS Unified Sliding Crystal Lens Modifier (`.compositingGroup()` Prevents ALL Child Tile Seams!)
+
+public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
     public var lensCenterX: CGFloat
     public var lensCenterY: CGFloat
     public var lensHalfWidth: CGFloat
@@ -186,7 +237,10 @@ public struct LiquidGlassTabLensModifier: ViewModifier, Animatable {
     public var activeLift: CGFloat
     public var viewSize: CGSize
     public var lightDirXY: CGPoint
+    public var isLiveZoomStyle: Bool
     public var isEnabled: Bool
+
+    @Environment(\.displayScale) private var displayScale
 
     public var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
         get {
@@ -207,6 +261,7 @@ public struct LiquidGlassTabLensModifier: ViewModifier, Animatable {
         activeLift: CGFloat,
         viewSize: CGSize,
         lightDirXY: CGPoint = CGPoint(x: -0.46, y: -0.78),
+        isLiveZoomStyle: Bool = false,
         isEnabled: Bool = true
     ) {
         self.lensCenterX = lensCenterX
@@ -216,27 +271,44 @@ public struct LiquidGlassTabLensModifier: ViewModifier, Animatable {
         self.activeLift = activeLift
         self.viewSize = viewSize
         self.lightDirXY = lightDirXY
+        self.isLiveZoomStyle = isLiveZoomStyle
         self.isEnabled = isEnabled
     }
 
     @ViewBuilder
     public func body(content: Content) -> some View {
         if isEnabled && viewSize.width > 8 && viewSize.height > 8 {
-            content.layerEffect(
-                ShaderLibrary.liquidGlassTabLens(
+            // CRITICAL: Full-bounds micro-alpha backing + `.compositingGroup()` forces SwiftUI to allocate
+            // ONE single continuous full-size backing layer BEFORE `.layerEffect` runs ->
+            // 100% eliminates BOTH the x=279 child-tile overlap seam AND tight-text bounding-box clipping!
+            ZStack {
+                Rectangle()
+                    .fill(Color.white.opacity(0.0001))
+                    .frame(width: viewSize.width, height: viewSize.height)
+                content
+            }
+            .frame(width: viewSize.width, height: viewSize.height)
+            .compositingGroup()
+            .layerEffect(
+                ShaderLibrary.liquidGlassSlidingLens(
                     .float2(Float(viewSize.width), Float(viewSize.height)),
                     .float2(Float(lensCenterX), Float(lensCenterY)),
                     .float2(Float(max(4, lensHalfWidth)), Float(max(4, lensHalfHeight))),
                     .float(Float(max(0, min(1, activeLift)))),
-                    .float2(Float(lightDirXY.x), Float(lightDirXY.y))
+                    .float2(Float(lightDirXY.x), Float(lightDirXY.y)),
+                    .float(Float(max(1.0, displayScale))),
+                    .float(isLiveZoomStyle ? 1.0 : 0.0)
                 ),
-                maxSampleOffset: CGSize(width: 24, height: 24)
+                maxSampleOffset: CGSize(width: 18, height: 18)
             )
         } else {
             content
         }
     }
 }
+
+// Keep legacy typealias so any external references stay source-compatible
+public typealias LiquidGlassTabLensModifier = LiquidGlassSlidingLensModifier
 
 // MARK: - Shared Metaball Container Environment & Preference Channel (iOS 17–18 Only)
 
@@ -274,7 +346,7 @@ private extension EnvironmentValues {
     }
 }
 
-// MARK: - Unified Liquid Glass Container (iOS 26 Native GlassEffectContainer / iOS 17–18 Metal Metaball)
+// MARK: - Unified Liquid Glass Container (iOS 26 Native GlassEffectContainer / iOS 17–18 IOSurface Metaball)
 
 public struct LiquidGlassContainer<Content: View>: View {
     public let spacing: CGFloat
@@ -284,15 +356,15 @@ public struct LiquidGlassContainer<Content: View>: View {
     public let backdropMode: LiquidGlassBackdropMode
     private let content: () -> Content
 
+    @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
     @State private var childShapes: [LiquidGlassChildShape] = []
     @State private var containerSpaceID: String = "LGContainer_\(UUID().uuidString)"
-    @State private var prefVersion: Int = 0
 
     public init(
         spacing: CGFloat = 14,
         variant: LiquidGlassOpticalVariant = .regular,
         tint: Color = AlignTheme.studioGlassTint,
-        tintOpacity: Double = 0.28,
+        tintOpacity: Double = 0.24,
         backdropMode: LiquidGlassBackdropMode = .automatic,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -320,8 +392,7 @@ public struct LiquidGlassContainer<Content: View>: View {
     }
 
     private var ios17MetaballContainer: some View {
-        let _ = prefVersion
-        return content()
+        content()
             .environment(\.isInsideLiquidGlassContainer, true)
             .environment(\.liquidGlassContainerSpaceName, containerSpaceID)
             .coordinateSpace(name: containerSpaceID)
@@ -331,7 +402,7 @@ public struct LiquidGlassContainer<Content: View>: View {
                 }
             }
             .background {
-                if !childShapes.isEmpty && LiquidGlassRuntime.shouldRunOpticalEngine && LiquidGlassMetalEngine.shared.isReady {
+                if !childShapes.isEmpty && envObserver.isOpticalActive && LiquidGlassMetalEngine.shared.isReady {
                     let capsules: [NLGCapsuleDescC] = childShapes.prefix(8).map { item in
                         NLGCapsuleDescC(
                             centerX: Float(item.rectInContainer.midX),
@@ -342,7 +413,8 @@ public struct LiquidGlassContainer<Content: View>: View {
                             activeWeight: item.activeWeight
                         )
                     }
-                    LiquidGlassMetalRepresentable(
+                    LiquidGlassIOSurfaceRepresentable(
+                        role: .floatingHudCapsule,
                         variant: variant,
                         tint: tint,
                         tintOpacity: tintOpacity,
@@ -359,15 +431,13 @@ public struct LiquidGlassContainer<Content: View>: View {
                     .allowsHitTesting(false)
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: LiquidGlassRuntime.settingsDidChangeNotification)) { _ in
-                prefVersion &+= 1
-            }
     }
 }
 
-// MARK: - Standalone Liquid Glass Surface Background (Used by StudioGlassCapsule / RoundedSurface & .alignLiquidGlass)
+// MARK: - Standalone Unified Liquid Glass Surface Background
 
 public struct LiquidGlassBackgroundSurface: View {
+    public let role: LiquidGlassRole
     public let variant: LiquidGlassOpticalVariant
     public let tint: Color
     public let tintOpacity: Double
@@ -380,15 +450,16 @@ public struct LiquidGlassBackgroundSurface: View {
     public let rippleRequestID: Int
     public let rippleOrigin: CGPoint
 
+    @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
     @Environment(\.isInsideLiquidGlassContainer) private var isInsideContainer
     @Environment(\.liquidGlassContainerSpaceName) private var containerSpaceName
     @State private var childID: String = UUID().uuidString
-    @State private var prefVersion: Int = 0
 
     public init(
+        role: LiquidGlassRole = .floatingHudCapsule,
         variant: LiquidGlassOpticalVariant = .regular,
         tint: Color = AlignTheme.studioGlassTint,
-        tintOpacity: Double = 0.28,
+        tintOpacity: Double = 0.24,
         borderOpacity: Double = 0.0,
         shapeKind: LiquidGlassShapeKind = .capsule,
         interactive: Bool = false,
@@ -398,6 +469,7 @@ public struct LiquidGlassBackgroundSurface: View {
         rippleRequestID: Int = 0,
         rippleOrigin: CGPoint = .zero
     ) {
+        self.role = role
         self.variant = variant
         self.tint = tint
         self.tintOpacity = tintOpacity
@@ -451,8 +523,7 @@ public struct LiquidGlassBackgroundSurface: View {
 
     @ViewBuilder
     private var ios17OpticalSurface: some View {
-        let _ = prefVersion
-        if LiquidGlassRuntime.shouldRunOpticalEngine && LiquidGlassMetalEngine.shared.isReady {
+        if envObserver.isOpticalActive && LiquidGlassMetalEngine.shared.isReady {
             if isInsideContainer {
                 GeometryReader { geo in
                     let frameInC = geo.frame(in: .named(containerSpaceName))
@@ -470,50 +541,83 @@ public struct LiquidGlassBackgroundSurface: View {
                             ]
                         )
                 }
-            } else {
-                LiquidGlassMetalRepresentable(
-                    variant: variant,
-                    tint: tint,
-                    tintOpacity: tintOpacity,
-                    borderOpacity: borderOpacity,
-                    shapeKind: shapeKind,
-                    backdropMode: backdropMode,
-                    explicitCapsules: nil,
-                    metaballSmoothK: 0.0,
-                    isPressed: isPressed,
-                    dragNormalized: dragNormalized,
-                    rippleRequestID: rippleRequestID,
-                    rippleOrigin: rippleOrigin
-                )
-                .allowsHitTesting(false)
-                .onReceive(NotificationCenter.default.publisher(for: LiquidGlassRuntime.settingsDidChangeNotification)) { _ in
-                    prefVersion &+= 1
+            } else if backdropMode == .systemMaterial {
+                // Sheet/list floating pill: native UIVisualEffectView blur + 120fps smooth band-limited rim (0 IOSurface, 0 CADisplayLink!)
+                ZStack {
+                    cleanFrostedFallback
+                    LiquidGlassDarkChromeLayer(
+                        shapeKind: shapeKind,
+                        isPressed: isPressed,
+                        isActiveBoost: variant == .clear,
+                        elevation: LiquidGlassSpec.spec(for: role).darkChromeElevation
+                    )
+                    .blendMode(.plusLighter)
+                    .opacity(0.42)
                 }
+                .allowsHitTesting(false)
+            } else {
+                // Hybrid Always-On 120 FPS Dark-Chrome Crystal Base + Lazy Live-Backdrop IOSurface Refraction Overlay!
+                // - Over #000000 chrome: dark-chrome SwiftUI shader renders at 120 FPS (0 IOSurface VRAM, NEVER disappears!).
+                // - Over live camera/photo: IOSurface layer seamlessly renders real Snell+Cauchy refraction on top!
+                ZStack {
+                    LiquidGlassDarkChromeLayer(
+                        shapeKind: shapeKind,
+                        isPressed: isPressed,
+                        isActiveBoost: variant == .clear,
+                        elevation: LiquidGlassSpec.spec(for: role).darkChromeElevation
+                    )
+
+                    LiquidGlassIOSurfaceRepresentable(
+                        role: role,
+                        variant: variant,
+                        tint: tint,
+                        tintOpacity: tintOpacity,
+                        borderOpacity: borderOpacity,
+                        shapeKind: shapeKind,
+                        backdropMode: backdropMode,
+                        explicitCapsules: nil,
+                        metaballSmoothK: 0.0,
+                        isPressed: isPressed,
+                        dragNormalized: dragNormalized,
+                        rippleRequestID: rippleRequestID,
+                        rippleOrigin: rippleOrigin
+                    )
+                }
+                .allowsHitTesting(false)
             }
         } else {
             cleanFrostedFallback
-                .onReceive(NotificationCenter.default.publisher(for: LiquidGlassRuntime.settingsDidChangeNotification)) { _ in
-                    prefVersion &+= 1
-                }
         }
     }
 
     @ViewBuilder
     private var cleanFrostedFallback: some View {
-        let fallbackTint = min(0.42, tintOpacity * 0.72)
+        let fallbackTint = min(0.38, tintOpacity * 0.70)
+        let rimGradient = LinearGradient(
+            colors: [
+                Color.white.opacity(0.28),
+                Color.white.opacity(0.05),
+                Color.white.opacity(0.14)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
         switch shapeKind {
         case .capsule:
             Capsule()
                 .fill(.ultraThinMaterial)
                 .overlay(Capsule().fill(tint.opacity(fallbackTint)))
+                .overlay(Capsule().strokeBorder(rimGradient, lineWidth: 0.65))
         case .circle:
             Circle()
                 .fill(.ultraThinMaterial)
                 .overlay(Circle().fill(tint.opacity(fallbackTint)))
+                .overlay(Circle().strokeBorder(rimGradient, lineWidth: 0.65))
         case .roundedRect(let r):
             let s = RoundedRectangle(cornerRadius: r, style: .continuous)
             s.fill(.ultraThinMaterial)
                 .overlay(s.fill(tint.opacity(fallbackTint)))
+                .overlay(s.strokeBorder(rimGradient, lineWidth: 0.65))
         }
     }
 }
@@ -521,6 +625,7 @@ public struct LiquidGlassBackgroundSurface: View {
 // MARK: - Interactive View Modifier (`.alignLiquidGlass(...)`)
 
 private struct AlignLiquidGlassModifier: ViewModifier {
+    let role: LiquidGlassRole
     let variant: LiquidGlassOpticalVariant
     let tint: Color
     let tintOpacity: Double
@@ -528,6 +633,7 @@ private struct AlignLiquidGlassModifier: ViewModifier {
     let interactive: Bool
     let backdropMode: LiquidGlassBackdropMode
 
+    @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
     @State private var isPressed: Bool = false
     @State private var dragNormalized: CGSize = .zero
     @State private var rippleID: Int = 0
@@ -537,7 +643,6 @@ private struct AlignLiquidGlassModifier: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            // 100% Native iOS 26 Liquid Glass (no gesture wrapper, no emulation state)
             let baseGlass: Glass = (variant == .regular) ? .regular : .clear
             let calibratedAlpha = (variant == .regular) ? min(0.46, tintOpacity * 0.72) : min(0.24, tintOpacity * 0.55)
             let tinted: Glass = calibratedAlpha > 0.01 ? baseGlass.tint(tint.opacity(calibratedAlpha)) : baseGlass
@@ -560,9 +665,11 @@ private struct AlignLiquidGlassModifier: ViewModifier {
 
     @ViewBuilder
     private func ios17Body(_ content: Content) -> some View {
+        let motionAllowed = !envObserver.isReduceMotionEnabled
         let base = content
             .background(
                 LiquidGlassBackgroundSurface(
+                    role: role,
                     variant: variant,
                     tint: tint,
                     tintOpacity: tintOpacity,
@@ -577,12 +684,12 @@ private struct AlignLiquidGlassModifier: ViewModifier {
                 )
             )
             .scaleEffect(
-                x: (interactive && isPressed) ? 1.032 + abs(dragNormalized.width) * 0.020 : 1.0,
-                y: (interactive && isPressed) ? 1.032 - abs(dragNormalized.width) * 0.012 : 1.0
+                x: (interactive && isPressed && motionAllowed) ? 1.028 + abs(dragNormalized.width) * 0.018 : 1.0,
+                y: (interactive && isPressed && motionAllowed) ? 1.028 - abs(dragNormalized.width) * 0.010 : 1.0
             )
             .animation(.spring(response: 0.24, dampingFraction: 0.68), value: isPressed)
 
-        if interactive && LiquidGlassRuntime.shouldRunOpticalEngine {
+        if interactive && envObserver.isOpticalActive && motionAllowed {
             base.simultaneousGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { value in
@@ -608,19 +715,18 @@ private struct AlignLiquidGlassModifier: ViewModifier {
 }
 
 public extension View {
-    /// Applies unified Liquid Glass across iOS 17–26+:
-    /// - iOS 26+: 100% Native Apple `.glassEffect(_:in:)` (zero emulation)
-    /// - iOS 17–18: C++20 + Metal MSL 3.1 optical Snell/Cauchy/Fresnel refraction & fluid ripple engine
     func alignLiquidGlass(
         _ variant: LiquidGlassOpticalVariant = .regular,
+        role: LiquidGlassRole = .floatingHudCapsule,
         tint: Color = AlignTheme.studioGlassTint,
-        tintOpacity: Double = 0.28,
+        tintOpacity: Double = 0.24,
         in shape: LiquidGlassShapeKind = .capsule,
         interactive: Bool = false,
         backdrop: LiquidGlassBackdropMode = .automatic
     ) -> some View {
         modifier(
             AlignLiquidGlassModifier(
+                role: role,
                 variant: variant,
                 tint: tint,
                 tintOpacity: tintOpacity,
@@ -658,7 +764,7 @@ public extension View {
     }
 }
 
-// MARK: - Centralized Single-Clock Batched Metal Coordinator (1 CADisplayLink + 1 MTLCommandBuffer/Frame!)
+// MARK: - Centralized Single-Clock Zero-CAMetalLayer IOSurface Coordinator (1 CADisplayLink + 1 MTLCommandBuffer/Frame!)
 
 @MainActor
 private final class LiquidGlassDisplayClock: NSObject {
@@ -670,6 +776,7 @@ private final class LiquidGlassDisplayClock: NSObject {
     private var lastTickTimestamp: CFTimeInterval = 0
     private var lastMotionGen: UInt64 = 0
     private var isMotionRegistered: Bool = false
+    private var lastQualityTier: LiquidGlassQualityTier = .high
 
     private override init() {
         super.init()
@@ -678,18 +785,14 @@ private final class LiquidGlassDisplayClock: NSObject {
                 LiquidGlassDisplayClock.shared.wakeForBackdropOrStateChange()
             }
         }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(handleWillResignActive),
-            name: UIApplication.willResignActiveNotification, object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(handleDidBecomeActive),
-            name: UIApplication.didBecomeActiveNotification, object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(handleStaticBackdropUpdated),
-            name: LiquidGlassMetalEngine.staticBackdropDidUpdateNotification, object: nil
-        )
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(handleWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleStaticBackdropUpdated), name: LiquidGlassMetalEngine.staticBackdropDidUpdateNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleEnvironmentChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleEnvironmentChanged), name: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil)
     }
 
     func register(_ view: LiquidGlassHostUIView) {
@@ -722,7 +825,7 @@ private final class LiquidGlassDisplayClock: NSObject {
     }
 
     private func syncMotionSubscription() {
-        let hasActive = !surfaces.allObjects.isEmpty && isAppActive
+        let hasActive = !surfaces.allObjects.isEmpty && isAppActive && !LiquidGlassRuntime.isReduceMotionEnabled
         if hasActive && !isMotionRegistered {
             isMotionRegistered = true
             LiquidGlassMotionBroker.shared.registerSurface()
@@ -733,9 +836,17 @@ private final class LiquidGlassDisplayClock: NSObject {
     }
 
     private func ensureDisplayLink() {
-        guard displayLink == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(handleTick(_:)))
         let tier = LiquidGlassMetalEngine.shared.currentQualityTier
+        if let link = displayLink {
+            if tier != lastQualityTier {
+                lastQualityTier = tier
+                let prefFPS: Float = (tier == .high) ? 60 : 30
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: prefFPS, preferred: prefFPS)
+            }
+            return
+        }
+        lastQualityTier = tier
+        let link = CADisplayLink(target: self, selector: #selector(handleTick(_:)))
         let prefFPS: Float = (tier == .high) ? 60 : 30
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: prefFPS, preferred: prefFPS)
         link.add(to: .main, forMode: .common)
@@ -753,6 +864,18 @@ private final class LiquidGlassDisplayClock: NSObject {
         syncMotionSubscription()
     }
 
+    @objc private func handleDidEnterBackground() {
+        isAppActive = false
+        pauseDisplayLink()
+        syncMotionSubscription()
+    }
+
+    @objc private func handleWillEnterForeground() {
+        isAppActive = true
+        syncMotionSubscription()
+        wakeForBackdropOrStateChange()
+    }
+
     @objc private func handleDidBecomeActive() {
         isAppActive = true
         syncMotionSubscription()
@@ -763,13 +886,18 @@ private final class LiquidGlassDisplayClock: NSObject {
         wakeForBackdropOrStateChange()
     }
 
+    @objc private func handleEnvironmentChanged() {
+        ensureDisplayLink()
+        wakeForBackdropOrStateChange()
+    }
+
     @objc private func handleTick(_ link: CADisplayLink) {
         guard isAppActive else {
             pauseDisplayLink()
             return
         }
 
-        let visibleViews = surfaces.allObjects.filter { $0.isDrawableReady }
+        let visibleViews = surfaces.allObjects.filter { $0.isReadyForEvaluation }
         if visibleViews.isEmpty {
             pauseDisplayLink()
             return
@@ -783,24 +911,22 @@ private final class LiquidGlassDisplayClock: NSObject {
         }
         lastTickTimestamp = link.timestamp
 
-        // 1. Poll CoreMotion gravity ONCE for all visible glass views
         let motionSample = LiquidGlassMotionBroker.shared.currentSample()
         let motionChanged = (motionSample.generation != lastMotionGen)
         if motionChanged {
             lastMotionGen = motionSample.generation
         }
 
-        // 2. Refresh shared live camera backdrop ONCE for all visible glass views
+        // Authoritative consumer check straight from live weak table (zero drift-prone integer counter!)
         let engine = LiquidGlassMetalEngine.shared
         let anyWantsLiveBackdrop = visibleViews.contains { $0.wantsLiveBackdrop }
         if anyWantsLiveBackdrop {
-            engine.refreshCameraBackdropIfNeeded()
+            engine.refreshCameraBackdropIfNeeded(hasVisibleConsumers: true)
         }
         let bkgSnap = engine.currentBackdropSnapshot()
         let cameraFeedAlive = anyWantsLiveBackdrop && engine.hasLiveCameraProvider
 
-        // 3. Collect all surfaces that genuinely need a GPU draw this vsync
-        var pendingDraws: [(drawable: CAMetalDrawable, uniforms: NLGFragmentUniformsMetal)] = []
+        var pendingDraws: [LiquidGlassHostUIView.PendingIOSurfaceDraw] = []
         pendingDraws.reserveCapacity(visibleViews.count)
         var anyContinuousAnimation = false
 
@@ -815,34 +941,69 @@ private final class LiquidGlassDisplayClock: NSObject {
             if outcome.needsContinuousClock {
                 anyContinuousAnimation = true
             }
-            if let drawItem = outcome.drawItem {
-                pendingDraws.append(drawItem)
+            if let draw = outcome.draw {
+                pendingDraws.append(draw)
             }
         }
 
-        // 4. Encode ALL dirty surfaces into ONE SINGLE batched MTLCommandBuffer & commit ONCE!
-        if !pendingDraws.isEmpty, let cmdBuf = engine.makeBatchCommandBuffer() {
-            for item in pendingDraws {
-                engine.encodeGlass(
-                    into: cmdBuf,
-                    drawable: item.drawable,
-                    uniforms: item.uniforms,
-                    backdrop: bkgSnap
-                )
+        // Encode ALL dirty live-refraction surfaces into ONE SINGLE batched MTLCommandBuffer targeting their IOSurfaces!
+        if !pendingDraws.isEmpty {
+            if let cmdBuf = engine.makeBatchCommandBuffer() {
+                let batchStart = CACurrentMediaTime()
+                for item in pendingDraws {
+                    engine.encodeGlass(
+                        into: cmdBuf,
+                        targetTexture: item.targetTexture,
+                        uniforms: item.uniforms,
+                        backdrop: bkgSnap
+                    )
+                }
+                let capturedItems = pendingDraws
+                cmdBuf.addCompletedHandler { completedBuf in
+                    let elapsedMs = (CACurrentMediaTime() - batchStart) * 1000.0
+                    let succeeded = (completedBuf.status == .completed && completedBuf.error == nil)
+                    if !succeeded {
+                        LiquidGlassDiagnostics.shared.trackLifecycleEdge("CMD_ERROR", detail: "batchGlass status=\(completedBuf.status.rawValue)")
+                    } else {
+                        LiquidGlassDiagnostics.shared.trackBatchRender(surfaceCount: capturedItems.count, elapsedMs: elapsedMs)
+                    }
+                    Task { @MainActor in
+                        for item in capturedItems {
+                            item.hostView?.finishBatchCommit(
+                                slotIndex: item.slotIndex,
+                                expectedPairID: item.pairObjectID,
+                                succeeded: succeeded
+                            )
+                        }
+                        if !succeeded {
+                            LiquidGlassDisplayClock.shared.wake()
+                        }
+                    }
+                }
+                cmdBuf.commit()
+            } else {
+                // Guarantee `isCommitInFlight` NEVER gets stuck true if command buffer creation was declined (e.g. backgrounding)!
+                for item in pendingDraws {
+                    item.hostView?.finishBatchCommit(
+                        slotIndex: item.slotIndex,
+                        expectedPairID: item.pairObjectID,
+                        succeeded: false
+                    )
+                }
             }
-            cmdBuf.commit()
         }
 
-        // 5. Auto-sleep ONLY when truly idle AND not waiting on an active live camera stream!
+        // Sleep cleanly (0% idle GPU) when nothing is animating and no live camera backdrop is active!
         if !anyContinuousAnimation && !cameraFeedAlive && pendingDraws.isEmpty {
             pauseDisplayLink()
         }
     }
 }
 
-// MARK: - UIKit CAMetalLayer Host (Native 3x Retina + Unclipped 8pt Shadow Margin + Zero-Flicker Hysteresis)
+// MARK: - UIKit Zero-CAMetalLayer Double-Buffered IOSurface Host (Lazy Allocation — 0 VRAM on Dark Chrome!)
 
-private struct LiquidGlassMetalRepresentable: UIViewRepresentable {
+private struct LiquidGlassIOSurfaceRepresentable: UIViewRepresentable {
+    let role: LiquidGlassRole
     let variant: LiquidGlassOpticalVariant
     let tint: Color
     let tintOpacity: Double
@@ -857,7 +1018,7 @@ private struct LiquidGlassMetalRepresentable: UIViewRepresentable {
     let rippleOrigin: CGPoint
 
     func makeUIView(context: Context) -> LiquidGlassHostUIView {
-        let view = LiquidGlassHostUIView()
+        let view = LiquidGlassHostUIView(role: role, shapeKind: shapeKind, variant: variant)
         applyConfig(to: view)
         return view
     }
@@ -893,34 +1054,38 @@ private struct LiquidGlassMetalRepresentable: UIViewRepresentable {
 
 @MainActor
 private final class LiquidGlassHostUIView: UIView {
-    /// Extra outer margin (points) around bounds so soft floating ambient drop shadows NEVER clip at CAMetalLayer edge!
+    /// Extra outer margin (points) around bounds so soft floating ambient drop shadows NEVER clip!
     private static let shadowPadPt: CGFloat = 8.0
 
-    private let blurBackdropView = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-    private let metalLayer = CAMetalLayer()
+    private let hostID: String = String(UUID().uuidString.prefix(8))
+    private let role: LiquidGlassRole
+    private let glassContentLayer = CALayer()
+    private var ioSurfacePair: LiquidGlassIOSurfacePair? = nil
+    private var isCommitInFlight: Bool = false
 
     private var physicsState = NLGPhysicsStateC()
     private var opticalProfile = NLGOpticalProfileC()
     private var lastBackdropGen: UInt64 = 0
     private var lastRippleRequestID: Int = 0
-    private var lastDrawablePixelSize: CGSize = .zero
     private var lastRenderedWindowOrigin: CGPoint = .zero
+    private var currentCanvasRect: CGRect = .zero
+    private var currentDisplayScale: CGFloat = 3.0
 
     private var variant: LiquidGlassOpticalVariant = .regular
     private var tintRGB = SIMD3<Float>(0, 0, 0)
-    private var baseTintOpacity: Float = 0.28
+    private var baseTintOpacity: Float = 0.24
     private var borderOpacity: Float = 0.0
     private var shapeKind: LiquidGlassShapeKind = .capsule
     private var backdropMode: LiquidGlassBackdropMode = .automatic
     private var explicitCapsules: [NLGCapsuleDescC]? = nil
     private var metaballSmoothK: Float = 0.0
 
-    private var isRegisteredLiveConsumer: Bool = false
     private var isLockedTierA: Bool = false
     private var isTornDown: Bool = false
     private var needsForceDraw: Bool = true
+    private var hasPresentedLiveFrame: Bool = false
 
-    var isDrawableReady: Bool {
+    var isReadyForEvaluation: Bool {
         !isTornDown && window != nil && !isHidden && alpha > 0.01 && bounds.width > 1 && bounds.height > 1
     }
 
@@ -928,12 +1093,16 @@ private final class LiquidGlassHostUIView: UIView {
         backdropMode != .systemMaterial
     }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(role: LiquidGlassRole, shapeKind: LiquidGlassShapeKind, variant: LiquidGlassOpticalVariant) {
+        self.role = role
+        self.shapeKind = shapeKind
+        self.variant = variant
+        super.init(frame: .zero)
         commonInit()
     }
 
     required init?(coder: NSCoder) {
+        self.role = .floatingHudCapsule
         super.init(coder: coder)
         commonInit()
     }
@@ -947,106 +1116,98 @@ private final class LiquidGlassHostUIView: UIView {
         nlg_state_init(&physicsState, variant.rawValue)
         nlg_get_optical_profile(variant.rawValue, &opticalProfile)
 
-        // Native UIVisualEffectView is used STRICTLY when `backdropMode == .systemMaterial` (scrolling lists/sheets).
-        // Never toggled dynamically during Tier A/B transitions -> eliminates all blur-pop flickering!
-        blurBackdropView.frame = bounds
-        blurBackdropView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        blurBackdropView.clipsToBounds = true
-        blurBackdropView.isUserInteractionEnabled = false
-        blurBackdropView.isHidden = true
-        addSubview(blurBackdropView)
+        glassContentLayer.isOpaque = false
+        glassContentLayer.contentsGravity = .resize
+        glassContentLayer.opacity = 0.0 // Invisible until Tier A live refraction (or metaball) completes a verified frame!
+        glassContentLayer.contentsScale = UIScreen.main.scale
+        layer.addSublayer(glassContentLayer)
 
-        metalLayer.device = LiquidGlassMetalEngine.shared.device ?? UnifiedMetalColorEngine.shared.device ?? MTLCreateSystemDefaultDevice()
-        metalLayer.pixelFormat = .bgra8Unorm
-        metalLayer.isOpaque = false
-        metalLayer.framebufferOnly = true
-        metalLayer.presentsWithTransaction = false
-        metalLayer.allowsNextDrawableTimeout = true
-        // Native full Retina scale (3.0x on Pro/Retina iPhones!) for diamond-crisp 0.78pt specular lip!
-        metalLayer.contentsScale = UIScreen.main.scale
-        layer.addSublayer(metalLayer)
+        LiquidGlassDiagnostics.shared.trackHostCreated(
+            id: hostID,
+            role: role.rawValue,
+            shape: shapeKind.debugLabel,
+            variant: variant.rawValue
+        )
     }
 
     func teardown() {
+        guard !isTornDown else { return }
         isTornDown = true
         LiquidGlassDisplayClock.shared.unregister(self)
-        if isRegisteredLiveConsumer {
-            isRegisteredLiveConsumer = false
-            LiquidGlassMetalEngine.shared.unregisterLiveBackdropConsumer()
-        }
+        releaseIOSurfacePair(reason: "teardown")
+        LiquidGlassDiagnostics.shared.trackHostDestroyed(id: hostID, role: role.rawValue)
     }
 
     func markNeedsForceDraw() {
         needsForceDraw = true
     }
 
+    private func releaseIOSurfacePair(reason: String) {
+        if ioSurfacePair != nil {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            glassContentLayer.opacity = 0.0
+            glassContentLayer.contents = nil
+            CATransaction.commit()
+            ioSurfacePair = nil
+            hasPresentedLiveFrame = false
+            LiquidGlassDiagnostics.shared.record(
+                event: "IOSURF_RELEASE",
+                elementID: hostID,
+                detail: "role=\(role.rawValue) reason=\(reason)"
+            )
+        }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard !isTornDown else { return }
         if window != nil {
-            syncLiveConsumerRegistration()
             needsForceDraw = true
             LiquidGlassDisplayClock.shared.register(self)
-            if bounds.width > 1 && bounds.height > 1 {
-                syncMetalLayerGeometryAndDrawImmediately()
-            }
+            LiquidGlassDiagnostics.shared.record(
+                event: "WINDOW_ATTACH",
+                elementID: hostID,
+                detail: "role=\(role.rawValue) bounds=\(Int(bounds.width))x\(Int(bounds.height))"
+            )
+            syncCanvasGeometry()
         } else {
             LiquidGlassDisplayClock.shared.unregister(self)
-            if isRegisteredLiveConsumer {
-                isRegisteredLiveConsumer = false
-                LiquidGlassMetalEngine.shared.unregisterLiveBackdropConsumer()
-            }
+            LiquidGlassDiagnostics.shared.record(
+                event: "WINDOW_DETACH",
+                elementID: hostID,
+                detail: "role=\(role.rawValue)"
+            )
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 1, bounds.height > 1 else { return }
-        updateSystemMaterialBlurVisibility()
-        syncMetalLayerGeometryAndDrawImmediately()
+        syncCanvasGeometry()
+        needsForceDraw = true
+        LiquidGlassDisplayClock.shared.wake()
     }
 
-    private func syncMetalLayerGeometryAndDrawImmediately() {
-        let pad = Self.shadowPadPt
-        let expandedFrame = bounds.insetBy(dx: -pad, dy: -pad)
+    private func syncCanvasGeometry() {
         let scale = window?.screen.scale ?? UIScreen.main.scale
-        let pixelSize = CGSize(
-            width: max(2, (expandedFrame.width * scale).rounded()),
-            height: max(2, (expandedFrame.height * scale).rounded())
-        )
-        let sizeChanged = abs(pixelSize.width - lastDrawablePixelSize.width) >= 1.0
-            || abs(pixelSize.height - lastDrawablePixelSize.height) >= 1.0
+        currentDisplayScale = max(1.0, scale)
+        let pad = Self.shadowPadPt
+        // Snap expanded canvas frame strictly to physical display pixel boundaries -> zero subpixel blur/aliasing!
+        let snappedX = ((bounds.minX - pad) * scale).rounded() / scale
+        let snappedY = ((bounds.minY - pad) * scale).rounded() / scale
+        let snappedW = ((bounds.width + pad * 2.0) * scale).rounded() / scale
+        let snappedH = ((bounds.height + pad * 2.0) * scale).rounded() / scale
+        let snappedFrame = CGRect(x: snappedX, y: snappedY, width: snappedW, height: snappedH)
 
-        if metalLayer.frame != expandedFrame || metalLayer.contentsScale != scale || sizeChanged {
+        if snappedFrame != currentCanvasRect || glassContentLayer.contentsScale != scale {
+            currentCanvasRect = snappedFrame
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            metalLayer.frame = expandedFrame
-            metalLayer.contentsScale = scale
-            if sizeChanged {
-                metalLayer.drawableSize = pixelSize
-                lastDrawablePixelSize = pixelSize
-            }
+            glassContentLayer.frame = snappedFrame
+            glassContentLayer.contentsScale = scale
             CATransaction.commit()
-
-            // Immediately populate the newly allocated drawable in the SAME layout pass -> ZERO blank flash on resize!
-            if sizeChanged && isDrawableReady {
-                let engine = LiquidGlassMetalEngine.shared
-                let bkgSnap = engine.currentBackdropSnapshot()
-                let motion = LiquidGlassMotionBroker.shared.currentSample()
-                needsForceDraw = true
-                let outcome = prepareFrame(
-                    dt: 1.0 / 60.0,
-                    motionSample: motion,
-                    motionChanged: false,
-                    backdrop: bkgSnap,
-                    qualityTier: engine.currentQualityTier
-                )
-                if let item = outcome.drawItem {
-                    engine.renderGlass(into: item.drawable, uniforms: item.uniforms, backdrop: bkgSnap)
-                }
-            }
         }
-        LiquidGlassDisplayClock.shared.wake()
     }
 
     func updateConfiguration(
@@ -1077,20 +1238,16 @@ private final class LiquidGlassHostUIView: UIView {
         self.borderOpacity = borderOpacity
         if self.shapeKind != shapeKind {
             self.shapeKind = shapeKind
-            updateSystemMaterialBlurVisibility()
             needsForceDraw = true
         }
         if self.backdropMode != backdropMode {
             self.backdropMode = backdropMode
             isLockedTierA = false
-            syncLiveConsumerRegistration()
-            updateSystemMaterialBlurVisibility()
             needsForceDraw = true
         }
         if self.explicitCapsules != explicitCapsules || abs(self.metaballSmoothK - metaballSmoothK) > 1e-3 {
             self.explicitCapsules = explicitCapsules
             self.metaballSmoothK = metaballSmoothK
-            updateSystemMaterialBlurVisibility()
             needsForceDraw = true
         }
 
@@ -1106,32 +1263,17 @@ private final class LiquidGlassHostUIView: UIView {
         }
     }
 
-    private func syncLiveConsumerRegistration() {
-        let wantsLive = (window != nil) && (backdropMode != .systemMaterial)
-        if wantsLive && !isRegisteredLiveConsumer {
-            isRegisteredLiveConsumer = true
-            LiquidGlassMetalEngine.shared.registerLiveBackdropConsumer()
-        } else if !wantsLive && isRegisteredLiveConsumer {
-            isRegisteredLiveConsumer = false
-            LiquidGlassMetalEngine.shared.unregisterLiveBackdropConsumer()
-        }
-    }
-
-    private func updateSystemMaterialBlurVisibility() {
-        guard bounds.width > 1, bounds.height > 1 else { return }
-        let useStaticBlur = (backdropMode == .systemMaterial) && (explicitCapsules == nil)
-        blurBackdropView.isHidden = !useStaticBlur
-        if useStaticBlur {
-            blurBackdropView.frame = bounds
-            let r = shapeKind.resolvedCornerRadius(for: bounds.size)
-            blurBackdropView.layer.cornerRadius = r
-            blurBackdropView.layer.cornerCurve = .continuous
-        }
+    struct PendingIOSurfaceDraw {
+        weak var hostView: LiquidGlassHostUIView?
+        let slotIndex: Int
+        let pairObjectID: ObjectIdentifier
+        let targetTexture: MTLTexture
+        let uniforms: NLGFragmentUniformsMetal
     }
 
     struct FrameOutcome {
         let needsContinuousClock: Bool
-        let drawItem: (drawable: CAMetalDrawable, uniforms: NLGFragmentUniformsMetal)?
+        let draw: PendingIOSurfaceDraw?
     }
 
     func prepareFrame(
@@ -1141,20 +1283,18 @@ private final class LiquidGlassHostUIView: UIView {
         backdrop bkgSnap: LiquidGlassMetalEngine.BackdropSnapshot,
         qualityTier: LiquidGlassQualityTier
     ) -> FrameOutcome {
-        guard isDrawableReady, let win = window else {
-            return FrameOutcome(needsContinuousClock: false, drawItem: nil)
+        guard isReadyForEvaluation, let win = window, let dev = LiquidGlassMetalEngine.shared.device else {
+            return FrameOutcome(needsContinuousClock: false, draw: nil)
         }
 
-        if motionChanged {
-            nlg_update_gyro_gravity(&physicsState, motionSample.gravity.x, motionSample.gravity.y, motionSample.gravity.z, dt)
+        if currentCanvasRect.width < 2 || currentCanvasRect.height < 2 {
+            syncCanvasGeometry()
         }
-        let stillAnimating = nlg_step_physics(&physicsState, dt) != 0
 
         let viewFrameInWindow = convert(bounds, to: win)
-        let movedInWindow = abs(viewFrameInWindow.origin.x - lastRenderedWindowOrigin.x) > 0.35
-            || abs(viewFrameInWindow.origin.y - lastRenderedWindowOrigin.y) > 0.35
 
-        // Wide hysteresis prevents Tier A <-> Tier B flapping during animations!
+        // Hysteresis check: does this surface currently overlap the live camera / photo backdrop?
+        let prevTierA = isLockedTierA
         let canUseTierA: Bool = {
             guard backdropMode != .systemMaterial,
                   bkgSnap.sharpTex != nil,
@@ -1167,53 +1307,95 @@ private final class LiquidGlassHostUIView: UIView {
             let viewArea = max(1.0, viewFrameInWindow.width * viewFrameInWindow.height)
             let overlapFrac = (inter.isNull ? 0.0 : (inter.width * inter.height)) / viewArea
             if isLockedTierA {
-                if overlapFrac < 0.14 {
-                    isLockedTierA = false
-                }
+                if overlapFrac < 0.14 { isLockedTierA = false }
             } else {
-                if overlapFrac >= 0.32 {
-                    isLockedTierA = true
-                }
+                if overlapFrac >= 0.32 { isLockedTierA = true }
             }
             return isLockedTierA
         }()
+
+        let needsIOSurfaceRender = canUseTierA || (explicitCapsules != nil)
+
+        if prevTierA != canUseTierA {
+            LiquidGlassDiagnostics.shared.record(
+                event: "MODE_CHANGE",
+                elementID: hostID,
+                detail: "role=\(role.rawValue) tierA=\(prevTierA)->\(canUseTierA) bkgRect=\(Int(bkgSnap.windowRect.width))x\(Int(bkgSnap.windowRect.height))"
+            )
+            needsForceDraw = true
+        }
+
+        // Fast path over #000000 chrome: release IOSurface (0 VRAM!) and let 120 FPS SwiftUI dark-chrome shader handle it cleanly!
+        if !needsIOSurfaceRender {
+            releaseIOSurfacePair(reason: "dark_chrome_fastpath")
+            return FrameOutcome(needsContinuousClock: false, draw: nil)
+        }
+
+        // Skip queuing a second write if a previous batched command buffer for this surface is still in-flight
+        if isCommitInFlight {
+            return FrameOutcome(needsContinuousClock: true, draw: nil)
+        }
+
+        if motionChanged {
+            nlg_update_gyro_gravity(&physicsState, motionSample.gravity.x, motionSample.gravity.y, motionSample.gravity.z, dt)
+        }
+        let stillAnimating = nlg_step_physics(&physicsState, dt) != 0
+
+        let movedInWindow = abs(viewFrameInWindow.origin.x - lastRenderedWindowOrigin.x) > 0.35
+            || abs(viewFrameInWindow.origin.y - lastRenderedWindowOrigin.y) > 0.35
 
         let backdropChanged = canUseTierA && (bkgSnap.generation != lastBackdropGen)
         if backdropChanged {
             lastBackdropGen = bkgSnap.generation
         }
 
-        let needsDrawNow = needsForceDraw || stillAnimating || motionChanged || backdropChanged || movedInWindow
+        let needsDrawNow = needsForceDraw || !hasPresentedLiveFrame || stillAnimating || motionChanged || backdropChanged || movedInWindow
         if !needsDrawNow {
-            return FrameOutcome(needsContinuousClock: canUseTierA && bkgSnap.isLiveCamera, drawItem: nil)
+            return FrameOutcome(needsContinuousClock: canUseTierA && bkgSnap.isLiveCamera, draw: nil)
         }
 
-        guard let drawable = metalLayer.nextDrawable() else {
-            // Keep needsForceDraw true so we retry cleanly on the very next vsync instead of dropping permanently!
-            needsForceDraw = true
-            return FrameOutcome(needsContinuousClock: true, drawItem: nil)
+        // Ensure pixel-snapped double-buffered IOSurface pair matches current Retina dimensions
+        let scale = currentDisplayScale
+        let pxW = max(4, Int((currentCanvasRect.width * scale).rounded()))
+        let pxH = max(4, Int((currentCanvasRect.height * scale).rounded()))
+
+        if ioSurfacePair == nil || ioSurfacePair?.width != pxW || ioSurfacePair?.height != pxH {
+            guard let freshPair = LiquidGlassIOSurfacePair(device: dev, width: pxW, height: pxH) else {
+                LiquidGlassDiagnostics.shared.record(event: "IOSURF_FAIL", elementID: hostID, detail: "px=\(pxW)x\(pxH)")
+                return FrameOutcome(needsContinuousClock: false, draw: nil)
+            }
+            ioSurfacePair = freshPair
+            LiquidGlassDiagnostics.shared.record(
+                event: "IOSURF_ALLOC",
+                elementID: hostID,
+                detail: "role=\(role.rawValue) px=\(pxW)x\(pxH) scale=\(scale)"
+            )
         }
 
+        guard let pair = ioSurfacePair else {
+            return FrameOutcome(needsContinuousClock: false, draw: nil)
+        }
+
+        let target = pair.nextWriteTarget()
+        isCommitInFlight = true
         needsForceDraw = false
         lastRenderedWindowOrigin = viewFrameInWindow.origin
 
-        let pad = Self.shadowPadPt
-        let canvasW = bounds.width + pad * 2.0
-        let canvasH = bounds.height + pad * 2.0
-        let canvasOriginXInWin = viewFrameInWindow.origin.x - pad
-        let canvasOriginYInWin = viewFrameInWindow.origin.y - pad
+        let canvasOriginInWin = convert(currentCanvasRect.origin, to: win)
+        let padOffsetX = Float(bounds.minX - currentCanvasRect.minX)
+        let padOffsetY = Float(bounds.minY - currentCanvasRect.minY)
 
         var u = NLGFragmentUniformsMetal()
         let qualityHigh: Float = (qualityTier == .high) ? 1.0 : 0.0
         u.viewSizeAndScreen = SIMD4<Float>(
-            Float(canvasW),
-            Float(canvasH),
+            Float(currentCanvasRect.width),
+            Float(currentCanvasRect.height),
             Float(max(1.0, bkgSnap.windowRect.width)),
             Float(max(1.0, bkgSnap.windowRect.height))
         )
         u.windowFrameInBkg = SIMD4<Float>(
-            Float(canvasOriginXInWin - bkgSnap.windowRect.origin.x),
-            Float(canvasOriginYInWin - bkgSnap.windowRect.origin.y),
+            Float(canvasOriginInWin.x - bkgSnap.windowRect.origin.x),
+            Float(canvasOriginInWin.y - bkgSnap.windowRect.origin.y),
             canUseTierA ? 1.0 : 0.0,
             qualityHigh
         )
@@ -1238,13 +1420,12 @@ private final class LiquidGlassHostUIView: UIView {
             physicsState.pressSpringPos
         )
 
-        let padF = Float(pad)
         let capsulesList: [NLGCapsuleDescC]
         if let explicit = explicitCapsules, !explicit.isEmpty {
             capsulesList = explicit.map { c in
                 NLGCapsuleDescC(
-                    centerX: c.centerX + padF,
-                    centerY: c.centerY + padF,
+                    centerX: c.centerX + padOffsetX,
+                    centerY: c.centerY + padOffsetY,
                     halfW: c.halfW,
                     halfH: c.halfH,
                     cornerRadius: c.cornerRadius,
@@ -1255,8 +1436,8 @@ private final class LiquidGlassHostUIView: UIView {
             let r = shapeKind.resolvedCornerRadius(for: bounds.size)
             capsulesList = [
                 NLGCapsuleDescC(
-                    centerX: Float(bounds.width * 0.5) + padF,
-                    centerY: Float(bounds.height * 0.5) + padF,
+                    centerX: Float(bounds.width * 0.5) + padOffsetX,
+                    centerY: Float(bounds.height * 0.5) + padOffsetY,
                     halfW: Float(max(1.0, bounds.width * 0.5)),
                     halfH: Float(max(1.0, bounds.height * 0.5)),
                     cornerRadius: Float(max(0.0, r)),
@@ -1265,7 +1446,6 @@ private final class LiquidGlassHostUIView: UIView {
             ]
         }
 
-        let hasNativeBlurBehind = !blurBackdropView.isHidden
         u.stretchAndMeta = SIMD4<Float>(
             physicsState.stretchXPos,
             physicsState.stretchYPos,
@@ -1276,7 +1456,13 @@ private final class LiquidGlassHostUIView: UIView {
             Float(physicsState.activeRippleCount),
             Float(variant.rawValue),
             canUseTierA ? 0.0 : 1.0,
-            hasNativeBlurBehind ? 1.0 : 0.0
+            0.0
+        )
+        u.renderMetrics = SIMD4<Float>(
+            Float(1.0 / scale),
+            Float(Self.shadowPadPt),
+            LiquidGlassSpec.spec(for: role).darkChromeElevation,
+            0.0
         )
 
         withUnsafeMutablePointer(to: &u.capsulesXYWH) { xywhPtr in
@@ -1316,7 +1502,40 @@ private final class LiquidGlassHostUIView: UIView {
 
         return FrameOutcome(
             needsContinuousClock: stillAnimating || (canUseTierA && bkgSnap.isLiveCamera),
-            drawItem: (drawable: drawable, uniforms: u)
+            draw: PendingIOSurfaceDraw(
+                hostView: self,
+                slotIndex: target.slotIndex,
+                pairObjectID: ObjectIdentifier(pair),
+                targetTexture: target.texture,
+                uniforms: u
+            )
         )
+    }
+
+    func finishBatchCommit(slotIndex: Int, expectedPairID: ObjectIdentifier, succeeded: Bool) {
+        isCommitInFlight = false
+        guard !isTornDown else { return }
+        guard succeeded else {
+            // Command buffer aborted (e.g. sudden background transition) -> keep old valid surface and force retry on foreground!
+            needsForceDraw = true
+            return
+        }
+        guard let pair = ioSurfacePair, ObjectIdentifier(pair) == expectedPairID else { return }
+
+        let surface = pair.promoteToDisplay(slotIndex: slotIndex)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glassContentLayer.contents = surface
+        glassContentLayer.opacity = 1.0
+        CATransaction.commit()
+
+        if !hasPresentedLiveFrame {
+            hasPresentedLiveFrame = true
+            LiquidGlassDiagnostics.shared.record(
+                event: "READY_LIVE",
+                elementID: hostID,
+                detail: "role=\(role.rawValue) px=\(pair.width)x\(pair.height)"
+            )
+        }
     }
 }
