@@ -338,8 +338,7 @@ public final class MaskDustCanvasUIView: UIView {
                 original: original,
                 maskAlpha: maskAlpha,
                 maskWidth: maskWidth,
-                maskHeight: maskHeight,
-                maxProxySide: 1080
+                maskHeight: maskHeight
             )
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.isStopped else {
@@ -356,7 +355,7 @@ public final class MaskDustCanvasUIView: UIView {
                 self.dustSession = session
                 if let pending = self.pendingTargetImage {
                     self.pendingTargetImage = nil
-                    if session.setTargetEditedImage(pending) {
+                    if session.setTargetImage(pending) {
                         self.isResolving = true
                         self.resolveStartTimestamp = 0
                     } else {
@@ -381,7 +380,7 @@ public final class MaskDustCanvasUIView: UIView {
             pendingTargetImage = editedImage
             return
         }
-        if session.setTargetEditedImage(editedImage) {
+        if session.setTargetImage(editedImage) {
             isResolving = true
             resolveStartTimestamp = 0
         } else {
