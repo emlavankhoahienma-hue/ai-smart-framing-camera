@@ -627,6 +627,7 @@ public final class CameraService: NSObject {
         var error: Error?
         var failureReported = false
         var stillDelivered = false
+        var didNotifyStillCaptured = false
     }
     private var pendingPhoto: PhotoRequest?
     private var inFlightPhotoRequests: [Int64: PhotoRequest] = [:]
@@ -2214,7 +2215,7 @@ public final class CameraService: NSObject {
     // MARK: - Camera Position (Switch Front / Back)
     public func switchCamera(completion: ((Bool) -> Void)? = nil) {
         sessionQueue.async { [weak self] in
-            guard let self, !self.isPhotoCaptureInFlight, self.recordingState == .idle,
+            guard let self, !self.isPhotoCaptureInFlight, self.inFlightPhotoRequests.isEmpty, self.recordingState == .idle,
                   !self.movieFileOutput.isRecording, !self.captureSession.isInterrupted,
                   self.videoDeviceInput != nil else {
                 if let completion { DispatchQueue.main.async { completion(false) } }
@@ -3886,7 +3887,7 @@ public final class CameraService: NSObject {
             return
         }
 
-        guard !isPhotoCaptureInFlight, recordingState == .idle,
+        guard !isPhotoCaptureInFlight, inFlightPhotoRequests.isEmpty, recordingState == .idle,
               !movieFileOutput.isRecording, videoDeviceInput != nil else { return }
         let mode = desiredCaptureMode
         if currentCaptureMode == mode {
@@ -4937,9 +4938,10 @@ extension CameraService: AVCapturePhotoCaptureDelegate {
                 request.error = CameraServiceError.photoProcessingFailed
             }
 
-            let hasMainStillData = (request.fileData != nil) && (request.format != .dng || request.processedData != nil || isRaw)
-            if hasMainStillData {
-                // Giải phóng ngay cờ bận màn trập khi khung ảnh tĩnh đã thu xong (~100ms),
+            let hasMainStillData = (request.fileData != nil) && (request.format != .dng || request.processedData != nil)
+            if hasMainStillData && !request.didNotifyStillCaptured {
+                request.didNotifyStillCaptured = true
+                // Giải phóng ngay cờ bận màn trập khi khung ảnh tĩnh (hoặc cả cặp DNG + ảnh xem trước) đã thu xong,
                 // không khóa UI chờ 1.5s-3s đuôi video Live Photo encode khi máy nóng!
                 self.isPhotoCaptureInFlight = false
                 let fastPreview = previewCG ?? request.preview
