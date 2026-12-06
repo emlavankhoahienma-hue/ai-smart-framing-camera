@@ -3528,16 +3528,22 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         if isCameraHibernating { return }
+        let isOperationalV2 = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
+        guard isOperationalV2, recordingState == .idle, !wantsVideoRecording, !isShutterPressing else { return }
         if isDualCameraActive {
             exitDualCameraIfNeeded { [weak self] in
                 self?.startAIComposeV2Session()
             }
             return
         }
-        if captureMode.isVideo { selectCaptureMode(.photo) }
+        if captureMode.isVideo {
+            selectCaptureMode(.photo) { [weak self] ok in
+                guard let self, ok else { return }
+                self.startAIComposeV2Session()
+            }
+            return
+        }
         if isWindowedZoomActive { isWindowedZoomActive = false }
-        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
-        guard isOperational, recordingState == .idle else { return }
 
         guard let pixelBuffer = frameProcessor.latestPixelBufferSnapshot() else { return }
 
@@ -5926,7 +5932,7 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
-    public func selectCaptureMode(_ mode: CameraCaptureMode, keepProPhoto: Bool = false) {
+    public func selectCaptureMode(_ mode: CameraCaptureMode, keepProPhoto: Bool = false, completion: ((Bool) -> Void)? = nil) {
         if !keepProPhoto {
             pendingProPhotoAfterModeSwitch = false
             if isProPhotoModeEnabled {
@@ -5938,7 +5944,10 @@ public final class CameraViewModel: ObservableObject {
                 isProPhotoModeEnabled = false
             }
         }
-        guard mode != captureMode || pendingCaptureMode != nil else { return }
+        guard mode != captureMode || pendingCaptureMode != nil else {
+            completion?(true)
+            return
+        }
         modeTransitionGeneration &+= 1
         let generation = modeTransitionGeneration
         pendingCaptureMode = mode
@@ -5954,6 +5963,7 @@ public final class CameraViewModel: ObservableObject {
                 wantsVideoRecording = false
                 cameraService.stopRecordingVideo()
             }
+            completion?(false)
             return
         }
         let operational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
@@ -5965,6 +5975,7 @@ public final class CameraViewModel: ObservableObject {
                 modeTransitionVeilTask?.cancel()
                 isModeTransitionVeilVisible = false
             }
+            completion?(false)
             return
         }
         if aiSessionState != .idle {
@@ -5989,7 +6000,10 @@ public final class CameraViewModel: ObservableObject {
         }
         cameraService.updateCaptureMode(mode) { [weak self] success in
             Task { @MainActor [weak self] in
-                guard let self, self.modeTransitionGeneration == generation else { return }
+                guard let self, self.modeTransitionGeneration == generation else {
+                    completion?(false)
+                    return
+                }
                 self.isModeTransitionInFlight = false
                 self.pendingCaptureMode = nil
                 if success {
@@ -6023,6 +6037,7 @@ public final class CameraViewModel: ObservableObject {
                     }
                 }
                 self.presentPendingMediaPreviewIfPossible()
+                completion?(success)
             }
         }
     }
@@ -6172,14 +6187,21 @@ public final class CameraViewModel: ObservableObject {
             startAIComposeV2Session()
             return
         }
+        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
+        guard isOperational, recordingState == .idle, !wantsVideoRecording, !isShutterPressing, aiSessionState != .capturing else { return }
         if isDualCameraActive {
             exitDualCameraIfNeeded { [weak self] in
                 self?.startAISession()
             }
             return
         }
-        if captureMode.isVideo { selectCaptureMode(.photo) }
-        if isShutterPressing { isShutterPressing = false }
+        if captureMode.isVideo {
+            selectCaptureMode(.photo) { [weak self] ok in
+                guard let self, ok else { return }
+                self.startAISession()
+            }
+            return
+        }
         if aiSessionState != .idle && aiSessionState != .done {
             cancelAISessionInternal(restarting: true)
         }
@@ -6209,8 +6231,6 @@ public final class CameraViewModel: ObservableObject {
         FilmFilterEngine.shared.clearCache()
         UnifiedMetalColorEngine.shared.flushCaches()
 
-        let isOperational = isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning
-        guard isOperational, recordingState == .idle else { return }
         unlockHardTargetLock()
         latestScanResp = nil
         if isWindowedZoomActive { isWindowedZoomActive = false }
