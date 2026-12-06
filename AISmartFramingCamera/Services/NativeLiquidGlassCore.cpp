@@ -501,7 +501,7 @@ float nlg_compute_mean_luma_bgra(
     const int32_t sx0 = clampi(x0, 0, width - 1);
     const int32_t sy0 = clampi(y0, 0, height - 1);
     const int32_t sx1 = clampi(x1, sx0 + 1, width);
-    const int32_t sy1 = clampi(sy1, sy0 + 1, height);
+    const int32_t sy1 = clampi(y1, sy0 + 1, height);
 
     const int32_t stepX = std::max(1, (sx1 - sx0) / 8);
     const int32_t stepY = std::max(1, (sy1 - sy0) / 8);
