@@ -2002,7 +2002,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
   ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 6172c2f, cho CI Lo D)
+- Trạng thái: DONE (commit 6172c2f) — DA KIEM CHUNG CI XANH (run 47608617002)
 
 ### F-098
 - Mức độ: HIGH
@@ -2344,7 +2344,7 @@ inline double clampd(double v, double lo, double hi) noexcept {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 01f65e8, cho CI Lo D)
+- Trạng thái: DONE (commit 01f65e8) — DA KIEM CHUNG CI XANH (run 47608617002)
 
 ### F-116
 - Mức độ: HIGH
@@ -2487,7 +2487,7 @@ outBytes.withUnsafeMutableBytes { buf in
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 9c9a28e, cho CI Lo D)
+- Trạng thái: DONE (commit 9c9a28e) — DA KIEM CHUNG CI XANH (run 47608617002)
 
 ### F-124
 - Mức độ: HIGH
@@ -2672,7 +2672,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 65cc402, cho CI Lo D — da tach nen HEIF/JPEG khoi Main Thread; giu @MainActor cho PhotoboothStripRenderer.renderStrip de tranh thay doi UIKit rendering)
+- Trạng thái: DONE (commit 65cc402 — da tach nen HEIF/JPEG khoi Main Thread; giu @MainActor cho PhotoboothStripRenderer.renderStrip de tranh thay doi UIKit rendering) — DA KIEM CHUNG CI XANH (run 47608617002)
 
 ### F-134
 - Mức độ: HIGH
@@ -3504,7 +3504,7 @@ public struct ProPhotoManualDeckView: View {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit 29adc62, cho CI Lo D)
+- Trạng thái: DONE (commit 29adc62) — DA KIEM CHUNG CI XANH (run 47608617002)
 
 ### F-173
 - Mức độ: HIGH
