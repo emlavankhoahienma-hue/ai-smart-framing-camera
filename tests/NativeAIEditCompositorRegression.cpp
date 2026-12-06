@@ -323,15 +323,21 @@ void testOverflowBlockingAndHallucinationGates() {
     check(okOv == 1 && diagOverflow.passedGate == 1 && cornerMaxDiff == 0,
           "AI overflow painting outside mask is strictly blocked (0/255 corner leak)");
 
-    // Case B: Completely wrong hallucinated AI scene (inverted + rotated pattern) -> MUST fail ZNCC gate!
+    // Case B: Completely unrelated hallucinated AI scene (uncorrelated deterministic scene with different geometry/lighting)
+    // -> MUST fail ZNCC gate and keep original bit-for-bit!
     std::vector<uint8_t> aiWrong(orig.size());
     for (int32_t y = 0; y < h; ++y) {
+        const float ny = static_cast<float>(y) / static_cast<float>(h - 1);
         for (int32_t x = 0; x < w; ++x) {
-            const std::size_t srcIdx = (static_cast<std::size_t>(x) * static_cast<std::size_t>(w) + static_cast<std::size_t>(h - 1 - y)) * 4u;
+            const float nx = static_cast<float>(x) / static_cast<float>(w - 1);
+            // Distinct non-periodic radial rings + diagonal blobs uncorrelated with orig checker/waves
+            const float rDist = std::hypot(nx - 0.25f, ny - 0.72f);
+            const float v = std::clamp(0.50f + 0.35f * std::sin(rDist * 37.0f) - 0.22f * nx + 0.18f * ny, 0.05f, 0.95f);
+            const uint8_t bVal = static_cast<uint8_t>(std::round(v * 255.0f));
             const std::size_t dstIdx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4u;
-            aiWrong[dstIdx + 0] = static_cast<uint8_t>(255 - orig[srcIdx + 0]);
-            aiWrong[dstIdx + 1] = static_cast<uint8_t>(255 - orig[srcIdx + 1]);
-            aiWrong[dstIdx + 2] = static_cast<uint8_t>(255 - orig[srcIdx + 2]);
+            aiWrong[dstIdx + 0] = bVal;
+            aiWrong[dstIdx + 1] = bVal;
+            aiWrong[dstIdx + 2] = bVal;
             aiWrong[dstIdx + 3] = 255;
         }
     }

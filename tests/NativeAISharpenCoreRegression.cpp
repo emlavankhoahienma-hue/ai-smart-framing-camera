@@ -406,22 +406,41 @@ void testMonochromeOpticalReveal() {
           std::memcmp(frame.data(), sharp.data(), sharp.size()) == 0,
           "Reveal progress=1.0 is bit-for-bit identical to sharpened");
 
-    // Mid-reveal checks: focal core settles before far corner, and crest is 100% pure monochrome (|R-G|==0, |G-B|==0)
+    // Mid-reveal checks: pure monochrome (|R-G|==0, |G-B|==0) + true optical refraction bend on vertical bars
     check(nas_reveal_render_frame(ctx, 0.38f, frame.data(), w * 4) == 1, "Reveal mid-frame renders");
     int32_t maxChromaTint = 0;
-    int32_t maxOvershootCrest = 0;
+    int32_t maxRefractEdgeDelta = 0;
     for (std::size_t i = 0; i < frame.size(); i += 4) {
         const int32_t b = frame[i + 0];
         const int32_t g = frame[i + 1];
         const int32_t r = frame[i + 2];
         maxChromaTint = std::max(maxChromaTint, std::max(std::abs(r - g), std::abs(g - b)));
         const int32_t hi = std::max(static_cast<int32_t>(orig[i + 1]), static_cast<int32_t>(sharp[i + 1]));
-        maxOvershootCrest = std::max(maxOvershootCrest, g - hi);
+        maxRefractEdgeDelta = std::max(maxRefractEdgeDelta, g - hi);
     }
-    std::printf("  [Optical Reveal] maxChromaTint=%d maxMonochromeCrest=+%d/255\n", maxChromaTint, maxOvershootCrest);
-    check(maxChromaTint == 0, "Reveal crest has ZERO RGB color tint or rainbow gradient");
-    check(maxOvershootCrest >= 12 && maxOvershootCrest <= 60,
-          "Reveal monochrome optical glass hairline is clearly visible (12..60/255) yet strictly neutral");
+    std::printf("  [Optical Reveal] maxChromaTint=%d maxRefractEdgeDelta=+%d/255\n", maxChromaTint, maxRefractEdgeDelta);
+    check(maxChromaTint == 0, "Reveal wavefront has ZERO RGB color tint or rainbow gradient");
+    check(maxRefractEdgeDelta >= 45,
+          "Optical Lens Refraction visibly displaces pixels across edges inside active glass band");
+
+    // Verify pure specular glass crest magnitude on a uniform mid-gray patch (isolates hairline from refraction)
+    std::vector<uint8_t> flatGray(160u * 160u * 4u, 120);
+    for (std::size_t i = 3; i < flatGray.size(); i += 4) flatGray[i] = 255;
+    NASRevealContext* flatCtx = nas_reveal_create(flatGray.data(), flatGray.data(), 160, 160, 160 * 4, 0.5f, 0.5f);
+    std::vector<uint8_t> flatOut(flatGray.size());
+    check(flatCtx != nullptr && nas_reveal_render_frame(flatCtx, 0.40f, flatOut.data(), 160 * 4) == 1,
+          "Flat-gray reveal crest probe renders");
+    int32_t flatMaxCrest = 0;
+    int32_t flatMaxChroma = 0;
+    for (std::size_t i = 0; i < flatOut.size(); i += 4) {
+        const int32_t b = flatOut[i + 0], g = flatOut[i + 1], r = flatOut[i + 2];
+        flatMaxChroma = std::max(flatMaxChroma, std::max(std::abs(r - g), std::abs(g - b)));
+        flatMaxCrest = std::max(flatMaxCrest, g - 120);
+    }
+    nas_reveal_destroy(flatCtx);
+    std::printf("  [Optical Reveal Crest on Flat] maxChroma=%d pureGlassCrest=+%d/255\n", flatMaxChroma, flatMaxCrest);
+    check(flatMaxChroma == 0 && flatMaxCrest >= 16 && flatMaxCrest <= 48,
+          "Reveal monochrome optical glass hairline crest is crisp (16..48/255) and strictly neutral");
 
     // Verify Optical Lens Refraction Ripple radiates outward from focal core (0.5, 0.45) to far corners
     check(nas_reveal_render_frame(ctx, 0.36f, frame.data(), w * 4) == 1, "Reveal mid-ripple frame renders");
