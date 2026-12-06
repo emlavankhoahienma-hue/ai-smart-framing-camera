@@ -890,9 +890,11 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         switch provider {
         case .googleGemini:
             let finalModel = normalizeGeminiModelID(modelID)
-            var comps = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(finalModel):generateContent")
-            comps?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
-            guard let url = comps?.url else { return nil }
+            guard let encodedModel = finalModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  !encodedModel.isEmpty,
+                  let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+                return nil
+            }
 
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
@@ -942,8 +944,8 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             return req
 
         default:
-            let urlStr = (provider == .custom && !customEndpoint.isEmpty)
-                ? customEndpoint
+            let urlStr = (provider == .custom && !customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ? normalizedCustomEndpoint(customEndpoint)
                 : provider.defaultChatCompletionsURL
             guard let url = URL(string: urlStr) else { return nil }
             var req = URLRequest(url: url)
@@ -977,9 +979,11 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
         switch provider {
         case .googleGemini:
             let finalModel = normalizeGeminiModelID(modelID)
-            var comps = URLComponents(string: "https://generativelanguage.googleapis.com/v1beta/models/\(finalModel):generateContent")
-            comps?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
-            guard let url = comps?.url else { return nil }
+            guard let encodedModel = finalModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                  !encodedModel.isEmpty,
+                  let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent") else {
+                return nil
+            }
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1011,8 +1015,8 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             return req
 
         default:
-            let urlStr = (provider == .custom && !customEndpoint.isEmpty)
-                ? customEndpoint
+            let urlStr = (provider == .custom && !customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ? normalizedCustomEndpoint(customEndpoint)
                 : provider.defaultChatCompletionsURL
             guard let url = URL(string: urlStr) else { return nil }
             var req = URLRequest(url: url)
@@ -1027,6 +1031,14 @@ public final class AIComposeV2CloudAdvisor: @unchecked Sendable {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
             return req
         }
+    }
+
+    private func normalizedCustomEndpoint(_ raw: String) -> String {
+        let custom = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if custom.hasSuffix("/chat/completions") || custom.hasSuffix("/messages") {
+            return custom
+        }
+        return custom.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/chat/completions"
     }
 
     private func normalizeGeminiModelID(_ modelID: String) -> String {
