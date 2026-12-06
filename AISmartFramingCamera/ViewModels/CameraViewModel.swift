@@ -1789,42 +1789,47 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         let uiImg = UIImage(cgImage: stripCG)
-        let heifData = Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
-        guard let outputData = heifData ?? uiImg.jpegData(compressionQuality: 0.96) else {
-            completion(false)
-            return
-        }
-        let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
-        PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
-            Task { @MainActor [weak self] in
-                guard let self else {
-                    completion(false)
-                    return
-                }
-                guard status == .authorized || status == .limited else {
-                    completion(false)
-                    return
-                }
-                PHPhotoLibrary.shared().performChanges({
-                    let req = PHAssetCreationRequest.forAsset()
-                    let opts = PHAssetResourceCreationOptions()
-                    opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
-                    opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
-                    req.addResource(with: .photo, data: outputData, options: opts)
-                }) { [weak self] success, _ in
-                    Task { @MainActor [weak self] in
-                        guard let self else {
-                            completion(false)
-                            return
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outputData: Data? = autoreleasepool {
+                Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
+                    ?? uiImg.jpegData(compressionQuality: 0.96)
+            }
+            guard let outputData else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+                Task { @MainActor [weak self] in
+                    guard let self else {
+                        completion(false)
+                        return
+                    }
+                    guard status == .authorized || status == .limited else {
+                        completion(false)
+                        return
+                    }
+                    PHPhotoLibrary.shared().performChanges({
+                        let req = PHAssetCreationRequest.forAsset()
+                        let opts = PHAssetResourceCreationOptions()
+                        opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
+                        opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
+                        req.addResource(with: .photo, data: outputData, options: opts)
+                    }) { [weak self] success, _ in
+                        Task { @MainActor [weak self] in
+                            guard let self else {
+                                completion(false)
+                                return
+                            }
+                            if success {
+                                self.haptics.triggerSuccess()
+                                self.latestAlbumThumbnail = uiImg
+                                self.showHUDNotice("Đã lưu dải ảnh Photobooth 300 DPI!")
+                            } else {
+                                self.haptics.triggerError()
+                            }
+                            completion(success)
                         }
-                        if success {
-                            self.haptics.triggerSuccess()
-                            self.latestAlbumThumbnail = uiImg
-                            self.showHUDNotice("Đã lưu dải ảnh Photobooth 300 DPI!")
-                        } else {
-                            self.haptics.triggerError()
-                        }
-                        completion(success)
                     }
                 }
             }
