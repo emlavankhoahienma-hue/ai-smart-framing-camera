@@ -83,6 +83,7 @@ public struct StudioPrecisionTickSlider: View {
     public let defaultValue: Double
     public let step: Double
     public let accentColor: Color
+    public let onWillBegin: (() -> Void)?
     public let onDragChanged: (Double) -> Void
     public let onDragEnded: () -> Void
 
@@ -99,6 +100,7 @@ public struct StudioPrecisionTickSlider: View {
         defaultValue: Double = 0.0,
         step: Double = 0.01,
         accentColor: Color = Color(red: 1.00, green: 0.84, blue: 0.04),
+        onWillBegin: (() -> Void)? = nil,
         onDragChanged: @escaping (Double) -> Void,
         onDragEnded: @escaping () -> Void
     ) {
@@ -107,6 +109,7 @@ public struct StudioPrecisionTickSlider: View {
         self.defaultValue = defaultValue
         self.step = step
         self.accentColor = accentColor
+        self.onWillBegin = onWillBegin
         self.onDragChanged = onDragChanged
         self.onDragEnded = onDragEnded
     }
@@ -180,6 +183,7 @@ public struct StudioPrecisionTickSlider: View {
                     .onChanged { gesture in
                         if !isDragging {
                             isDragging = true
+                            onWillBegin?()
                             dragStartValue = value
                             lastCrossedDefault = abs(value - defaultValue) < max(step * 1.5, span * 0.01)
                             lastDetentIndex = Int(round(((value - range.lowerBound) / span) * 40.0))
@@ -223,6 +227,7 @@ public struct StudioPrecisionTickSlider: View {
                     }
             )
             .onTapGesture(count: 2) {
+                onWillBegin?()
                 value = defaultValue
                 Self.snapHaptic.impactOccurred(intensity: 0.8)
                 onDragChanged(defaultValue)
@@ -238,6 +243,7 @@ public struct PhotoCurvesEditorView: View {
     @Binding public var curves: PhotoCurvesState
     @Binding public var selectedChannel: PhotoCurveChannel
     public let histogram: PhotoDarkroomHistogram
+    public let onWillBegin: (() -> Void)?
     public let onCurveChanged: () -> Void
     public let onCurveCommitted: () -> Void
 
@@ -247,12 +253,14 @@ public struct PhotoCurvesEditorView: View {
         curves: Binding<PhotoCurvesState>,
         selectedChannel: Binding<PhotoCurveChannel>,
         histogram: PhotoDarkroomHistogram,
+        onWillBegin: (() -> Void)? = nil,
         onCurveChanged: @escaping () -> Void,
         onCurveCommitted: @escaping () -> Void
     ) {
         self._curves = curves
         self._selectedChannel = selectedChannel
         self.histogram = histogram
+        self.onWillBegin = onWillBegin
         self.onCurveChanged = onCurveChanged
         self.onCurveCommitted = onCurveCommitted
     }
@@ -376,6 +384,7 @@ public struct PhotoCurvesEditorView: View {
                             }
                             activePointIndex = bestIdx
                             chosenIndex = bestIdx
+                            onWillBegin?()
                         }
                         guard chosenIndex >= 0, chosenIndex < curve.points.count else { return }
                         let newX: Double
@@ -1485,6 +1494,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                 in: 0.0...1.0,
                 defaultValue: 1.0,
                 step: 0.01,
+                onWillBegin: { beginInteractiveDragIfNeeded() },
                 onDragChanged: { _ in
                     beginInteractiveDragIfNeeded()
                     onLiveChange()
@@ -1674,6 +1684,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                         defaultValue: 0.85,
                         step: 0.01,
                         accentColor: StudioPrecisionTickSlider.applePhotosGold,
+                        onWillBegin: { beginInteractiveDragIfNeeded() },
                         onDragChanged: { _ in
                             beginInteractiveDragIfNeeded()
                             if !editState.isAIEnhanced {
@@ -1691,7 +1702,8 @@ public struct PhotoDarkroomStudioDeckView: View {
                             in: 0...1,
                             defaultValue: 0,
                             step: 0.01,
-                            onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                            onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                             onDragEnded: { commitInteractiveDrag() }
                         )
                     } else {
@@ -1700,7 +1712,8 @@ public struct PhotoDarkroomStudioDeckView: View {
                             in: 0...1,
                             defaultValue: 0,
                             step: 0.01,
-                            onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                            onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                             onDragEnded: { commitInteractiveDrag() }
                         )
                     }
@@ -1839,55 +1852,68 @@ public struct PhotoDarkroomStudioDeckView: View {
         switch kind {
         case .brilliance:
             StudioPrecisionTickSlider(value: $editState.tools.brilliance, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .exposure:
             StudioPrecisionTickSlider(value: $editState.tools.exposureEV, in: -2.0...2.0, defaultValue: 0, step: 0.02,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .highlights:
             StudioPrecisionTickSlider(value: $editState.tools.highlights, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .shadows:
             StudioPrecisionTickSlider(value: $editState.tools.shadows, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .contrast:
             StudioPrecisionTickSlider(value: $editState.tools.contrast, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .brightness:
             StudioPrecisionTickSlider(value: $editState.tools.brightness, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .blackPoint:
             StudioPrecisionTickSlider(value: $editState.tools.blackPoint, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .whites:
             StudioPrecisionTickSlider(value: $editState.tools.whites, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .saturation:
             StudioPrecisionTickSlider(value: $editState.tools.saturation, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .vibrance:
             StudioPrecisionTickSlider(value: $editState.tools.vibrance, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .warmth:
             StudioPrecisionTickSlider(value: $editState.tools.warmth, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .tint:
             StudioPrecisionTickSlider(value: $editState.tools.tint, in: -1.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .noiseReduction:
             StudioPrecisionTickSlider(value: $editState.tools.noiseReduction, in: 0.0...1.0, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .crop, .hsl, .curves, .detail:
             EmptyView()
@@ -1991,6 +2017,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                 defaultValue: 0,
                 step: 0.02,
                 accentColor: swatchColor,
+                onWillBegin: { beginInteractiveDragIfNeeded() },
                 onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                 onDragEnded: { commitInteractiveDrag() }
             )
@@ -2044,6 +2071,7 @@ public struct PhotoDarkroomStudioDeckView: View {
                 curves: $editState.tools.curves,
                 selectedChannel: $selectedCurveChannel,
                 histogram: histogram,
+                onWillBegin: { beginInteractiveDragIfNeeded() },
                 onCurveChanged: {
                     beginInteractiveDragIfNeeded()
                     onLiveChange()
@@ -2353,68 +2381,83 @@ public struct PhotoDarkroomStudioDeckView: View {
         case .grain:
             if activeSecondaryEffectParam {
                 StudioPrecisionTickSlider(value: $editState.effects.grainSize, in: 0.6...2.2, defaultValue: 1.25, step: 0.05,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                          onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
             } else {
                 StudioPrecisionTickSlider(value: $editState.effects.grain, in: 0...1, defaultValue: 0, step: 0.01,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                          onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
             }
         case .vignette:
             if activeSecondaryEffectParam {
                 StudioPrecisionTickSlider(value: $editState.effects.vignetteRadius, in: 0.8...2.2, defaultValue: 1.45, step: 0.05,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                          onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
             } else {
                 StudioPrecisionTickSlider(value: $editState.effects.vignette, in: 0...1, defaultValue: 0, step: 0.01,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                          onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
             }
         case .halation:
             StudioPrecisionTickSlider(value: $editState.effects.halation, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .bloom:
             if activeSecondaryEffectParam {
                 StudioPrecisionTickSlider(value: $editState.effects.bloomRadius, in: 4...24, defaultValue: 12, step: 1,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                          onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
             } else {
                 StudioPrecisionTickSlider(value: $editState.effects.bloom, in: 0...1, defaultValue: 0, step: 0.01,
-                                          onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                          onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                           onDragEnded: { commitInteractiveDrag() })
             }
         case .flare:
             StudioPrecisionTickSlider(value: $editState.effects.flare, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .leak:
             StudioPrecisionTickSlider(value: $editState.effects.leak, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .burn:
             StudioPrecisionTickSlider(value: $editState.effects.burn, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .expired:
             StudioPrecisionTickSlider(value: $editState.effects.expired, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .fade:
             StudioPrecisionTickSlider(value: $editState.effects.fade, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .dust:
             StudioPrecisionTickSlider(value: $editState.effects.dust, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .prism:
             StudioPrecisionTickSlider(value: $editState.effects.prism, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .star:
             StudioPrecisionTickSlider(value: $editState.effects.star, in: 0...1, defaultValue: 0, step: 0.01,
-                                      onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                                      onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                                       onDragEnded: { commitInteractiveDrag() })
         case .date, .frame:
             EmptyView()
@@ -2715,7 +2758,8 @@ public struct PhotoDarkroomStudioDeckView: View {
                     in: -45.0...45.0,
                     defaultValue: 0.0,
                     step: 0.5,
-                    onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
+                    onWillBegin: { beginInteractiveDragIfNeeded() },
+                onDragChanged: { _ in beginInteractiveDragIfNeeded(); onLiveChange() },
                     onDragEnded: { commitInteractiveDrag() }
                 )
             }
