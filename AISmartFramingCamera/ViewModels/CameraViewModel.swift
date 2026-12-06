@@ -2906,6 +2906,11 @@ public final class CameraViewModel: ObservableObject {
             return
         }
         guard !isDualCameraTransitionInFlight else { return }
+        guard !isCameraHibernating, !isAppInBackground,
+              !isRecordingVideo, recordingState == .idle, !wantsVideoRecording,
+              !isShutterPressing, !isModeTransitionInFlight, !isSwitchingCamera else {
+            return
+        }
 
         haptics.triggerSelectionChange()
         isDualCameraTransitionInFlight = true
@@ -2921,7 +2926,7 @@ public final class CameraViewModel: ObservableObject {
                     self.isDualCameraTransitionInFlight = false
                     self.isDualCameraActive = false
                     self.isDualCameraSwapped = false
-                    self.isCameraReady = true
+                    self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                     self.updateFrameProcessingConfiguration()
                     self.previewContainerView?.syncDualCameraPrimaryLayer(
                         nil,
@@ -2939,10 +2944,14 @@ public final class CameraViewModel: ObservableObject {
                 }
             }
         } else {
-            // Tự động tắt các chế độ xung đột (Chân trời 360° / Windowed Zoom / Ultra Sharp) thay vì chặn báo lỗi bắt tắt tay
+            // Tự động tắt các chế độ xung đột (Chân trời 360° / Windowed Zoom / Ultra Sharp / 0.5x giả lập) thay vì chặn báo lỗi bắt tắt tay
             if isHorizonLockEnabled { isHorizonLockEnabled = false }
             if isWindowedZoomActive { isWindowedZoomActive = false }
             if isUltraSharpEnabled { isUltraSharpEnabled = false }
+            if isSimulatedUltraWideActive {
+                isSimulatedUltraWideActive = false
+                simulatedUltraWideFactor = 1.0
+            }
             cameraService.currentDualCameraPIPCorner = dualCameraPIPCorner
             cameraService.currentDualCameraPIPScale = dualCameraPIPScale
             cameraService.isDualCameraSwapped = isDualCameraSwapped
@@ -2956,7 +2965,7 @@ public final class CameraViewModel: ObservableObject {
                     self.isDualCameraTransitionInFlight = false
                     if success {
                         self.isDualCameraActive = true
-                        self.isCameraReady = true
+                        self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                         self.updateFrameProcessingConfiguration()
                         let mainLayer = self.isDualCameraSwapped
                             ? self.cameraService.secondaryPreviewLayer
@@ -2977,7 +2986,7 @@ public final class CameraViewModel: ObservableObject {
                     } else {
                         self.isDualCameraActive = false
                         self.isDualCameraSwapped = false
-                        self.isCameraReady = true
+                        self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                         self.previewContainerView?.syncDualCameraPrimaryLayer(
                             nil,
                             isDualActive: false,
@@ -3769,11 +3778,13 @@ public final class CameraViewModel: ObservableObject {
     // MARK: - 1-Tap Auto-Resolution Helpers (Tự hóa giải xung đột như Camera gốc Apple, không bắt tắt tay nút ẩn)
 
     public func exitDualCameraIfNeeded(then action: @escaping () -> Void) {
+        guard !isCameraHibernating, !isAppInBackground else { return }
         guard isDualCameraActive else {
             action()
             return
         }
-        guard !isDualCameraTransitionInFlight else { return }
+        guard !isDualCameraTransitionInFlight,
+              !isRecordingVideo, recordingState == .idle, !wantsVideoRecording, !isShutterPressing else { return }
         isDualCameraTransitionInFlight = true
         modeTransitionVeilTask?.cancel()
         withAnimation(.easeOut(duration: 0.10)) {
@@ -3785,7 +3796,7 @@ public final class CameraViewModel: ObservableObject {
                 self.isDualCameraTransitionInFlight = false
                 self.isDualCameraActive = false
                 self.isDualCameraSwapped = false
-                self.isCameraReady = true
+                self.isCameraReady = !self.isCameraHibernating && !self.isAppInBackground && self.cameraService.isAnySessionRunning
                 self.updateFrameProcessingConfiguration()
                 self.previewContainerView?.syncDualCameraPrimaryLayer(
                     nil,
@@ -3799,6 +3810,7 @@ public final class CameraViewModel: ObservableObject {
                     intensity: Float(self.filmSimulationIntensity)
                 )
                 self.scheduleModeTransitionVeilDismiss()
+                guard !self.isCameraHibernating, !self.isAppInBackground else { return }
                 action()
             }
         }
