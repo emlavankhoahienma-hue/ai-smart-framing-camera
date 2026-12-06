@@ -820,6 +820,8 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                                 )
                             }
                         }
+                        // Giải phóng ngay bộ đệm CPU nguồn (~195MB ở 48MP) sau khi đã nạp lên GPU
+                        rawBytes.removeAll(keepingCapacity: false)
 
                         // Authentic 2-Scale Optical Compact-Lens Softness + Highlight-Only Bloom pre-pass for CPM35 stills
                         // (Joint Day+Night v3.1 calibrated against Dazz Cam CPM35: sigma1=0.90px @2688w w1=0.34, ZERO full-frame haze, hiBloom=0.16 > 0.58)
@@ -837,6 +839,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                                 mipmapped: false
                             )
                             rwDesc.usage = [.shaderRead, .shaderWrite]
+                            rwDesc.storageMode = .private
                             let qW = max(16, width / 4)
                             let qH = max(16, height / 4)
                             let qDesc = MTLTextureDescriptor.texture2DDescriptor(
@@ -846,6 +849,7 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                                 mipmapped: false
                             )
                             qDesc.usage = [.shaderRead, .shaderWrite]
+                            qDesc.storageMode = .private
 
                             if let tempFull = dev.makeTexture(descriptor: rwDesc),
                                let blur1Tex = dev.makeTexture(descriptor: rwDesc),
@@ -931,34 +935,40 @@ public final class UnifiedMetalColorEngine: @unchecked Sendable {
                             cmdBuf.commit()
                             cmdBuf.waitUntilCompleted()
 
-                            var outBytes = [UInt8](repeating: 0, count: bytesPerRow * height)
-                            outBytes.withUnsafeMutableBytes { buf in
-                                if let ptr = buf.baseAddress {
-                                    outTex.getBytes(
-                                        ptr,
-                                        bytesPerRow: bytesPerRow,
-                                        from: MTLRegionMake2D(0, 0, width, height),
-                                        mipmapLevel: 0
-                                    )
+                            if cmdBuf.status == .completed {
+                                var outData = Data(count: bytesPerRow * height)
+                                outData.withUnsafeMutableBytes { buf in
+                                    if let ptr = buf.baseAddress {
+                                        outTex.getBytes(
+                                            ptr,
+                                            bytesPerRow: bytesPerRow,
+                                            from: MTLRegionMake2D(0, 0, width, height),
+                                            mipmapLevel: 0
+                                        )
+                                    }
                                 }
-                            }
 
-                            let outData = Data(outBytes)
-                            if let provider = CGDataProvider(data: outData as CFData),
-                               let rendered = CGImage(
-                                width: width,
-                                height: height,
-                                bitsPerComponent: 8,
-                                bitsPerPixel: 32,
-                                bytesPerRow: bytesPerRow,
-                                space: colorSpace,
-                                bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
-                                provider: provider,
-                                decode: nil,
-                                shouldInterpolate: true,
-                                intent: .defaultIntent
-                               ) {
-                                gradedImage = rendered
+                                if let provider = CGDataProvider(data: outData as CFData),
+                                   let rendered = CGImage(
+                                    width: width,
+                                    height: height,
+                                    bitsPerComponent: 8,
+                                    bitsPerPixel: 32,
+                                    bytesPerRow: bytesPerRow,
+                                    space: colorSpace,
+                                    bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
+                                    provider: provider,
+                                    decode: nil,
+                                    shouldInterpolate: true,
+                                    intent: .defaultIntent
+                                   ) {
+                                    gradedImage = rendered
+                                }
+                            } else {
+                                CameraLogger.warning(
+                                    "UnifiedMetalColorEngine: renderStillCGImage GPU status=\(cmdBuf.status.rawValue), fallback sang CoreImage",
+                                    category: .capture
+                                )
                             }
                         }
                     }
