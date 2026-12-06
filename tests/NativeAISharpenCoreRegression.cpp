@@ -321,6 +321,58 @@ void testTier2OpticalRestoreAndTileContinuity() {
     }
     std::printf("  [Tile Continuity 1152x1152] maxSeamDiff=%d/255 elapsed=%.1fms\n", maxSeamError, tiledMetrics.elapsedMs);
     check(okTile == 1 && maxSeamError <= 6, "Tiled processing produces zero visible seam across 1024px boundary");
+
+    // 5. High-resolution (2400x1600, baseStep=2) screen-downsampled sharpness check:
+    // Ensures 12MP/48MP iPhone captures look unmistakably sharper AFTER downsampling onto iPhone screen!
+    constexpr int32_t hw = 2400;
+    constexpr int32_t hh = 1600;
+    std::vector<uint8_t> hiSharp(static_cast<std::size_t>(hw) * static_cast<std::size_t>(hh) * 4u);
+    for (int32_t y = 0; y < hh; ++y) {
+        for (int32_t x = 0; x < hw; ++x) {
+            const bool band = (((x / 32) + (y / 32)) & 1) == 0;
+            const uint8_t v = band ? 196 : 64;
+            const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(hw) + static_cast<std::size_t>(x)) * 4u;
+            hiSharp[idx + 0] = v;
+            hiSharp[idx + 1] = v;
+            hiSharp[idx + 2] = v;
+            hiSharp[idx + 3] = 255;
+        }
+    }
+    const auto hiSoft = boxBlurBGRA(hiSharp, hw, hh, 4, 4);
+    std::vector<uint8_t> hiRestored(hiSoft.size());
+    NASRestoreParams hiParams = defParams;
+    hiParams.blurSeverity = 0.25f; // Even mild Gemini estimate must still sharpen visibly on high-res photos!
+    hiParams.defocusRadiusPx = 1.2f;
+    hiParams.detailGain = 0.45f;
+    NASMetrics hiMetrics{};
+    const int32_t okHi = nas_optical_restore_bgra(
+        hiSoft.data(), hw, hh, hw * 4,
+        &hiParams,
+        hiRestored.data(), hw * 4,
+        &hiMetrics
+    );
+    // Downsample both soft & restored 2x to simulate iPhone display scaling and compare edge sharpness
+    const auto dispSoft = downsample2x(hiSoft, hw, hh);
+    const auto dispRestored = downsample2x(hiRestored, hw, hh);
+    double softEdgeSum = 0.0, restEdgeSum = 0.0;
+    const int32_t dw = hw / 2;
+    const int32_t dh = hh / 2;
+    for (int32_t y = 4; y < dh - 4; y += 2) {
+        for (int32_t x = 4; x < dw - 4; x += 2) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(dw) + static_cast<std::size_t>(x)) * 4u;
+            const std::size_t idxR = idx + 4u;
+            const std::size_t idxD = idx + static_cast<std::size_t>(dw) * 4u;
+            softEdgeSum += std::abs(static_cast<int>(dispSoft[idxR + 1]) - static_cast<int>(dispSoft[idx + 1])) +
+                           std::abs(static_cast<int>(dispSoft[idxD + 1]) - static_cast<int>(dispSoft[idx + 1]));
+            restEdgeSum += std::abs(static_cast<int>(dispRestored[idxR + 1]) - static_cast<int>(dispRestored[idx + 1])) +
+                           std::abs(static_cast<int>(dispRestored[idxD + 1]) - static_cast<int>(dispRestored[idx + 1]));
+        }
+    }
+    const double dispGain = restEdgeSum / std::max(softEdgeSum, 1.0);
+    std::printf("  [High-Res 2400x1600 -> Screen] fullGain=%.2fx screenGain=%.2fx elapsed=%.1fms\n",
+                hiMetrics.sharpnessGainRatio, dispGain, hiMetrics.elapsedMs);
+    check(okHi == 1 && dispGain > 1.22,
+          "High-res photo remains visibly sharper (>1.22x) even after downsampling to iPhone screen size");
 }
 
 void testMonochromeOpticalReveal() {
@@ -368,14 +420,15 @@ void testMonochromeOpticalReveal() {
     }
     std::printf("  [Optical Reveal] maxChromaTint=%d maxMonochromeCrest=+%d/255\n", maxChromaTint, maxOvershootCrest);
     check(maxChromaTint == 0, "Reveal crest has ZERO RGB color tint or rainbow gradient");
-    check(maxOvershootCrest <= 16, "Reveal monochrome hairline crest stays strictly subtle (<= +16/255)");
+    check(maxOvershootCrest >= 12 && maxOvershootCrest <= 60,
+          "Reveal monochrome optical glass hairline is clearly visible (12..60/255) yet strictly neutral");
 
-    // Verify focal core settles earlier than far bottom-right corner at early progress
-    check(nas_reveal_render_frame(ctx, 0.28f, frame.data(), w * 4) == 1, "Reveal early-frame renders");
-    const double centerDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w / 2 - 40, h / 2 - 40, w / 2 + 40, h / 2 + 40);
-    const double cornerDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w - 80, h - 80, w - 8, h - 8);
-    std::printf("  [Reveal Focal Order @ p=0.28] centerErr=%.2f cornerErr=%.2f\n", centerDiffFromSharp, cornerDiffFromSharp);
-    check(centerDiffFromSharp < cornerDiffFromSharp, "Focal core crystallizes before far corners");
+    // Verify smooth optical lens-plane sweeps cleanly from top region toward bottom region
+    check(nas_reveal_render_frame(ctx, 0.42f, frame.data(), w * 4) == 1, "Reveal mid-sweep frame renders");
+    const double topDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w / 2 - 40, 24, w / 2 + 40, 104);
+    const double bottomDiffFromSharp = meanAbsDiffInBox(frame, sharp, w, w / 2 - 40, h - 104, w / 2 + 40, h - 24);
+    std::printf("  [Reveal Lens-Plane Sweep @ p=0.42] topErr=%.2f bottomErr=%.2f\n", topDiffFromSharp, bottomDiffFromSharp);
+    check(topDiffFromSharp < bottomDiffFromSharp, "Optical glass focus plane glides cleanly top-to-bottom");
 
     // Benchmark 40 frames (60 FPS budget = 16.6ms; target < 5ms even on single core)
     const auto t0 = std::chrono::steady_clock::now();

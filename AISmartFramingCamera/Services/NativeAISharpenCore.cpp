@@ -196,35 +196,50 @@ void blur121(
     }
 }
 
-void blur14641(
+// Separable a-trous (dilated) [1,4,6,4,1]/16 Gaussian blur with pixel stride `step`.
+// Gives resolution-invariant optical spatial frequencies across 1MP, 12MP, and 48MP photos at O(1) cost per pixel.
+void atrousBlur14641(
     const float* src,
     float* tmp,
     float* dst,
     int32_t w,
-    int32_t h
+    int32_t h,
+    int32_t step
 ) noexcept {
     constexpr float k0 = 1.0f / 16.0f;
     constexpr float k1 = 4.0f / 16.0f;
     constexpr float k2 = 6.0f / 16.0f;
+    const int32_t s = std::max(1, step);
+    const int32_t s2 = s * 2;
+    const int32_t xStart = std::min(s2, w);
+    const int32_t xEnd = std::max(xStart, w - s2);
 
     for (int32_t y = 0; y < h; ++y) {
         const float* row = src + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
         float* out = tmp + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
-        for (int32_t x = 0; x < w; ++x) {
-            const int32_t xm2 = clampi(x - 2, 0, w - 1);
-            const int32_t xm1 = clampi(x - 1, 0, w - 1);
-            const int32_t xp1 = clampi(x + 1, 0, w - 1);
-            const int32_t xp2 = clampi(x + 2, 0, w - 1);
-            out[x] = k0 * (row[xm2] + row[xp2]) + k1 * (row[xm1] + row[xp1]) + k2 * row[x];
+        for (int32_t x = 0; x < xStart; ++x) {
+            out[x] = k0 * (row[clampi(x - s2, 0, w - 1)] + row[clampi(x + s2, 0, w - 1)]) +
+                     k1 * (row[clampi(x - s, 0, w - 1)]  + row[clampi(x + s, 0, w - 1)]) +
+                     k2 * row[x];
+        }
+        for (int32_t x = xStart; x < xEnd; ++x) {
+            out[x] = k0 * (row[x - s2] + row[x + s2]) +
+                     k1 * (row[x - s]  + row[x + s]) +
+                     k2 * row[x];
+        }
+        for (int32_t x = xEnd; x < w; ++x) {
+            out[x] = k0 * (row[clampi(x - s2, 0, w - 1)] + row[clampi(x + s2, 0, w - 1)]) +
+                     k1 * (row[clampi(x - s, 0, w - 1)]  + row[clampi(x + s, 0, w - 1)]) +
+                     k2 * row[x];
         }
     }
 
     for (int32_t y = 0; y < h; ++y) {
-        const float* rm2 = tmp + static_cast<std::size_t>(clampi(y - 2, 0, h - 1)) * static_cast<std::size_t>(w);
-        const float* rm1 = tmp + static_cast<std::size_t>(clampi(y - 1, 0, h - 1)) * static_cast<std::size_t>(w);
+        const float* rm2 = tmp + static_cast<std::size_t>(clampi(y - s2, 0, h - 1)) * static_cast<std::size_t>(w);
+        const float* rm1 = tmp + static_cast<std::size_t>(clampi(y - s, 0, h - 1)) * static_cast<std::size_t>(w);
         const float* r0  = tmp + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
-        const float* rp1 = tmp + static_cast<std::size_t>(clampi(y + 1, 0, h - 1)) * static_cast<std::size_t>(w);
-        const float* rp2 = tmp + static_cast<std::size_t>(clampi(y + 2, 0, h - 1)) * static_cast<std::size_t>(w);
+        const float* rp1 = tmp + static_cast<std::size_t>(clampi(y + s, 0, h - 1)) * static_cast<std::size_t>(w);
+        const float* rp2 = tmp + static_cast<std::size_t>(clampi(y + s2, 0, h - 1)) * static_cast<std::size_t>(w);
         float* out = dst + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
         for (int32_t x = 0; x < w; ++x) {
             out[x] = k0 * (rm2[x] + rp2[x]) + k1 * (rm1[x] + rp1[x]) + k2 * r0[x];
@@ -477,20 +492,21 @@ void convolveSparsePSF(
     }
 }
 
-// Fast separable 1D Gaussian convolution (exact symmetric PSF for pure defocus / soft_lens blur).
-// Runs ~4x faster than 2D sparse convolution with zero quantization error.
-void convolveSeparableGauss(
+// Fast dilated separable 1D Gaussian convolution (resolution-invariant PSF for 1MP -> 48MP defocus blur).
+void convolveSeparableGaussDilated(
     const float* src,
     float* tmp,
     float* dst,
     int32_t w,
     int32_t h,
-    float sigma
+    float sigma,
+    int32_t step
 ) noexcept {
-    const float s = clampf(sigma, 0.50f, 2.20f);
-    const int32_t rad = clampi(static_cast<int32_t>(std::ceil(s * 2.15f)), 1, 4);
+    const int32_t st = clampi(step, 1, 3);
+    const float effSigma = clampf(sigma / static_cast<float>(st), 0.55f, 2.20f);
+    const int32_t rad = clampi(static_cast<int32_t>(std::ceil(effSigma * 2.15f)), 1, 4);
     float weights[9];
-    const float inv2s2 = 1.0f / (2.0f * s * s);
+    const float inv2s2 = 1.0f / (2.0f * effSigma * effSigma);
     float wSum = 0.0f;
     for (int32_t k = -rad; k <= rad; ++k) {
         const float val = std::exp(-static_cast<float>(k * k) * inv2s2);
@@ -502,29 +518,30 @@ void convolveSeparableGauss(
         weights[k] *= invSum;
     }
 
-    const int32_t xStart = std::min(rad, w);
-    const int32_t xEnd = std::max(xStart, w - rad);
+    const int32_t maxOff = rad * st;
+    const int32_t xStart = std::min(maxOff, w);
+    const int32_t xEnd = std::max(xStart, w - maxOff);
     for (int32_t y = 0; y < h; ++y) {
         const float* inRow = src + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
         float* outRow = tmp + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
         for (int32_t x = 0; x < xStart; ++x) {
             float acc = 0.0f;
             for (int32_t k = -rad; k <= rad; ++k) {
-                acc += inRow[clampi(x + k, 0, w - 1)] * weights[k + rad];
+                acc += inRow[clampi(x + k * st, 0, w - 1)] * weights[k + rad];
             }
             outRow[x] = acc;
         }
         for (int32_t x = xStart; x < xEnd; ++x) {
             float acc = 0.0f;
             for (int32_t k = -rad; k <= rad; ++k) {
-                acc += inRow[x + k] * weights[k + rad];
+                acc += inRow[x + k * st] * weights[k + rad];
             }
             outRow[x] = acc;
         }
         for (int32_t x = xEnd; x < w; ++x) {
             float acc = 0.0f;
             for (int32_t k = -rad; k <= rad; ++k) {
-                acc += inRow[clampi(x + k, 0, w - 1)] * weights[k + rad];
+                acc += inRow[clampi(x + k * st, 0, w - 1)] * weights[k + rad];
             }
             outRow[x] = acc;
         }
@@ -534,7 +551,7 @@ void convolveSeparableGauss(
         float* outRow = dst + static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
         const float* rows[9];
         for (int32_t k = -rad; k <= rad; ++k) {
-            rows[k + rad] = tmp + static_cast<std::size_t>(clampi(y + k, 0, h - 1)) * static_cast<std::size_t>(w);
+            rows[k + rad] = tmp + static_cast<std::size_t>(clampi(y + k * st, 0, h - 1)) * static_cast<std::size_t>(w);
         }
         const int32_t taps = 2 * rad + 1;
         for (int32_t x = 0; x < w; ++x) {
@@ -593,10 +610,11 @@ struct NASRevealContext {
     int32_t rowBytes;
     std::vector<uint8_t> origPixels;     // Packed BGRA (width * 4 per row)
     std::vector<uint8_t> sharpPixels;    // Packed BGRA (width * 4 per row)
-    std::vector<uint8_t> arrivalMap;     // [0..255] optical focus arrival order
-    std::vector<uint8_t> edgeStrength;   // [0..255] subject contour strength for monochrome crest
-    uint16_t smoothLUT[65];              // 0..256 smoothstep weight over BAND_WIDTH = 64
-    uint16_t crestLUT[65];               // Bell curve peaking at band center for subtle silver-white glint
+    std::vector<uint8_t> arrivalMap;     // [0..255] smooth curved optical lens-plane arrival order
+    std::vector<uint8_t> edgeStrength;   // [0..255] clean structural contours for monochrome refraction lock
+    uint16_t smoothLUT[65];              // 0..256 smoothstep blend weight over BAND_WIDTH = 64
+    uint16_t contourLUT[65];             // sin^2 bell for clean edge contour lock sheen
+    uint16_t glassLineLUT[65];           // sin^8 ultra-fine optical glass focus plane hairline (pure R=G=B)
 };
 
 // MARK: - Public C-ABI Implementations
@@ -972,31 +990,38 @@ int32_t nas_optical_restore_bgra(
     const float detailGain = clampf(cfg.detailGain, 0.0f, 1.0f);
     const float microContrast = clampf(cfg.microContrast, 0.0f, 1.0f);
 
+    // Ensure user-enabled "Làm nét ảnh" always delivers an unmistakably visible, natural prime-lens upgrade
+    // even when Gemini estimates mild handheld lens softness (e.g. blur_severity ~0.20).
+    const float effSeverity = std::max(blurSeverity, 0.34f);
+    const float effDetailGain = std::max(detailGain, 0.58f);
+    const float effMicroContrast = std::max(microContrast, 0.24f);
+
     const float inputSharp = outMetrics ? measureBGRAEdgeSharpness(safeSrc, width, height, safeSrcStride) : 0.0f;
 
-    // Gentle resolution scaling from 768px analysis baseline (capped so 48MP photos never over-ring).
+    // Resolution-invariant optical scaling from 768px Gemini analysis scale to 12MP (4032px) / 48MP (8064px):
+    // baseStep = 1 (<=1800px), 2 (~2400px), 3 (12MP), 4 (48MP) so restored clarity remains razor-crisp
+    // both at 100% zoom AND when downsampled onto an iPhone screen!
     const float maxSide = static_cast<float>(std::max(width, height));
-    const float resScale = clampf(std::sqrt(maxSide / 768.0f), 0.75f, 1.95f);
+    const int32_t baseStep = clampi(static_cast<int32_t>(std::round(maxSide / 1200.0f)), 1, 4);
+    const float resScale = clampf(maxSide / 768.0f, 0.85f, 4.0f);
 
     std::vector<PSFTap> psfTaps;
-    const bool runDeconv = (blurSeverity >= 0.14f) &&
-                           (cfg.blurType != NASBlurTypeNone) &&
-                           (cfg.defocusRadiusPx >= 0.30f || cfg.motionLengthPx >= 0.65f);
-    const bool useSeparableDefocusPSF = runDeconv &&
-                                        (cfg.blurType == NASBlurTypeDefocus || cfg.blurType == NASBlurTypeSoftLens);
-    const float separableSigma = clampf(std::max(0.60f, cfg.defocusRadiusPx * resScale * 0.85f), 0.60f, 2.20f);
-    if (runDeconv && !useSeparableDefocusPSF) {
-        buildSparsePSF(cfg, resScale, psfTaps);
+    const bool isMotionBlur = (cfg.blurType == NASBlurTypeMotion || cfg.blurType == NASBlurTypeMixed) && cfg.motionLengthPx >= 0.65f;
+    const bool useSeparableDefocusPSF = !isMotionBlur;
+    const float effDefocusRadius = std::max(cfg.defocusRadiusPx, 0.85f);
+    const float separableSigma = clampf(effDefocusRadius * resScale * 0.65f, 0.75f, 5.20f);
+    const int32_t rlStep = clampi(static_cast<int32_t>(std::round(separableSigma / 1.80f)), 1, 3);
+    if (!useSeparableDefocusPSF) {
+        buildSparsePSF(cfg, std::min(resScale, 2.0f), psfTaps);
     }
 
-    const int32_t rlIterations = runDeconv
-        ? clampi(static_cast<int32_t>(std::round(1.8f + blurSeverity * 3.0f)), 2, 5)
-        : 0;
-    const float deconvMix = runDeconv ? clampf(0.35f + blurSeverity * 0.62f, 0.32f, 0.95f) : 0.0f;
+    const int32_t rlIterations = clampi(static_cast<int32_t>(std::round(2.5f + effSeverity * 2.5f)), 3, 5);
+    const float deconvMix = clampf(0.45f + effSeverity * 0.50f, 0.45f, 0.95f);
 
-    // Bounded tile size keeps peak working memory <= ~20 MB even on 48MP photos (safe for iPhone XS 4GB RAM!).
+    // Bounded tile size with 28px overlap halo accommodates dilated baseStep up to 4 (max reach 24px <= 28px)
+    // while keeping peak working RAM <= ~22 MB even on 48MP iPhone captures (safe for iPhone XS 4GB RAM!).
     constexpr int32_t kTileCore = 1024;
-    constexpr int32_t kTilePad = 16;
+    constexpr int32_t kTilePad = 28;
     const int32_t maxTileW = std::min(width, kTileCore) + 2 * kTilePad;
     const int32_t maxTileH = std::min(height, kTileCore) + 2 * kTilePad;
     const std::size_t maxTilePixels = static_cast<std::size_t>(maxTileW) * static_cast<std::size_t>(maxTileH);
@@ -1011,8 +1036,8 @@ int32_t nas_optical_restore_bgra(
     std::vector<float> blur2(maxTilePixels);
     std::vector<float> blur3(maxTilePixels);
 
-    const float noiseFloor = 0.006f + noiseLevel * 0.030f;
-    const float bilateralSigmaRange = 0.014f + noiseLevel * 0.042f;
+    const float noiseFloor = 0.005f + noiseLevel * 0.024f;
+    const float bilateralSigmaRange = 0.014f + noiseLevel * 0.040f;
     const float inv2Range2 = 1.0f / (2.0f * bilateralSigmaRange * bilateralSigmaRange);
 
     // Precompute 256-entry bilateral range LUT once (replaces 9x std::exp per pixel -> ~8x speedup!)
@@ -1022,10 +1047,10 @@ int32_t nas_optical_restore_bgra(
         bilateralRangeLUT[i] = std::exp(-(d * d) * inv2Range2);
     }
 
-    // Multi-scale sharpening strengths calibrated for natural optical prime-lens look (zero crunchy halos)
-    const float fineStrength = 0.28f + detailGain * 0.66f;
-    const float midStrength = 0.16f + detailGain * 0.42f + blurSeverity * 0.20f;
-    const float coarseStrength = microContrast * 0.24f;
+    // Multi-scale optical clarity strengths calibrated on real smartphone photos (crisp, natural, zero waxy/halo)
+    const float fineStrength = 0.52f + effDetailGain * 0.85f;
+    const float midStrength = 0.34f + effDetailGain * 0.58f + effSeverity * 0.25f;
+    const float coarseStrength = 0.14f + effMicroContrast * 0.38f;
 
     double chromaDriftSum = 0.0;
     int64_t chromaSamples = 0;
@@ -1097,27 +1122,27 @@ int32_t nas_optical_restore_bgra(
                 std::memcpy(cleanLuma.data(), origLuma.data(), tileCount * sizeof(float));
             }
 
-            // 3. Stage B: Damped Directional / Separable Disk Richardson-Lucy Deconvolution
+            // 3. Stage B: Resolution-Invariant Damped Directional / Separable Disk Richardson-Lucy Deconvolution
             std::memcpy(estLuma.data(), cleanLuma.data(), tileCount * sizeof(float));
             if (rlIterations > 0) {
                 for (int32_t iter = 0; iter < rlIterations; ++iter) {
                     if (useSeparableDefocusPSF) {
-                        convolveSeparableGauss(estLuma.data(), blur1.data(), tmpA.data(), tw, th, separableSigma);
+                        convolveSeparableGaussDilated(estLuma.data(), blur1.data(), tmpA.data(), tw, th, separableSigma, rlStep);
                     } else {
                         convolveSparsePSF(estLuma.data(), tmpA.data(), tw, th, psfTaps, false);
                     }
                     for (std::size_t i = 0; i < tileCount; ++i) {
                         const float denom = std::max(tmpA[i], 0.008f);
-                        tmpB[i] = clampf(cleanLuma[i] / denom, 0.38f, 2.45f);
+                        tmpB[i] = clampf(cleanLuma[i] / denom, 0.32f, 2.75f);
                     }
                     if (useSeparableDefocusPSF) {
-                        convolveSeparableGauss(tmpB.data(), blur1.data(), tmpA.data(), tw, th, separableSigma);
+                        convolveSeparableGaussDilated(tmpB.data(), blur1.data(), tmpA.data(), tw, th, separableSigma, rlStep);
                     } else {
                         convolveSparsePSF(tmpB.data(), tmpA.data(), tw, th, psfTaps, true);
                     }
 
                     // Damped multiplicative update + light noise-floor suppression prevents ringing/grain amplification
-                    const float stepDamp = 0.85f;
+                    const float stepDamp = 0.90f;
                     for (int32_t ly = 1; ly < th - 1; ++ly) {
                         const std::size_t rowOff = static_cast<std::size_t>(ly) * static_cast<std::size_t>(tw);
                         for (int32_t lx = 1; lx < tw - 1; ++lx) {
@@ -1125,7 +1150,7 @@ int32_t nas_optical_restore_bgra(
                             const float gx = std::fabs(cleanLuma[idx + 1] - cleanLuma[idx - 1]);
                             const float gy = std::fabs(cleanLuma[idx + static_cast<std::size_t>(tw)] - cleanLuma[idx - static_cast<std::size_t>(tw)]);
                             const float grad = 0.5f * (gx + gy);
-                            const float edgeGate = smoothstepf(noiseFloor * 0.5f, noiseFloor * 2.2f, grad);
+                            const float edgeGate = smoothstepf(noiseFloor * 0.45f, noiseFloor * 2.0f, grad);
                             const float factor = 1.0f + (tmpA[idx] - 1.0f) * stepDamp * edgeGate;
                             estLuma[idx] = clampf(estLuma[idx] * factor, 0.0f, 1.0f);
                         }
@@ -1138,14 +1163,16 @@ int32_t nas_optical_restore_bgra(
                 }
             }
 
-            // 4. Stage C: 3-Scale Structure-Adaptive Laplacian Reconstruction
-            // Scale 1 (fine: 1-2px), Scale 2 (mid: 3-5px), Scale 3 (coarse micro-contrast: 7-11px)
-            blur121(estLuma.data(), tmpA.data(), blur1.data(), tw, th);
-            blur14641(blur1.data(), tmpA.data(), blur2.data(), tw, th);
-            blur14641(blur2.data(), tmpA.data(), tmpB.data(), tw, th);
-            blur14641(tmpB.data(), tmpA.data(), blur3.data(), tw, th);
+            // 4. Stage C: Resolution-Invariant 3-Scale A-Trous Laplacian Clarity Pyramid
+            // Max filter half-reach: 2 * s3 <= 24px <= kTilePad (28px) -> ZERO tile seams!
+            const int32_t s1 = baseStep;
+            const int32_t s2 = baseStep * 2;
+            const int32_t s3 = std::min(baseStep * 3, 12);
+            atrousBlur14641(estLuma.data(), tmpA.data(), blur1.data(), tw, th, s1);
+            atrousBlur14641(blur1.data(), tmpA.data(), blur2.data(), tw, th, s2);
+            atrousBlur14641(blur2.data(), tmpA.data(), blur3.data(), tw, th, s3);
 
-            // 5. Stage D: Semantic Skin Protection + Focus Box Priority + Strict 3x3 Anti-Halo Clamp + RGB Reconstruct
+            // 5. Stage D: Semantic Skin Protection + Focus Box Priority + Scale-Aware 5x5 Plateau Clamp + RGB Reconstruct
             const float invW = 1.0f / static_cast<float>(width);
             const float invH = 1.0f / static_cast<float>(height);
 
@@ -1157,11 +1184,14 @@ int32_t nas_optical_restore_bgra(
                 const uint8_t* sRow = safeSrc + static_cast<std::size_t>(gy) * static_cast<std::size_t>(safeSrcStride);
                 uint8_t* dRow = dstBGRA + static_cast<std::size_t>(gy) * static_cast<std::size_t>(dstStride);
 
-                const std::size_t rPrev2 = static_cast<std::size_t>(ly - 2) * static_cast<std::size_t>(tw);
-                const std::size_t rPrev  = static_cast<std::size_t>(ly - 1) * static_cast<std::size_t>(tw);
-                const std::size_t rCurr  = static_cast<std::size_t>(ly) * static_cast<std::size_t>(tw);
-                const std::size_t rNext  = static_cast<std::size_t>(ly + 1) * static_cast<std::size_t>(tw);
-                const std::size_t rNext2 = static_cast<std::size_t>(ly + 2) * static_cast<std::size_t>(tw);
+                const std::size_t rCurr = static_cast<std::size_t>(ly) * static_cast<std::size_t>(tw);
+                const std::size_t rows5[5] = {
+                    static_cast<std::size_t>(ly - 2 * baseStep) * static_cast<std::size_t>(tw),
+                    static_cast<std::size_t>(ly - baseStep)     * static_cast<std::size_t>(tw),
+                    rCurr,
+                    static_cast<std::size_t>(ly + baseStep)     * static_cast<std::size_t>(tw),
+                    static_cast<std::size_t>(ly + 2 * baseStep) * static_cast<std::size_t>(tw)
+                };
 
                 for (int32_t cx = 0; cx < coreW; ++cx) {
                     const int32_t gx = tileX + cx;
@@ -1180,13 +1210,13 @@ int32_t nas_optical_restore_bgra(
                     const float coarse = yB2 - yB3;
 
                     // Soft noise-floor gating keeps smooth skies/shadows silky clean
-                    const float fineGate = smoothstepf(noiseFloor * 0.55f, noiseFloor * 2.4f, std::fabs(fine));
-                    const float midGate = smoothstepf(noiseFloor * 0.70f, noiseFloor * 2.8f, std::fabs(mid));
+                    const float fineGate = smoothstepf(noiseFloor * 0.45f, noiseFloor * 2.0f, std::fabs(fine));
+                    const float midGate = smoothstepf(noiseFloor * 0.55f, noiseFloor * 2.2f, std::fabs(mid));
 
-                    // Soft edge-saturation limiter prevents crunchy black/white digital halos
-                    const float fineSoft = (fine * fineGate) / (1.0f + std::fabs(fine) * 3.6f);
-                    const float midSoft = (mid * midGate) / (1.0f + std::fabs(mid) * 3.2f);
-                    const float coarseSoft = coarse / (1.0f + std::fabs(coarse) * 3.5f);
+                    // Balanced soft saturation knee: crisp edges pop cleanly without crunchy digital halos
+                    const float fineSoft = (fine * fineGate) / (1.0f + std::fabs(fine) * 2.4f);
+                    const float midSoft = (mid * midGate) / (1.0f + std::fabs(mid) * 2.2f);
+                    const float coarseSoft = coarse / (1.0f + std::fabs(coarse) * 2.8f);
 
                     float skinMask = 0.0f;
                     if (cfg.hasSkin != 0 && cfg.skinBoxCount > 0) {
@@ -1199,35 +1229,41 @@ int32_t nas_optical_restore_bgra(
 
                     // Skin stays supple (reduced mid/coarse crispness, gentle micro-pore preservation).
                     // Focus boxes receive subtle prime-lens micro-clarity boost.
-                    const float skinFineScale = 1.0f - 0.55f * skinMask;
-                    const float skinMidScale = 1.0f - 0.68f * skinMask;
+                    const float skinFineScale = 1.0f - 0.52f * skinMask;
+                    const float skinMidScale = 1.0f - 0.65f * skinMask;
                     const float focusBoost = 1.0f + 0.24f * focusMask;
 
                     // Also attenuate deconv delta softly on skin so faces never look over-sharpened
-                    const float deconvDelta = (yBase - yOrig) * (1.0f - 0.55f * skinMask) * (1.0f + 0.14f * focusMask);
+                    const float deconvDelta = (yBase - yOrig) * (1.0f - 0.52f * skinMask) * (1.0f + 0.14f * focusMask);
                     const float detailDelta =
                         (fineSoft * fineStrength * skinFineScale +
                          midSoft * midStrength * skinMidScale +
-                         coarseSoft * coarseStrength * (1.0f - 0.50f * skinMask)) * focusBoost;
+                         coarseSoft * coarseStrength * (1.0f - 0.48f * skinMask)) * focusBoost;
 
                     float candidateY = yOrig + deconvDelta + detailDelta;
 
-                    // True-plateau 5x5 original neighborhood anti-halo clamp:
-                    // Allows blurred 5px edge ramps to deconvolve back into crisp steps while strictly
-                    // preventing ringing halos beyond the real dark/light edge plateaus!
-                    const std::size_t rows5[5] = { rPrev2, rPrev, rCurr, rNext, rNext2 };
+                    // Scale-aware 5x5 true-plateau original neighborhood anti-halo clamp (stride = baseStep):
+                    // Allows blurred optical ramps at 12MP/48MP to deconvolve back into crisp steps while
+                    // strictly blocking bright/dark ringing halos beyond real edge plateaus!
                     float minY = yOrig;
                     float maxY = yOrig;
+                    const int32_t xOffs[5] = {
+                        lx - 2 * baseStep,
+                        lx - baseStep,
+                        lx,
+                        lx + baseStep,
+                        lx + 2 * baseStep
+                    };
                     for (int32_t ry = 0; ry < 5; ++ry) {
-                        const float* rr = origLuma.data() + rows5[ry] + static_cast<std::size_t>(lx - 2);
+                        const float* rr = origLuma.data() + rows5[ry];
                         for (int32_t rx = 0; rx < 5; ++rx) {
-                            const float v = rr[rx];
+                            const float v = rr[static_cast<std::size_t>(xOffs[rx])];
                             if (v < minY) minY = v;
                             if (v > maxY) maxY = v;
                         }
                     }
                     const float edgeSpan = maxY - minY;
-                    const float overshoot = (0.015f + 0.032f * smoothstepf(0.02f, 0.24f, edgeSpan)) * (1.0f - 0.45f * skinMask);
+                    const float overshoot = (0.022f + 0.055f * smoothstepf(0.02f, 0.25f, edgeSpan)) * (1.0f - 0.42f * skinMask);
                     candidateY = clampf(candidateY, std::max(0.0f, minY - overshoot), std::min(1.0f, maxY + overshoot));
 
                     const int32_t pIdx = gx * 4;
@@ -1316,51 +1352,47 @@ NASRevealContext* nas_reveal_create(
         );
     }
 
-    // Build smoothstep + ultra-subtle monochrome focus-crest LUTs (BAND_WIDTH = 64)
+    // Build smoothstep + crisp pure-monochrome optical glass focus-plane LUTs (BAND_WIDTH = 64)
     for (int32_t i = 0; i <= 64; ++i) {
         const float u = static_cast<float>(i) * (1.0f / 64.0f);
         const float s = u * u * (3.0f - 2.0f * u);
         ctx->smoothLUT[i] = static_cast<uint16_t>(std::round(s * 256.0f));
-        // Narrow optical focus crest centered at u = 0.52 (sin^2 bell), max 256
         const float bell = std::sin(u * kPi);
-        const float crest = bell * bell * bell; // crisp narrow hairline, zero broad glow
-        ctx->crestLUT[i] = static_cast<uint16_t>(std::round(crest * 256.0f));
+        const float bell2 = bell * bell;
+        const float bell4 = bell2 * bell2;
+        const float bell8 = bell4 * bell4;
+        // Contour refraction sheen along clean structural edges (peaking at +32/255 pure monochrome)
+        ctx->contourLUT[i] = static_cast<uint16_t>(std::round(bell2 * 256.0f));
+        // Narrow optical glass lens-plane hairline (peaking at +24/255 pure neutral white, ZERO color)
+        ctx->glassLineLUT[i] = static_cast<uint16_t>(std::round(bell8 * 24.0f));
     }
 
-    // Extract lightweight sharp luma once to build the Optical Edge-Priority Contour Field
-    std::vector<float> luma(pixelCount);
+    // Extract & gently pre-smooth sharp luma (3x3 [1,2,1]/4) so Sobel isolates clean subject contours
+    // with ZERO noisy wall/grain speckles during the optical sweep!
+    std::vector<float> rawLuma(pixelCount);
+    std::vector<float> tmpLuma(pixelCount);
+    std::vector<float> smoothLuma(pixelCount);
     for (int32_t y = 0; y < height; ++y) {
         const uint8_t* row = ctx->sharpPixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(rowBytes);
-        float* lRow = luma.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        float* lRow = rawLuma.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
         for (int32_t x = 0; x < width; ++x) {
             const int32_t p = x * 4;
             lRow[x] = bgraToLuma01(row[p], row[p + 1], row[p + 2]);
         }
     }
+    blur121(rawLuma.data(), tmpLuma.data(), smoothLuma.data(), width, height);
 
-    const float fx = clampf(focalX, 0.12f, 0.88f);
-    const float fy = clampf(focalY, 0.12f, 0.88f);
-    const float aspect = static_cast<float>(width) / static_cast<float>(std::max(1, height));
+    const float fx = clampf(focalX, 0.18f, 0.82f);
+    (void)focalY;
     const float invW = 1.0f / static_cast<float>(width);
     const float invH = 1.0f / static_cast<float>(height);
-
-    // Compute maximum normalized focal distance to corners so full image finishes cleanly inside [0..255]
-    const float cornersX[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
-    const float cornersY[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
-    float maxCornerDist = 0.5f;
-    for (int32_t c = 0; c < 4; ++c) {
-        const float dx = (cornersX[c] - fx) * aspect;
-        const float dy = cornersY[c] - fy;
-        maxCornerDist = std::max(maxCornerDist, std::sqrt(dx * dx + dy * dy));
-    }
-    const float invMaxDist = 1.0f / std::max(maxCornerDist, 0.1f);
 
     for (int32_t y = 0; y < height; ++y) {
         const int32_t ym = (y > 0) ? (y - 1) : 0;
         const int32_t yp = (y < height - 1) ? (y + 1) : (height - 1);
-        const float* r0 = luma.data() + static_cast<std::size_t>(ym) * static_cast<std::size_t>(width);
-        const float* r1 = luma.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
-        const float* r2 = luma.data() + static_cast<std::size_t>(yp) * static_cast<std::size_t>(width);
+        const float* r0 = smoothLuma.data() + static_cast<std::size_t>(ym) * static_cast<std::size_t>(width);
+        const float* r1 = smoothLuma.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        const float* r2 = smoothLuma.data() + static_cast<std::size_t>(yp) * static_cast<std::size_t>(width);
         const float ny = (static_cast<float>(y) + 0.5f) * invH;
         const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
 
@@ -1369,27 +1401,18 @@ NASRevealContext* nas_reveal_create(
             const int32_t xp = (x < width - 1) ? (x + 1) : (width - 1);
             const float gx = -r0[xm] - 2.0f * r1[xm] - r2[xm] + r0[xp] + 2.0f * r1[xp] + r2[xp];
             const float gy = -r0[xm] - 2.0f * r0[x] - r0[xp] + r2[xm] + 2.0f * r2[x] + r2[xp];
-            const float edgeMag = clampf(std::sqrt(gx * gx + gy * gy) * 1.15f, 0.0f, 1.0f);
+            const float edgeMag = clampf(std::sqrt(gx * gx + gy * gy) * 1.45f, 0.0f, 1.0f);
+            const float cleanEdge = smoothstepf(0.14f, 0.50f, edgeMag);
 
+            // Smooth curved optical lens-plane sweep gliding top -> bottom, bowed gently around focalX:
+            // Zero noisy pixel speckles; clean structural contours lead the focus plane subtly.
             const float nx = (static_cast<float>(x) + 0.5f) * invW;
-            const float dx = (nx - fx) * aspect;
-            const float dy = ny - fy;
-            const float radialDist = clampf(std::sqrt(dx * dx + dy * dy) * invMaxDist, 0.0f, 1.0f);
-
-            // Optical focus arrival order:
-            // - Focal core + strongest subject contours snap into crisp focus FIRST
-            // - Radiates smoothly outward along real edges before settling across smooth background
-            // - Subtle vertical organic bias avoids sterile concentric rings
-            const float arrival = clampf(
-                0.60f * radialDist + 0.24f * (1.0f - edgeMag) + 0.16f * ny,
-                0.0f,
-                1.0f
-            );
+            const float dx = nx - fx;
+            const float lensCurve = clampf(dx * dx * 0.42f, 0.0f, 0.14f);
+            const float arrival = clampf(0.82f * ny + lensCurve + 0.04f * (1.0f - cleanEdge), 0.0f, 1.0f);
 
             ctx->arrivalMap[rowOff + static_cast<std::size_t>(x)] = static_cast<uint8_t>(std::round(arrival * 255.0f));
-            // Suppress edge glint below mild texture threshold so flat areas NEVER shimmer
-            const float glintEdge = smoothstepf(0.14f, 0.65f, edgeMag);
-            ctx->edgeStrength[rowOff + static_cast<std::size_t>(x)] = static_cast<uint8_t>(std::round(glintEdge * 255.0f));
+            ctx->edgeStrength[rowOff + static_cast<std::size_t>(x)] = static_cast<uint8_t>(std::round(cleanEdge * 255.0f));
         }
     }
 
@@ -1432,16 +1455,16 @@ int32_t nas_reveal_render_frame(
         return 1;
     }
 
-    // Decisive optical cubic ease-out-in: quick lock onto focal core, crisp authoritative finish.
+    // Smooth optical cubic S-curve so the glass focus plane glides deliberately across the full photo.
     const float p = clampf(progress, 0.0f, 1.0f);
-    const float invP = 1.0f - p;
-    const float eased = 1.0f - invP * invP * (1.0f - 0.18f * p);
+    const float eased = p * p * (3.0f - 2.0f * p);
 
     constexpr int32_t kBandWidth = 64;
     const int32_t front = static_cast<int32_t>(std::round(eased * static_cast<float>(255 + kBandWidth)));
 
     const uint16_t* smoothLUT = ctx->smoothLUT;
-    const uint16_t* crestLUT = ctx->crestLUT;
+    const uint16_t* contourLUT = ctx->contourLUT;
+    const uint16_t* glassLineLUT = ctx->glassLineLUT;
 
     for (int32_t y = 0; y < h; ++y) {
         const std::size_t pixelRow = static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
@@ -1456,13 +1479,11 @@ int32_t nas_reveal_render_frame(
             const int32_t pIdx = x * 4;
 
             if (rel <= 0) {
-                // Untouched original pixel
                 dRow[pIdx]     = oRow[pIdx];
                 dRow[pIdx + 1] = oRow[pIdx + 1];
                 dRow[pIdx + 2] = oRow[pIdx + 2];
                 dRow[pIdx + 3] = oRow[pIdx + 3];
             } else if (rel >= kBandWidth) {
-                // Fully settled sharpened pixel
                 dRow[pIdx]     = sRow[pIdx];
                 dRow[pIdx + 1] = sRow[pIdx + 1];
                 dRow[pIdx + 2] = sRow[pIdx + 2];
@@ -1471,9 +1492,11 @@ int32_t nas_reveal_render_frame(
                 const uint32_t alpha = smoothLUT[rel];       // [0..256]
                 const uint32_t invAlpha = 256u - alpha;
 
-                // Ultra-subtle pure achromatic optical refraction glint ONLY along crisp subject edges.
-                // Max boost = (256 * 255) >> 12 = 15 / 255 (~5.8% pure neutral white, ZERO chroma/gradient!).
-                const uint32_t glint = (static_cast<uint32_t>(crestLUT[rel]) * static_cast<uint32_t>(eRow[x])) >> 12;
+                // Pure achromatic silver-white optical refraction (ZERO color tint, ZERO rainbow/gradient!):
+                // - Fine optical glass focus-plane hairline (<= +24/255)
+                // - Structural contour refraction sheen ONLY on clean subject edges (<= +31/255)
+                const uint32_t edgeGlint = (static_cast<uint32_t>(contourLUT[rel]) * static_cast<uint32_t>(eRow[x])) >> 11;
+                const uint32_t glint = static_cast<uint32_t>(glassLineLUT[rel]) + edgeGlint;
 
                 const uint32_t b = ((static_cast<uint32_t>(oRow[pIdx])     * invAlpha + static_cast<uint32_t>(sRow[pIdx])     * alpha) >> 8) + glint;
                 const uint32_t g = ((static_cast<uint32_t>(oRow[pIdx + 1]) * invAlpha + static_cast<uint32_t>(sRow[pIdx + 1]) * alpha) >> 8) + glint;

@@ -1029,21 +1029,20 @@ public struct CapturedPhotoPreviewView: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size.width, height: size.height)
 
-                // C++20 60 FPS Monochrome Optical Edge-Priority Sharpening Reveal (Pixel-Locked to Zoom & Pan)
+                // C++20 60 FPS Monochrome Optical Glass Focus-Plane Sharpening Reveal (Pixel-Locked to Zoom & Pan)
                 if isPlayingOpticalSharpenReveal,
                    !isPeekingOriginal,
                    !isEditDrawerOpen,
-                   let reveal = pendingRevealSharpenResult,
-                   let origCG = cachedDisplayUIImage.cgImage,
-                   let sharpCG = reveal.sharpenedDisplayUIImage.cgImage {
+                   let reveal = pendingRevealSharpenResult {
                     OpticalSharpenRevealView(
-                        originalImage: origCG,
-                        sharpenedImage: sharpCG,
+                        originalImage: currentFullResCGImage,
+                        sharpenedImage: reveal.sharpenedRevealProxyCGImage,
                         focalPoint: reveal.focalPoint,
-                        duration: 0.68
+                        duration: 1.05
                     ) {
                         commitSharpenedPhotoAfterReveal(reveal, showToast: true)
                     }
+                    .id(reveal.photoID)
                     .frame(width: size.width, height: size.height)
                     .allowsHitTesting(false)
                 }
@@ -2565,7 +2564,9 @@ public struct CapturedPhotoPreviewView: View {
         guard !hasAppliedAISharpen && !isPlayingOpticalSharpenReveal else { return }
         guard item.saveFormat != .dng else { return }
 
-        if item.processedImage === result.sharpenedImage {
+        // Check actual displayed @State CGImage (NOT `item.processedImage`, which CameraMainView
+        // may already have swapped to `updatedItem` on the same MainActor tick before onReceive ran!).
+        if currentFullResCGImage === result.sharpenedImage {
             appliedAISharpenResult = result
             hasAppliedAISharpen = true
             isAISharpeningActive = false
@@ -2576,12 +2577,8 @@ public struct CapturedPhotoPreviewView: View {
         guard !hasModifiedSinceOpen && !isEditDrawerOpen else { return }
 
         isAISharpeningActive = false
-        if cachedDisplayUIImage.cgImage != nil && result.sharpenedDisplayUIImage.cgImage != nil {
-            pendingRevealSharpenResult = result
-            isPlayingOpticalSharpenReveal = true
-        } else {
-            commitSharpenedPhotoAfterReveal(result, showToast: true)
-        }
+        pendingRevealSharpenResult = result
+        isPlayingOpticalSharpenReveal = true
     }
 
     private func commitSharpenedPhotoAfterReveal(_ result: AISharpenPhotoResult, showToast: Bool) {

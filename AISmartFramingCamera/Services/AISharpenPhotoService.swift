@@ -40,6 +40,7 @@ public enum AISharpenTier: Sendable, Equatable {
 public struct AISharpenPhotoResult: @unchecked Sendable {
     public let photoID: UUID
     public let sharpenedImage: CGImage
+    public let sharpenedRevealProxyCGImage: CGImage
     public let sharpenedDisplayUIImage: UIImage
     public let sharpenedMiniMapUIImage: UIImage
     public let encodedData: Data?
@@ -52,6 +53,7 @@ public struct AISharpenPhotoResult: @unchecked Sendable {
     public init(
         photoID: UUID,
         sharpenedImage: CGImage,
+        sharpenedRevealProxyCGImage: CGImage,
         sharpenedDisplayUIImage: UIImage,
         sharpenedMiniMapUIImage: UIImage,
         encodedData: Data?,
@@ -63,6 +65,7 @@ public struct AISharpenPhotoResult: @unchecked Sendable {
     ) {
         self.photoID = photoID
         self.sharpenedImage = sharpenedImage
+        self.sharpenedRevealProxyCGImage = sharpenedRevealProxyCGImage
         self.sharpenedDisplayUIImage = sharpenedDisplayUIImage
         self.sharpenedMiniMapUIImage = sharpenedMiniMapUIImage
         self.encodedData = encodedData
@@ -281,6 +284,11 @@ Keep skin_boxes tight on human faces/skin; keep focus_boxes on the main in-focus
         let finalImage: CGImage = postProcess?(baseSharpened) ?? baseSharpened
 
         // Pre-decode display & mini-map proxies off the Main Thread (0ms preview stutter!)
+        // Also build a guaranteed CGImage proxy <= 1080px for OpticalSharpenRevealView
+        // (UIImage.preparingForDisplay() can return an IOSurface UIImage whose `.cgImage` is nil on iOS 17+).
+        let revealProxyCG: CGImage = autoreleasepool {
+            Self.makeDownsampledCGImage(from: finalImage, maxSide: 1080) ?? finalImage
+        }
         let displayUI: UIImage = autoreleasepool {
             CapturedPhotoItem.makeDownsampledDisplayImage(finalImage, maxSide: 1600)
         }
@@ -302,6 +310,7 @@ Keep skin_boxes tight on human faces/skin; keep focus_boxes on the main in-focus
         return AISharpenPhotoResult(
             photoID: photoID,
             sharpenedImage: finalImage,
+            sharpenedRevealProxyCGImage: revealProxyCG,
             sharpenedDisplayUIImage: displayUI,
             sharpenedMiniMapUIImage: miniUI,
             encodedData: encodedData,
@@ -766,6 +775,32 @@ Keep skin_boxes tight on human faces/skin; keep focus_boxes on the main in-focus
             }
         }
         return bestLabel
+    }
+
+    private static func makeDownsampledCGImage(from cgImage: CGImage, maxSide: Int) -> CGImage? {
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w >= 8, h >= 8 else { return nil }
+        let longest = max(w, h)
+        if longest <= maxSide { return cgImage }
+        let scale = Double(maxSide) / Double(longest)
+        let targetW = max(8, Int((Double(w) * scale).rounded()))
+        let targetH = max(8, Int((Double(h) * scale).rounded()))
+        let cs = NativeAISharpenBridge.preferredRGBColorSpace(for: cgImage)
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: targetW * 4,
+            space: cs,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        ) else {
+            return nil
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        return ctx.makeImage()
     }
 
     private static func encodeResizedJPEG(from cgImage: CGImage, maxSide: Int, quality: CGFloat) -> Data? {

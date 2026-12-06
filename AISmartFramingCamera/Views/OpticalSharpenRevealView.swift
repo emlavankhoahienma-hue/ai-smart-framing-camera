@@ -2,10 +2,10 @@
 //  OpticalSharpenRevealView.swift
 //  AISmartFramingCamera
 //
-//  Zero-SwiftUI-invalidation 60 FPS CADisplayLink + CALayer compositor driven by
+//  Zero-SwiftUI-invalidation 60 FPS CADisplayLink + UIImageView compositor driven by
 //  NativeAISharpenCore.cpp (`nas_reveal_*`).
 //
-//  Renders an organic, pure monochrome optical edge-priority crystallization reveal
+//  Renders a crisp, pure monochrome optical glass focus-plane reveal
 //  (ZERO rainbow/colored gradients, ZERO GPU shaders, bounded <= ~10MB RAM freed on completion).
 //
 
@@ -24,7 +24,7 @@ public struct OpticalSharpenRevealView: UIViewRepresentable {
         originalImage: CGImage,
         sharpenedImage: CGImage,
         focalPoint: CGPoint = CGPoint(x: 0.5, y: 0.45),
-        duration: CFTimeInterval = 0.68,
+        duration: CFTimeInterval = 1.05,
         onCompleted: @escaping () -> Void
     ) {
         self.originalImage = originalImage
@@ -56,10 +56,11 @@ public struct OpticalSharpenRevealView: UIViewRepresentable {
 }
 
 public final class OpticalRevealCanvasUIView: UIView {
+    private let imageView = UIImageView()
     private var revealSession: NativeOpticalRevealSession?
     private var displayLink: CADisplayLink?
     private var startTimestamp: CFTimeInterval = 0
-    private var duration: CFTimeInterval = 0.68
+    private var duration: CFTimeInterval = 1.05
     private var onCompleted: (() -> Void)?
     private var hasStarted: Bool = false
     private var isStopped: Bool = false
@@ -67,20 +68,34 @@ public final class OpticalRevealCanvasUIView: UIView {
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
-        configureLayer()
+        configureView()
     }
 
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
-        configureLayer()
+        configureView()
     }
 
-    private func configureLayer() {
+    private func configureView() {
         backgroundColor = .clear
         isOpaque = false
         isUserInteractionEnabled = false
-        layer.contentsGravity = .resizeAspect
-        layer.contentsScale = UIScreen.main.scale
+        clipsToBounds = true
+
+        imageView.frame = bounds
+        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        imageView.contentMode = .scaleAspectFit
+        imageView.backgroundColor = .clear
+        imageView.isOpaque = false
+        imageView.isUserInteractionEnabled = false
+        addSubview(imageView)
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        if imageView.frame != bounds {
+            imageView.frame = bounds
+        }
     }
 
     public func startReveal(
@@ -94,14 +109,12 @@ public final class OpticalRevealCanvasUIView: UIView {
         hasStarted = true
         isStopped = false
         didInvokeCompletion = false
-        self.duration = max(0.28, duration)
+        self.duration = max(0.35, duration)
         self.onCompleted = onCompleted
 
-        // Show original immediately so there is zero frame flash while C++20 builds the contour field (~4-6ms)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.contents = original
-        CATransaction.commit()
+        // Underlying SwiftUI Image already displays the original photo seamlessly while C++20
+        // builds the 1080px optical contour field off the main thread (~6-12ms, avoids uploading 48MP).
+        imageView.image = nil
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let session = NativeOpticalRevealSession(
@@ -116,11 +129,7 @@ public final class OpticalRevealCanvasUIView: UIView {
                     return
                 }
                 guard let session else {
-                    // Graceful fallback if session creation fails
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
-                    self.layer.contents = sharpened
-                    CATransaction.commit()
+                    self.imageView.image = UIImage(cgImage: sharpened)
                     self.finishIfNeeded()
                     return
                 }
@@ -129,7 +138,6 @@ public final class OpticalRevealCanvasUIView: UIView {
                 self.startTimestamp = 0
 
                 let link = CADisplayLink(target: self, selector: #selector(self.handleDisplayLinkTick(_:)))
-                // Cap at 60 FPS for silky optical motion with minimal CPU/battery on ProMotion displays
                 link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
                 link.add(to: .main, forMode: .common)
                 self.displayLink = link
@@ -153,7 +161,7 @@ public final class OpticalRevealCanvasUIView: UIView {
         if let frameCG = session.renderFrame(progress: progress) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layer.contents = frameCG
+            imageView.image = UIImage(cgImage: frameCG)
             CATransaction.commit()
         }
 
@@ -182,10 +190,7 @@ public final class OpticalRevealCanvasUIView: UIView {
         isStopped = true
         onCompleted = nil
         stopDisplayLinkAndFreeNativeMemory()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.contents = nil
-        CATransaction.commit()
+        imageView.image = nil
     }
 
     deinit {

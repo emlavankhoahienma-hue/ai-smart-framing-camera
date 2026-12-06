@@ -229,7 +229,8 @@ public enum NativeAISharpenBridge {
         from image: CGImage,
         targetWidth: Int? = nil,
         targetHeight: Int? = nil,
-        colorSpace: CGColorSpace? = nil
+        colorSpace: CGColorSpace? = nil,
+        requireTightStride: Bool = false
     ) -> ExtractedBGRA? {
         let dstW = targetWidth ?? image.width
         let dstH = targetHeight ?? image.height
@@ -243,6 +244,7 @@ public enum NativeAISharpenBridge {
            image.bitsPerPixel == 32,
            image.bitmapInfo.contains(.byteOrder32Little),
            (image.alphaInfo == .premultipliedFirst || image.alphaInfo == .noneSkipFirst),
+           (!requireTightStride || image.bytesPerRow == dstW * 4),
            let provider = image.dataProvider,
            let cfData = provider.data {
             let stride = image.bytesPerRow
@@ -436,8 +438,8 @@ public enum NativeAISharpenBridge {
             targetH = srcH
         }
 
-        guard let o = extractBGRA(from: original, targetWidth: targetW, targetHeight: targetH, colorSpace: cs),
-              let s = extractBGRA(from: sharpened, targetWidth: targetW, targetHeight: targetH, colorSpace: cs),
+        guard let o = extractBGRA(from: original, targetWidth: targetW, targetHeight: targetH, colorSpace: cs, requireTightStride: true),
+              let s = extractBGRA(from: sharpened, targetWidth: targetW, targetHeight: targetH, colorSpace: cs, requireTightStride: true),
               o.bytesPerRow == s.bytesPerRow else {
             return nil
         }
