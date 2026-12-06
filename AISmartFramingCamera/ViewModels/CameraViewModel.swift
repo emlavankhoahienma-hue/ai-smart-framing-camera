@@ -9484,13 +9484,29 @@ public final class CameraViewModel: ObservableObject {
         screenFlashWatchdogTask?.cancel()
         screenFlashWatchdogTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 giay timeout du phong
+            guard !Task.isCancelled else { return }
             self?.deactivateScreenFlash()
         }
 
         // Thoi gian on dinh phoi sang (AE settle) cho cam truoc duoi nguon sang man hinh (~200ms)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
-            guard let self, self.isScreenFlashOverlayVisible else { return }
+            guard let self else { return }
+            guard self.isScreenFlashOverlayVisible else {
+                if self.isShutterPressing || self.aiSessionState == .capturing {
+                    self.captureProcessingSettings = nil
+                    self.isShutterPressing = false
+                    self.unlockHardTargetLock()
+                    if self.aiSessionState == .capturing {
+                        withAnimation {
+                            self.aiSessionState = self.stateBeforeCapture == .done ? .done : .idle
+                        }
+                    }
+                    self.allowsAutoCaptureForCurrentTarget = true
+                    self.applyPendingCaptureModeIfPossible()
+                }
+                return
+            }
             completion()
         }
     }
