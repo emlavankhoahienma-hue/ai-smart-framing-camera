@@ -24,6 +24,9 @@ public struct CapturedPhotoPreviewView: View {
     @State private var redoTimeline: [DarkroomUndoSnapshot] = []
     @State private var activeAIColorParams: AIColorParameters? = nil
     @State private var cachedNeuralColorProfile: NeuralAdaptiveColorProfile? = nil
+    @State private var cachedGeminiDarkroomRecipe: GeminiDarkroomEditRecipe? = nil
+    @State private var preGeminiToolsBaseline: PhotoToolsState? = nil
+    @State private var aiColorAnalysisTask: Task<Void, Never>? = nil
     @State private var isAnalyzingAIColor: Bool = false
 
     // Darkroom Studio Navigation States (Studio Closed by Default so Photo Shines!)
@@ -292,7 +295,7 @@ public struct CapturedPhotoPreviewView: View {
                                     activeMainTab = (lastNonCropTab == .crop) ? .adjust : lastNonCropTab
                                 }
                             },
-                            aiEngineSummary: cachedNeuralColorProfile?.engineSummary,
+                            aiEngineSummary: cachedGeminiDarkroomRecipe != nil ? "Gemini" : cachedNeuralColorProfile?.engineSummary,
                             isAnalyzingAI: isAnalyzingAIColor,
                             aiBrushStrokes: $aiBrushStrokes,
                             aiBrushIsEraser: $aiBrushIsEraser,
@@ -484,6 +487,8 @@ public struct CapturedPhotoPreviewView: View {
                 isPlayingOpticalSharpenReveal = false
                 pendingRevealSharpenResult = nil
                 cancelAIBrushEdit()
+                aiColorAnalysisTask?.cancel()
+                aiColorAnalysisTask = nil
                 touchTracker.cancelPendingMultiTap()
                 photoQRScanTask?.cancel()
                 photoQRToastTask?.cancel()
@@ -561,6 +566,18 @@ public struct CapturedPhotoPreviewView: View {
                     schedulePreviewRender()
                 }
             }
+            .onChangeCompatible(of: editState.aiEnhanceIntensity) { nextIntensity in
+                if editState.isAIEnhanced,
+                   let recipe = cachedGeminiDarkroomRecipe,
+                   let baseline = preGeminiToolsBaseline {
+                    let preservedCrop = editState.tools.crop
+                    let preservedCurves = editState.tools.curves
+                    var updated = recipe.apply(to: baseline, intensity: nextIntensity)
+                    updated.crop = preservedCrop
+                    updated.curves = preservedCurves
+                    editState.tools = updated
+                }
+            }
         }
     }
 
@@ -601,23 +618,16 @@ public struct CapturedPhotoPreviewView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - 1B. Native Apple Photos 2-Row Edit Header ([Hủy] ... [Xong] + [↶][↷]  ĐIỀU CHỈNH  [◫][ⓘ][•••])
-    private var darkroomEditModeHeaderTitle: String {
-        switch activeMainTab {
-        case .adjust: return "ĐIỀU CHỈNH"
-        case .looks: return "BỘ LỌC"
-        case .effects: return "HIỆU ỨNG"
-        case .aiEdit: return "SỬA AI"
-        case .crop: return "CẮT XÉN"
-        }
-    }
-
+    // MARK: - 1B. Clean Single-Row Monochrome Edit Header ([Hủy]   [↶ ↷ ◫ •••]   [Xong])
     private var darkroomEditHeaderBar: some View {
-        VStack(spacing: 8) {
-            // Row 1: Quiet [Hủy] on Left — Single Focal Apple Photos Gold [Xong] on Right
-            HStack {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                // Tertiary plain text Cancel (no noisy gray pill)
                 Button(action: {
                     cancelAIBrushEdit()
+                    aiColorAnalysisTask?.cancel()
+                    aiColorAnalysisTask = nil
+                    isAnalyzingAIColor = false
                     aiBrushStrokes.removeAll()
                     aiEditPromptText = ""
                     let startPatches = editSessionStartPatches ?? []
@@ -639,9 +649,12 @@ public struct CapturedPhotoPreviewView: View {
                             schedulePreviewRender()
                         }
                     }
+                    if !editState.isAIEnhanced {
+                        preGeminiToolsBaseline = nil
+                    }
                     editSessionStartState = nil
                     editSessionStartPatches = nil
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    withAnimation(.easeInOut(duration: 0.22)) {
                         isEditDrawerOpen = false
                         selectedEffect = nil
                         selectedTool = nil
@@ -651,23 +664,112 @@ public struct CapturedPhotoPreviewView: View {
                     }
                 }) {
                     Text("Hủy")
-                        .font(.system(size: 14.0, weight: .semibold, design: .default))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 6.5)
-                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                        .font(.system(size: 15.0, weight: .regular))
+                        .foregroundColor(Color.white.opacity(0.86))
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Hủy chỉnh sửa")
 
-                Spacer()
+                Spacer(minLength: 8)
 
+                // Center borderless utility actions (zero circular outline clutter)
+                HStack(spacing: 4) {
+                    Button(action: { performUndo() }) {
+                        StudioOpticalIconView(
+                            .undo,
+                            size: 17,
+                            color: canUndoDarkroom ? .white : Color.white.opacity(0.24)
+                        )
+                        .frame(width: 38, height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canUndoDarkroom)
+                    .accessibilityLabel("Hoàn tác")
+
+                    Button(action: { performRedo() }) {
+                        StudioOpticalIconView(
+                            .redo,
+                            size: 17,
+                            color: canRedoDarkroom ? .white : Color.white.opacity(0.24)
+                        )
+                        .frame(width: 38, height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canRedoDarkroom)
+                    .accessibilityLabel("Làm lại")
+
+                    if activeMainTab != .crop {
+                        Button(action: {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                resetZoomAndPan()
+                                isSplitCompareMode.toggle()
+                            }
+                        }) {
+                            StudioOpticalIconView(
+                                .splitCompare,
+                                size: 17,
+                                color: isSplitCompareMode ? .black : Color.white.opacity(0.88)
+                            )
+                            .frame(width: 32, height: 32)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(isSplitCompareMode ? Color.white : Color.clear)
+                            )
+                            .frame(width: 38, height: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isSplitCompareMode ? "Tắt so sánh ảnh gốc" : "So sánh ảnh gốc")
+                    }
+
+                    Menu {
+                        Button(action: { isShowingInfoSheet = true }) {
+                            Label("Thông số & Biểu đồ RGB", systemImage: "info.circle")
+                        }
+
+                        Button(action: { saveCurrentVersionToPhotos() }) {
+                            Label(hasSavedNewEnhancement ? "Đã lưu vào Ảnh" : "Lưu bản chỉnh vào Ảnh", systemImage: "square.and.arrow.down")
+                        }
+
+                        Button(action: { prepareAndPresentShareSheet() }) {
+                            Label("Chia sẻ ảnh", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(isPreparingShare || isDevelopingPreview)
+
+                        Button(action: { isShowingSaveRecipeSheet = true }) {
+                            Label("Lưu thành Công thức mới", systemImage: "plus.square.on.square")
+                        }
+
+                        Button(action: { toggleAIFullColorEnhancement() }) {
+                            Label(editState.isAIEnhanced ? "Tắt AI Tự động" : "Chạy AI Tự động (Gemini)", systemImage: "wand.and.stars")
+                        }
+
+                        if hasModifiedSinceOpen {
+                            Divider()
+                            Button(role: .destructive, action: { resetToOriginalPhoto() }) {
+                                Label("Đặt lại toàn bộ ảnh gốc", systemImage: "arrow.counterclockwise")
+                            }
+                        }
+                    } label: {
+                        StudioOpticalIconView(.more, size: 17, color: Color.white.opacity(0.88))
+                            .frame(width: 38, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                // Primary solid white Done pill (unified with View Mode "Lưu ảnh")
                 Button(action: {
                     cancelAIBrushEdit()
                     aiBrushStrokes.removeAll()
                     editSessionStartState = nil
                     editSessionStartPatches = nil
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    withAnimation(.easeInOut(duration: 0.22)) {
                         isEditDrawerOpen = false
                         selectedEffect = nil
                         selectedTool = nil
@@ -677,142 +779,21 @@ public struct CapturedPhotoPreviewView: View {
                     }
                 }) {
                     Text("Xong")
-                        .font(.system(size: 14.0, weight: .semibold, design: .default))
+                        .font(.system(size: 14.0, weight: .semibold))
                         .foregroundColor(.black)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 6.5)
-                        .background(Capsule().fill(StudioPrecisionTickSlider.applePhotosGold))
+                        .frame(height: 32)
+                        .background(Capsule().fill(Color.white))
                 }
                 .buttonStyle(.plain)
+                .frame(minHeight: 44)
                 .accessibilityLabel("Hoàn tất chỉnh sửa")
             }
             .padding(.horizontal, 16)
-            .padding(.top, 6)
 
-            // Row 2: Borderless Utility Strip on Pure Black ([↶] [↷]   ĐIỀU CHỈNH   [◫] [ⓘ] [•••])
-            ZStack {
-                Text(darkroomEditModeHeaderTitle)
-                    .font(.system(size: 12.0, weight: .semibold, design: .default))
-                    .tracking(0.55)
-                    .foregroundColor(Color.white.opacity(0.62))
-
-                HStack(spacing: 12) {
-                    // Left: Undo & Redo circular outline controls
-                    HStack(spacing: 12) {
-                        Button(action: { performUndo() }) {
-                            StudioOpticalIconView(
-                                .undo,
-                                size: 14.5,
-                                color: canUndoDarkroom ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
-                            )
-                            .frame(width: 28, height: 28)
-                            .background(
-                                Circle().stroke(
-                                    Color.white.opacity(canUndoDarkroom ? 0.62 : 0.22),
-                                    lineWidth: 1.2
-                                )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canUndoDarkroom)
-                        .accessibilityLabel("Hoàn tác")
-
-                        Button(action: { performRedo() }) {
-                            StudioOpticalIconView(
-                                .redo,
-                                size: 14.5,
-                                color: canRedoDarkroom ? Color.white.opacity(0.92) : Color.white.opacity(0.28)
-                            )
-                            .frame(width: 28, height: 28)
-                            .background(
-                                Circle().stroke(
-                                    Color.white.opacity(canRedoDarkroom ? 0.62 : 0.22),
-                                    lineWidth: 1.2
-                                )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canRedoDarkroom)
-                        .accessibilityLabel("Làm lại")
-                    }
-
-                    Spacer()
-
-                    // Right: Compare · Info · More (...)
-                    HStack(spacing: 12) {
-                        if activeMainTab != .crop {
-                            Button(action: {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    resetZoomAndPan()
-                                    isSplitCompareMode.toggle()
-                                }
-                            }) {
-                                StudioOpticalIconView(
-                                    .splitCompare,
-                                    size: 14.5,
-                                    color: isSplitCompareMode ? .black : Color.white.opacity(0.90)
-                                )
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    Group {
-                                        if isSplitCompareMode {
-                                            Circle().fill(Color.white)
-                                        } else {
-                                            Circle().stroke(Color.white.opacity(0.60), lineWidth: 1.2)
-                                        }
-                                    }
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(isSplitCompareMode ? "Tắt so sánh ảnh gốc" : "So sánh ảnh gốc")
-                        }
-
-                        Button(action: { isShowingInfoSheet = true }) {
-                            StudioOpticalIconView(.info, size: 15.5, color: Color.white.opacity(0.90))
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    Circle().stroke(Color.white.opacity(0.60), lineWidth: 1.2)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Thông số & Biểu đồ RGB")
-
-                        Menu {
-                            Button(action: { saveCurrentVersionToPhotos() }) {
-                                Label(hasSavedNewEnhancement ? "Đã lưu vào Ảnh" : "Lưu bản chỉnh vào Ảnh", systemImage: "square.and.arrow.down")
-                            }
-
-                            Button(action: { prepareAndPresentShareSheet() }) {
-                                Label("Chia sẻ ảnh", systemImage: "square.and.arrow.up")
-                            }
-                            .disabled(isPreparingShare || isDevelopingPreview)
-
-                            Button(action: { isShowingSaveRecipeSheet = true }) {
-                                Label("Lưu thành Công thức mới", systemImage: "plus.square.on.square")
-                            }
-
-                            Button(action: { toggleAIFullColorEnhancement() }) {
-                                Label(editState.isAIEnhanced ? "Tắt AI Cân Màu" : "Bật AI Cân Màu", systemImage: "wand.and.stars")
-                            }
-
-                            if hasModifiedSinceOpen {
-                                Divider()
-                                Button(role: .destructive, action: { resetToOriginalPhoto() }) {
-                                    Label("Đặt lại toàn bộ ảnh gốc", systemImage: "arrow.counterclockwise")
-                                }
-                            }
-                        } label: {
-                            StudioOpticalIconView(.more, size: 15.5, color: Color.white.opacity(0.90))
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    Circle().stroke(Color.white.opacity(0.60), lineWidth: 1.2)
-                                )
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
+            Rectangle()
+                .fill(Color.white.opacity(0.07))
+                .frame(height: 0.5)
         }
         .background(Color.black)
     }
@@ -1711,8 +1692,9 @@ public struct CapturedPhotoPreviewView: View {
             previewState.effects.frameStyle = .off
             previewState.effects.dateStamp = .off
         }
-        let neuralProfile = editState.isAIEnhanced ? cachedNeuralColorProfile : nil
-        let aiParams: AIColorParameters? = (editState.isAIEnhanced && neuralProfile == nil)
+        let usesLocalNeural = editState.isAIEnhanced && cachedGeminiDarkroomRecipe == nil
+        let neuralProfile = usesLocalNeural ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (usesLocalNeural && neuralProfile == nil)
             ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
             : nil
         let meta = renderMetadata
@@ -1755,8 +1737,9 @@ public struct CapturedPhotoPreviewView: View {
         let capturedState = editState
         let capturedPatches = aiEditPatches
         let capturedBase = rawDarkroomBaseCGImage
-        let neuralProfile = capturedState.isAIEnhanced ? cachedNeuralColorProfile : nil
-        let aiParams: AIColorParameters? = (capturedState.isAIEnhanced && neuralProfile == nil)
+        let usesLocalNeural = capturedState.isAIEnhanced && cachedGeminiDarkroomRecipe == nil
+        let neuralProfile = usesLocalNeural ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (usesLocalNeural && neuralProfile == nil)
             ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
             : nil
         let capturedMeta = renderMetadata
@@ -1796,7 +1779,7 @@ public struct CapturedPhotoPreviewView: View {
             return
         }
         isDevelopingPreview = true
-        let needsNeural = editState.isAIEnhanced
+        let needsNeural = editState.isAIEnhanced && cachedGeminiDarkroomRecipe == nil
         let existingNeural = cachedNeuralColorProfile
         let capturedState = editState
         let capturedPatches = aiEditPatches
@@ -1883,7 +1866,7 @@ public struct CapturedPhotoPreviewView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if patchesChanged {
             rebuildCoordinatorBaseAndRenderPreview()
-        } else if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+        } else if editState.isAIEnhanced && cachedGeminiDarkroomRecipe == nil && cachedNeuralColorProfile == nil {
             analyzeNeuralColorProfileAsync()
         } else {
             schedulePreviewRender()
@@ -1902,7 +1885,7 @@ public struct CapturedPhotoPreviewView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if patchesChanged {
             rebuildCoordinatorBaseAndRenderPreview()
-        } else if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
+        } else if editState.isAIEnhanced && cachedGeminiDarkroomRecipe == nil && cachedNeuralColorProfile == nil {
             analyzeNeuralColorProfileAsync()
         } else {
             schedulePreviewRender()
@@ -1912,22 +1895,45 @@ public struct CapturedPhotoPreviewView: View {
     private func toggleAIFullColorEnhancement() {
         let before = editState
         editState.isAIEnhanced.toggle()
-        if editState.isAIEnhanced {
-            if editState.aiEnhanceIntensity < 0.05 {
-                editState.aiEnhanceIntensity = 0.85
-            }
-            activeAIColorParams = nil
-        } else {
-            activeAIColorParams = nil
-        }
-        recordUndoSnapshot(previousState: before)
+        activeAIColorParams = nil
         hasSavedNewEnhancement = false
         fullResNeedsRefresh = true
         cachedShareURL = nil
 
-        if editState.isAIEnhanced && cachedNeuralColorProfile == nil {
-            analyzeNeuralColorProfileAsync()
+        if editState.isAIEnhanced {
+            if editState.aiEnhanceIntensity < 0.05 {
+                editState.aiEnhanceIntensity = 0.90
+            }
+            if let recipe = cachedGeminiDarkroomRecipe {
+                preGeminiToolsBaseline = before.tools
+                let preservedCrop = editState.tools.crop
+                let preservedCurves = editState.tools.curves
+                var updated = recipe.apply(to: before.tools, intensity: editState.aiEnhanceIntensity)
+                updated.crop = preservedCrop
+                updated.curves = preservedCurves
+                editState.tools = updated
+                recordUndoSnapshot(previousState: before)
+                schedulePreviewRender()
+                showPhotoQRToast(recipe.summaryVI, neutralIcon: true)
+            } else {
+                preGeminiToolsBaseline = before.tools
+                recordUndoSnapshot(previousState: before)
+                analyzeNeuralColorProfileAsync()
+            }
         } else {
+            aiColorAnalysisTask?.cancel()
+            aiColorAnalysisTask = nil
+            isAnalyzingAIColor = false
+            if cachedGeminiDarkroomRecipe != nil, let baseline = preGeminiToolsBaseline {
+                let preservedCrop = editState.tools.crop
+                let preservedCurves = editState.tools.curves
+                var restored = baseline
+                restored.crop = preservedCrop
+                restored.curves = preservedCurves
+                editState.tools = restored
+            }
+            preGeminiToolsBaseline = nil
+            recordUndoSnapshot(previousState: before)
             schedulePreviewRender()
         }
     }
@@ -1935,12 +1941,46 @@ public struct CapturedPhotoPreviewView: View {
     private func analyzeNeuralColorProfileAsync() {
         guard !isAnalyzingAIColor else { return }
         isAnalyzingAIColor = true
-        let sourceCG = cachedOriginalDisplayUIImage.cgImage ?? item.originalImage
-        DispatchQueue.global(qos: .userInitiated).async {
-            let profile = NeuralAdaptiveColorEngine.shared.analyze(cgImage: sourceCG)
-            DispatchQueue.main.async {
-                self.cachedNeuralColorProfile = profile
+        let sourceCG = cachedOriginalDisplayUIImage.cgImage ?? rawDarkroomBaseCGImage
+        let baselineTools = preGeminiToolsBaseline ?? editState.tools
+
+        aiColorAnalysisTask?.cancel()
+        aiColorAnalysisTask = Task {
+            // 1. Prefer calibrated Gemini Vision Pro Darkroom parameters (Free Tier, exact 15 sliders + HSL)
+            if let geminiRecipe = await GeminiService.shared.analyzeDarkroomPhotoEdit(image: sourceCG) {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.cachedGeminiDarkroomRecipe = geminiRecipe
+                    self.cachedNeuralColorProfile = nil
+                    self.isAnalyzingAIColor = false
+                    self.aiColorAnalysisTask = nil
+                    guard self.editState.isAIEnhanced else { return }
+                    let preservedCrop = self.editState.tools.crop
+                    let preservedCurves = self.editState.tools.curves
+                    var updated = geminiRecipe.apply(to: baselineTools, intensity: self.editState.aiEnhanceIntensity)
+                    updated.crop = preservedCrop
+                    updated.curves = preservedCurves
+                    self.editState.tools = updated
+                    self.hasSavedNewEnhancement = false
+                    self.fullResNeedsRefresh = true
+                    self.cachedShareURL = nil
+                    self.schedulePreviewRender()
+                    self.viewModel?.haptics.triggerLight()
+                    self.showPhotoQRToast(geminiRecipe.summaryVI, neutralIcon: true)
+                }
+                return
+            }
+
+            // 2. Seamless offline / no-key fallback to local NeuralAdaptiveColorEngine
+            guard !Task.isCancelled else { return }
+            let localProfile = await Task.detached(priority: .userInitiated) {
+                NeuralAdaptiveColorEngine.shared.analyze(cgImage: sourceCG)
+            }.value
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self.cachedNeuralColorProfile = localProfile
                 self.isAnalyzingAIColor = false
+                self.aiColorAnalysisTask = nil
                 if self.editState.isAIEnhanced {
                     self.schedulePreviewRender()
                 }
@@ -1950,6 +1990,10 @@ public struct CapturedPhotoPreviewView: View {
 
     private func resetToOriginalPhoto() {
         cancelAIBrushEdit()
+        aiColorAnalysisTask?.cancel()
+        aiColorAnalysisTask = nil
+        isAnalyzingAIColor = false
+        preGeminiToolsBaseline = nil
         let before = editState
         let beforePatches = aiEditPatches
         let hadPatches = !aiEditPatches.isEmpty

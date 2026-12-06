@@ -2335,18 +2335,19 @@ public final class GeminiService: ObservableObject {
                 schemaProps["color_recipe"] = [
                     "type": "OBJECT",
                     "properties": [
-                        "exposure_ev": ["type": "NUMBER"],
-                        "contrast": ["type": "NUMBER"],
-                        "highlights": ["type": "NUMBER"],
-                        "shadows": ["type": "NUMBER"],
-                        "warmth": ["type": "NUMBER"],
-                        "tint": ["type": "NUMBER"],
-                        "saturation": ["type": "NUMBER"],
-                        "vibrance": ["type": "NUMBER"],
-                        "sharpness": ["type": "NUMBER"],
-                        "vignette": ["type": "NUMBER"]
+                        "exposure_ev": ["type": "NUMBER", "description": "Exposure delta in [-1.2, +1.2]; 0 = neutral"],
+                        "contrast": ["type": "NUMBER", "description": "Contrast delta in [-0.35, +0.45]; 0 = neutral"],
+                        "highlights": ["type": "NUMBER", "description": "Highlight recovery in [-0.75, +0.35]; negative saves bright areas"],
+                        "shadows": ["type": "NUMBER", "description": "Shadow lift in [-0.25, +0.65]; positive opens dark areas"],
+                        "warmth": ["type": "NUMBER", "description": "White-balance warmth shift in [-0.45, +0.45]; negative cools yellow cast, positive warms blue shade"],
+                        "tint": ["type": "NUMBER", "description": "Green-magenta tint shift in [-0.30, +0.30]; negative greener, positive magenta"],
+                        "saturation": ["type": "NUMBER", "description": "Saturation delta in [-0.30, +0.35]; 0 = neutral, protect skin"],
+                        "vibrance": ["type": "NUMBER", "description": "Vibrance delta in [-0.20, +0.45]; lifts muted tones without clipping skin"],
+                        "sharpness": ["type": "NUMBER", "description": "Crisp optical detail in [0.0, 0.45]"],
+                        "vignette": ["type": "NUMBER", "description": "Subtle optical vignette in [0.0, 0.30]"],
+                        "diagnosis": ["type": "STRING", "description": "Short Vietnamese summary (6-14 words) of exact lighting and color fix"]
                     ],
-                    "required": ["exposure_ev", "contrast", "highlights", "shadows", "warmth", "tint", "saturation"]
+                    "required": ["exposure_ev", "contrast", "highlights", "shadows", "warmth", "tint", "saturation", "vibrance"]
                 ]
                 let colorKeys = ["lighting_scene", "recommended_ev_bias", "recommended_preset", "preset_explanation", "color_recipe"]
                 requiredKeys.append(contentsOf: colorKeys)
@@ -2985,8 +2986,12 @@ public final class GeminiService: ObservableObject {
         } ?? ""
 
         let presetsCatalog = """
-        5. COLOR & FILM PRESET (\(lightNote)):
-           Select `recommended_preset`, `recommended_ev_bias` (-1.5..1.5), `lighting_scene`, `preset_explanation` (Vietnamese), and `color_recipe` from:
+        5. MASTER EDITORIAL COLOR & FILM PRESET (\(lightNote)):
+           Act as a senior Leica / Capture One colorist. Select `recommended_preset`, `recommended_ev_bias` (-1.2..1.2), `lighting_scene`, `preset_explanation` (concise Vietnamese), and physically calibrated `color_recipe` deltas (ALL numbers strictly in schema delta ranges where 0.0 = neutral, NEVER -100..100):
+           - WHITE BALANCE: If indoor tungsten/yellow cast is unnatural (warmth meter > 0.14 outside sunset/candlelight), actively neutralize with negative `warmth` (-0.12..-0.35); if cool blue shade (warmth < -0.10), warm gently (+0.08..+0.25). Counter green fluorescent cast with positive `tint` (+0.06..+0.20).
+           - DYNAMIC RANGE: Pull `highlights` negative (-0.18..-0.65) to protect bright skies, glass reflections, and skin speculars. Lift `shadows` (+0.12..+0.55) on backlit/underexposed subjects while keeping deep blacks rich via balanced `contrast` (+0.05..+0.30).
+           - NATURAL COLOR: Prefer `vibrance` (+0.08..+0.32) over heavy `saturation`; protect human skin tones (keep `saturation` <= 0.16 on portraits). Avoid artificial HDR look.
+           - Preset catalog:
            - Fuji: Classic Chrome, Fuji Pro 400H, Fuji Velvia 50, Classic Neg, Astia 100F, Neopan Acros
            - Kodak: Kodak Portra 400, Kodak Gold 200, Kodak ColorPlus, Kodak Ektar 100, Kodak Tri-X 400, Kodak 500D
            - CCD/Vintage: CCD1, D-CCD, BlueSK, MangaCam, G-CCD, InstaLite, 1998, LOMO LC-A, 120LG, FXN 35, Toy K, CineStill 800T, 1998 Street, Cyanotype
@@ -3285,17 +3290,81 @@ public final class GeminiService: ObservableObject {
         if let colorJson = json["color_recipe"] as? [String: Any] {
             let gradeStr = (colorJson["color_grade"] as? String) ?? "softwarm"
             let grade = parseColorGrade(gradeStr)
+
+            // Unit-safe delta normalizer: converts accidental [-100..100] responses cleanly into [-1..1] deltas.
+            func normDelta(_ raw: Any?, _ lo: Float, _ hi: Float, _ def: Float) -> Float {
+                var v = parseFloat(raw, defaultVal: def)
+                if abs(v) > 2.2 { v /= 100.0 }
+                return max(lo, min(hi, v))
+            }
+
+            let warmthDelta: Float = {
+                if let ws = colorJson["warmth_shift"] {
+                    return normDelta(ws, -0.45, 0.45, 0.0)
+                }
+                if let w = colorJson["warmth"] {
+                    let rawW = parseFloat(w, defaultVal: 0.0)
+                    // If model returned Kelvin (2500..9000), convert back to signed warmth shift
+                    if rawW > 1500.0 {
+                        return max(-0.45, min(0.45, (rawW - 5500.0) / 2200.0))
+                    }
+                    return normDelta(w, -0.45, 0.45, 0.0)
+                }
+                return 0.0
+            }()
+
+            let tempK: Float = {
+                if let tk = colorJson["temperature_k"] {
+                    let rawK = parseFloat(tk, defaultVal: 5500.0)
+                    if rawK >= 2200.0 && rawK <= 10000.0 { return rawK }
+                }
+                return max(3600.0, min(7800.0, 5500.0 + warmthDelta * 2200.0))
+            }()
+
+            // Support BOTH calibrated signed delta [-0.5..+0.5] AND legacy multiplier [0.7..1.4] cleanly
+            let satMult: Float = {
+                let raw = parseFloat(colorJson["saturation"], defaultVal: 0.0)
+                if raw >= 0.65 && raw <= 1.45 { return raw }
+                let d = abs(raw) > 2.2 ? (raw / 100.0) : raw
+                let vib = normDelta(colorJson["vibrance"], -0.25, 0.45, 0.0)
+                return max(0.72, min(1.38, 1.0 + d * 0.55 + vib * 0.25))
+            }()
+
+            let contrastMult: Float = {
+                let raw = parseFloat(colorJson["contrast"], defaultVal: 0.0)
+                if raw >= 0.78 && raw <= 1.38 { return raw }
+                let d = abs(raw) > 2.2 ? (raw / 100.0) : raw
+                return max(0.84, min(1.32, 1.0 + d * 0.48))
+            }()
+
+            let shadowLiftVal: Float = {
+                if let sl = colorJson["shadow_lift"] {
+                    return max(0.0, min(0.25, parseFloat(sl, defaultVal: 0.02)))
+                }
+                let shDelta = normDelta(colorJson["shadows"], -0.35, 0.75, 0.0)
+                return max(0.0, min(0.25, max(0.0, shDelta) * 0.30))
+            }()
+
+            let highlightRollVal: Float = {
+                if let hr = colorJson["highlight_roll"] {
+                    return max(0.70, min(1.00, parseFloat(hr, defaultVal: 0.95)))
+                }
+                let hlDelta = normDelta(colorJson["highlights"], -0.85, 0.40, 0.0)
+                // Negative highlights delta pulls down bright highlights -> lower highlightRoll (0.72..1.00)
+                return max(0.72, min(1.00, 1.0 + min(0.0, hlDelta) * 0.30))
+            }()
+
             colorRecipe = GeminiColorRecipe(
-                temperatureK: parseFloat(colorJson["temperature_k"] ?? colorJson["warmth"], defaultVal: 5500),
-                saturation: clampF(colorJson["saturation"], 0.70, 1.40, 1.04),
-                contrast: clampF(colorJson["contrast"], 0.85, 1.30, 1.04),
-                shadowLift: clampF(colorJson["shadow_lift"] ?? colorJson["shadows"], 0.00, 0.25, 0.02),
-                highlightRoll: clampF(colorJson["highlight_roll"] ?? colorJson["highlights"], 0.70, 1.00, 0.95),
+                temperatureK: tempK,
+                saturation: satMult,
+                contrast: contrastMult,
+                shadowLift: shadowLiftVal,
+                highlightRoll: highlightRollVal,
                 grain: clampF(colorJson["grain"], 0.00, 0.05, 0.00),
-                vignette: clampF(colorJson["vignette"], 0.00, 0.35, 0.00),
-                warmthShift: clampF(colorJson["warmth_shift"], -0.40, 0.40, 0.0),
-                tintShift: clampF(colorJson["tint_shift"] ?? colorJson["tint"], -0.30, 0.30, 0.0),
-                exposureBias: clampF(colorJson["exposure_bias"] ?? colorJson["exposure_ev"], -1.5, 1.5, 0.0),
+                vignette: normDelta(colorJson["vignette"], 0.00, 0.35, 0.00),
+                warmthShift: warmthDelta,
+                tintShift: normDelta(colorJson["tint_shift"] ?? colorJson["tint"], -0.30, 0.30, 0.0),
+                exposureBias: normDelta(colorJson["exposure_bias"] ?? colorJson["exposure_ev"], -1.2, 1.2, 0.0),
                 colorGrade: grade,
                 diagnosis: (colorJson["diagnosis"] as? String) ?? "Đã cân chỉnh màu sắc thích ứng bối cảnh"
             )
@@ -3421,5 +3490,440 @@ public final class GeminiService: ObservableObject {
         case "cinematic", "cinematic_film": return .cinematic
         default: return .softwarm
         }
+    }
+}
+
+// MARK: - Gemini Pro Darkroom Photo-Edit Parameter Engine (Direct 15-Slider + Selective HSL Calibration)
+
+public struct GeminiDarkroomEditRecipe: Sendable, Equatable {
+    public let exposureEV: Double        // -1.1 ... +1.1
+    public let brilliance: Double        // -0.40 ... +0.55
+    public let highlights: Double        // -0.75 ... +0.35
+    public let shadows: Double           // -0.25 ... +0.65
+    public let contrast: Double          // -0.28 ... +0.42
+    public let brightness: Double        // -0.25 ... +0.30
+    public let blackPoint: Double        // -0.18 ... +0.32
+    public let whites: Double            // -0.28 ... +0.35
+    public let warmth: Double            // -0.42 ... +0.42
+    public let tint: Double              // -0.30 ... +0.30
+    public let saturation: Double        // -0.25 ... +0.32
+    public let vibrance: Double          // -0.20 ... +0.48
+    public let sharpness: Double         // 0.0 ... 0.45
+    public let clarity: Double           // 0.0 ... 0.40
+    public let noiseReduction: Double    // 0.0 ... 0.42
+    public let hslOrangeSat: Double      // -0.25 ... +0.25 (skin / warm wood)
+    public let hslOrangeLum: Double      // -0.20 ... +0.25 (skin glow)
+    public let hslBlueSat: Double        // -0.25 ... +0.35 (sky / water)
+    public let hslBlueLum: Double        // -0.30 ... +0.20 (sky depth)
+    public let hslGreenHue: Double       // -0.25 ... +0.25 (foliage richness)
+    public let hslGreenSat: Double       // -0.25 ... +0.25
+    public let summaryVI: String
+    public let modelUsed: String
+    public let latencyMs: Int
+
+    /// Applies this calibrated Gemini Darkroom recipe onto `baseTools` scaled linearly by `intensity` (`0...1`),
+    /// preserving the user's crop geometry and tone curves untouched.
+    public func apply(to baseTools: PhotoToolsState, intensity: Double = 1.0) -> PhotoToolsState {
+        let s = max(0.0, min(1.0, intensity))
+        var out = baseTools
+        out.exposureEV     = max(-2.0, min(2.0, baseTools.exposureEV + exposureEV * s))
+        out.brilliance     = max(-1.0, min(1.0, baseTools.brilliance + brilliance * s))
+        out.highlights     = max(-1.0, min(1.0, baseTools.highlights + highlights * s))
+        out.shadows        = max(-1.0, min(1.0, baseTools.shadows + shadows * s))
+        out.contrast       = max(-1.0, min(1.0, baseTools.contrast + contrast * s))
+        out.brightness     = max(-1.0, min(1.0, baseTools.brightness + brightness * s))
+        out.blackPoint     = max(-1.0, min(1.0, baseTools.blackPoint + blackPoint * s))
+        out.whites         = max(-1.0, min(1.0, baseTools.whites + whites * s))
+        out.warmth         = max(-1.0, min(1.0, baseTools.warmth + warmth * s))
+        out.tint           = max(-1.0, min(1.0, baseTools.tint + tint * s))
+        out.saturation     = max(-1.0, min(1.0, baseTools.saturation + saturation * s))
+        out.vibrance       = max(-1.0, min(1.0, baseTools.vibrance + vibrance * s))
+        out.sharpness      = max(0.0, min(1.0, baseTools.sharpness + sharpness * s))
+        out.clarity        = max(0.0, min(1.0, baseTools.clarity + clarity * s))
+        out.noiseReduction = max(0.0, min(1.0, baseTools.noiseReduction + noiseReduction * s))
+
+        var hsl = baseTools.hsl
+        hsl.orange = PhotoHSLBandValue(
+            hue: hsl.orange.hue,
+            saturation: hsl.orange.saturation + hslOrangeSat * s,
+            luminance: hsl.orange.luminance + hslOrangeLum * s
+        )
+        hsl.blue = PhotoHSLBandValue(
+            hue: hsl.blue.hue,
+            saturation: hsl.blue.saturation + hslBlueSat * s,
+            luminance: hsl.blue.luminance + hslBlueLum * s
+        )
+        hsl.green = PhotoHSLBandValue(
+            hue: hsl.green.hue + hslGreenHue * s,
+            saturation: hsl.green.saturation + hslGreenSat * s,
+            luminance: hsl.green.luminance
+        )
+        out.hsl = hsl
+        return out
+    }
+}
+
+public extension GeminiService {
+    private struct DarkroomPhotometricMeter: Sendable {
+        let p05: Double
+        let p25: Double
+        let p50: Double
+        let p75: Double
+        let p95: Double
+        let shadowClipPct: Double
+        let highlightClipPct: Double
+        let warmthCast: Double
+        let greenCast: Double
+        let meanSat: Double
+        let noiseLevel: Double
+
+        var promptSummary: String {
+            String(
+                format: "p05=%.2f p25=%.2f p50=%.2f p75=%.2f p95=%.2f | shadowClip=%.1f%% hlClip=%.1f%% | warmthCast=%+.2f (+yellow/-blue) greenCast=%+.2f (+green/-magenta) | meanSat=%.2f noise=%.3f",
+                p05, p25, p50, p75, p95, shadowClipPct, highlightClipPct, warmthCast, greenCast, meanSat, noiseLevel
+            )
+        }
+    }
+
+    private static func measureDarkroomPhotometry(from cgImage: CGImage) -> DarkroomPhotometricMeter {
+        let srcW = cgImage.width
+        let srcH = cgImage.height
+        guard srcW >= 8, srcH >= 8 else {
+            return DarkroomPhotometricMeter(p05: 0.1, p25: 0.3, p50: 0.5, p75: 0.7, p95: 0.9, shadowClipPct: 0, highlightClipPct: 0, warmthCast: 0, greenCast: 0, meanSat: 0.3, noiseLevel: 0.02)
+        }
+        let maxSide = 160
+        let longest = max(srcW, srcH)
+        let scale = min(1.0, Double(maxSide) / Double(longest))
+        let w = max(16, Int((Double(srcW) * scale).rounded()))
+        let h = max(16, Int((Double(srcH) * scale).rounded()))
+        var raw = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+
+        let ok: Bool = raw.withUnsafeMutableBytes { buf in
+            guard let base = buf.baseAddress,
+                  let ctx = CGContext(data: base, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: cs, bitmapInfo: bitmapInfo) else {
+                return false
+            }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard ok else {
+            return DarkroomPhotometricMeter(p05: 0.1, p25: 0.3, p50: 0.5, p75: 0.7, p95: 0.9, shadowClipPct: 0, highlightClipPct: 0, warmthCast: 0, greenCast: 0, meanSat: 0.3, noiseLevel: 0.02)
+        }
+
+        let count = w * h
+        var hist = [Int](repeating: 0, count: 256)
+        var lumas = [Double](repeating: 0, count: count)
+        var sumR = 0.0, sumG = 0.0, sumB = 0.0, sumSat = 0.0
+        var shadowClip = 0, hlClip = 0
+
+        for i in 0..<count {
+            let p = i * 4
+            let r = Double(raw[p]) / 255.0
+            let g = Double(raw[p + 1]) / 255.0
+            let b = Double(raw[p + 2]) / 255.0
+            let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            lumas[i] = y
+            let bin = max(0, min(255, Int((y * 255.0).rounded())))
+            hist[bin] += 1
+            if bin <= 5 { shadowClip += 1 }
+            if bin >= 250 { hlClip += 1 }
+            sumR += r; sumG += g; sumB += b
+            let mx = max(r, max(g, b))
+            let mn = min(r, min(g, b))
+            if mx > 1e-4 { sumSat += (mx - mn) / mx }
+        }
+
+        func percentile(_ q: Double) -> Double {
+            let target = Int(Double(count) * q)
+            var acc = 0
+            for b in 0..<256 {
+                acc += hist[b]
+                if acc >= target { return Double(b) / 255.0 }
+            }
+            return 1.0
+        }
+
+        var hpSum = 0.0
+        var hpCnt = 0
+        for y in 1..<(h - 1) {
+            for x in 1..<(w - 1) {
+                let idx = y * w + x
+                let nbr = 0.25 * (lumas[idx - 1] + lumas[idx + 1] + lumas[idx - w] + lumas[idx + w])
+                hpSum += abs(lumas[idx] - nbr)
+                hpCnt += 1
+            }
+        }
+
+        let invN = 1.0 / Double(max(1, count))
+        let meanR = sumR * invN
+        let meanG = sumG * invN
+        let meanB = sumB * invN
+        let meanY = max(0.08, 0.2126 * meanR + 0.7152 * meanG + 0.0722 * meanB)
+
+        return DarkroomPhotometricMeter(
+            p05: percentile(0.05),
+            p25: percentile(0.25),
+            p50: percentile(0.50),
+            p75: percentile(0.75),
+            p95: percentile(0.95),
+            shadowClipPct: Double(shadowClip) * invN * 100.0,
+            highlightClipPct: Double(hlClip) * invN * 100.0,
+            warmthCast: (meanR - meanB) / meanY,
+            greenCast: (meanG - 0.5 * (meanR + meanB)) / meanY,
+            meanSat: sumSat * invN,
+            noiseLevel: hpCnt > 0 ? (hpSum / Double(hpCnt)) : 0.02
+        )
+    }
+
+    /// Analyzes a photograph with Gemini Vision + exact photometric histogram telemetry and returns
+    /// physically calibrated Darkroom slider values (15 scalar tools + 3 selective HSL bands).
+    /// Runs on Gemini Free Tier (`gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite`) with strict JSON schema.
+    public func analyzeDarkroomPhotoEdit(image: CGImage) async -> GeminiDarkroomEditRecipe? {
+        guard NetworkMonitor.shared.checkConnection().isConnected else { return nil }
+        let googleKey = googleGeminiAPIKey()
+        guard !googleKey.isEmpty else { return nil }
+
+        let startTime = Date()
+        let meter = Self.measureDarkroomPhotometry(from: image)
+
+        // Encode 768px JPEG off main actor
+        guard let jpegData = Self.encodeDarkroomAnalysisJPEG(image, maxSide: 768, quality: 0.82) else {
+            return nil
+        }
+
+        let prompt = """
+        You are a master editorial photo retoucher and Leica / Capture One colorist.
+        Inspect this photograph together with its exact measured photometric histogram:
+        METER: \(meter.promptSummary)
+
+        Return physically calibrated non-destructive Darkroom slider adjustments that visibly elevate clarity, lighting depth, white balance accuracy, and color harmony while keeping an authentic photographic look (ZERO cheap HDR glow, ZERO clipped skin, ZERO muddy shadows).
+
+        CALIBRATION RULES (ALL numeric values MUST be in the exact unit range below; 0.0 = unchanged; NEVER use -100..100):
+        1. WHITE BALANCE (`warmth` in -0.42..+0.42, `tint` in -0.30..+0.30):
+           - If indoor artificial/tungsten lighting creates an unwanted yellow/amber cast (`warmthCast > 0.14` and NOT an intentional sunset/candlelight scene), neutralize cleanly with negative `warmth` (-0.12..-0.34).
+           - If cool overcast/shade (`warmthCast < -0.10`), add natural warmth (+0.08..+0.26).
+           - If fluorescent green cast (`greenCast > 0.06`), counter with positive `tint` (+0.06..+0.22); if magenta cast (`greenCast < -0.06`), counter with negative `tint` (-0.06..-0.20).
+        2. EXPOSURE & TONAL DEPTH (`exposure_ev` -1.1..+1.1, `brilliance` -0.40..+0.55, `highlights` -0.75..+0.35, `shadows` -0.25..+0.65, `contrast` -0.28..+0.42, `brightness` -0.25..+0.30, `black_point` -0.18..+0.32, `whites` -0.28..+0.35):
+           - Aim for luminous, sculpted midtones (`p50` around 0.44..0.54). If underexposed (`p50 < 0.38`), lift `exposure_ev` (+0.15..+0.55) + `shadows` (+0.15..+0.45) + `brilliance` (+0.12..+0.35).
+           - Protect specular highlights on glass, skies, clouds, windows, and skin by pulling `highlights` negative (-0.15..-0.60) whenever `p95 > 0.84` or `hlClip > 0.5%`.
+           - Anchor true dark blacks with subtle `black_point` (+0.04..+0.18) and `contrast` (+0.06..+0.28) so lifting shadows never looks flat or washed out.
+           - Keep combined exposure + brightness + shadows balanced (never overexpose bright walls or faces).
+        3. COLOR & SKIN PROTECTION (`saturation` -0.25..+0.32, `vibrance` -0.20..+0.48, `hsl_orange_sat` -0.25..+0.25, `hsl_orange_lum` -0.20..+0.25, `hsl_blue_sat` -0.25..+0.35, `hsl_blue_lum` -0.30..+0.20, `hsl_green_hue` -0.25..+0.25, `hsl_green_sat` -0.25..+0.25):
+           - Prefer `vibrance` (+0.08..+0.34) over raw `saturation` (keep `saturation` moderate -0.05..+0.16).
+           - On portraits/skin: keep `hsl_orange_sat` neutral/slightly gentle (-0.08..+0.04) and `hsl_orange_lum` (+0.04..+0.14) for clean luminous skin.
+           - On skies/water: deepen gracefully (`hsl_blue_lum` -0.05..-0.18, `hsl_blue_sat` +0.05..+0.22).
+           - On foliage/nature: refine yellow-green cast toward deep film emerald (`hsl_green_hue` +0.05..+0.18).
+        4. OPTICAL DETAIL (`sharpness` 0.0..0.45, `clarity` 0.0..0.40, `noise_reduction` 0.0..0.42):
+           - Add crisp micro-contrast (`clarity` 0.10..0.28, `sharpness` 0.12..0.32) for glass, architecture, food, and still life; stay gentler (`clarity` <= 0.14) on human faces.
+           - Apply `noise_reduction` (0.14..0.34) ONLY when `noise > 0.032` or dim indoor/night ISO grain is visible; otherwise keep `0.0..0.08`.
+        5. `summary_vi`: Concise natural Vietnamese description (6-14 words) of what you corrected.
+        """
+
+        let schema: [String: Any] = [
+            "type": "OBJECT",
+            "properties": [
+                "exposure_ev":     ["type": "NUMBER"],
+                "brilliance":      ["type": "NUMBER"],
+                "highlights":      ["type": "NUMBER"],
+                "shadows":         ["type": "NUMBER"],
+                "contrast":        ["type": "NUMBER"],
+                "brightness":      ["type": "NUMBER"],
+                "black_point":     ["type": "NUMBER"],
+                "whites":          ["type": "NUMBER"],
+                "warmth":          ["type": "NUMBER"],
+                "tint":            ["type": "NUMBER"],
+                "saturation":      ["type": "NUMBER"],
+                "vibrance":        ["type": "NUMBER"],
+                "sharpness":       ["type": "NUMBER"],
+                "clarity":         ["type": "NUMBER"],
+                "noise_reduction": ["type": "NUMBER"],
+                "hsl_orange_sat":  ["type": "NUMBER"],
+                "hsl_orange_lum":  ["type": "NUMBER"],
+                "hsl_blue_sat":    ["type": "NUMBER"],
+                "hsl_blue_lum":    ["type": "NUMBER"],
+                "hsl_green_hue":   ["type": "NUMBER"],
+                "hsl_green_sat":   ["type": "NUMBER"],
+                "summary_vi":      ["type": "STRING"]
+            ],
+            "required": [
+                "exposure_ev", "brilliance", "highlights", "shadows", "contrast",
+                "brightness", "black_point", "whites", "warmth", "tint",
+                "saturation", "vibrance", "sharpness", "clarity", "noise_reduction",
+                "summary_vi"
+            ]
+        ]
+
+        let payload: [String: Any] = [
+            "contents": [
+                [
+                    "parts": [
+                        ["text": prompt],
+                        ["inlineData": ["mimeType": "image/jpeg", "data": jpegData.base64EncodedString()]]
+                    ]
+                ]
+            ],
+            "generationConfig": [
+                "temperature": 0.12,
+                "topP": 0.85,
+                "maxOutputTokens": 512,
+                "responseMimeType": "application/json",
+                "responseSchema": schema,
+                "mediaResolution": "MEDIA_RESOLUTION_MEDIUM"
+            ]
+        ]
+
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 12.0
+        config.timeoutIntervalForResource = 18.0
+        config.waitsForConnectivity = false
+        let tempSession = URLSession(configuration: config)
+        defer { tempSession.finishTasksAndInvalidate() }
+
+        let models = [
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest",
+            "gemini-3.6-flash"
+        ]
+        for model in models {
+            if Task.isCancelled { return nil }
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
+                continue
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(googleKey, forHTTPHeaderField: "x-goog-api-key")
+            req.httpBody = body
+
+            do {
+                let (data, response) = try await tempSession.data(for: req)
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                    continue
+                }
+                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let candidates = root["candidates"] as? [[String: Any]],
+                      let content = candidates.first?["content"] as? [String: Any],
+                      let parts = content["parts"] as? [[String: Any]] else {
+                    continue
+                }
+                let rawText = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                let latencyMs = Int(Date().timeIntervalSince(startTime) * 1000.0)
+                if let parsed = Self.parseDarkroomEditRecipeJSON(rawText, modelUsed: model, latencyMs: latencyMs) {
+                    CameraLogger.success(
+                        "Gemini Darkroom Auto-Edit [\(model)] · \(latencyMs)ms · EV=\(String(format: "%+.2f", parsed.exposureEV)) WB=\(String(format: "%+.2f", parsed.warmth)) HL=\(String(format: "%+.2f", parsed.highlights)) SH=\(String(format: "%+.2f", parsed.shadows)) CT=\(String(format: "%+.2f", parsed.contrast)) · \(parsed.summaryVI)",
+                        category: .ai
+                    )
+                    return parsed
+                }
+            } catch {
+                if error is CancellationError { return nil }
+                CameraLogger.warning("Gemini Darkroom Auto-Edit [\(model)] fallback: \(error.localizedDescription)", category: .ai)
+            }
+        }
+        return nil
+    }
+
+    private static func parseDarkroomEditRecipeJSON(
+        _ rawText: String,
+        modelUsed: String,
+        latencyMs: Int
+    ) -> GeminiDarkroomEditRecipe? {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let jsonText: String
+        if let first = trimmed.firstIndex(of: "{"), let last = trimmed.lastIndex(of: "}"), first <= last {
+            jsonText = String(trimmed[first...last])
+        } else {
+            jsonText = trimmed
+        }
+        guard let data = jsonText.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        func norm(_ key: String, _ lo: Double, _ hi: Double, allowHundredScale: Bool = true) -> Double {
+            var v = Double(parseFloat(dict[key], defaultVal: 0.0))
+            guard v.isFinite else { return 0.0 }
+            if allowHundredScale && abs(v) > 2.2 {
+                v /= 100.0
+            }
+            return max(lo, min(hi, v))
+        }
+
+        var exposure = norm("exposure_ev", -1.1, 1.1)
+        var brightness = norm("brightness", -0.25, 0.30)
+        // Anti-overcooking cap: prevent stacking extreme exposure + brightness simultaneously
+        if exposure + brightness > 1.05 {
+            brightness = max(-0.25, 1.05 - exposure)
+        } else if exposure + brightness < -1.05 {
+            brightness = min(0.30, -1.05 - exposure)
+        }
+        exposure = max(-1.1, min(1.1, exposure))
+
+        let summary = ((dict["summary_vi"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return GeminiDarkroomEditRecipe(
+            exposureEV: exposure,
+            brilliance: norm("brilliance", -0.40, 0.55),
+            highlights: norm("highlights", -0.75, 0.35),
+            shadows: norm("shadows", -0.25, 0.65),
+            contrast: norm("contrast", -0.28, 0.42),
+            brightness: brightness,
+            blackPoint: norm("black_point", -0.18, 0.32),
+            whites: norm("whites", -0.28, 0.35),
+            warmth: norm("warmth", -0.42, 0.42),
+            tint: norm("tint", -0.30, 0.30),
+            saturation: norm("saturation", -0.25, 0.32),
+            vibrance: norm("vibrance", -0.20, 0.48),
+            sharpness: norm("sharpness", 0.0, 0.45),
+            clarity: norm("clarity", 0.0, 0.40),
+            noiseReduction: norm("noise_reduction", 0.0, 0.42),
+            hslOrangeSat: norm("hsl_orange_sat", -0.25, 0.25),
+            hslOrangeLum: norm("hsl_orange_lum", -0.20, 0.25),
+            hslBlueSat: norm("hsl_blue_sat", -0.25, 0.35),
+            hslBlueLum: norm("hsl_blue_lum", -0.30, 0.20),
+            hslGreenHue: norm("hsl_green_hue", -0.25, 0.25),
+            hslGreenSat: norm("hsl_green_sat", -0.25, 0.25),
+            summaryVI: summary.isEmpty ? "Gemini đã cân chỉnh ánh sáng & màu sắc" : summary,
+            modelUsed: modelUsed,
+            latencyMs: latencyMs
+        )
+    }
+
+    private static func encodeDarkroomAnalysisJPEG(_ cgImage: CGImage, maxSide: Int, quality: CGFloat) -> Data? {
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w >= 8, h >= 8 else { return nil }
+        let longest = max(w, h)
+        let tw: Int
+        let th: Int
+        if longest > maxSide {
+            let s = Double(maxSide) / Double(longest)
+            tw = max(8, Int((Double(w) * s).rounded()))
+            th = max(8, Int((Double(h) * s).rounded()))
+        } else {
+            tw = w
+            th = h
+        }
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: tw,
+            height: th,
+            bitsPerComponent: 8,
+            bytesPerRow: tw * 4,
+            space: cs,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: tw, height: th))
+        guard let resized = ctx.makeImage() else { return nil }
+        return UIImage(cgImage: resized).jpegData(compressionQuality: quality)
     }
 }

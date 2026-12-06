@@ -2,11 +2,10 @@
 //  PhotoAIEditDeckView.swift
 //  AISmartFramingCamera
 //
-//  Clean monochrome Darkroom bottom deck for AI Brush Erase & Prompt Edit ("Sửa AI").
-//  Strictly follows Align Studio flat dark monochrome design:
-//    - Neutral black/graphite surfaces (#000000, #1C1C1E), hairline 0.5pt neutral dividers
-//    - Zero colored borders, zero neon/purple/rainbow glows, zero decorative badges
-//    - Empty prompt -> "Xóa" (Object Removal); Non-empty prompt -> "Áp dụng" (Prompt Edit)
+//  Clean flat monochrome Darkroom bottom deck for AI Brush Erase & Prompt Edit ("Sửa AI").
+//  - Zero text truncation on narrow screens (fixed-width Brush/Eraser pills + sleek custom hairline brush-size scrubber)
+//  - Zero system UISlider clutter, zero colored borders, zero AI glow/badges
+//  - Empty prompt -> "Xóa" (Object Removal); Non-empty prompt -> "Áp dụng" (Prompt Edit)
 //
 
 import SwiftUI
@@ -26,6 +25,9 @@ public struct PhotoAIEditDeckView: View {
     public let onCancel: () -> Void
 
     @FocusState private var isPromptFocused: Bool
+
+    private let minRadius: CGFloat = 0.016
+    private let maxRadius: CGFloat = 0.125
 
     public init(
         strokes: Binding<[PhotoAIBrushStroke]>,
@@ -67,34 +69,16 @@ public struct PhotoAIEditDeckView: View {
         hasPaintStroke && hasConfiguredProviderKey && !isProcessing
     }
 
-    private var helperText: String {
-        if !hasConfiguredProviderKey {
-            return "Thêm khóa Pollinations hoặc Gemini trong Cài đặt · Động cơ AI"
-        }
-        if isProcessing {
-            return "Đang xử lý vùng đã tô..."
-        }
-        if !hasPaintStroke {
-            return "Tô trực tiếp lên ảnh vùng muốn xóa hoặc sửa"
-        }
-        if appliedPatchCount > 0 {
-            return "Đã sửa \(appliedPatchCount) vùng · Giữ nguyên độ phân giải gốc"
-        }
-        return trimmedPrompt.isEmpty
-            ? "Để trống ô mô tả để xóa vật thể tự nhiên"
-            : "Chỉ gửi vùng đã tô · Giữ nguyên phần còn lại"
-    }
-
     public var body: some View {
-        VStack(spacing: 8) {
-            // Row 1: Brush / Eraser mode + Brush Size Slider + Stroke Undo / Clear
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    toolToggleButton(title: "Bút", isActive: !isEraser) {
+        VStack(spacing: 10) {
+            // Row 1: Brush / Eraser Toggle + Sleek Hairline Size Scrubber + Stroke Undo / Clear
+            HStack(spacing: 10) {
+                HStack(spacing: 2) {
+                    toolSegment(symbol: "paintbrush.pointed", title: "Bút", isActive: !isEraser) {
                         UISelectionFeedbackGenerator().selectionChanged()
                         isEraser = false
                     }
-                    toolToggleButton(title: "Tẩy", isActive: isEraser) {
+                    toolSegment(symbol: "eraser", title: "Tẩy", isActive: isEraser) {
                         UISelectionFeedbackGenerator().selectionChanged()
                         isEraser = true
                     }
@@ -102,79 +86,71 @@ public struct PhotoAIEditDeckView: View {
                 .padding(3)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
+                        .fill(Color(red: 0.10, green: 0.10, blue: 0.11))
                 )
                 .disabled(isProcessing)
 
-                // Compact neutral brush diameter slider
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.white.opacity(0.62))
-                        .frame(width: 5, height: 5)
-                    Slider(
-                        value: $normalizedRadius,
-                        in: 0.016...0.125,
-                        onEditingChanged: { editing in
-                            isAdjustingBrushSize = editing
-                        }
-                    )
-                    .tint(.white)
+                // Sleek custom hairline brush-size scrubber (replaces clunky system UISlider)
+                brushSizeScrubber
+                    .frame(maxWidth: .infinity)
                     .disabled(isProcessing)
-                    Circle()
-                        .fill(Color.white.opacity(0.88))
-                        .frame(width: 11, height: 11)
-                }
-                .padding(.horizontal, 4)
 
-                // Stroke Undo (removes last brush/eraser stroke)
-                Button(action: {
-                    guard !strokes.isEmpty else { return }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                    strokes.removeLast()
-                }) {
-                    StudioOpticalIconView(
-                        .undo,
-                        size: 18,
-                        color: (!strokes.isEmpty && !isProcessing) ? .white : Color.white.opacity(0.28)
-                    )
-                    .frame(width: 36, height: 34)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(strokes.isEmpty || isProcessing)
-                .accessibilityLabel("Hoàn tác nét vẽ")
+                // Compact borderless stroke actions (Undo stroke + Clear mask)
+                HStack(spacing: 4) {
+                    Button(action: {
+                        guard !strokes.isEmpty else { return }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        strokes.removeLast()
+                    }) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundColor((!strokes.isEmpty && !isProcessing) ? .white : Color.white.opacity(0.24))
+                            .frame(width: 34, height: 34)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(Color(red: 0.10, green: 0.10, blue: 0.11))
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(strokes.isEmpty || isProcessing)
+                    .accessibilityLabel("Hoàn tác nét vẽ")
 
-                // Clear all strokes
-                Button(action: {
-                    guard !strokes.isEmpty else { return }
-                    UISelectionFeedbackGenerator().selectionChanged()
-                    strokes.removeAll()
-                }) {
-                    Text("Xóa nét")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor((!strokes.isEmpty && !isProcessing) ? Color.white.opacity(0.84) : Color.white.opacity(0.28))
-                        .padding(.horizontal, 9)
-                        .frame(height: 34)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
-                        )
+                    Button(action: {
+                        guard !strokes.isEmpty else { return }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        strokes.removeAll()
+                    }) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundColor((!strokes.isEmpty && !isProcessing) ? Color.white.opacity(0.84) : Color.white.opacity(0.24))
+                            .frame(width: 34, height: 34)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(Color(red: 0.10, green: 0.10, blue: 0.11))
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(strokes.isEmpty || isProcessing)
+                    .accessibilityLabel("Xóa nét đã tô")
                 }
-                .buttonStyle(.plain)
-                .disabled(strokes.isEmpty || isProcessing)
             }
             .padding(.horizontal, 16)
 
-            // Row 2: Single clean dark TextField + Primary Monochrome CTA ("Xóa" / "Áp dụng" / "Hủy")
+            // Row 2: Clean Prompt Input + Solid White Primary CTA ("Xóa" / "Áp dụng" / "Hủy")
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
+                    if isProcessing {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .scaleEffect(0.72)
+                    }
+
                     TextField(
                         "",
                         text: $promptText,
-                        prompt: Text("Mô tả cần sửa (để trống để Xóa)...")
+                        prompt: Text(isProcessing ? "Đang xử lý vùng đã tô..." : "Mô tả sửa (để trống để Xóa)")
                             .foregroundColor(Color.white.opacity(0.38))
                     )
                     .font(.system(size: 13.5, weight: .regular))
@@ -188,28 +164,26 @@ public struct PhotoAIEditDeckView: View {
                     }
 
                     if !promptText.isEmpty && !isProcessing {
-                        Button(action: {
-                            promptText = ""
-                        }) {
+                        Button(action: { promptText = "" }) {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 14))
-                                .foregroundColor(Color.white.opacity(0.42))
-                                .frame(width: 28, height: 28)
+                                .foregroundColor(Color.white.opacity(0.38))
+                                .frame(width: 26, height: 26)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Xóa nội dung mô tả")
+                        .accessibilityLabel("Xóa mô tả")
                     }
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 42)
                 .background(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Color(red: 0.11, green: 0.11, blue: 0.12))
+                        .fill(Color(red: 0.10, green: 0.10, blue: 0.11))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
                 )
 
                 if isProcessing {
@@ -220,11 +194,11 @@ public struct PhotoAIEditDeckView: View {
                         Text("Hủy")
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .frame(height: 42)
+                            .frame(minWidth: 66, minHeight: 42)
+                            .padding(.horizontal, 8)
                             .background(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(Color(red: 0.18, green: 0.18, blue: 0.20))
+                                    .fill(Color(red: 0.16, green: 0.16, blue: 0.18))
                             )
                     }
                     .buttonStyle(.plain)
@@ -236,12 +210,12 @@ public struct PhotoAIEditDeckView: View {
                     }) {
                         Text(primaryActionTitle)
                             .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(canRunAI ? .black : Color.white.opacity(0.36))
-                            .padding(.horizontal, 16)
-                            .frame(minWidth: 68, minHeight: 42)
+                            .foregroundColor(canRunAI ? .black : Color.white.opacity(0.34))
+                            .frame(minWidth: 70, minHeight: 42)
+                            .padding(.horizontal, 10)
                             .background(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(canRunAI ? Color.white : Color(red: 0.14, green: 0.14, blue: 0.15))
+                                    .fill(canRunAI ? Color.white : Color(red: 0.12, green: 0.12, blue: 0.13))
                             )
                     }
                     .buttonStyle(.plain)
@@ -250,30 +224,86 @@ public struct PhotoAIEditDeckView: View {
             }
             .padding(.horizontal, 16)
 
-            // Row 3: Quiet monochrome guidance line (zero badges, zero loud colors)
-            Text(helperText)
-                .font(.system(size: 11.5, weight: .regular))
-                .foregroundColor(Color.white.opacity(isProcessing ? 0.64 : 0.44))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .padding(.horizontal, 16)
+            if !hasConfiguredProviderKey {
+                Text("Cần thêm khóa Pollinations hoặc Gemini trong Cài đặt · Động cơ AI")
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundColor(Color.white.opacity(0.46))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .padding(.horizontal, 16)
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
-    private func toolToggleButton(title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+    private func toolSegment(symbol: String, title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
-                .foregroundColor(isActive ? .black : Color.white.opacity(0.68))
-                .padding(.horizontal, 11)
-                .frame(height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .fill(isActive ? Color.white : Color.clear)
-                )
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                Text(title)
+                    .font(.system(size: 12.5, weight: isActive ? .semibold : .medium))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundColor(isActive ? .black : Color.white.opacity(0.68))
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(isActive ? Color.white : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var brushSizeScrubber: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(Color.white.opacity(0.42))
+                .frame(width: 4.5, height: 4.5)
+
+            GeometryReader { geo in
+                let trackW = max(1, geo.size.width)
+                let norm = min(1.0, max(0.0, (normalizedRadius - minRadius) / max(1e-5, maxRadius - minRadius)))
+                let thumbX = norm * trackW
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.18))
+                        .frame(height: 2.5)
+
+                    Capsule()
+                        .fill(Color.white.opacity(isProcessing ? 0.35 : 0.90))
+                        .frame(width: max(2.5, thumbX), height: 2.5)
+
+                    Circle()
+                        .fill(Color.white.opacity(isProcessing ? 0.40 : 1.0))
+                        .frame(width: isAdjustingBrushSize ? 16 : 13, height: isAdjustingBrushSize ? 16 : 13)
+                        .position(x: min(trackW - 6.5, max(6.5, thumbX)), y: geo.size.height * 0.5)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard !isProcessing else { return }
+                            if !isAdjustingBrushSize {
+                                isAdjustingBrushSize = true
+                            }
+                            let frac = min(1.0, max(0.0, value.location.x / trackW))
+                            normalizedRadius = minRadius + frac * (maxRadius - minRadius)
+                        }
+                        .onEnded { _ in
+                            isAdjustingBrushSize = false
+                        }
+                )
+            }
+            .frame(height: 34)
+
+            Circle()
+                .fill(Color.white.opacity(0.84))
+                .frame(width: 9.5, height: 9.5)
+        }
     }
 }

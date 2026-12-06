@@ -130,11 +130,15 @@ public final class AISharpenPhotoService: @unchecked Sendable {
     // MARK: - Optical Diagnostics Prompt (Tier 2 Fallback)
 
     private static let tier2OpticalDiagnosticsPrompt = """
-Optical lens engineer: inspect blur, noise, skin, and focus regions for C++20 deconvolution (zero waxy smoothing or halos).
+Senior optical restoration engineer: diagnose true blur, sensor noise, skin areas, and primary in-focus subject for C++20 Richardson-Lucy deconvolution + multi-scale restoration (crisp authentic micro-detail, zero waxy smoothing, zero halos).
 Boxes=[ymin,xmin,ymax,xmax] in 0..1000 (max 4 each).
 Return ONLY valid JSON:
-{"blur_type":"none|defocus|motion|soft_lens|mixed","blur_severity":0..1,"defocus_radius_px":0..2.8,"motion_angle_deg":0..180,"motion_length_px":0..7,"noise_level":0..1,"detail_gain":0.25..0.9,"micro_contrast":0.05..0.45,"has_skin":bool,"skin_boxes":[[ymin,xmin,ymax,xmax]],"focus_boxes":[[ymin,xmin,ymax,xmax]]}
-Keep skin_boxes tight on human faces/skin; keep focus_boxes on the main in-focus subject; if already crisp set blur_severity<=0.25.
+{"blur_type":"none|defocus|motion|soft_lens|mixed","blur_severity":0..1,"defocus_radius_px":0..2.8,"motion_angle_deg":0..180,"motion_length_px":0..7,"noise_level":0..1,"detail_gain":0.35..0.92,"micro_contrast":0.10..0.45,"has_skin":bool,"skin_boxes":[[ymin,xmin,ymax,xmax]],"focus_boxes":[[ymin,xmin,ymax,xmax]]}
+RULES:
+- Inspect real fine edges (eyes, hair, glass rims, typography, fabric weave). Handheld smartphone/indoor photos usually have soft_lens or slight motion/defocus (blur_severity 0.40..0.78, detail_gain 0.58..0.86); do NOT under-report soft photos as "none".
+- Only set blur_severity <= 0.25 if micro-edges are already razor-sharp.
+- Estimate real sensor ISO noise accurately (indoor/night -> noise_level 0.25..0.65, bright daylight -> 0.05..0.18).
+- Keep skin_boxes tight ONLY around human faces/skin; keep focus_boxes tight around the main in-focus subject so optical restoration prioritizes subject sharpness over background bokeh.
 """
 
     // MARK: - Public Entrypoint
