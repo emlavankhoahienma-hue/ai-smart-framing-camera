@@ -39,7 +39,7 @@
     },
     {
       "path": "AISmartFramingCamera/Services/CameraService.swift",
-      "sha256": "4b796ed13205bcfc1c95a327d12c702c1f78243fa6710996a912289fb43eb218"
+      "sha256": "1ebe3843a3020a892b7e135f45f126630a410d6a165982e6e08f0e7c3ca2609e"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
@@ -57,7 +57,7 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func verifyAndCaptureWhenReady()",
       "end": null,
-      "sha256": "a5b2a5671f6ced33f939443e054d95959619d88afda441f5901c5ebc7581dc9f"
+      "sha256": "9ab8452de68d2ce75be2a647ca189595a920a3677bc28da9cea87e40b0d6f260"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
