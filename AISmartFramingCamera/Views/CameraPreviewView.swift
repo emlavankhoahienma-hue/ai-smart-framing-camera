@@ -18,6 +18,20 @@ public struct CameraPreviewView: UIViewRepresentable {
         view.addGestureRecognizer(pinch)
         viewModel.previewLayer = view.previewLayer
         viewModel.previewContainerView = view
+        if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass {
+            LiquidGlassMetalEngine.shared.attachCameraBackdropProvider(
+                pixelBufferProvider: { [weak viewModel] in
+                    viewModel?.cameraService.currentMultiCamPixelBuffer() ?? viewModel?.latestCameraPixelBuffer()
+                },
+                viewportRectProvider: { [weak view] in
+                    guard let view, let win = view.window else { return .zero }
+                    return view.convert(view.bounds, to: win)
+                },
+                isFrontCameraProvider: { [weak viewModel] in
+                    viewModel?.isFrontCamera ?? false
+                }
+            )
+        }
         return view
     }
 
@@ -607,6 +621,7 @@ public class PreviewContainerView: UIView {
     }
 
     public func teardown() {
+        LiquidGlassMetalEngine.shared.detachCameraBackdropProvider()
         metalView?.isPaused = true
         metalView?.delegate = nil
         metalRenderer?.clearHeldBuffers()

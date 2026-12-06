@@ -250,11 +250,7 @@ public struct CameraMainView: View {
                                     .padding(.leading, 13)
                                     .padding(.trailing, 7)
                                     .padding(.vertical, 6)
-                                    .background(
-                                        Capsule()
-                                            .fill(.ultraThinMaterial)
-                                            .overlay(Capsule().fill(Color.black.opacity(0.44)))
-                                    )
+                                    .background(StudioGlassCapsule(tintOpacity: 0.44))
                                     .padding(.top, max(14, layout.viewfinderTopOverlayInset + 2))
                                     Spacer()
                                 }
@@ -515,20 +511,15 @@ public struct CameraMainView: View {
                         .zIndex(999)
                 }
 
-                // Self-Timer Countdown Center Display
+                // Self-Timer Countdown Center Display (Crystal Liquid Glass Droplet Over Liveview)
                 if viewModel.countdownSecondsRemaining > 0 {
-                    ZStack {
-                        Circle()
-                            .fill(.ultraThinMaterial)
-                            .overlay(Circle().fill(AlignTheme.studioGlassTint.opacity(0.55)))
-                            .overlay(Circle().stroke(Color.white.opacity(0.16), lineWidth: 0.7))
-                            .frame(width: 86, height: 86)
-                        Text("\(viewModel.countdownSecondsRemaining)")
-                            .font(.system(size: 42, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                    }
-                    .transition(.scale.combined(with: .opacity))
-                    .zIndex(500)
+                    Text("\(viewModel.countdownSecondsRemaining)")
+                        .font(.system(size: 42, weight: .semibold, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .frame(width: 86, height: 86)
+                        .alignLiquidGlass(.clear, tintOpacity: 0.18, in: .circle)
+                        .transition(.scale.combined(with: .opacity))
+                        .zIndex(500)
                 }
 
                 // Kho Chức Năng Backdrop & Smoked Frosted Glass Sheet
@@ -1067,7 +1058,7 @@ struct ViewfinderZoomSelectorPill: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: viewModel.selectedZoomPreset)
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
-        .background(StudioGlassCapsule(tintOpacity: 0.48, borderOpacity: 0.14))
+        .background(StudioGlassCapsule(tintOpacity: 0.34, variant: .clear, interactive: true))
         .contentShape(Capsule())
         .highPriorityGesture(
             DragGesture(minimumDistance: 6)

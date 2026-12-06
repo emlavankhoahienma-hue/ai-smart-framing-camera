@@ -162,6 +162,11 @@
 		B20000000000000000000939 /* AIImageEditGateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000939 /* AIImageEditGateway.swift */; };
 		B20000000000000000000940 /* PhotoAIBrushEditOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */; };
 		B20000000000000000000941 /* PhotoAIEditDeckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000941 /* PhotoAIEditDeckView.swift */; };
+		B20000000000000000000943 /* NativeLiquidGlassCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000943 /* NativeLiquidGlassCore.cpp */; };
+		B20000000000000000000944 /* NativeLiquidGlassBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000944 /* NativeLiquidGlassBridge.swift */; };
+		B20000000000000000000945 /* LiquidGlassShader.metal in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000945 /* LiquidGlassShader.metal */; };
+		B20000000000000000000946 /* LiquidGlassMetalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000946 /* LiquidGlassMetalEngine.swift */; };
+		B20000000000000000000947 /* LiquidGlassSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000947 /* LiquidGlassSurface.swift */; };
 		B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000913 /* NativeMainSubjectBridge.swift */; };
 		B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */; };
 		B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */; };
@@ -336,6 +341,12 @@
 		B10000000000000000000939 /* AIImageEditGateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIImageEditGateway.swift; sourceTree = "<group>"; };
 		B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoAIBrushEditOverlayView.swift; sourceTree = "<group>"; };
 		B10000000000000000000941 /* PhotoAIEditDeckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoAIEditDeckView.swift; sourceTree = "<group>"; };
+		B10000000000000000000942 /* NativeLiquidGlassCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeLiquidGlassCore.h; sourceTree = "<group>"; };
+		B10000000000000000000943 /* NativeLiquidGlassCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeLiquidGlassCore.cpp; sourceTree = "<group>"; };
+		B10000000000000000000944 /* NativeLiquidGlassBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeLiquidGlassBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000945 /* LiquidGlassShader.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = LiquidGlassShader.metal; sourceTree = "<group>"; };
+		B10000000000000000000946 /* LiquidGlassMetalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassMetalEngine.swift; sourceTree = "<group>"; };
+		B10000000000000000000947 /* LiquidGlassSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassSurface.swift; sourceTree = "<group>"; };
 		B10000000000000000000913 /* NativeMainSubjectBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainSubjectBridge.swift; sourceTree = "<group>"; };
 		B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectDetectorEngine.swift; sourceTree = "<group>"; };
 		B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectBoxesOverlayView.swift; sourceTree = "<group>"; };
@@ -427,6 +438,11 @@
 				B10000000000000000000937 /* NativeAIEditCompositor.cpp */,
 				B10000000000000000000938 /* NativeAIEditCompositorBridge.swift */,
 				B10000000000000000000939 /* AIImageEditGateway.swift */,
+				B10000000000000000000942 /* NativeLiquidGlassCore.h */,
+				B10000000000000000000943 /* NativeLiquidGlassCore.cpp */,
+				B10000000000000000000944 /* NativeLiquidGlassBridge.swift */,
+				B10000000000000000000945 /* LiquidGlassShader.metal */,
+				B10000000000000000000946 /* LiquidGlassMetalEngine.swift */,
 				B10000000000000000000913 /* NativeMainSubjectBridge.swift */,
 				B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */,
 				B10000000000000000000916 /* NativeHorizonLockCore.h */,
@@ -576,6 +592,7 @@
 				B10000000000000000000935 /* OpticalSharpenRevealView.swift */,
 				B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */,
 				B10000000000000000000941 /* PhotoAIEditDeckView.swift */,
+				B10000000000000000000947 /* LiquidGlassSurface.swift */,
 				C10000000000000000000093 /* StillPhotoTextOverlayView.swift */,
 				C10000000000000000000094 /* PhotoDarkroomIcons.swift */,
 				B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */,
@@ -701,6 +718,11 @@
 				B20000000000000000000939 /* AIImageEditGateway.swift in Sources */,
 				B20000000000000000000940 /* PhotoAIBrushEditOverlayView.swift in Sources */,
 				B20000000000000000000941 /* PhotoAIEditDeckView.swift in Sources */,
+				B20000000000000000000943 /* NativeLiquidGlassCore.cpp in Sources */,
+				B20000000000000000000944 /* NativeLiquidGlassBridge.swift in Sources */,
+				B20000000000000000000945 /* LiquidGlassShader.metal in Sources */,
+				B20000000000000000000946 /* LiquidGlassMetalEngine.swift in Sources */,
+				B20000000000000000000947 /* LiquidGlassSurface.swift in Sources */,
 				B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */,
 				B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */,
 				B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */,

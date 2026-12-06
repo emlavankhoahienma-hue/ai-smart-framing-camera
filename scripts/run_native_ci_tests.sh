@@ -24,6 +24,7 @@ SUITES=(
   "cpp-compose-v2-vision"
   "cpp-ai-sharpen"
   "cpp-ai-edit-compositor"
+  "cpp-liquid-glass"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -139,6 +140,14 @@ run_suite() {
           tests/NativeAIEditCompositorRegression.cpp \
           -o "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
         "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
+        ;;
+
+      cpp-liquid-glass)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeLiquidGlassCore.cpp \
+          tests/NativeLiquidGlassCoreRegression.cpp \
+          -o "${RUNNER_TEMP}/native-liquid-glass-core-regressions"
+        "${RUNNER_TEMP}/native-liquid-glass-core-regressions"
         ;;
 
       video-motion-tracking)

@@ -2278,42 +2278,38 @@ public struct AlignTheme {
     public static let studioPositive = Color(red: 0.24, green: 0.78, blue: 0.44)          // Calm Optical Lock Green
 }
 
-// MARK: - Reusable Smoked Frosted Glass Surfaces (iOS 26 Native Liquid Glass + Clean Borderless Fallback)
+// MARK: - Reusable Liquid Glass Surfaces (iOS 26 Native Liquid Glass + iOS 17–18 C++20/Metal Optical Engine)
 public struct StudioGlassCapsule: View {
     public var tintOpacity: Double
     public var borderOpacity: Double
+    public var variant: LiquidGlassOpticalVariant
+    public var interactive: Bool
+    public var backdropMode: LiquidGlassBackdropMode
 
-    public init(tintOpacity: Double = 0.56, borderOpacity: Double = 0.0) {
+    public init(
+        tintOpacity: Double = 0.56,
+        borderOpacity: Double = 0.0,
+        variant: LiquidGlassOpticalVariant = .regular,
+        interactive: Bool = false,
+        backdropMode: LiquidGlassBackdropMode = .automatic
+    ) {
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
+        self.variant = variant
+        self.interactive = interactive
+        self.backdropMode = backdropMode
     }
 
-    @ViewBuilder
     public var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            // Native Liquid Glass already renders its own optical edge; avoid manual double-border overlay.
-            Capsule()
-                .fill(Color.clear)
-                .glassEffect(
-                    .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.72, tintOpacity))),
-                    in: Capsule()
-                )
-        } else {
-            legacyCapsuleSurface
-        }
-        #else
-        legacyCapsuleSurface
-        #endif
-    }
-
-    private var legacyCapsuleSurface: some View {
-        Capsule()
-            .fill(.ultraThinMaterial)
-            .overlay(
-                Capsule()
-                    .fill(AlignTheme.studioGlassTint.opacity(tintOpacity))
-            )
+        LiquidGlassBackgroundSurface(
+            variant: variant,
+            tint: AlignTheme.studioGlassTint,
+            tintOpacity: tintOpacity,
+            borderOpacity: borderOpacity,
+            shapeKind: .capsule,
+            interactive: interactive,
+            backdropMode: backdropMode
+        )
     }
 }
 
@@ -2321,39 +2317,36 @@ public struct StudioGlassRoundedSurface: View {
     public var cornerRadius: CGFloat
     public var tintOpacity: Double
     public var borderOpacity: Double
+    public var variant: LiquidGlassOpticalVariant
+    public var interactive: Bool
+    public var backdropMode: LiquidGlassBackdropMode
 
-    public init(cornerRadius: CGFloat = 24, tintOpacity: Double = 0.76, borderOpacity: Double = 0.0) {
+    public init(
+        cornerRadius: CGFloat = 24,
+        tintOpacity: Double = 0.76,
+        borderOpacity: Double = 0.0,
+        variant: LiquidGlassOpticalVariant = .regular,
+        interactive: Bool = false,
+        backdropMode: LiquidGlassBackdropMode = .automatic
+    ) {
         self.cornerRadius = cornerRadius
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
+        self.variant = variant
+        self.interactive = interactive
+        self.backdropMode = backdropMode
     }
 
-    @ViewBuilder
     public var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            shape
-                .fill(Color.clear)
-                .glassEffect(
-                    .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.78, tintOpacity))),
-                    in: shape
-                )
-        } else {
-            legacyRoundedSurface
-        }
-        #else
-        legacyRoundedSurface
-        #endif
-    }
-
-    private var legacyRoundedSurface: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(.ultraThinMaterial)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(AlignTheme.studioGlassTint.opacity(tintOpacity))
-            )
+        LiquidGlassBackgroundSurface(
+            variant: variant,
+            tint: AlignTheme.studioGlassTint,
+            tintOpacity: tintOpacity,
+            borderOpacity: borderOpacity,
+            shapeKind: .roundedRect(cornerRadius),
+            interactive: interactive,
+            backdropMode: backdropMode
+        )
     }
 }
 

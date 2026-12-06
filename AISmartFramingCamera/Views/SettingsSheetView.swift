@@ -28,6 +28,7 @@ public struct SettingsSheetView: View {
 
     @State private var isMasterExpanded: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var isIOS17LiquidGlassEnabled: Bool = LiquidGlassRuntime.isIOS17EmulationPreferenceEnabled
 
     private let canvasColor = Color.black
     private let surfaceColor = Color(white: 0.105)
@@ -119,6 +120,23 @@ public struct SettingsSheetView: View {
 
                             flatToggleRow(title: "Khung nhận diện chủ thể", isOn: $viewModel.showDetectionBoxes) {
                                 AlignSubjectBoxIcon(color: .white.opacity(0.88))
+                            }
+
+                            if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass {
+                                flatToggleRow(
+                                    title: "Kính lỏng (Liquid Glass)",
+                                    isOn: Binding(
+                                        get: { isIOS17LiquidGlassEnabled },
+                                        set: { next in
+                                            isIOS17LiquidGlassEnabled = next
+                                            LiquidGlassRuntime.isIOS17EmulationPreferenceEnabled = next
+                                        }
+                                    )
+                                ) {
+                                    Image(systemName: "drop")
+                                        .font(.system(size: 16, weight: .regular))
+                                        .foregroundColor(.white.opacity(0.88))
+                                }
                             }
 
                             masterFrameRowBlock
