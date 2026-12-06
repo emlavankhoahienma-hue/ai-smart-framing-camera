@@ -117,14 +117,28 @@ void testSnellCauchyFresnelOptics() {
     check(sRim.fresnel > expectedF0 && sGrazing.fresnel > expectedF0 * 2.0f,
           "Grazing meniscus rim exhibits sharply higher Schlick Fresnel reflectance than center");
 
-    // 3. Opposite-light caustic counter-rim: light is top-left (-0.46, -0.62), so bottom-right rim (+x, +y) gets caustic glow
-    NLGOpticalSample sTopLeft{}, sBotRight{};
-    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 77.0f, 77.0f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeft);
-    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 123.0f, 123.0f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sBotRight);
-    std::printf("  [Directional Spec/Caustic] TL(spec=%.3f,caust=%.3f) BR(spec=%.3f,caust=%.3f)\n",
-                sTopLeft.specular, sTopLeft.caustic, sBotRight.specular, sBotRight.caustic);
-    check(sTopLeft.specular > sBotRight.specular, "Primary specular highlight peaks on light-facing top-left rim");
-    check(sBotRight.caustic > sTopLeft.caustic + 0.05f, "Internal caustic counter-glow focuses on opposite bottom-right rim");
+    // 3. Razor-thin directional rim + opposite-light caustic counter-rim:
+    //    Light is top-left (-0.46, -0.62) -> top-left outer lip gets bright specular,
+    //    4.5pt inward decays sharply (ZERO clunky 5pt white border!), perpendicular side stays subtle,
+    //    and opposite bottom-right rim gets internal caustic glow.
+    NLGOpticalSample sTopLeftEdge{}, sTopLeftInward{}, sPerpEdge{}, sBotRight{};
+    // Orb center (100,100), R=36 -> unit diagonal (-0.7071,-0.7071):
+    //   0.4pt inside = r 35.6 -> dx=-25.17, dy=-25.17 -> (74.83, 74.83)
+    //   4.5pt inside = r 31.5 -> dx=-22.27, dy=-22.27 -> (77.73, 77.73)
+    //   perpendicular (+0.7071,-0.7071) at 0.4pt inside -> (125.17, 74.83)
+    //   opposite bottom-right (+0.7071,+0.7071) at 3.5pt inside -> (123.0, 123.0)
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f,  74.83f,  74.83f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeftEdge);
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f,  77.73f,  77.73f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeftInward);
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 125.17f,  74.83f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sPerpEdge);
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 123.00f, 123.00f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sBotRight);
+    std::printf("  [Directional Razor Rim] TLEdge=%.3f TLInward4.5pt=%.3f PerpEdge=%.3f BR(spec=%.3f,caust=%.3f)\n",
+                sTopLeftEdge.specular, sTopLeftInward.specular, sPerpEdge.specular, sBotRight.specular, sBotRight.caustic);
+    check(sTopLeftEdge.specular > 0.55f && sTopLeftInward.specular < sTopLeftEdge.specular * 0.45f,
+          "Specular glass lip is razor-thin (~0.8pt) and decays rapidly inward (zero clunky border)");
+    check(sPerpEdge.specular < sTopLeftEdge.specular * 0.50f,
+          "Rim highlight is strictly directional rather than a uniform 360-degree chalky outline");
+    check(sBotRight.caustic > sTopLeftEdge.caustic + 0.05f,
+          "Internal caustic counter-glow focuses on opposite bottom-right rim");
 }
 
 void testSpringRipplesGyroAndIdleSleep() {

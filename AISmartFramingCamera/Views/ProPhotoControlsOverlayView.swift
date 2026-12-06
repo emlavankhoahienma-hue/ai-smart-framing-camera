@@ -100,7 +100,7 @@ public struct ProPhotoTelemetryHUDView: View {
             .minimumScaleFactor(0.76)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(StudioGlassCapsule(tintOpacity: 0.62, borderOpacity: 0.14))
+            .background(StudioGlassCapsule(tintOpacity: 0.34))
 
             // Hàng 2: Thanh thao tác nhanh Pro (Định dạng · AE-L · AF-L · Thước đo sáng M.M. · Cảnh báo · Reset)
             HStack(spacing: 5) {
@@ -360,7 +360,7 @@ private struct ProPhotoParameterBar: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 3.5)
-        .background(StudioGlassRoundedSurface(cornerRadius: 14, tintOpacity: 0.68, borderOpacity: 0.14))
+        .background(StudioGlassRoundedSurface(cornerRadius: 14, tintOpacity: 0.36))
     }
 
     private func isTabOverridden(_ tab: ProPhotoParameterTab) -> Bool {
@@ -622,7 +622,7 @@ private struct ProPhotoAdjustmentDrawer: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(StudioGlassRoundedSurface(cornerRadius: 16, tintOpacity: 0.78, borderOpacity: 0.14))
+        .background(StudioGlassRoundedSurface(cornerRadius: 16, tintOpacity: 0.44))
     }
 
     private var activeHeaderValue: String {

@@ -690,11 +690,7 @@ public struct CameraMainView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5.5)
-        .background(
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.black.opacity(0.42)))
-        )
+        .background(StudioGlassCapsule(tintOpacity: 0.24, variant: .regular))
     }
 }
 
@@ -847,12 +843,9 @@ struct TopCameraBar: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 28)
-            .background(
-                Capsule()
-                    .fill(AlignTheme.studioSurface)
-            )
+            .background(StudioGlassCapsule(tintOpacity: 0.20, variant: .regular))
 
-            // Left & Right Symmetric Smoked Glass Capsules
+            // Left & Right Symmetric Crafted Liquid Glass Capsules
             HStack(alignment: .center, spacing: 0) {
                 let flashAvail = viewModel.featureAvailability(.flash)
                 // Left Capsule: Flash + Real Rec.709 RGB/Luma Histogram (or Format Label)
@@ -867,12 +860,12 @@ struct TopCameraBar: View {
                             .foregroundColor(
                                 !flashAvail.isAvailable
                                     ? AlignTheme.studioInkPrimary.opacity(0.30)
-                                    : (viewModel.activeFlashMode == .off ? AlignTheme.studioInkPrimary.opacity(0.82) : AlignTheme.studioAccent)
+                                    : (viewModel.activeFlashMode == .off ? AlignTheme.studioInkPrimary.opacity(0.86) : AlignTheme.studioAccent)
                             )
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.88))
                     .accessibilityLabel("Đèn flash")
 
                     Rectangle()
@@ -897,19 +890,16 @@ struct TopCameraBar: View {
                         }) {
                             Text(currentFormatLabel)
                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.86))
+                                .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.90))
                                 .padding(.horizontal, 4)
                                 .frame(height: 28)
                         }
-                        .buttonStyle(PlainButtonStyle())
+                        .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.90))
                     }
                 }
                 .padding(.horizontal, 8)
-                .frame(height: 34)
-                .background(
-                    Capsule()
-                        .fill(AlignTheme.studioSurface)
-                )
+                .frame(height: 36)
+                .background(StudioGlassCapsule(tintOpacity: 0.20, variant: .regular))
 
                 Spacer()
 
@@ -925,12 +915,12 @@ struct TopCameraBar: View {
                             .foregroundColor(
                                 !liveAvail.isAvailable
                                     ? AlignTheme.studioInkPrimary.opacity(0.28)
-                                    : (viewModel.isLivePhotoEnabled ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.80))
+                                    : (viewModel.isLivePhotoEnabled ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.84))
                             )
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.88))
                     .accessibilityLabel("Chế độ Live Photo")
 
                     Button(action: {
@@ -941,12 +931,12 @@ struct TopCameraBar: View {
                             .foregroundColor(
                                 !windowedAvail.isAvailable
                                     ? AlignTheme.studioInkPrimary.opacity(0.28)
-                                    : (viewModel.isWindowedZoomActive ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.82))
+                                    : (viewModel.isWindowedZoomActive ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.86))
                             )
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.88))
                     .accessibilityLabel("Chế độ khung ngắm Windowed Zoom")
 
                     Button(action: {
@@ -957,19 +947,16 @@ struct TopCameraBar: View {
                             viewModel.isFunctionDrawerOpen.toggle()
                         }
                     }) {
-                        SixDotsIcon(color: viewModel.isFunctionDrawerOpen ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.86))
+                        SixDotsIcon(color: viewModel.isFunctionDrawerOpen ? AlignTheme.studioAccent : AlignTheme.studioInkPrimary.opacity(0.90))
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.88))
                     .accessibilityLabel("Mở kho chức năng máy ảnh")
                 }
                 .padding(.horizontal, 8)
-                .frame(height: 34)
-                .background(
-                    Capsule()
-                        .fill(AlignTheme.studioSurface)
-                )
+                .frame(height: 36)
+                .background(StudioGlassCapsule(tintOpacity: 0.20, variant: .regular))
             }
         }
         .frame(height: 44)
@@ -1058,7 +1045,7 @@ struct ViewfinderZoomSelectorPill: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: viewModel.selectedZoomPreset)
         .padding(.horizontal, 4)
         .padding(.vertical, 3)
-        .background(StudioGlassCapsule(tintOpacity: 0.34, variant: .clear, interactive: true))
+        .background(StudioGlassCapsule(tintOpacity: 0.18, variant: .clear, interactive: true))
         .contentShape(Capsule())
         .highPriorityGesture(
             DragGesture(minimumDistance: 6)
@@ -1159,17 +1146,44 @@ private struct PuraZoomSelectorItemView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.88)))
                     }
 
-                    Circle()
-                        .fill(AlignTheme.studioActivePillFill)
-                        .frame(width: showAIRing ? 29.5 : 32.0, height: showAIRing ? 29.5 : 32.0)
+                    if showAIRing {
+                        Circle()
+                            .fill(AlignTheme.studioActivePillFill)
+                            .frame(width: 29.5, height: 29.5)
+                    } else {
+                        // Crystal Liquid Glass Active Zoom Orb (Refined Apple iOS 26 Camera aesthetic — no flat white sticker!)
+                        Circle()
+                            .fill(Color.white.opacity(0.22))
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: [
+                                                Color.white.opacity(0.56),
+                                                Color.white.opacity(0.06),
+                                                Color.white.opacity(0.24)
+                                            ],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 0.72
+                                    )
+                            )
+                            .shadow(color: Color.black.opacity(0.24), radius: 3, x: 0, y: 1)
+                            .frame(width: 32.0, height: 32.0)
+                    }
                 }
                 .matchedGeometryEffect(id: "active_viewfinder_zoom_ring", in: namespace)
                 .animation(.easeOut(duration: 0.22), value: showAIRing)
             }
 
             Text(labelText)
-                .font(.system(size: isSelected ? 11.2 : 11, weight: isSelected ? .bold : .medium, design: .rounded))
-                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : Color.white.opacity(0.76))
+                .font(.system(size: isSelected ? 11.4 : 11, weight: isSelected ? .bold : .medium, design: .rounded))
+                .foregroundColor(
+                    isSelected
+                        ? (showAIRing ? AlignTheme.studioActivePillInk : Color.white)
+                        : Color.white.opacity(0.76)
+                )
                 .monospacedDigit()
                 .minimumScaleFactor(0.72)
                 .lineLimit(1)
@@ -2235,12 +2249,7 @@ struct QRCodeFloatingBannerPill: View {
             .accessibilityLabel("Ẩn thông báo mã QR")
         }
         .frame(maxWidth: max(180, maxWidth))
-        .background(
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(Capsule().fill(Color.black.opacity(0.50)))
-        )
-        .shadow(color: Color.black.opacity(0.32), radius: 10, y: 3)
+        .background(StudioGlassCapsule(tintOpacity: 0.26, variant: .regular))
     }
 }
 
@@ -2816,11 +2825,7 @@ private struct HorizonLock360BadgeView: View {
         }
         .padding(.horizontal, 9.5)
         .padding(.vertical, 5)
-        .background(
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(Capsule(style: .continuous).fill(Color.black.opacity(0.50)))
-        )
+        .background(StudioGlassCapsule(tintOpacity: 0.24, variant: .regular))
         .allowsHitTesting(false)
     }
 }

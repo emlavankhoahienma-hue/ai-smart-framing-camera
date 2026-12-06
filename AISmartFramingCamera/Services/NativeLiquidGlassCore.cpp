@@ -2,8 +2,16 @@
 //  NativeLiquidGlassCore.cpp
 //  AISmartFramingCamera
 //
-//  Zero-allocation C++20 Optical & Fluid Physics Core for iOS 17–18 Liquid Glass.
+//  Zero-allocation C++20 Optical & Fluid Physics Core for iOS 17–18 Liquid Glass (v2 Precision Optics).
 //  Compiles cleanly with: -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror.
+//
+//  Key v2 Optical Calibration (Matching Apple iOS 26 / WWDC 25 Liquid Glass):
+//    - C^2 Superellipse Meniscus Dome h(u) = (1 - (1 - u)^4)^(1/4):
+//      optically flat & razor-sharp text center, accelerating smoothly into a real curved lensing rim.
+//    - Absolute-point razor-thin directional specular lip (~0.78pt wide, NOT a wide fraction of bevelWidth!)
+//      peaking along top-left light tangent + subtle bottom-right bounce, dropping to ~5% on shadow sides.
+//    - Exact 3D Snell's Law + Cauchy RGB dispersion + Schlick Fresnel + internal counter-rim caustic.
+//    - 2nd-order harmonic springs + 2D damped capillary water ripples + automatic idle sleep.
 //
 
 #include "NativeLiquidGlassCore.h"
@@ -71,7 +79,7 @@ inline float evalUnionSDF(
 }
 
 // Exact 3D Snell's Law refraction of view ray I = (0, 0, -1) against surface normal N = (nx, ny, nz)
-// entering glass of index n2 from air (n1 = 1.0), projected through physical thickness H.
+// entering glass of index n2 from air (n1 = 1.0), projected through physical optical thickness H.
 inline void evalSnellUVDelta(
     float nx,
     float ny,
@@ -127,38 +135,38 @@ void nlg_get_optical_profile(int32_t variant, NLGOpticalProfile* outProfile) {
     if (!outProfile) return;
     switch (variant) {
         case NLG_VARIANT_CLEAR:
-            // Crystal-clear liquid glass (reference: IMG_0362 / WWDC crystal orb)
-            outProfile->ior           = 1.48f;
-            outProfile->dispersion    = 0.036f;
-            outProfile->roughness     = 0.08f;
-            outProfile->bevelWidthPt  = 13.5f;
-            outProfile->thicknessPt   = 19.5f;
-            outProfile->magnify       = 1.055f;
-            outProfile->specularBoost = 1.15f;
-            outProfile->causticBoost  = 0.52f;
+            // Crystal-clear liquid glass (floating zoom pill, countdown orb, floating action orbs)
+            outProfile->ior           = 1.52f;
+            outProfile->dispersion    = 0.056f;
+            outProfile->roughness     = 0.04f;
+            outProfile->bevelWidthPt  = 15.0f;
+            outProfile->thicknessPt   = 30.0f;
+            outProfile->magnify       = 1.065f;
+            outProfile->specularBoost = 1.02f;
+            outProfile->causticBoost  = 0.56f;
             break;
         case NLG_VARIANT_LENS:
-            // Active magnifying droplet / sliding loupe (vivid chromatic meniscus edge)
-            outProfile->ior           = 1.50f;
-            outProfile->dispersion    = 0.044f;
-            outProfile->roughness     = 0.03f;
-            outProfile->bevelWidthPt  = 15.0f;
-            outProfile->thicknessPt   = 22.0f;
-            outProfile->magnify       = 1.08f;
-            outProfile->specularBoost = 1.30f;
-            outProfile->causticBoost  = 0.68f;
+            // Active magnifying crystal droplet / sliding tab bar lens (vivid real rim refraction & prism)
+            outProfile->ior           = 1.54f;
+            outProfile->dispersion    = 0.068f;
+            outProfile->roughness     = 0.01f;
+            outProfile->bevelWidthPt  = 16.0f;
+            outProfile->thicknessPt   = 34.0f;
+            outProfile->magnify       = 1.11f;
+            outProfile->specularBoost = 1.08f;
+            outProfile->causticBoost  = 0.64f;
             break;
         case NLG_VARIANT_REGULAR:
         default:
-            // Calm Apple iOS 26 smoked frosted Liquid Glass (HUD pills & toolbars)
-            outProfile->ior           = 1.45f;
-            outProfile->dispersion    = 0.024f;
-            outProfile->roughness     = 0.38f;
-            outProfile->bevelWidthPt  = 11.5f;
-            outProfile->thicknessPt   = 16.0f;
-            outProfile->magnify       = 1.03f;
+            // Calm Apple iOS 26 smoked frosted Liquid Glass (HUD capsules & toolbars — crisp, NOT muddy!)
+            outProfile->ior           = 1.48f;
+            outProfile->dispersion    = 0.034f;
+            outProfile->roughness     = 0.22f;
+            outProfile->bevelWidthPt  = 13.0f;
+            outProfile->thicknessPt   = 24.0f;
+            outProfile->magnify       = 1.035f;
             outProfile->specularBoost = 0.92f;
-            outProfile->causticBoost  = 0.38f;
+            outProfile->causticBoost  = 0.42f;
             break;
     }
 }
@@ -180,7 +188,7 @@ void nlg_state_init(NLGPhysicsState* state, int32_t variant) {
     state->smoothedGravityY = -0.78f;
     state->smoothedGravityZ = -0.62f;
     state->backdropLumaEMA = 0.32f;
-    state->adaptiveTintOpacity = 0.42f;
+    state->adaptiveTintOpacity = 0.26f;
     state->needsRedraw = 0;
 
     for (int32_t i = 0; i < NLG_MAX_RIPPLES; ++i) {
@@ -198,10 +206,10 @@ void nlg_trigger_ripple(NLGPhysicsState* state, float originX, float originY, fl
     rp.originY       = std::isfinite(originY) ? originY : 0.0f;
     rp.ageSec        = 0.0f;
     rp.amplitude     = clampf(amplitude, 0.05f, 1.0f);
-    rp.speedPtPerSec = 148.0f;
-    rp.waveK         = 0.34f;
-    rp.decayAlpha    = 5.4f;
-    rp.ringBeta      = 0.0042f;
+    rp.speedPtPerSec = 156.0f;
+    rp.waveK         = 0.36f;
+    rp.decayAlpha    = 5.6f;
+    rp.ringBeta      = 0.0044f;
 
     state->needsRedraw = 1;
 }
@@ -379,19 +387,21 @@ void nlg_evaluate_optics(
         gy = 0.0f;
     }
 
-    // Convex C^1 quarter-ellipse meniscus profile:
-    //   u = 0 at outer edge (d = 0) -> steep lens rim; u = 1 inside flat core (-d >= bevelWidth) -> crystal-crisp text!
-    const float bevelW = std::max(2.0f, prof.bevelWidthPt);
+    // C^2 Apple Superellipse Meniscus Profile:
+    //   h(u) = (1 - (1 - u)^4)^(1/4), where u = clamp(depthInside / bevelW, 0, 1).
+    //   Flat C^3-smooth optical plateau across center text/icons + rich curved liquid rim near d = 0.
+    const float bevelW = std::max(2.5f, prof.bevelWidthPt);
     const float depthInside = std::max(0.0f, -d);
     const float u = clampf(depthInside / bevelW, 0.0f, 1.0f);
-    const float oneMinusU = 1.0f - u;
-    const float height01 = std::sqrt(std::max(0.0f, 1.0f - oneMinusU * oneMinusU));
-    const float rimFactor = oneMinusU;
+    const float t = 1.0f - u;
+    const float t2 = t * t;
+    const float t3 = t2 * t;
+    const float t4 = t2 * t2;
+    const float height01 = std::pow(std::max(0.0f, 1.0f - t4), 0.25f);
+    const float rimFactor = t;
 
-    // Analytic slope dz/d(-d) = (1 - u) / sqrt(1 - (1 - u)^2), softly clamped near u=0 to prevent infinite grazing spike
-    const float denomSqrt = std::sqrt(std::max(0.045f, 1.0f - oneMinusU * oneMinusU));
-    const float pressBoost = state ? (1.0f + 0.22f * state->pressSpringPos) : 1.0f;
-    const float slopeMag = (oneMinusU / denomSqrt) * 0.72f * pressBoost;
+    const float pressBoost = state ? (1.0f + 0.24f * state->pressSpringPos) : 1.0f;
+    const float slopeMag = (t3 / std::pow(std::max(0.055f, 1.0f - t4), 0.72f)) * 0.92f * pressBoost;
 
     // Base meniscus normal pointing outward at edge, straight up (+Z) across flat center
     float nx = gx * slopeMag;
@@ -426,7 +436,7 @@ void nlg_evaluate_optics(
     nz *= invN;
 
     // 3-Channel Cauchy Chromatic Snell Refraction (R/G/B slightly different IOR strictly weighted on curved rim)
-    const float dispEff = prof.dispersion * smoothstepf(0.05f, 0.85f, rimFactor);
+    const float dispEff = prof.dispersion * smoothstepf(0.10f, 0.82f, rimFactor);
     const float thick = prof.thicknessPt * (1.0f + 0.18f * (state ? state->pressSpringPos : 0.0f));
     evalSnellUVDelta(nx, ny, nz, prof.ior - dispEff, thick, viewportW, viewportH, outSample->refractUVDeltaRX, outSample->refractUVDeltaRY);
     evalSnellUVDelta(nx, ny, nz, prof.ior,           thick, viewportW, viewportH, outSample->refractUVDeltaGX, outSample->refractUVDeltaGY);
@@ -439,30 +449,33 @@ void nlg_evaluate_optics(
     const float pow5 = oneMinusCos * oneMinusCos * oneMinusCos * oneMinusCos * oneMinusCos;
     const float fresnel = f0 + (1.0f - f0) * pow5;
 
-    // Gyro-coupled dual directional specular + internal caustic counter-rim
+    // Gyro-coupled RAZOR-THIN (~0.78pt) directional Apple specular lip + subtle internal meniscus caustic
     const float lx = state ? state->lightX : -0.46f;
     const float ly = state ? state->lightY : -0.62f;
     const float lz = state ? state->lightZ :  0.635f;
 
-    // Blinn-Phong half-vector H = normalize(L + V) with V = (0, 0, 1)
     const float hx = lx;
     const float hy = ly;
     const float hz = lz + 1.0f;
     const float invH = 1.0f / std::sqrt(hx * hx + hy * hy + hz * hz);
     const float ndoth = clampf(nx * (hx * invH) + ny * (hy * invH) + nz * (hz * invH), 0.0f, 1.0f);
 
-    // Grazing rim alignment along light direction (creates Apple's unmistakable crisp top-left luminous glass lip)
-    const float edgeAlign = clampf(nx * lx + ny * ly, 0.0f, 1.0f);
-    const float oppAlign  = clampf(-(nx * lx + ny * ly), 0.0f, 1.0f);
-    const float rimPow2   = rimFactor * rimFactor;
-    const float crispLip  = smoothstepf(0.55f, 0.98f, rimFactor);
+    // Strictly directional 2D light alignment around the curved glass perimeter (NO 360-degree chunky border!)
+    const float dirDot = gx * lx + gy * ly;
+    const float primaryArc   = std::pow(clampf( dirDot, 0.0f, 1.0f), 1.85f);
+    const float secondaryArc = std::pow(clampf(-dirDot, 0.0f, 1.0f), 2.40f);
 
-    const float specPrimary = std::pow(ndoth, 28.0f) * rimFactor * 0.65f + edgeAlign * crispLip * 0.78f;
-    const float specFill    = oppAlign * crispLip * 0.28f; // Subtle secondary bounce lip
-    const float specular    = clampf((specPrimary + specFill + fresnel * 0.45f) * prof.specularBoost, 0.0f, 1.6f);
+    // Absolute-point razor-thin lip envelope (peaks at 0..0.85pt inside boundary, vanishes cleanly inward)
+    const float lipMask      = std::exp(-std::pow(depthInside / 0.80f, 1.85f));
+    const float shoulderMask = std::exp(-std::pow(depthInside / 2.60f, 1.55f));
+
+    const float specLip      = lipMask * (primaryArc * 0.72f + secondaryArc * 0.25f + 0.05f);
+    const float specShoulder = shoulderMask * primaryArc * 0.16f;
+    const float specGlint    = std::pow(ndoth, 36.0f) * rimFactor * 0.26f;
+    const float specular     = clampf((specLip + specShoulder + specGlint + fresnel * 0.22f) * prof.specularBoost, 0.0f, 1.35f);
 
     // Internal meniscus caustic glow focuses transmitted light along the rim opposite the light source
-    const float caustic = clampf(std::pow(oppAlign, 2.2f) * rimPow2 * prof.causticBoost, 0.0f, 1.0f);
+    const float caustic = clampf(std::pow(secondaryArc, 1.15f) * (rimFactor * rimFactor) * prof.causticBoost, 0.0f, 0.85f);
 
     outSample->height01  = height01;
     outSample->nx        = nx;
@@ -488,7 +501,7 @@ float nlg_compute_mean_luma_bgra(
     const int32_t sx0 = clampi(x0, 0, width - 1);
     const int32_t sy0 = clampi(y0, 0, height - 1);
     const int32_t sx1 = clampi(x1, sx0 + 1, width);
-    const int32_t sy1 = clampi(y1, sy0 + 1, height);
+    const int32_t sy1 = clampi(sy1, sy0 + 1, height);
 
     const int32_t stepX = std::max(1, (sx1 - sx0) / 8);
     const int32_t stepY = std::max(1, (sy1 - sy0) / 8);

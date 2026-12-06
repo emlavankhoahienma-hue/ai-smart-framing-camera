@@ -2,7 +2,7 @@ import SwiftUI
 import QuartzCore
 import UIKit
 
-// MARK: - Camera Controls View (Minimalist Obsidian Pro Edition)
+// MARK: - Camera Controls View (Minimalist Obsidian Pro + Apple Liquid Glass Edition)
 public struct CameraControlsView: View {
     @ObservedObject var viewModel: CameraViewModel
     let compact: Bool
@@ -30,7 +30,7 @@ public struct CameraControlsView: View {
                 MainCaptureButton(viewModel: viewModel)
                     .frame(width: 80, height: 80)
 
-                // Right Column: Camera Flip Button
+                // Right Column: Camera Flip Button (Floating Liquid Glass Orb)
                 HStack {
                     Spacer()
                     CameraFlipButton(viewModel: viewModel)
@@ -40,9 +40,8 @@ public struct CameraControlsView: View {
             }
             .padding(.horizontal, compact ? 16 : 22)
 
-            // Row 2: AI Button (Left) + Mode Switcher (Center under Shutter) + Balanced Spacer (Right)
+            // Row 2: AI Orb (Left) + Sliding Liquid Glass Mode Switcher (Center) + Film Orb (Right)
             HStack(alignment: .center, spacing: 0) {
-                // Left: AI Button (nutAI Asset, No Background, No Border)
                 HStack {
                     AIViewfinderButton(viewModel: viewModel)
                         .frame(width: 44, height: 44)
@@ -50,10 +49,9 @@ public struct CameraControlsView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                // Center: Camera Mode Switcher (ẢNH / VIDEO) directly under Shutter
+                // Center: Apple-Style Sliding Crystal Liquid Glass Mode Switcher (ẢNH / PRO / VIDEO)
                 CameraModeSegmentedSwitcher(viewModel: viewModel)
 
-                // Right: Film Drawer Mini Quick Trigger / Symmetrical Spacer
                 HStack {
                     Spacer()
                     SelectedCameraBadgeButton(viewModel: viewModel)
@@ -132,19 +130,53 @@ public struct CustomAppIconView: View {
     }
 }
 
-// MARK: - Sliding Segmented Mode Switcher (ẢNH / PRO / VIDEO — Chạm 5 lần vào ẢNH mở Photobooth)
+// MARK: - Apple Liquid Glass Sliding Mode Switcher (ẢNH / PRO / VIDEO — Tap & Interactive Drag + 5-Tap ẢNH Photobooth)
 struct CameraModeSegmentedSwitcher: View {
     @ObservedObject var viewModel: CameraViewModel
     @Namespace private var modeAnimationNamespace
+
     @State private var photoTabTapCount: Int = 0
     @State private var lastPhotoTabTapTime: TimeInterval = 0
 
-    private enum SwitcherMode: String, CaseIterable, Identifiable {
+    // Interactive 120 FPS Liquid Glass crystal lens state (iOS 17–18 `.layerEffect` + iOS 26 drag scrub)
+    @State private var lensCenterX: CGFloat = 34.0
+    @State private var activeLift: CGFloat = 0.0
+    @State private var lensHalfWidth: CGFloat = 31.0
+    @State private var isDraggingLens: Bool = false
+    @State private var dragHasMoved: Bool = false
+    @State private var lastDragX: CGFloat = 0.0
+    @State private var hoveredMode: SwitcherMode? = nil
+    @State private var prefVersion: Int = 0
+    @State private var tapPulseToken: Int = 0
+
+    private static let trackPadding: CGFloat = 3.0
+    private static let segmentWidth: CGFloat = 62.0
+    private static let segmentSpacing: CGFloat = 2.0
+    private static let trackHeight: CGFloat = 40.0
+    private static let trackWidth: CGFloat = trackPadding * 2.0 + segmentWidth * 3.0 + segmentSpacing * 2.0 // 196pt
+
+    private enum SwitcherMode: String, CaseIterable, Identifiable, Equatable {
         case photo = "ẢNH"
         case proPhoto = "PRO"
         case video = "VIDEO"
 
         var id: String { rawValue }
+
+        var index: Int {
+            switch self {
+            case .photo: return 0
+            case .proPhoto: return 1
+            case .video: return 2
+            }
+        }
+
+        static func from(index: Int) -> SwitcherMode {
+            switch index {
+            case 1: return .proPhoto
+            case 2: return .video
+            default: return .photo
+            }
+        }
     }
 
     private var activeSwitcherMode: SwitcherMode {
@@ -152,94 +184,312 @@ struct CameraModeSegmentedSwitcher: View {
         return viewModel.isVisualProPhotoSelected ? .proPhoto : .photo
     }
 
-    var body: some View {
-        let proAvailability = viewModel.featureAvailability(.proPhoto)
-        HStack(spacing: 4) {
-            ForEach(SwitcherMode.allCases) { item in
-                let isSelected = (activeSwitcherMode == item)
-                let isProTab = (item == .proPhoto)
-                let isDisabledPro = isProTab && !proAvailability.isAvailable
+    private var displayedHighlightedMode: SwitcherMode {
+        hoveredMode ?? activeSwitcherMode
+    }
 
-                Button(action: {
-                    let generator = UISelectionFeedbackGenerator()
-                    generator.prepare()
-                    generator.selectionChanged()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
-                        switch item {
-                        case .photo:
-                            if viewModel.isPhotoboothModeActive {
-                                photoTabTapCount = 0
-                                viewModel.exitPhotoboothMode()
-                                viewModel.selectCaptureMode(.photo)
-                            } else {
-                                if activeSwitcherMode != .photo {
-                                    viewModel.selectCaptureMode(.photo)
-                                }
-                                let now = CACurrentMediaTime()
-                                if now - lastPhotoTabTapTime <= 1.45 {
-                                    photoTabTapCount += 1
-                                } else {
-                                    photoTabTapCount = 1
-                                }
-                                lastPhotoTabTapTime = now
+    private func centerX(for mode: SwitcherMode) -> CGFloat {
+        Self.trackPadding
+            + CGFloat(mode.index) * (Self.segmentWidth + Self.segmentSpacing)
+            + Self.segmentWidth * 0.5
+    }
 
-                                if photoTabTapCount >= 5 {
-                                    photoTabTapCount = 0
-                                    HapticFeedbackService.shared.triggerMedium()
-                                    viewModel.enterPhotoboothMode()
-                                } else if photoTabTapCount >= 3 {
-                                    HapticFeedbackService.shared.triggerLight()
-                                    let remain = 5 - photoTabTapCount
-                                    viewModel.showHUDNotice("Chạm thêm \(remain) lần vào ẢNH để mở Photobooth")
-                                }
-                            }
-                        case .proPhoto:
-                            photoTabTapCount = 0
-                            if viewModel.isPhotoboothModeActive { viewModel.exitPhotoboothMode() }
-                            viewModel.selectProPhotoMode()
-                        case .video:
-                            photoTabTapCount = 0
-                            if viewModel.isPhotoboothModeActive { viewModel.exitPhotoboothMode() }
-                            viewModel.selectCaptureMode(.video)
-                        }
+    private func modeForLocalX(_ x: CGFloat) -> SwitcherMode {
+        let clamped = max(0, min(Self.trackWidth, x))
+        let third = Self.trackWidth / 3.0
+        if clamped < third { return .photo }
+        if clamped < third * 2.0 { return .proPhoto }
+        return .video
+    }
+
+    private func commitModeSelection(_ item: SwitcherMode, fromTap: Bool) {
+        let generator = UISelectionFeedbackGenerator()
+        generator.prepare()
+        generator.selectionChanged()
+
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
+            switch item {
+            case .photo:
+                if viewModel.isPhotoboothModeActive {
+                    photoTabTapCount = 0
+                    viewModel.exitPhotoboothMode()
+                    viewModel.selectCaptureMode(.photo)
+                } else {
+                    if activeSwitcherMode != .photo {
+                        viewModel.selectCaptureMode(.photo)
                     }
-                }) {
-                    Text(item.rawValue)
-                        .font(.system(size: 11.2, weight: isSelected ? .bold : .medium, design: .rounded))
-                        .foregroundColor(
-                            isSelected
-                                ? AlignTheme.studioActivePillInk
-                                : (isDisabledPro ? AlignTheme.studioInkSecondary.opacity(0.45) : AlignTheme.studioInkSecondary)
-                        )
-                        .frame(width: 60, height: 32)
-                        .background(
-                            ZStack {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(AlignTheme.studioActivePillFill)
-                                        .matchedGeometryEffect(id: "active_mode_pill", in: modeAnimationNamespace)
-                                }
-                            }
-                        )
+                    if fromTap {
+                        let now = CACurrentMediaTime()
+                        if now - lastPhotoTabTapTime <= 1.45 {
+                            photoTabTapCount += 1
+                        } else {
+                            photoTabTapCount = 1
+                        }
+                        lastPhotoTabTapTime = now
+
+                        if photoTabTapCount >= 5 {
+                            photoTabTapCount = 0
+                            HapticFeedbackService.shared.triggerMedium()
+                            viewModel.enterPhotoboothMode()
+                        } else if photoTabTapCount >= 3 {
+                            HapticFeedbackService.shared.triggerLight()
+                            let remain = 5 - photoTabTapCount
+                            viewModel.showHUDNotice("Chạm thêm \(remain) lần vào ẢNH để mở Photobooth")
+                        }
+                    } else {
+                        photoTabTapCount = 0
+                    }
                 }
-                .buttonStyle(PlainButtonStyle())
-                .accessibilityLabel("Chế độ \(item.rawValue)")
+            case .proPhoto:
+                photoTabTapCount = 0
+                if viewModel.isPhotoboothModeActive { viewModel.exitPhotoboothMode() }
+                viewModel.selectProPhotoMode()
+            case .video:
+                photoTabTapCount = 0
+                if viewModel.isPhotoboothModeActive { viewModel.exitPhotoboothMode() }
+                viewModel.selectCaptureMode(.video)
             }
         }
-        .padding(3)
-        .background(
-            Capsule()
-                .fill(AlignTheme.studioSurface)
-                .overlay {
-                    Capsule()
-                        .stroke(AlignTheme.studioHairline, lineWidth: 0.6)
+    }
+
+    private func animateLensGlideTo(_ mode: SwitcherMode, pulseLift: Bool) {
+        let targetX = centerX(for: mode)
+        let travelDist = abs(targetX - lensCenterX)
+
+        if pulseLift && travelDist > 4.0 && !LiquidGlassRuntime.isReduceMotionEnabled {
+            tapPulseToken &+= 1
+            let token = tapPulseToken
+            // Lift & stretch the crystal droplet as it glides over intermediate letters (`PRO`), then settle!
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                activeLift = 0.88
+                lensHalfWidth = 34.5
+            }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.74)) {
+                lensCenterX = targetX
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                guard tapPulseToken == token, !isDraggingLens else { return }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                    activeLift = 0.0
+                    lensHalfWidth = 31.0
                 }
-        )
-        .frame(height: 38)
+            }
+        } else {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                lensCenterX = targetX
+                activeLift = 0.0
+                lensHalfWidth = 31.0
+            }
+        }
+    }
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            nativeIOS26ModeSwitcher
+        } else {
+            ios17LiquidGlassModeSwitcher
+        }
+        #else
+        ios17LiquidGlassModeSwitcher
+        #endif
+    }
+
+    // MARK: - iOS 26+ Native Apple Liquid Glass Tab Bar (Zero Emulation Overhead)
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private var nativeIOS26ModeSwitcher: some View {
+        let proAvailability = viewModel.featureAvailability(.proPhoto)
+        let highlightMode = displayedHighlightedMode
+        return GlassEffectContainer(spacing: 8) {
+            HStack(spacing: Self.segmentSpacing) {
+                ForEach(SwitcherMode.allCases) { item in
+                    let isSelected = (highlightMode == item)
+                    let isDisabledPro = (item == .proPhoto) && !proAvailability.isAvailable
+
+                    Text(item.rawValue)
+                        .font(.system(size: 11.4, weight: isSelected ? .bold : .semibold, design: .rounded))
+                        .foregroundColor(
+                            isSelected
+                                ? .white
+                                : (isDisabledPro ? Color.white.opacity(0.32) : Color.white.opacity(0.62))
+                        )
+                        .frame(width: Self.segmentWidth, height: 34)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color.clear)
+                                    .glassEffect(.regular.interactive(), in: Capsule())
+                                    .glassEffectID("active_mode_glass_lens", in: modeAnimationNamespace)
+                            }
+                        }
+                        .accessibilityLabel("Chế độ \(item.rawValue)")
+                }
+            }
+            .padding(Self.trackPadding)
+            .frame(width: Self.trackWidth, height: Self.trackHeight)
+            .glassEffect(
+                .regular.tint(Color.black.opacity(viewModel.visualCaptureMode.isVideo ? 0.22 : 0.34)),
+                in: Capsule()
+            )
+            .contentShape(Capsule())
+            .gesture(interactiveTabScrubGesture)
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: highlightMode)
+    }
+    #endif
+
+    // MARK: - iOS 17–18 120 FPS Crystal Magnifying Sliding Liquid Glass Switcher
+    private var ios17LiquidGlassModeSwitcher: some View {
+        let _ = prefVersion
+        let proAvailability = viewModel.featureAvailability(.proPhoto)
+        let opticalActive = LiquidGlassRuntime.shouldRunOpticalEngine
+        let highlightMode = displayedHighlightedMode
+
+        return ZStack {
+            // 1. Outer Floating Liquid Glass Track (Tier A live video refraction in Video mode / sleek obsidian glass in Photo & Pro)
+            LiquidGlassBackgroundSurface(
+                variant: .regular,
+                tint: AlignTheme.studioGlassTint,
+                tintOpacity: viewModel.visualCaptureMode.isVideo ? 0.22 : 0.20,
+                borderOpacity: 0.0,
+                shapeKind: .capsule,
+                interactive: false,
+                backdropMode: .automatic
+            )
+            .frame(width: Self.trackWidth, height: Self.trackHeight)
+
+            // 2. Crisp Typography Layer Refracted & Magnified at 120 FPS by `liquidGlassTabLens`!
+            HStack(spacing: Self.segmentSpacing) {
+                ForEach(SwitcherMode.allCases) { item in
+                    let isSelected = (highlightMode == item)
+                    let isDisabledPro = (item == .proPhoto) && !proAvailability.isAvailable
+
+                    Text(item.rawValue)
+                        .font(.system(size: 11.4, weight: isSelected ? .bold : .semibold, design: .rounded))
+                        .foregroundColor(
+                            isSelected
+                                ? .white
+                                : (isDisabledPro ? Color.white.opacity(0.32) : Color.white.opacity(0.62))
+                        )
+                        .frame(width: Self.segmentWidth, height: 34)
+                        .background {
+                            // Clean accessibility / Low-Power fallback pill when optical shader is disabled
+                            if !opticalActive && isSelected {
+                                Capsule()
+                                    .fill(Color.white.opacity(0.18))
+                                    .matchedGeometryEffect(id: "fallback_mode_pill", in: modeAnimationNamespace)
+                            }
+                        }
+                        .accessibilityLabel("Chế độ \(item.rawValue)")
+                }
+            }
+            .padding(Self.trackPadding)
+            .frame(width: Self.trackWidth, height: Self.trackHeight)
+            .modifier(
+                LiquidGlassTabLensModifier(
+                    lensCenterX: lensCenterX,
+                    lensCenterY: Self.trackHeight * 0.5,
+                    lensHalfWidth: lensHalfWidth,
+                    lensHalfHeight: 16.8 + activeLift * 1.4,
+                    activeLift: activeLift,
+                    viewSize: CGSize(width: Self.trackWidth, height: Self.trackHeight),
+                    lightDirXY: CGPoint(x: -0.46, y: -0.78),
+                    isEnabled: opticalActive
+                )
+            )
+        }
+        .frame(width: Self.trackWidth, height: Self.trackHeight)
+        .contentShape(Capsule())
+        .gesture(interactiveTabScrubGesture)
+        .onAppear {
+            lensCenterX = centerX(for: activeSwitcherMode)
+            activeLift = 0.0
+            lensHalfWidth = 31.0
+        }
+        .onChangeCompatible(of: activeSwitcherMode) { nextMode in
+            if !isDraggingLens && abs(lensCenterX - centerX(for: nextMode)) > 1.0 {
+                animateLensGlideTo(nextMode, pulseLift: true)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: LiquidGlassRuntime.settingsDidChangeNotification)) { _ in
+            prefVersion &+= 1
+        }
+    }
+
+    // Unified Tap + Interactive Horizontal Finger Drag/Scrub Gesture (60/120 FPS fluid crystal tracking)
+    private var interactiveTabScrubGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { value in
+                let locX = value.location.x
+                if !isDraggingLens {
+                    isDraggingLens = true
+                    dragHasMoved = false
+                    lastDragX = locX
+                    hoveredMode = activeSwitcherMode
+                    if !LiquidGlassRuntime.isReduceMotionEnabled {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
+                            activeLift = 0.78
+                            lensHalfWidth = 32.8
+                        }
+                    }
+                }
+
+                if abs(value.translation.width) >= 6.0 {
+                    dragHasMoved = true
+                    let minX = centerX(for: .photo)
+                    let maxX = centerX(for: .video)
+                    // Soft rubber-band resistance beyond outer tabs
+                    let boundedX: CGFloat
+                    if locX < minX {
+                        boundedX = minX - (minX - locX) * 0.22
+                    } else if locX > maxX {
+                        boundedX = maxX + (locX - maxX) * 0.22
+                    } else {
+                        boundedX = locX
+                    }
+
+                    let velX = abs(locX - lastDragX)
+                    lastDragX = locX
+                    let targetStretchW = min(36.0, 32.5 + velX * 0.42)
+
+                    withAnimation(.interactiveSpring(response: 0.14, dampingFraction: 0.82)) {
+                        lensCenterX = boundedX
+                        activeLift = 1.0
+                        lensHalfWidth = targetStretchW
+                    }
+
+                    let candidate = modeForLocalX(locX)
+                    if candidate != hoveredMode {
+                        hoveredMode = candidate
+                        let tick = UISelectionFeedbackGenerator()
+                        tick.prepare()
+                        tick.selectionChanged()
+                    }
+                }
+            }
+            .onEnded { value in
+                let wasDrag = dragHasMoved
+                let resolvedTarget: SwitcherMode = wasDrag
+                    ? (hoveredMode ?? modeForLocalX(value.location.x))
+                    : modeForLocalX(value.location.x)
+
+                isDraggingLens = false
+                dragHasMoved = false
+                hoveredMode = nil
+
+                let proAvail = viewModel.featureAvailability(.proPhoto)
+                let finalVisualMode: SwitcherMode = (resolvedTarget == .proPhoto && !proAvail.isAvailable)
+                    ? activeSwitcherMode
+                    : resolvedTarget
+
+                commitModeSelection(resolvedTarget, fromTap: !wasDrag)
+                animateLensGlideTo(finalVisualMode, pulseLift: !wasDrag)
+            }
     }
 }
 
-// MARK: - Minimalist Shutter Button (Clean Outer Ring & Pure Core with Drag-Left to AI Dock)
+// MARK: - Minimalist Shutter Button (Clean Machined Hardware Ring & Core + Liquid Glass AI Dock)
 struct MainCaptureButton: View {
     @ObservedObject var viewModel: CameraViewModel
     @State private var dragOffset: CGFloat = 0
@@ -264,12 +514,9 @@ struct MainCaptureButton: View {
             // 1. Sliding Track Slot (Active when dragging to left AI Compose dock)
             if isDraggingToAI {
                 Capsule()
-                    .fill(Color.black.opacity(0.65))
+                    .fill(Color.black.opacity(0.45))
                     .frame(width: 76, height: 46)
-                    .overlay(
-                        Capsule()
-                            .stroke(Color.white.opacity(0.20), lineWidth: 1.0)
-                    )
+                    .alignLiquidGlass(.regular, tintOpacity: 0.24, in: .capsule)
                     .offset(x: -30)
                     .opacity(trackOpacity)
                     .animation(.easeOut(duration: 0.15), value: dragOffset)
@@ -278,13 +525,13 @@ struct MainCaptureButton: View {
             // 2. AI Compose Left Dock Target (Coordinate -56pt)
             aiComposeDockTarget
 
-            // 3. Central Minimalist Shutter
+            // 3. Central Minimalist Machined Hardware Shutter (Intentionally Non-Glass!)
             minimalistPhotoShutter
         }
         .frame(width: 160, height: 80)
     }
 
-    // MARK: - Video Record Control (Clean Tactile Record/Stop — Đã gỡ bỏ Đạo diễn AI Video)
+    // MARK: - Video Record Control
     private var videoRecordControl: some View {
         minimalistVideoShutter
             .frame(width: 80, height: 80)
@@ -293,12 +540,10 @@ struct MainCaptureButton: View {
     // MARK: - Machined Tactile Photo Shutter (Crisp Outer Ring & Subtle Ivory Core)
     private var minimalistPhotoShutter: some View {
         ZStack {
-            // Outer Anodized Ring: Fixed 74x74
             Circle()
                 .stroke(shutterRingBorderColor, lineWidth: 2.6)
                 .frame(width: 74, height: 74)
 
-            // Inner Core: Crisp Ivory Disc with subtle edge depth
             Circle()
                 .fill(AlignTheme.studioInkPrimary)
                 .overlay(
@@ -310,7 +555,6 @@ struct MainCaptureButton: View {
                 .offset(x: dragOffset)
                 .scaleEffect((isTouchingShutter || viewModel.isShutterPressing) ? 0.91 : 1.0)
 
-            // Progress Indicator when Capturing or Photobooth Sequence Countdown
             if viewModel.isPhotoboothSequenceRunning {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(AlignTheme.studioRecordRed)
@@ -352,7 +596,7 @@ struct MainCaptureButton: View {
             }
             .contentShape(Circle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.94))
         .accessibilityLabel("Nút quay video: Chạm để bắt đầu hoặc dừng quay")
     }
 
@@ -411,7 +655,6 @@ struct MainCaptureButton: View {
                         }
                     }
                 } else if !isDraggingToAI && abs(transX) < 14 && abs(transY) < 14 {
-                    // Regular Tap
                     if isForVideo {
                         viewModel.toggleVideoRecording()
                     } else if viewModel.isPhotoboothModeActive {
@@ -459,24 +702,18 @@ struct MainCaptureButton: View {
         return CGFloat(0.85) + progress * CGFloat(0.25)
     }
 
-    // MARK: - AI Compose Left Dock Target (Smoked Glass)
+    // MARK: - AI Compose Left Dock Target (Crystal Liquid Glass Droplet)
     private var aiComposeDockTarget: some View {
         HStack {
             ZStack {
-                Circle()
-                    .fill(AlignTheme.studioSurface)
-                    .frame(width: 44, height: 44)
-
-                Circle()
-                    .stroke(Color.white.opacity(hasReachedDock ? 0.85 : 0.20), lineWidth: hasReachedDock ? 1.4 : 0.7)
-                    .frame(width: 44, height: 44)
-
                 Image(systemName: "viewfinder")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(hasReachedDock ? .white : AlignTheme.studioInkPrimary.opacity(0.80))
+                    .foregroundColor(hasReachedDock ? .white : AlignTheme.studioInkPrimary.opacity(0.86))
                     .scaleEffect(hasReachedDock ? 1.12 : 1.0)
                     .animation(.spring(response: 0.25, dampingFraction: 0.72), value: hasReachedDock)
             }
+            .frame(width: 44, height: 44)
+            .alignLiquidGlass(hasReachedDock ? .clear : .regular, tintOpacity: hasReachedDock ? 0.14 : 0.22, in: .circle)
             .offset(x: -56)
             .scaleEffect(dockScale)
             .opacity(dockOpacity)
@@ -487,9 +724,13 @@ struct MainCaptureButton: View {
     }
 }
 
-// MARK: - Gallery Thumbnail Button (Balanced Left Deck Item)
+// MARK: - Gallery Thumbnail Button (Clean Glass-Edge Photo Squircle — Never Blurs the Thumbnail!)
 struct GalleryThumbnailButton: View {
     @ObservedObject var viewModel: CameraViewModel
+
+    private var hasThumbPhoto: Bool {
+        viewModel.latestAlbumThumbnail != nil || viewModel.latestCapturedPhoto != nil
+    }
 
     var body: some View {
         Button(action: {
@@ -499,44 +740,73 @@ struct GalleryThumbnailButton: View {
             viewModel.isShowingGallerySheet = true
         }) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(AlignTheme.studioSurface)
-                    .frame(width: 46, height: 46)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.white.opacity(0.18), lineWidth: 0.7)
-                    )
-
                 if let thumb = viewModel.latestAlbumThumbnail {
                     Image(uiImage: thumb)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(width: 46, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 12.5, style: .continuous))
+                        .overlay(
+                            // Whisper-thin directional top-left specular glass edge sheen (matches sibling glass orbs)
+                            RoundedRectangle(cornerRadius: 12.5, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(0.38),
+                                            Color.white.opacity(0.05),
+                                            Color.white.opacity(0.16)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.75
+                                )
+                        )
+                        .shadow(color: Color.black.opacity(0.28), radius: 5, x: 0, y: 2)
                 } else if let photo = viewModel.latestCapturedPhoto {
                     Image(decorative: photo.processedImage, scale: 1.0, orientation: .up)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(width: 46, height: 46)
+                        .clipShape(RoundedRectangle(cornerRadius: 12.5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12.5, style: .continuous)
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white.opacity(0.38),
+                                            Color.white.opacity(0.05),
+                                            Color.white.opacity(0.16)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 0.75
+                                )
+                        )
+                        .shadow(color: Color.black.opacity(0.28), radius: 5, x: 0, y: 2)
                 } else {
-                    CustomAppIconView(
-                        name: "iconnutxemanhganday",
-                        fallbackSF: "photo.on.rectangle",
-                        size: 20,
-                        color: AlignTheme.studioInkPrimary.opacity(0.76)
-                    )
+                    ZStack {
+                        CustomAppIconView(
+                            name: "iconnutxemanhganday",
+                            fallbackSF: "photo.on.rectangle",
+                            size: 20,
+                            color: AlignTheme.studioInkPrimary.opacity(0.84)
+                        )
+                    }
+                    .frame(width: 46, height: 46)
+                    .alignLiquidGlass(.regular, tintOpacity: 0.22, in: .roundedRect(12.5), interactive: false)
                 }
             }
             .frame(width: 50, height: 50)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(LiquidGlassTactileButtonStyle(pressedScale: 0.92))
         .accessibilityLabel("Mở thư viện ảnh")
     }
 }
 
-// MARK: - Camera Flip Button (Balanced Right Deck Item with 180° Spin & Capability Gating)
+// MARK: - Camera Flip Button (Crafted Floating Liquid Glass Orb with 180° Spin)
 struct CameraFlipButton: View {
     @ObservedObject var viewModel: CameraViewModel
     @State private var flipDegrees: Double = 0
@@ -557,25 +827,22 @@ struct CameraFlipButton: View {
             }
         }) {
             ZStack {
-                Circle()
-                    .fill(AlignTheme.studioSurface)
-                    .frame(width: 46, height: 46)
-
                 Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.90))
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.94))
                     .rotationEffect(.degrees(flipDegrees))
             }
-            .frame(width: 50, height: 50)
-            .opacity(availability.isAvailable ? 1.0 : 0.36)
+            .frame(width: 46, height: 46)
             .contentShape(Circle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(LiquidGlassOrbButtonStyle(variant: .regular, tintOpacity: 0.22, in: .circle, pressedScale: 0.91))
+        .frame(width: 50, height: 50)
+        .opacity(availability.isAvailable ? 1.0 : 0.36)
         .accessibilityLabel("Đổi camera trước và sau")
     }
 }
 
-// MARK: - AI Viewfinder Button (Quiet Monochrome Studio Chrome)
+// MARK: - AI Viewfinder Button (Crafted Liquid Glass Orb with Subtle Active Halo)
 struct AIViewfinderButton: View {
     @ObservedObject var viewModel: CameraViewModel
 
@@ -597,46 +864,56 @@ struct AIViewfinderButton: View {
         }) {
             ZStack(alignment: .topTrailing) {
                 ZStack {
-                    Circle()
-                        .fill(activeHighlight ? AlignTheme.studioElevated : AlignTheme.studioSurface)
-                        .frame(width: 38, height: 38)
+                    if activeHighlight {
+                        Circle()
+                            .fill(Color.white.opacity(0.14))
+                            .frame(width: 40, height: 40)
+                    }
 
                     if let uiImage = CustomAppIconView.cachedBundleIcon(named: "nutAI") {
                         Image(uiImage: uiImage)
                             .renderingMode(.template)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 22, height: 22)
-                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
+                            .frame(width: 21, height: 21)
+                            .foregroundColor(activeHighlight ? .white : AlignTheme.studioInkPrimary.opacity(0.88))
                     } else if let altImage = CustomAppIconView.cachedBundleIcon(named: "nuticonbocuc") {
                         Image(uiImage: altImage)
                             .renderingMode(.template)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 22, height: 22)
-                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
+                            .frame(width: 21, height: 21)
+                            .foregroundColor(activeHighlight ? .white : AlignTheme.studioInkPrimary.opacity(0.88))
                     } else {
                         Image(systemName: "viewfinder")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.82))
+                            .foregroundColor(activeHighlight ? .white : AlignTheme.studioInkPrimary.opacity(0.88))
                     }
                 }
+                .frame(width: 40, height: 40)
 
                 if activeHighlight {
                     Circle()
                         .fill(Color.white)
                         .frame(width: 6, height: 6)
-                        .overlay(Circle().stroke(AlignTheme.studioCanvas, lineWidth: 1.2))
-                        .offset(x: -1, y: 1)
+                        .overlay(Circle().stroke(Color.black.opacity(0.75), lineWidth: 1.0))
+                        .offset(x: 1, y: -1)
                 }
             }
-            .frame(width: 44, height: 44)
-            .scaleEffect(activeHighlight ? 1.04 : 1.0)
-            .animation(.easeOut(duration: 0.16), value: activeHighlight)
-            .opacity(availability.isAvailable ? 1.0 : 0.34)
-            .contentShape(Rectangle())
+            .frame(width: 40, height: 40)
+            .contentShape(Circle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(
+            LiquidGlassOrbButtonStyle(
+                variant: activeHighlight ? .clear : .regular,
+                tintOpacity: activeHighlight ? 0.14 : 0.22,
+                in: .circle,
+                pressedScale: 0.91
+            )
+        )
+        .frame(width: 44, height: 44)
+        .animation(.easeOut(duration: 0.18), value: activeHighlight)
+        .opacity(availability.isAvailable ? 1.0 : 0.34)
         .accessibilityLabel(availability.isAvailable ? "Nút AI Bố cục" : (availability.detailReason ?? "AI Bố cục đang khóa"))
     }
 
@@ -651,7 +928,7 @@ struct AIViewfinderButton: View {
     }
 }
 
-// MARK: - Selected Camera Mini Badge Button (Symmetric Smoked Surface + Capability Gating)
+// MARK: - Selected Camera Mini Badge Button (Symmetric Crafted Liquid Glass Orb)
 public struct SelectedCameraBadgeButton: View {
     @ObservedObject var viewModel: CameraViewModel
 
@@ -680,9 +957,11 @@ public struct SelectedCameraBadgeButton: View {
         }) {
             ZStack(alignment: .topTrailing) {
                 ZStack {
-                    Circle()
-                        .fill(activeHighlight ? AlignTheme.studioElevated : AlignTheme.studioSurface)
-                        .frame(width: 38, height: 38)
+                    if activeHighlight {
+                        Circle()
+                            .fill(Color.white.opacity(0.14))
+                            .frame(width: 40, height: 40)
+                    }
 
                     if viewModel.isFilmSimulationActive,
                        let camIcon = VintageCameraIconCache.shared.icon(named: viewModel.selectedFilmPreset.cameraIconAssetName) {
@@ -694,25 +973,34 @@ public struct SelectedCameraBadgeButton: View {
                     } else {
                         AlignFilmLookIcon(
                             isOn: activeHighlight,
-                            color: activeHighlight ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.84)
+                            color: activeHighlight ? .white : AlignTheme.studioInkPrimary.opacity(0.88)
                         )
                         .scaleEffect(0.82)
                     }
                 }
+                .frame(width: 40, height: 40)
 
                 if activeHighlight {
                     Circle()
                         .fill(Color.white)
                         .frame(width: 6, height: 6)
-                        .overlay(Circle().stroke(AlignTheme.studioCanvas, lineWidth: 1.2))
-                        .offset(x: -1, y: 1)
+                        .overlay(Circle().stroke(Color.black.opacity(0.75), lineWidth: 1.0))
+                        .offset(x: 1, y: -1)
                 }
             }
-            .frame(width: 44, height: 44)
-            .opacity(availability.isAvailable ? 1.0 : 0.34)
-            .contentShape(Rectangle())
+            .frame(width: 40, height: 40)
+            .contentShape(Circle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(
+            LiquidGlassOrbButtonStyle(
+                variant: activeHighlight ? .clear : .regular,
+                tintOpacity: activeHighlight ? 0.14 : 0.22,
+                in: .circle,
+                pressedScale: 0.91
+            )
+        )
+        .frame(width: 44, height: 44)
+        .opacity(availability.isAvailable ? 1.0 : 0.34)
         .accessibilityLabel(viewModel.isFilmSimulationActive ? "Bảng màu máy ảnh \(viewModel.selectedFilmPreset.displayName)" : "Màu giả lập đang tắt, chạm để mở bảng màu")
     }
 }

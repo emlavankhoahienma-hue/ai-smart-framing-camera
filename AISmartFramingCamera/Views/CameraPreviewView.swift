@@ -27,9 +27,9 @@ public struct CameraPreviewView: UIViewRepresentable {
                     guard let view, let win = view.window else { return .zero }
                     return view.convert(view.bounds, to: win)
                 },
-                isFrontCameraProvider: { [weak viewModel] in
-                    viewModel?.isFrontCamera ?? false
-                }
+                // AVCaptureVideoDataOutput already applies `connection.isVideoMirrored = (position == .front)` in CameraService,
+                // so never double-mirror here!
+                isFrontCameraProvider: { false }
             )
         }
         return view

@@ -2287,7 +2287,7 @@ public struct StudioGlassCapsule: View {
     public var backdropMode: LiquidGlassBackdropMode
 
     public init(
-        tintOpacity: Double = 0.56,
+        tintOpacity: Double = 0.34,
         borderOpacity: Double = 0.0,
         variant: LiquidGlassOpticalVariant = .regular,
         interactive: Bool = false,
