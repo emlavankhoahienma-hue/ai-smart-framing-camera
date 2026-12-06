@@ -2972,9 +2972,9 @@ public struct CapturedPhotoPreviewView: View {
                         cropRectPx: prepared.job.plan.cropRectPx,
                         targetPhotoSize: prepared.fullBaseSize,
                         patchImage: comp.patchImage,
-                        prompt: promptSnapshot,
-                        providerBadge: aiResp.provider.shortBadge,
-                        modelUsed: aiResp.modelUsed
+                        promptSummary: isErase ? "Xóa vật thể" : promptSnapshot,
+                        modelUsed: "\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)",
+                        ringNCC: comp.diagnostics.ringNCC
                     )
 
                     let untonedTarget = NativeAIEditCompositorBridge.applyPatches([patch], onto: dustPrep.untonedProxy)
