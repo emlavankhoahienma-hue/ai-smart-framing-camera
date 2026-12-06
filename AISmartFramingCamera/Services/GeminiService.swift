@@ -1279,11 +1279,21 @@ public final class GeminiService: ObservableObject {
         let suffix = String(trimmedKey.suffix(4))
         let prefix = String(trimmedKey.prefix(min(6, trimmedKey.count)))
         let preview = "\(prefix)••••\(suffix)"
+        let cleanEndpoint = customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanModel = modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? provider.defaultModelID : modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "\(provider.shortBadge) (\(cleanModel))" : label.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let existingIndex = savedProfiles.firstIndex { existing in
+            existing.provider == provider &&
+            existing.customEndpoint == cleanEndpoint &&
+            (existing.modelID == cleanModel || existing.label == cleanLabel)
+        }
+        let targetID = existingIndex.map { savedProfiles[$0].id } ?? UUID()
         let profile = AIConnectionProfile(
-            label: label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "\(provider.shortBadge) (\(cleanModel))" : label,
+            id: targetID,
+            label: cleanLabel,
             provider: provider,
-            customEndpoint: customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines),
+            customEndpoint: cleanEndpoint,
             modelID: cleanModel,
             apiKeyPreview: preview
         )
@@ -1291,6 +1301,11 @@ public final class GeminiService: ObservableObject {
         KeychainHelper.standard.save(trimmedKey, forKey: keychainKeyForProvider(provider))
         if provider == .openRouter {
             KeychainHelper.standard.save(trimmedKey, forKey: "openrouter_api_key")
+        } else if provider == .googleGemini {
+            KeychainHelper.standard.save(trimmedKey, forKey: "gemini_api_key")
+        }
+        if let idx = existingIndex {
+            savedProfiles.remove(at: idx)
         }
         savedProfiles.insert(profile, at: 0)
         saveProfiles()
@@ -1314,6 +1329,29 @@ public final class GeminiService: ObservableObject {
     public func deleteProfile(_ profile: AIConnectionProfile) {
         KeychainHelper.standard.delete(forKey: keychainKeyForProvider(profile.provider, profileID: profile.id))
         savedProfiles.removeAll { $0.id == profile.id }
+
+        // Đồng bộ hoặc xóa sạch khóa cấp provider trong Keychain để không gửi lại API key đã xóa
+        let remainingSameProvider = savedProfiles.first { $0.provider == profile.provider }
+        if let fallback = remainingSameProvider,
+           let fallbackKey = KeychainHelper.standard.read(forKey: keychainKeyForProvider(fallback.provider, profileID: fallback.id))?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !fallbackKey.isEmpty {
+            KeychainHelper.standard.save(fallbackKey, forKey: keychainKeyForProvider(profile.provider))
+            if profile.provider == .openRouter {
+                KeychainHelper.standard.save(fallbackKey, forKey: "openrouter_api_key")
+            } else if profile.provider == .googleGemini {
+                KeychainHelper.standard.save(fallbackKey, forKey: "gemini_api_key")
+            }
+        } else {
+            KeychainHelper.standard.delete(forKey: keychainKeyForProvider(profile.provider))
+            if profile.provider == .openRouter {
+                KeychainHelper.standard.delete(forKey: "openrouter_api_key")
+                UserDefaults.standard.removeObject(forKey: "openrouter_api_key")
+            } else if profile.provider == .googleGemini {
+                KeychainHelper.standard.delete(forKey: "gemini_api_key")
+                UserDefaults.standard.removeObject(forKey: "gemini_api_key")
+            }
+        }
+
         if activeProfileID == profile.id {
             activeProfileID = savedProfiles.first?.id
             if let first = savedProfiles.first {
