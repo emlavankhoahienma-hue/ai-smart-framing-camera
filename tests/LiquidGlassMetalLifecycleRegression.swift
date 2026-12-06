@@ -114,10 +114,12 @@ final class TestIOSurfacePair {
     }
 
     func ensureNonVolatile() -> Bool {
+        let nonVolatileRaw = UInt32(IOSurfacePurgeabilityState([]).rawValue)
+        let emptyRaw = UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue)
         for surf in surfaces {
             var oldState: UInt32 = 0
-            let kr = IOSurfaceSetPurgeable(surf, UInt32(IOSurfacePurgeabilityState.purgeableNonVolatile.rawValue), &oldState)
-            if kr != KERN_SUCCESS || oldState == UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue) { return false }
+            let kr = IOSurfaceSetPurgeable(surf, nonVolatileRaw, &oldState)
+            if kr != KERN_SUCCESS || oldState == emptyRaw { return false }
         }
         for tex in textures {
             if tex.setPurgeableState(.nonVolatile) == .empty { return false }

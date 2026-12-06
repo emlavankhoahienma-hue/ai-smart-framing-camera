@@ -137,10 +137,12 @@ public final class LiquidGlassIOSurfacePair: @unchecked Sendable {
     /// Verifies and restores non-volatile state when popped from `LiquidGlassMetalEngine`'s reuse pool.
     /// Returns `false` if the kernel purged backing pages while idle (caller allocates a fresh pair cleanly).
     public func ensureNonVolatileForReuse() -> Bool {
+        let nonVolatileRaw = UInt32(IOSurfacePurgeabilityState([]).rawValue)
+        let emptyRaw = UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue)
         for surf in surfaces {
             var oldState: UInt32 = 0
-            let kr = IOSurfaceSetPurgeable(surf, UInt32(IOSurfacePurgeabilityState.purgeableNonVolatile.rawValue), &oldState)
-            if kr != KERN_SUCCESS || oldState == UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue) {
+            let kr = IOSurfaceSetPurgeable(surf, nonVolatileRaw, &oldState)
+            if kr != KERN_SUCCESS || oldState == emptyRaw {
                 return false
             }
         }
