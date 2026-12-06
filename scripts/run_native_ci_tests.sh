@@ -25,6 +25,7 @@ SUITES=(
   "cpp-ai-sharpen"
   "cpp-ai-edit-compositor"
   "cpp-liquid-glass"
+  "metal-liquid-glass-lifecycle"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -148,6 +149,29 @@ run_suite() {
           tests/NativeLiquidGlassCoreRegression.cpp \
           -o "${RUNNER_TEMP}/native-liquid-glass-core-regressions"
         "${RUNNER_TEMP}/native-liquid-glass-core-regressions"
+        ;;
+
+      metal-liquid-glass-lifecycle)
+        xcrun -sdk macosx metal -DNLG_STANDALONE_METAL_TEST -c \
+          AISmartFramingCamera/Services/LiquidGlassShader.metal \
+          -o "${RUNNER_TEMP}/LiquidGlassShader_test.air"
+        xcrun -sdk macosx metallib \
+          "${RUNNER_TEMP}/LiquidGlassShader_test.air" \
+          -o "${RUNNER_TEMP}/LiquidGlassShader_test.metallib"
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeLiquidGlassCore.cpp \
+          -o "${RUNNER_TEMP}/NativeLiquidGlassCore_metal.o"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          "${RUNNER_TEMP}/NativeLiquidGlassCore_metal.o" \
+          -lc++ -framework Metal -framework IOSurface -framework CoreGraphics -framework CoreVideo -framework ImageIO -framework QuartzCore \
+          AISmartFramingCamera/Services/NativeLiquidGlassBridge.swift \
+          tests/LiquidGlassMetalLifecycleRegression.swift \
+          -o "${RUNNER_TEMP}/metal-liquid-glass-lifecycle-regressions"
+        mkdir -p benchmark-output/liquid-glass-v3
+        NLG_TEST_METALLIB="${RUNNER_TEMP}/LiquidGlassShader_test.metallib" \
+        NLG_ARTIFACT_DIR="benchmark-output/liquid-glass-v3" \
+          "${RUNNER_TEMP}/metal-liquid-glass-lifecycle-regressions"
         ;;
 
       video-motion-tracking)

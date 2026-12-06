@@ -85,7 +85,8 @@ static inline half4 lgEvalDarkChromeCrystal(
     float pressAmount,
     float activeBoost,
     float2 lightDirXY,
-    float pixelScale
+    float pixelScale,
+    float elevation
 ) {
     float scale = max(1.0f, pixelScale);
     float aa = clamp(0.75f / scale, 0.24f, 0.55f);
@@ -124,11 +125,12 @@ static inline half4 lgEvalDarkChromeCrystal(
     // Subtle cool-neutral smoked obsidian crystal base (20..36/255 — elevated & crisp without looking milky)
     float press = clamp(pressAmount, 0.0f, 1.0f);
     float boost = clamp(activeBoost, 0.0f, 1.0f);
-    float baseLum = (0.082f + 0.048f * domeCurve + 0.032f * press + 0.048f * boost);
+    float elev  = clamp(elevation, 0.75f, 1.35f);
+    float baseLum = (0.082f + 0.048f * domeCurve + 0.032f * press + 0.048f * boost) * elev;
 
     // Smooth band-limited directional specular catchlight (peaking ~72/255 top-left, ~44/255 bottom-right, ~22/255 satin perimeter)
-    float rimSpec = rim.lipMask * (rim.primaryArc * 0.24f + rim.secondaryArc * 0.12f + 0.055f) * (1.0f + 0.25f * press + 0.18f * boost)
-                  + rim.shoulderMask * rim.primaryArc * 0.048f;
+    float rimSpec = (rim.lipMask * (rim.primaryArc * 0.24f + rim.secondaryArc * 0.12f + 0.055f) * (1.0f + 0.25f * press + 0.18f * boost)
+                  + rim.shoulderMask * rim.primaryArc * 0.048f) * elev;
 
     float dither = lgMicroDither(position * scale);
     float3 rgb = float3(baseLum + rimSpec * 0.96f, baseLum + rimSpec * 0.98f, baseLum * 1.04f + rimSpec * 1.02f);
@@ -560,10 +562,11 @@ fragment half4 liquidGlassFragment(
     float pressAmount,
     float activeBoost,
     float2 lightDirXY,
-    float pixelScale
+    float pixelScale,
+    float elevation
 ) {
     (void)currentColor;
-    return lgEvalDarkChromeCrystal(position, viewSize, cornerRadius, pressAmount, activeBoost, lightDirXY, pixelScale);
+    return lgEvalDarkChromeCrystal(position, viewSize, cornerRadius, pressAmount, activeBoost, lightDirXY, pixelScale, elevation);
 }
 
 /// 120 FPS Unified Crystal Magnifying Sliding Liquid Glass Droplet (.layerEffect).
@@ -692,7 +695,7 @@ kernel void liquidGlassTestDarkChromeKernel(
     if (gid.x >= w || gid.y >= h) return;
     float scale = max(1.0f, paramsA.w);
     float2 posPt = (float2(gid) + 0.5f) / scale;
-    half4 col = lgEvalDarkChromeCrystal(posPt, paramsA.xy, paramsA.z, paramsB.x, paramsB.y, paramsB.zw, scale);
+    half4 col = lgEvalDarkChromeCrystal(posPt, paramsA.xy, paramsA.z, paramsB.x, paramsB.y, paramsB.zw, scale, 1.02f);
     outTex.write(col, gid);
 }
 #endif

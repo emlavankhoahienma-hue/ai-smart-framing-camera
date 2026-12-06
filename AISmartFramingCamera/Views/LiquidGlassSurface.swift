@@ -218,7 +218,8 @@ private struct LiquidGlassDarkChromeLayer: View {
                             .float(isPressed ? 1.0 : 0.0),
                             .float(isActiveBoost ? 1.0 : 0.0),
                             .float2(-0.46, -0.78),
-                            .float(Float(max(1.0, displayScale)))
+                            .float(Float(max(1.0, displayScale))),
+                            .float(elevation)
                         )
                     )
             }
@@ -426,7 +427,8 @@ public struct LiquidGlassContainer<Content: View>: View {
                         isPressed: false,
                         dragNormalized: .zero,
                         rippleRequestID: 0,
-                        rippleOrigin: .zero
+                        rippleOrigin: .zero,
+                        onLiveCoverageChanged: nil
                     )
                     .allowsHitTesting(false)
                 }
@@ -454,6 +456,7 @@ public struct LiquidGlassBackgroundSurface: View {
     @Environment(\.isInsideLiquidGlassContainer) private var isInsideContainer
     @Environment(\.liquidGlassContainerSpaceName) private var containerSpaceName
     @State private var childID: String = UUID().uuidString
+    @State private var isLiveIOSurfaceCovering: Bool = false
 
     public init(
         role: LiquidGlassRole = .floatingHudCapsule,
@@ -566,6 +569,7 @@ public struct LiquidGlassBackgroundSurface: View {
                         isActiveBoost: variant == .clear,
                         elevation: LiquidGlassSpec.spec(for: role).darkChromeElevation
                     )
+                    .opacity(isLiveIOSurfaceCovering ? 0.0 : 1.0)
 
                     LiquidGlassIOSurfaceRepresentable(
                         role: role,
@@ -580,7 +584,16 @@ public struct LiquidGlassBackgroundSurface: View {
                         isPressed: isPressed,
                         dragNormalized: dragNormalized,
                         rippleRequestID: rippleRequestID,
-                        rippleOrigin: rippleOrigin
+                        rippleOrigin: rippleOrigin,
+                        onLiveCoverageChanged: { covering in
+                            if isLiveIOSurfaceCovering != covering {
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) {
+                                    isLiveIOSurfaceCovering = covering
+                                }
+                            }
+                        }
                     )
                 }
                 .allowsHitTesting(false)
@@ -882,13 +895,17 @@ private final class LiquidGlassDisplayClock: NSObject {
         wakeForBackdropOrStateChange()
     }
 
-    @objc private func handleStaticBackdropUpdated() {
-        wakeForBackdropOrStateChange()
+    @objc nonisolated private func handleStaticBackdropUpdated() {
+        Task { @MainActor [weak self] in
+            self?.wakeForBackdropOrStateChange()
+        }
     }
 
-    @objc private func handleEnvironmentChanged() {
-        ensureDisplayLink()
-        wakeForBackdropOrStateChange()
+    @objc nonisolated private func handleEnvironmentChanged() {
+        Task { @MainActor [weak self] in
+            self?.ensureDisplayLink()
+            self?.wakeForBackdropOrStateChange()
+        }
     }
 
     @objc private func handleTick(_ link: CADisplayLink) {
@@ -1016,14 +1033,17 @@ private struct LiquidGlassIOSurfaceRepresentable: UIViewRepresentable {
     let dragNormalized: CGSize
     let rippleRequestID: Int
     let rippleOrigin: CGPoint
+    let onLiveCoverageChanged: ((Bool) -> Void)?
 
     func makeUIView(context: Context) -> LiquidGlassHostUIView {
         let view = LiquidGlassHostUIView(role: role, shapeKind: shapeKind, variant: variant)
+        view.onLiveCoverageChanged = onLiveCoverageChanged
         applyConfig(to: view)
         return view
     }
 
     func updateUIView(_ uiView: LiquidGlassHostUIView, context: Context) {
+        uiView.onLiveCoverageChanged = onLiveCoverageChanged
         applyConfig(to: uiView)
     }
 
@@ -1084,6 +1104,7 @@ private final class LiquidGlassHostUIView: UIView {
     private var isTornDown: Bool = false
     private var needsForceDraw: Bool = true
     private var hasPresentedLiveFrame: Bool = false
+    var onLiveCoverageChanged: ((Bool) -> Void)?
 
     var isReadyForEvaluation: Bool {
         !isTornDown && window != nil && !isHidden && alpha > 0.01 && bounds.width > 1 && bounds.height > 1
@@ -1119,7 +1140,7 @@ private final class LiquidGlassHostUIView: UIView {
         glassContentLayer.isOpaque = false
         glassContentLayer.contentsGravity = .resize
         glassContentLayer.opacity = 0.0 // Invisible until Tier A live refraction (or metaball) completes a verified frame!
-        glassContentLayer.contentsScale = UIScreen.main.scale
+        glassContentLayer.contentsScale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3.0
         layer.addSublayer(glassContentLayer)
 
         LiquidGlassDiagnostics.shared.trackHostCreated(
@@ -1151,6 +1172,9 @@ private final class LiquidGlassHostUIView: UIView {
             CATransaction.commit()
             ioSurfacePair = nil
             hasPresentedLiveFrame = false
+            if reason != "teardown" {
+                onLiveCoverageChanged?(false)
+            }
             LiquidGlassDiagnostics.shared.record(
                 event: "IOSURF_RELEASE",
                 elementID: hostID,
@@ -1190,7 +1214,7 @@ private final class LiquidGlassHostUIView: UIView {
     }
 
     private func syncCanvasGeometry() {
-        let scale = window?.screen.scale ?? UIScreen.main.scale
+        let scale = window?.windowScene?.screen.scale ?? (traitCollection.displayScale > 0 ? traitCollection.displayScale : 3.0)
         currentDisplayScale = max(1.0, scale)
         let pad = Self.shadowPadPt
         // Snap expanded canvas frame strictly to physical display pixel boundaries -> zero subpixel blur/aliasing!
@@ -1263,7 +1287,7 @@ private final class LiquidGlassHostUIView: UIView {
         }
     }
 
-    struct PendingIOSurfaceDraw {
+    struct PendingIOSurfaceDraw: @unchecked Sendable {
         weak var hostView: LiquidGlassHostUIView?
         let slotIndex: Int
         let pairObjectID: ObjectIdentifier
@@ -1531,6 +1555,7 @@ private final class LiquidGlassHostUIView: UIView {
 
         if !hasPresentedLiveFrame {
             hasPresentedLiveFrame = true
+            onLiveCoverageChanged?(true)
             LiquidGlassDiagnostics.shared.record(
                 event: "READY_LIVE",
                 elementID: hostID,

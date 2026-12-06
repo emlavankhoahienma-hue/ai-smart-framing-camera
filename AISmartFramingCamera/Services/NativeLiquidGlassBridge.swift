@@ -304,7 +304,7 @@ public enum LiquidGlassRuntime {
 
     /// True ONLY on iOS 26+ when compiled with Xcode 26+ SDK (uses 100% native Apple `.glassEffect`).
     public static var usesNativeIOS26LiquidGlass: Bool {
-        #if compiler(>=6.2)
+        #if os(iOS) && compiler(>=6.2)
         if #available(iOS 26.0, *) {
             return true
         }
@@ -420,7 +420,7 @@ public final class LiquidGlassEnvironmentObserver: ObservableObject {
         #endif
     }
 
-    @objc private func handleEnvironmentChanged() {
+    @objc nonisolated private func handleEnvironmentChanged() {
         Task { @MainActor [weak self] in
             self?.refreshNow()
         }

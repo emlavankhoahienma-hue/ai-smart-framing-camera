@@ -732,9 +732,10 @@ public final class LiquidGlassMetalEngine: @unchecked Sendable {
         // Final background check right before GPU submission!
         guard !isBackgroundedNow else { return }
 
+        let retainedBox = UncheckedBox(retainedRefs)
         committedWithHandler = true
         cmdBuf.addCompletedHandler { [weak self] completedBuf in
-            _ = retainedRefs
+            _ = retainedBox.value
             guard let self else { return }
             defer { self.inflightBackdropSem.signal() }
 
