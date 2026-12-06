@@ -45,19 +45,19 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func pinTargetAndStartMotion(at target: CGPoint, subjectRect: CGRect?,",
       "end": "    private func evaluateAlignment(at point: CGPoint) {",
-      "sha256": "6699df557ef84a6e2203088fb3ce15c937b276cc4b691f4f0e7fd96c3ee865c9"
+      "sha256": "4cfe02bc13572f316b5dfba73947855ba390515bf95b03bf504c32af7d9d7531"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "        let state = alignmentGate.update(time: CACurrentMediaTime(), distance: Double(distance),",
       "end": "    private func verifyAndCaptureWhenReady()",
-      "sha256": "a65ce420f6988e63522857d0780b43af40b89aa78500012c54c108327b4693f9"
+      "sha256": "1833dac4c8c80811b2f1dfbe2cae30ad06c0292e8b627bd56d5676a7f86579f2"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func verifyAndCaptureWhenReady()",
       "end": null,
-      "sha256": "9ab8452de68d2ce75be2a647ca189595a920a3677bc28da9cea87e40b0d6f260"
+      "sha256": "294fd99687d0a2ef324a18ff3ac6958701c193a28fa5d4f2398a2d025dcae4a7"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
@@ -69,7 +69,7 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    public func applyAISuggestedZoom(",
       "end": "    // AI Framing & Composition",
-      "sha256": "c34e178b021d89e83c68aa1071a02637c5de604746f662d62541420742c4b03e"
+      "sha256": "df9c391bc25e7855e146fc0abeeab9470668b56db51d53944b8cf871297483e1"
     },
     {
       "path": "AISmartFramingCamera/Views/ARFramingOverlayView.swift",
