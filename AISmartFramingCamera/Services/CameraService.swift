@@ -4461,12 +4461,16 @@ public final class CameraService: NSObject {
             activeOutput.capturePhoto(with: settings, delegate: self)
             let requestID = settings.uniqueID
             self.sessionQueue.asyncAfter(deadline: .now() + 30) { [weak self] in
-                guard let self, var request = self.inFlightPhotoRequests[requestID] ?? self.pendingPhoto,
-                      request.id == requestID, !request.failureReported, !request.stillDelivered else { return }
-                request.failureReported = true
-                request.fileData = nil; request.processedData = nil; request.preview = nil
-                self.inFlightPhotoRequests[requestID] = request
-                if self.pendingPhoto?.id == requestID { self.pendingPhoto = request }
+                guard let self, let existing = self.inFlightPhotoRequests[requestID] ?? (self.pendingPhoto?.id == requestID ? self.pendingPhoto : nil),
+                      existing.id == requestID, !existing.failureReported, !existing.stillDelivered else { return }
+                self.inFlightPhotoRequests.removeValue(forKey: requestID)
+                if self.pendingPhoto?.id == requestID {
+                    self.pendingPhoto = nil
+                }
+                if self.inFlightPhotoRequests.isEmpty {
+                    self.isPhotoCaptureInFlight = false
+                }
+                self.applyCaptureModeIfPossible()
                 reject(CameraServiceError.captureTimedOut)
             }
         }
