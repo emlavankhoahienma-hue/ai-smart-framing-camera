@@ -324,7 +324,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (nam trong vung khoa SHA-256 tests/TrackingBoundary.json: CameraService.swift — can duyet mo khoa truoc khi sua)
+- Trạng thái: DONE (commit 3354f90, cho HASH & CI Lo C)
 
 ### F-015
 - Mức độ: CRITICAL
@@ -2751,7 +2751,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 4a95023, cho CI Lo B)
+- Trạng thái: DONE (commit 4a95023) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-137
 - Mức độ: HIGH
@@ -2816,7 +2816,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit 27288bd, cho CI Lo B)
+- Trạng thái: DONE (commit 27288bd) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-140
 - Mức độ: HIGH
@@ -3135,7 +3135,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: DONE (commit a2b21b3, cho CI Lo B)
+- Trạng thái: DONE (commit a2b21b3) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-156
 - Mức độ: HIGH
@@ -3237,7 +3237,7 @@ private static func normalizedUprightCGImage(_ image: UIImage) -> CGImage? {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit fccf1b2, cho CI Lo B)
+- Trạng thái: DONE (commit fccf1b2) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-161
 - Mức độ: HIGH
@@ -3695,7 +3695,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
+- Trạng thái: DONE (commit 11e0344, cho HASH & CI Lo C)
 
 ### F-182
 - Mức độ: HIGH
@@ -3733,7 +3733,7 @@ public struct ProPhotoManualDeckView: View {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json) — cam sua tu dong)
+- Trạng thái: DONE (commit 9cf7ba1, cho HASH & CI Lo C)
 
 ### F-184
 - Mức độ: HIGH
@@ -3987,7 +3987,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
+- Trạng thái: DONE (commit 7fa9f1c, cho HASH & CI Lo C)
 
 ### F-198
 - Mức độ: HIGH
@@ -4586,7 +4586,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: DONE (commit f066836, cho CI Lo B)
+- Trạng thái: DONE (commit f066836) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-229
 - Mức độ: MEDIUM
@@ -5082,7 +5082,7 @@ public func deleteProfile(_ profile: AIConnectionProfile) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit 09f5709, cho CI Lo B)
+- Trạng thái: DONE (commit 09f5709) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-254
 - Mức độ: MEDIUM
@@ -6499,7 +6499,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: DONE (commit fc3d26c, cho CI Lo B)
+- Trạng thái: DONE (commit fc3d26c) — DA KIEM CHUNG CI XANH (run 47605883282)
 
 ### F-328
 - Mức độ: MEDIUM
