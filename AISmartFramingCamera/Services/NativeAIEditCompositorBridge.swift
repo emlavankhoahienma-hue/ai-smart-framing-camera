@@ -85,6 +85,20 @@ public struct NAECDiagnosticsC: Sendable, Equatable {
     )
 }
 
+@frozen
+public struct NAECInsideMaskMetricsC: Sendable, Equatable {
+    public var insideNCC: Float
+    public var insideMAD: Float
+    public var insideP90Diff: Float
+    public var origInsideStd: Float
+    public var didNotErase: Int32
+
+    public static let zero = NAECInsideMaskMetricsC(
+        insideNCC: 0, insideMAD: 0, insideP90Diff: 0,
+        origInsideStd: 0, didNotErase: 0
+    )
+}
+
 // MARK: - @_silgen_name Declarations (NativeAIEditCompositor.cpp)
 
 @_silgen_name("naec_compute_smart_crop")
@@ -115,6 +129,32 @@ public func naec_align_and_composite_patch_bgra(
     _ outDiag: UnsafeMutablePointer<NAECDiagnosticsC>?
 ) -> Int32
 
+@_silgen_name("naec_prefill_erase_hole_bgra")
+public func naec_prefill_erase_hole_bgra(
+    _ origCropBGRA: UnsafePointer<UInt8>,
+    _ cropWidth: Int32,
+    _ cropHeight: Int32,
+    _ origStride: Int32,
+    _ maskAlpha: UnsafePointer<UInt8>,
+    _ maskStride: Int32,
+    _ dilatePx: Int32,
+    _ dstCropBGRA: UnsafeMutablePointer<UInt8>,
+    _ dstStride: Int32
+) -> Int32
+
+@_silgen_name("naec_measure_inside_mask_change_bgra")
+public func naec_measure_inside_mask_change_bgra(
+    _ origCropBGRA: UnsafePointer<UInt8>,
+    _ editedCropBGRA: UnsafePointer<UInt8>,
+    _ cropWidth: Int32,
+    _ cropHeight: Int32,
+    _ origStride: Int32,
+    _ editedStride: Int32,
+    _ maskAlpha: UnsafePointer<UInt8>,
+    _ maskStride: Int32,
+    _ outMetrics: UnsafeMutablePointer<NAECInsideMaskMetricsC>
+) -> Int32
+
 // MARK: - High-Level Swift Bridge for Darkroom AI Brush Erase & Edit
 
 public enum NativeAIEditCompositorBridge {
@@ -126,6 +166,10 @@ public enum NativeAIEditCompositorBridge {
         public let cropMaskAlpha: Data
         public let sendCleanCropCG: CGImage
         public let sendMaskGuideCG: CGImage
+        /// Compact crop with translucent red mask + bright red outline so Vision LLM sees BOTH object & exact selection.
+        public let sendVisionGuideCG: CGImage
+        /// Harmonic boundary-diffused pre-erased crop where the masked object is ALREADY physically eliminated.
+        public let sendPrefilledEraseCG: CGImage
     }
 
     /// Rasterizes normalized `[PhotoAIBrushStroke]` (top-left origin) into an 8-bit grayscale mask buffer
@@ -292,6 +336,11 @@ public enum NativeAIEditCompositorBridge {
             return nil
         }
 
+        // Build translucent-red visual guide for fast Vision semantic grounding (<= 384px)
+        let visionGuideCG = makeRedOverlayGuideCGImage(from: sendCleanCG, maskAlpha: sendMaskData) ?? sendCleanCG
+        // Build harmonic pre-erased input crop (C++20 coarse-to-fine Laplacian boundary fill, ~3ms)
+        let prefilledEraseCG = makeHarmonicPrefillCGImage(from: sendCleanCG, maskAlpha: sendMaskData) ?? sendCleanCG
+
         let fullPlan = NAECSmartCropPlanC(
             cropX: Int32(fullX),
             cropY: Int32(fullY),
@@ -309,7 +358,9 @@ public enum NativeAIEditCompositorBridge {
             fullResCropCG: workCropCG,
             cropMaskAlpha: workMaskData,
             sendCleanCropCG: sendCleanCG,
-            sendMaskGuideCG: sendMaskCG
+            sendMaskGuideCG: sendMaskCG,
+            sendVisionGuideCG: visionGuideCG,
+            sendPrefilledEraseCG: prefilledEraseCG
         )
     }
 
@@ -391,6 +442,46 @@ public enum NativeAIEditCompositorBridge {
         }
 
         return (outCG, diag)
+    }
+
+    /// Measures objective pixel difference strictly inside the user's brush mask between original crop
+    /// and a composited AI patch to catch AI no-op responses where the object stayed un-erased.
+    public static func measureInsideMaskChange(
+        job: PreparedBrushEditJob,
+        compositedPatch: CGImage
+    ) -> NAECInsideMaskMetricsC? {
+        let cropW = job.fullResCropCG.width
+        let cropH = job.fullResCropCG.height
+        guard compositedPatch.width == cropW, compositedPatch.height == cropH else { return nil }
+        let cs = NativeAISharpenBridge.preferredRGBColorSpace(for: job.fullResCropCG)
+        guard let origBGRA = extractTightBGRA(from: job.fullResCropCG, colorSpace: cs),
+              let editBGRA = extractTightBGRA(from: compositedPatch, colorSpace: cs) else {
+            return nil
+        }
+        var metrics = NAECInsideMaskMetricsC.zero
+        let ok: Int32 = origBGRA.withUnsafeBytes { oRaw in
+            editBGRA.withUnsafeBytes { eRaw in
+                job.cropMaskAlpha.withUnsafeBytes { mRaw in
+                    guard let oPtr = oRaw.bindMemory(to: UInt8.self).baseAddress,
+                          let ePtr = eRaw.bindMemory(to: UInt8.self).baseAddress,
+                          let mPtr = mRaw.bindMemory(to: UInt8.self).baseAddress else {
+                        return 0
+                    }
+                    return naec_measure_inside_mask_change_bgra(
+                        oPtr,
+                        ePtr,
+                        Int32(cropW),
+                        Int32(cropH),
+                        Int32(cropW * 4),
+                        Int32(cropW * 4),
+                        mPtr,
+                        Int32(cropW),
+                        &metrics
+                    )
+                }
+            }
+        }
+        return ok == 1 ? metrics : nil
     }
 
     /// Stamps an ordered array of lightweight `PhotoAIEditPatch` layers onto any target resolution
@@ -517,5 +608,128 @@ public enum NativeAIEditCompositorBridge {
             shouldInterpolate: false,
             intent: .defaultIntent
         )
+    }
+
+    private static func makeHarmonicPrefillCGImage(from cleanCG: CGImage, maskAlpha: Data) -> CGImage? {
+        let w = cleanCG.width
+        let h = cleanCG.height
+        guard maskAlpha.count == w * h else { return nil }
+        let cs = NativeAISharpenBridge.preferredRGBColorSpace(for: cleanCG)
+        guard let srcBGRA = extractTightBGRA(from: cleanCG, colorSpace: cs) else { return nil }
+        let stride = w * 4
+        var dstBGRA = Data(count: stride * h)
+        let ok: Int32 = srcBGRA.withUnsafeBytes { sRaw in
+            maskAlpha.withUnsafeBytes { mRaw in
+                dstBGRA.withUnsafeMutableBytes { dRaw in
+                    guard let sPtr = sRaw.bindMemory(to: UInt8.self).baseAddress,
+                          let mPtr = mRaw.bindMemory(to: UInt8.self).baseAddress,
+                          let dPtr = dRaw.bindMemory(to: UInt8.self).baseAddress else {
+                        return 0
+                    }
+                    return naec_prefill_erase_hole_bgra(
+                        sPtr, Int32(w), Int32(h), Int32(stride),
+                        mPtr, Int32(w),
+                        0,
+                        dPtr, Int32(stride)
+                    )
+                }
+            }
+        }
+        guard ok == 1,
+              let provider = CGDataProvider(data: dstBGRA as CFData) else {
+            return nil
+        }
+        return CGImage(
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: stride,
+            space: cs,
+            bitmapInfo: CGBitmapInfo(rawValue: bgraBitmapInfo),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+
+    /// Creates a visual red-tinted overlay + crisp crimson border strictly around the painted brush mask
+    /// so Stage 1 Vision LLM can see BOTH the exact object underneath and the exact brushed boundary.
+    private static func makeRedOverlayGuideCGImage(from cleanCG: CGImage, maskAlpha: Data) -> CGImage? {
+        let w = cleanCG.width
+        let h = cleanCG.height
+        guard maskAlpha.count == w * h else { return nil }
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard var bgra = extractTightBGRA(from: cleanCG, colorSpace: cs) else { return nil }
+        let stride = w * 4
+        let borderThickness = max(2, min(w, h) / 140)
+
+        maskAlpha.withUnsafeBytes { mRaw in
+            bgra.withUnsafeMutableBytes { dstRaw in
+                guard let mPtr = mRaw.bindMemory(to: UInt8.self).baseAddress,
+                      let dPtr = dstRaw.bindMemory(to: UInt8.self).baseAddress else { return }
+
+                for y in 0..<h {
+                    let rowOff = y * w
+                    for x in 0..<w {
+                        let idx = rowOff + x
+                        guard mPtr[idx] > 24 else { continue }
+                        var isBorder = false
+                        let yMin = max(0, y - borderThickness)
+                        let yMax = min(h - 1, y + borderThickness)
+                        let xMin = max(0, x - borderThickness)
+                        let xMax = min(w - 1, x + borderThickness)
+                        if mPtr[yMin * w + x] <= 24 || mPtr[yMax * w + x] <= 24 ||
+                           mPtr[rowOff + xMin] <= 24 || mPtr[rowOff + xMax] <= 24 {
+                            isBorder = true
+                        }
+                        let p = idx * 4
+                        if isBorder {
+                            dPtr[p + 0] = 44
+                            dPtr[p + 1] = 24
+                            dPtr[p + 2] = 255
+                            dPtr[p + 3] = 255
+                        } else {
+                            // 34% translucent bright crimson tint (keeps object texture clearly readable!)
+                            let ob = Float(dPtr[p + 0])
+                            let og = Float(dPtr[p + 1])
+                            let or = Float(dPtr[p + 2])
+                            dPtr[p + 0] = UInt8(min(255, max(0, Int((ob * 0.66 + 48.0 * 0.34).rounded()))))
+                            dPtr[p + 1] = UInt8(min(255, max(0, Int((og * 0.66 + 30.0 * 0.34).rounded()))))
+                            dPtr[p + 2] = UInt8(min(255, max(0, Int((or * 0.66 + 255.0 * 0.34).rounded()))))
+                            dPtr[p + 3] = 255
+                        }
+                    }
+                }
+            }
+        }
+
+        guard let provider = CGDataProvider(data: bgra as CFData),
+              let fullGuide = CGImage(
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: stride,
+                space: cs,
+                bitmapInfo: CGBitmapInfo(rawValue: bgraBitmapInfo),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: true,
+                intent: .defaultIntent
+              ) else {
+            return nil
+        }
+
+        // Downsample to <= 384px for ultra-fast (~1.2s) Vision LLM semantic identification
+        let longest = max(w, h)
+        if longest > 384 {
+            let s = CGFloat(384) / CGFloat(longest)
+            let tw = max(32, Int((CGFloat(w) * s).rounded()))
+            let th = max(32, Int((CGFloat(h) * s).rounded()))
+            return resizeCGImage(fullGuide, width: tw, height: th) ?? fullGuide
+        }
+        return fullGuide
     }
 }

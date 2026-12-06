@@ -992,4 +992,360 @@ int32_t naec_align_and_composite_patch_bgra(
     return 1;
 }
 
+int32_t naec_prefill_erase_hole_bgra(
+    const uint8_t* origCropBGRA,
+    int32_t cropWidth,
+    int32_t cropHeight,
+    int32_t origStride,
+    const uint8_t* maskAlpha,
+    int32_t maskStride,
+    int32_t dilatePx,
+    uint8_t* dstCropBGRA,
+    int32_t dstStride
+) {
+    if (!origCropBGRA || !maskAlpha || !dstCropBGRA ||
+        cropWidth < kMinDim || cropHeight < kMinDim ||
+        origStride < cropWidth * 4 || maskStride < cropWidth ||
+        dstStride < cropWidth * 4) {
+        return 0;
+    }
+    const int64_t totalPx64 = static_cast<int64_t>(cropWidth) * static_cast<int64_t>(cropHeight);
+    if (totalPx64 <= 0 || totalPx64 > kMaxCropPixels) {
+        return 0;
+    }
+    const std::size_t totalPx = static_cast<std::size_t>(totalPx64);
+
+    // Handle aliasing cleanly if dstCropBGRA == origCropBGRA
+    std::vector<uint8_t> origCopy;
+    const uint8_t* safeOrig = origCropBGRA;
+    int32_t safeOrigStride = origStride;
+    if (dstCropBGRA == origCropBGRA) {
+        const std::size_t rowBytes = static_cast<std::size_t>(cropWidth) * 4u;
+        origCopy.resize(rowBytes * static_cast<std::size_t>(cropHeight));
+        for (int32_t y = 0; y < cropHeight; ++y) {
+            std::memcpy(
+                origCopy.data() + static_cast<std::size_t>(y) * rowBytes,
+                origCropBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(origStride),
+                rowBytes
+            );
+        }
+        safeOrig = origCopy.data();
+        safeOrigStride = cropWidth * 4;
+    }
+
+    // Build binary brush mask + slight dilation to remove dark object rim slivers
+    std::vector<uint8_t> binMask(totalPx, 0);
+    int64_t rawMaskCount = 0;
+    for (int32_t y = 0; y < cropHeight; ++y) {
+        const uint8_t* mRow = maskAlpha + static_cast<std::size_t>(y) * static_cast<std::size_t>(maskStride);
+        uint8_t* bRow = binMask.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(cropWidth);
+        for (int32_t x = 0; x < cropWidth; ++x) {
+            if (mRow[x] > 16u) {
+                bRow[x] = 1;
+                ++rawMaskCount;
+            }
+        }
+    }
+    if (rawMaskCount < 4) {
+        for (int32_t y = 0; y < cropHeight; ++y) {
+            std::memcpy(
+                dstCropBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride),
+                safeOrig + static_cast<std::size_t>(y) * static_cast<std::size_t>(safeOrigStride),
+                static_cast<std::size_t>(cropWidth) * 4u
+            );
+        }
+        return 1;
+    }
+
+    const int32_t minSide = std::min(cropWidth, cropHeight);
+    const int32_t pad = (dilatePx > 0) ? clampi(dilatePx, 1, 16) : clampi(minSide / 96, 2, 6);
+    std::vector<uint8_t> hole0(totalPx, 0);
+    dilateBinaryMask(binMask.data(), hole0.data(), cropWidth, cropHeight, pad);
+
+    // Build multi-scale pyramid of RGB + hole mask down to <= 32px
+    struct Level {
+        int32_t w = 0;
+        int32_t h = 0;
+        std::vector<float> r;
+        std::vector<float> g;
+        std::vector<float> b;
+        std::vector<uint8_t> hole; // 1 = unknown (solve), 0 = known boundary
+    };
+    std::vector<Level> pyr;
+    pyr.reserve(8);
+
+    Level base;
+    base.w = cropWidth;
+    base.h = cropHeight;
+    base.r.resize(totalPx);
+    base.g.resize(totalPx);
+    base.b.resize(totalPx);
+    base.hole = std::move(hole0);
+    constexpr float inv255 = 1.0f / 255.0f;
+
+    // Also compute mean color of the outer border ring as safe fallback if the entire coarsest level is masked
+    double bSumR = 0.0, bSumG = 0.0, bSumB = 0.0;
+    int64_t bCount = 0;
+    for (int32_t y = 0; y < cropHeight; ++y) {
+        const uint8_t* oRow = safeOrig + static_cast<std::size_t>(y) * static_cast<std::size_t>(safeOrigStride);
+        const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(cropWidth);
+        for (int32_t x = 0; x < cropWidth; ++x) {
+            const std::size_t idx = rowOff + static_cast<std::size_t>(x);
+            const int32_t p = x * 4;
+            const float bf = static_cast<float>(oRow[p + 0]) * inv255;
+            const float gf = static_cast<float>(oRow[p + 1]) * inv255;
+            const float rf = static_cast<float>(oRow[p + 2]) * inv255;
+            base.b[idx] = bf;
+            base.g[idx] = gf;
+            base.r[idx] = rf;
+            if (base.hole[idx] == 0) {
+                bSumR += static_cast<double>(rf);
+                bSumG += static_cast<double>(gf);
+                bSumB += static_cast<double>(bf);
+                ++bCount;
+            }
+        }
+    }
+    const float fallbackR = (bCount > 0) ? static_cast<float>(bSumR / static_cast<double>(bCount)) : 0.5f;
+    const float fallbackG = (bCount > 0) ? static_cast<float>(bSumG / static_cast<double>(bCount)) : 0.5f;
+    const float fallbackB = (bCount > 0) ? static_cast<float>(bSumB / static_cast<double>(bCount)) : 0.5f;
+
+    pyr.push_back(std::move(base));
+
+    while (pyr.back().w > 32 || pyr.back().h > 32) {
+        const Level& prev = pyr.back();
+        const int32_t nw = std::max(8, (prev.w + 1) / 2);
+        const int32_t nh = std::max(8, (prev.h + 1) / 2);
+        if (nw == prev.w && nh == prev.h) break;
+
+        Level next;
+        next.w = nw;
+        next.h = nh;
+        const std::size_t nn = static_cast<std::size_t>(nw) * static_cast<std::size_t>(nh);
+        next.r.assign(nn, fallbackR);
+        next.g.assign(nn, fallbackG);
+        next.b.assign(nn, fallbackB);
+        next.hole.assign(nn, 1);
+
+        for (int32_t y = 0; y < nh; ++y) {
+            const int32_t sy0 = std::min(y * 2, prev.h - 1);
+            const int32_t sy1 = std::min(y * 2 + 1, prev.h - 1);
+            for (int32_t x = 0; x < nw; ++x) {
+                const int32_t sx0 = std::min(x * 2, prev.w - 1);
+                const int32_t sx1 = std::min(x * 2 + 1, prev.w - 1);
+                const int32_t xs[2] = { sx0, sx1 };
+                const int32_t ys[2] = { sy0, sy1 };
+                float sr = 0.0f, sg = 0.0f, sb = 0.0f;
+                int32_t validCnt = 0;
+                for (int32_t jy = 0; jy < 2; ++jy) {
+                    const std::size_t rOff = static_cast<std::size_t>(ys[jy]) * static_cast<std::size_t>(prev.w);
+                    for (int32_t ix = 0; ix < 2; ++ix) {
+                        const std::size_t pIdx = rOff + static_cast<std::size_t>(xs[ix]);
+                        if (prev.hole[pIdx] == 0) {
+                            sr += prev.r[pIdx];
+                            sg += prev.g[pIdx];
+                            sb += prev.b[pIdx];
+                            ++validCnt;
+                        }
+                    }
+                }
+                const std::size_t nIdx = static_cast<std::size_t>(y) * static_cast<std::size_t>(nw) + static_cast<std::size_t>(x);
+                if (validCnt > 0) {
+                    const float invV = 1.0f / static_cast<float>(validCnt);
+                    next.r[nIdx] = sr * invV;
+                    next.g[nIdx] = sg * invV;
+                    next.b[nIdx] = sb * invV;
+                    next.hole[nIdx] = 0;
+                }
+            }
+        }
+        pyr.push_back(std::move(next));
+    }
+
+    auto relaxHarmonic = [](Level& lv, int32_t iters, float omega) {
+        const int32_t w = lv.w;
+        const int32_t h = lv.h;
+        for (int32_t it = 0; it < iters; ++it) {
+            for (int32_t y = 0; y < h; ++y) {
+                const int32_t ym = std::max(0, y - 1);
+                const int32_t yp = std::min(h - 1, y + 1);
+                const std::size_t r0 = static_cast<std::size_t>(y) * static_cast<std::size_t>(w);
+                const std::size_t rm = static_cast<std::size_t>(ym) * static_cast<std::size_t>(w);
+                const std::size_t rp = static_cast<std::size_t>(yp) * static_cast<std::size_t>(w);
+                for (int32_t x = 0; x < w; ++x) {
+                    const std::size_t idx = r0 + static_cast<std::size_t>(x);
+                    if (lv.hole[idx] == 0) continue;
+                    const int32_t xm = std::max(0, x - 1);
+                    const int32_t xp = std::min(w - 1, x + 1);
+                    const std::size_t iL = r0 + static_cast<std::size_t>(xm);
+                    const std::size_t iR = r0 + static_cast<std::size_t>(xp);
+                    const std::size_t iU = rm + static_cast<std::size_t>(x);
+                    const std::size_t iD = rp + static_cast<std::size_t>(x);
+
+                    const float avgR = 0.25f * (lv.r[iL] + lv.r[iR] + lv.r[iU] + lv.r[iD]);
+                    const float avgG = 0.25f * (lv.g[iL] + lv.g[iR] + lv.g[iU] + lv.g[iD]);
+                    const float avgB = 0.25f * (lv.b[iL] + lv.b[iR] + lv.b[iU] + lv.b[iD]);
+                    lv.r[idx] = clampf(lv.r[idx] + omega * (avgR - lv.r[idx]), 0.0f, 1.0f);
+                    lv.g[idx] = clampf(lv.g[idx] + omega * (avgG - lv.g[idx]), 0.0f, 1.0f);
+                    lv.b[idx] = clampf(lv.b[idx] + omega * (avgB - lv.b[idx]), 0.0f, 1.0f);
+                }
+            }
+        }
+    };
+
+    // Solve coarsest level first
+    {
+        Level& top = pyr.back();
+        for (std::size_t i = 0; i < top.hole.size(); ++i) {
+            if (top.hole[i] != 0) {
+                top.r[i] = fallbackR;
+                top.g[i] = fallbackG;
+                top.b[i] = fallbackB;
+            }
+        }
+        relaxHarmonic(top, 48, 1.55f);
+    }
+
+    // Coarse-to-fine prolongation + harmonic smoothing strictly inside hole
+    for (int32_t li = static_cast<int32_t>(pyr.size()) - 2; li >= 0; --li) {
+        const Level& coarse = pyr[static_cast<std::size_t>(li + 1)];
+        Level& fine = pyr[static_cast<std::size_t>(li)];
+        const float sx = static_cast<float>(coarse.w) / static_cast<float>(std::max(1, fine.w));
+        const float sy = static_cast<float>(coarse.h) / static_cast<float>(std::max(1, fine.h));
+        for (int32_t y = 0; y < fine.h; ++y) {
+            const float fy = (static_cast<float>(y) + 0.5f) * sy - 0.5f;
+            const std::size_t rOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(fine.w);
+            for (int32_t x = 0; x < fine.w; ++x) {
+                const std::size_t idx = rOff + static_cast<std::size_t>(x);
+                if (fine.hole[idx] == 0) continue;
+                const float fx = (static_cast<float>(x) + 0.5f) * sx - 0.5f;
+                fine.r[idx] = sampleFloatBilinear(coarse.r.data(), coarse.w, coarse.h, fx, fy);
+                fine.g[idx] = sampleFloatBilinear(coarse.g.data(), coarse.w, coarse.h, fx, fy);
+                fine.b[idx] = sampleFloatBilinear(coarse.b.data(), coarse.w, coarse.h, fx, fy);
+            }
+        }
+        const int32_t iters = (li == 0) ? 14 : 20;
+        relaxHarmonic(fine, iters, 1.45f);
+    }
+
+    const Level& solved = pyr[0];
+    for (int32_t y = 0; y < cropHeight; ++y) {
+        const uint8_t* oRow = safeOrig + static_cast<std::size_t>(y) * static_cast<std::size_t>(safeOrigStride);
+        uint8_t* dRow = dstCropBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(dstStride);
+        const std::size_t rowOff = static_cast<std::size_t>(y) * static_cast<std::size_t>(cropWidth);
+        for (int32_t x = 0; x < cropWidth; ++x) {
+            const std::size_t idx = rowOff + static_cast<std::size_t>(x);
+            const int32_t p = x * 4;
+            if (solved.hole[idx] == 0) {
+                dRow[p + 0] = oRow[p + 0];
+                dRow[p + 1] = oRow[p + 1];
+                dRow[p + 2] = oRow[p + 2];
+                dRow[p + 3] = oRow[p + 3];
+            } else {
+                dRow[p + 0] = floatToByte(solved.b[idx]);
+                dRow[p + 1] = floatToByte(solved.g[idx]);
+                dRow[p + 2] = floatToByte(solved.r[idx]);
+                dRow[p + 3] = oRow[p + 3];
+            }
+        }
+    }
+    return 1;
+}
+
+int32_t naec_measure_inside_mask_change_bgra(
+    const uint8_t* origCropBGRA,
+    const uint8_t* editedCropBGRA,
+    int32_t cropWidth,
+    int32_t cropHeight,
+    int32_t origStride,
+    int32_t editedStride,
+    const uint8_t* maskAlpha,
+    int32_t maskStride,
+    NAECInsideMaskMetrics* outMetrics
+) {
+    if (!origCropBGRA || !editedCropBGRA || !maskAlpha || !outMetrics ||
+        cropWidth < kMinDim || cropHeight < kMinDim ||
+        origStride < cropWidth * 4 || editedStride < cropWidth * 4 ||
+        maskStride < cropWidth) {
+        return 0;
+    }
+
+    double sumO = 0.0, sumE = 0.0;
+    double sumOO = 0.0, sumEE = 0.0, sumOE = 0.0;
+    double sumDiff = 0.0;
+    int64_t count = 0;
+    int64_t diffHist[256] = {};
+
+    for (int32_t y = 0; y < cropHeight; ++y) {
+        const uint8_t* oRow = origCropBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(origStride);
+        const uint8_t* eRow = editedCropBGRA + static_cast<std::size_t>(y) * static_cast<std::size_t>(editedStride);
+        const uint8_t* mRow = maskAlpha + static_cast<std::size_t>(y) * static_cast<std::size_t>(maskStride);
+        for (int32_t x = 0; x < cropWidth; ++x) {
+            if (mRow[x] <= 32u) continue;
+            const int32_t p = x * 4;
+            const double oy = static_cast<double>(bgraToLuma01(oRow[p + 0], oRow[p + 1], oRow[p + 2]));
+            const double ey = static_cast<double>(bgraToLuma01(eRow[p + 0], eRow[p + 1], eRow[p + 2]));
+            sumO += oy;
+            sumE += ey;
+            sumOO += oy * oy;
+            sumEE += ey * ey;
+            sumOE += oy * ey;
+
+            const int32_t db = std::abs(static_cast<int32_t>(oRow[p + 0]) - static_cast<int32_t>(eRow[p + 0]));
+            const int32_t dg = std::abs(static_cast<int32_t>(oRow[p + 1]) - static_cast<int32_t>(eRow[p + 1]));
+            const int32_t dr = std::abs(static_cast<int32_t>(oRow[p + 2]) - static_cast<int32_t>(eRow[p + 2]));
+            const int32_t maxD = std::max(dr, std::max(dg, db));
+            diffHist[clampi(maxD, 0, 255)] += 1;
+            sumDiff += static_cast<double>(maxD) / 255.0;
+            ++count;
+        }
+    }
+
+    if (count < 16) {
+        outMetrics->insideNCC = 0.0f;
+        outMetrics->insideMAD = 0.0f;
+        outMetrics->insideP90Diff = 0.0f;
+        outMetrics->origInsideStd = 0.0f;
+        outMetrics->didNotErase = 0;
+        return 1;
+    }
+
+    const double invN = 1.0 / static_cast<double>(count);
+    const double meanO = sumO * invN;
+    const double meanE = sumE * invN;
+    const double varO = std::max(0.0, sumOO * invN - meanO * meanO);
+    const double varE = std::max(0.0, sumEE * invN - meanE * meanE);
+    const float origStd = static_cast<float>(std::sqrt(varO));
+    const double denom = std::sqrt(varO * varE);
+    const float ncc = (denom > 1e-6)
+        ? clampf(static_cast<float>((sumOE * invN - meanO * meanE) / denom), -1.0f, 1.0f)
+        : 0.0f;
+    const float mad = static_cast<float>(sumDiff * invN);
+
+    const int64_t targetP90 = static_cast<int64_t>(static_cast<double>(count) * 0.90);
+    int64_t acc = 0;
+    int32_t p90Bin = 0;
+    for (int32_t b = 0; b < 256; ++b) {
+        acc += diffHist[b];
+        if (acc >= targetP90) {
+            p90Bin = b;
+            break;
+        }
+    }
+    const float p90Diff = static_cast<float>(p90Bin) / 255.0f;
+
+    // Detect AI no-op: masked region had distinct object structure (`origStd > 0.022`) AND
+    // either the 90th-percentile pixel barely moved (< 0.095) OR structure remained almost identical
+    // (`ncc > 0.80` with tiny `mad < 0.055`, matching VAE re-encoding of the un-erased object!).
+    const bool noOp = (origStd > 0.022f) &&
+                      (p90Diff < 0.095f || (ncc > 0.80f && mad < 0.055f));
+
+    outMetrics->insideNCC = ncc;
+    outMetrics->insideMAD = mad;
+    outMetrics->insideP90Diff = p90Diff;
+    outMetrics->origInsideStd = origStd;
+    outMetrics->didNotErase = noOp ? 1 : 0;
+    return 1;
+}
+
 } // extern "C"

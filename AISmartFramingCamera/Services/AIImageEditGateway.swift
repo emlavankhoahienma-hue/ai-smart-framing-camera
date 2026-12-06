@@ -23,8 +23,9 @@ import UniformTypeIdentifiers
 
 public enum AIImageEditTaskKind: Sendable {
     case opticalSharpen
-    case brushErase
-    case brushPromptEdit(instruction: String)
+    case brushErase(visionInstruction: String?)
+    case brushErasePrefilledRestore(visionInstruction: String?)
+    case brushPromptEdit(instruction: String, visionInstruction: String?)
 }
 
 public struct AIImageEditResponse: @unchecked Sendable {
@@ -41,6 +42,7 @@ public enum AIImageEditGatewayError: LocalizedError {
     case encodingFailed
     case allProvidersFailed(String)
     case alignmentGateRejected(ringNCC: Float)
+    case eraseNoOpRejected
     case cancelled
 
     public var errorDescription: String? {
@@ -55,6 +57,8 @@ public enum AIImageEditGatewayError: LocalizedError {
             return reason
         case .alignmentGateRejected(let ncc):
             return "AI trả về vùng ảnh lệch bố cục (NCC=\(String(format: "%.2f", ncc))), giữ nguyên ảnh gốc để bảo vệ ảnh. Hãy thử lại."
+        case .eraseNoOpRejected:
+            return "AI chưa xóa sạch vật thể trong vùng tô. Hãy tô rộng thêm một chút bao trọn vật thể rồi nhấn Xóa lại."
         case .cancelled:
             return "Đã hủy xử lý AI."
         }
@@ -67,6 +71,7 @@ public final class AIImageEditGateway: @unchecked Sendable {
     // Live-verified `paid_only: false` image-to-image models on gen.pollinations.ai
     private static let pollinationsBrushModels = [
         "black-forest-labs/flux.1-kontext-pro",
+        "microsoft/mai-image-2.7",
         "black-forest-labs/flux.2-klein-4b",
         "microsoft/mai-image-2.7-flash"
     ]
@@ -139,12 +144,14 @@ public final class AIImageEditGateway: @unchecked Sendable {
 
         var failures: [String] = []
 
-        // 1. POLLINATIONS (FLUX.1 Kontext Pro / FLUX.2 Klein 4B / MAI Image 2.7 Flash — Free Pollen eligible!)
+        // 1. POLLINATIONS (FLUX.1 Kontext Pro / MAI Image 2.7 / FLUX.2 Klein 4B / MAI 2.7 Flash — Free Pollen eligible!)
         if !pollinationsKey.isEmpty {
             let models: [String]
             switch task {
-            case .opticalSharpen: models = Self.pollinationsSharpenModels
-            case .brushErase, .brushPromptEdit: models = Self.pollinationsBrushModels
+            case .opticalSharpen:
+                models = Self.pollinationsSharpenModels
+            case .brushErase, .brushErasePrefilledRestore, .brushPromptEdit:
+                models = Self.pollinationsBrushModels
             }
             for model in models {
                 try Task.checkCancellation()
@@ -260,6 +267,207 @@ public final class AIImageEditGateway: @unchecked Sendable {
         throw AIImageEditGatewayError.allProvidersFailed(summary)
     }
 
+    // MARK: - Stage 1: Fast Vision Semantic Mask Grounding (~1.2s Free Tier)
+
+    /// Inspects a compact translucent-red highlighted crop (`redOverlayGuide`) with a fast Vision LLM
+    /// (Gemini 3.5 Flash-Lite Free Tier -> Pollinations GPT-5.4-Nano -> OpenRouter) and produces
+    /// ONE laser-focused plain-English instruction naming the exact object(s) & surrounding background.
+    /// This solves the fundamental limitation of instruction-based editors (`FLUX.1 Kontext Pro`, etc.)
+    /// that ignore disconnected separate black-and-white mask PNGs.
+    public func describeMaskedEditInstruction(
+        redOverlayGuide: CGImage,
+        userPrompt: String?
+    ) async -> String? {
+        guard NetworkMonitor.shared.checkConnection().isConnected else { return nil }
+        guard !Task.isCancelled else { return nil }
+        guard let guideJPEG = Self.encodeJPEG(redOverlayGuide, maxSide: 384, quality: 0.78) else {
+            return nil
+        }
+
+        let cleanUserPrompt = (userPrompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let visionPrompt: String
+        if cleanUserPrompt.isEmpty {
+            visionPrompt = """
+Look at the object(s) highlighted inside the translucent red mask with a bright red outline in this cropped photograph.
+Write ONE concise, specific English editing instruction for an image editing AI (FLUX Kontext) to COMPLETELY REMOVE everything inside the red highlighted area and seamlessly fill the space with the natural surrounding background.
+RULES:
+- Explicitly name the exact object(s) inside the red area (color, shape, location).
+- Explicitly describe the exact surrounding background surface, wall/floor/sky color, edges, and lighting that should replace it.
+- Explicitly state to keep the surrounding unmasked objects and rest of the photo unchanged.
+- NEVER mention any red mask, red highlight, or red outline in your output (the editing AI receives the clean photo without the red highlight).
+Output ONLY 1-2 short English sentences (max 45 words).
+"""
+        } else {
+            visionPrompt = """
+In this cropped photograph, the user brushed the area highlighted in translucent red with a bright red outline and wrote this editing request (may be Vietnamese or English): "\(cleanUserPrompt)".
+Translate and ground this request into ONE concise, specific English editing instruction for an image editing AI (FLUX Kontext) that names the exact highlighted object/region and describes the exact photorealistic change requested while keeping everything outside untouched.
+RULES:
+- NEVER mention any red mask, red highlight, or red outline in your output (the editing AI receives the clean photo without the red highlight).
+- Preserve exact lighting, shadows, and camera framing outside the edited subject.
+Output ONLY 1-2 short English sentences (max 48 words).
+"""
+        }
+
+        let gemini = GeminiService.shared
+        let googleKey = gemini.apiKey(for: .googleGemini)
+        let pollinationsKey = gemini.apiKey(for: .pollinations)
+        let openRouterKey = gemini.apiKey(for: .openRouter)
+        let b64 = guideJPEG.base64EncodedString()
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 8.0
+        cfg.timeoutIntervalForResource = 11.0
+        cfg.waitsForConnectivity = false
+        let visionSession = URLSession(configuration: cfg)
+        defer { visionSession.finishTasksAndInvalidate() }
+
+        // 1. Google Gemini Free Tier (`gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite`) — ~1.2s, $0.00!
+        if !googleKey.isEmpty {
+            for model in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] {
+                if Task.isCancelled { return nil }
+                if let text = await Self.callGeminiVisionDescribe(
+                    model: model,
+                    apiKey: googleKey,
+                    prompt: visionPrompt,
+                    jpegBase64: b64,
+                    session: visionSession
+                ) {
+                    return text
+                }
+            }
+        }
+
+        // 2. Pollinations OpenAI-Compatible Vision (`openai/gpt-5.4-nano` -> `openai/gpt-5-nano`)
+        if !pollinationsKey.isEmpty {
+            for model in ["openai/gpt-5.4-nano", "openai/gpt-5-nano"] {
+                if Task.isCancelled { return nil }
+                if let text = await Self.callOpenAICompatibleVisionDescribe(
+                    endpoint: "https://gen.pollinations.ai/v1/chat/completions",
+                    model: model,
+                    apiKey: pollinationsKey,
+                    prompt: visionPrompt,
+                    jpegBase64: b64,
+                    session: visionSession
+                ) {
+                    return text
+                }
+            }
+        }
+
+        // 3. OpenRouter Vision Fallback
+        if !openRouterKey.isEmpty {
+            for model in ["google/gemini-2.5-flash", "openai/gpt-4o-mini"] {
+                if Task.isCancelled { return nil }
+                if let text = await Self.callOpenAICompatibleVisionDescribe(
+                    endpoint: "https://openrouter.ai/api/v1/chat/completions",
+                    model: model,
+                    apiKey: openRouterKey,
+                    prompt: visionPrompt,
+                    jpegBase64: b64,
+                    session: visionSession
+                ) {
+                    return text
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private static func callGeminiVisionDescribe(
+        model: String,
+        apiKey: String,
+        prompt: String,
+        jpegBase64: String,
+        session: URLSession
+    ) async -> String? {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
+            return nil
+        }
+        let payload: [String: Any] = [
+            "contents": [[
+                "parts": [
+                    ["text": prompt],
+                    ["inlineData": ["mimeType": "image/jpeg", "data": jpegBase64]]
+                ]
+            ]],
+            "generationConfig": [
+                "temperature": 0.12,
+                "maxOutputTokens": 96,
+                "mediaResolution": "MEDIA_RESOLUTION_LOW"
+            ]
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        req.httpBody = body
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let candidates = root["candidates"] as? [[String: Any]],
+                  let content = candidates.first?["content"] as? [String: Any],
+                  let parts = content["parts"] as? [[String: Any]] else { return nil }
+            let raw = parts.compactMap { $0["text"] as? String }.joined(separator: " ")
+            return sanitizeVisionInstruction(raw)
+        } catch {
+            return nil
+        }
+    }
+
+    private static func callOpenAICompatibleVisionDescribe(
+        endpoint: String,
+        model: String,
+        apiKey: String,
+        prompt: String,
+        jpegBase64: String,
+        session: URLSession
+    ) async -> String? {
+        guard let url = URL(string: endpoint) else { return nil }
+        let payload: [String: Any] = [
+            "model": model,
+            "temperature": 0.12,
+            "max_tokens": 96,
+            "messages": [[
+                "role": "user",
+                "content": [
+                    ["type": "text", "text": prompt],
+                    ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(jpegBase64)"]]
+                ]
+            ]]
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        req.httpBody = body
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let choices = root["choices"] as? [[String: Any]],
+                  let msg = choices.first?["message"] as? [String: Any],
+                  let raw = msg["content"] as? String else { return nil }
+            return sanitizeVisionInstruction(raw)
+        } catch {
+            return nil
+        }
+    }
+
+    private static func sanitizeVisionInstruction(_ raw: String) -> String? {
+        var cleaned = raw
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`")))
+        while cleaned.contains("  ") {
+            cleaned = cleaned.replacingOccurrences(of: "  ", with: " ")
+        }
+        guard cleaned.count >= 12 else { return nil }
+        return String(cleaned.prefix(340))
+    }
+
     // MARK: - Anti-Waxy & Surgical Prompts
 
     private static func buildPrompt(for task: AIImageEditTaskKind, hasMaskGuide: Bool) -> String {
@@ -275,31 +483,68 @@ STRICT RULES:
 5. Zero ringing halos, zero artificial outlines. Output only the optically sharper version of this exact photograph.
 """
 
-        case .brushErase:
+        case .brushErase(let visionInstruction):
+            if let vi = visionInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !vi.isEmpty {
+                return """
+\(vi)
+STRICT PHOTOGRAPHIC RULES:
+1. COMPLETELY remove the specified object(s) so ZERO trace, remnant, ghost silhouette, or cast shadow of the removed object remains.
+2. Reconstruct the natural background behind the removed object seamlessly with matching ambient lighting, clean continuous structural edges, perspective, bokeh, and natural camera sensor grain.
+3. Keep every other object, color, exposure, and the exact camera framing 100% pixel-identical without shifting, zooming, or cropping.
+4. Do NOT add any new object into the cleared area.
+"""
+            }
             let maskNote = hasMaskGuide
-                ? "Image 1 is the source photograph crop. Image 2 is the exact binary edit mask: WHITE marks the object/region to completely remove, BLACK marks regions that MUST remain 100% pixel-identical."
-                : "Remove the unwanted distracting object cleanly."
+                ? "Image 1 is the source photograph crop. Image 2 shows the exact region to remove highlighted in red."
+                : "Remove the distracting foreground object cleanly."
             return """
 Surgical photographic object removal (clean inpainting). \(maskNote)
 STRICT RULES:
-1. Completely erase and remove everything inside the WHITE masked area.
-2. Reconstruct the natural background behind the removed object seamlessly — matching exact ambient lighting, shadows, perspective lines, ground/wall textures, bokeh depth of field, and natural camera film grain.
-3. Preserve 100% of every pixel, color, exposure, and geometric position in the BLACK unmasked area without shifting, zooming, or cropping the frame.
-4. Do NOT invent new distracting objects in the erased area. Keep photorealistic camera quality with zero plastic smoothing.
+1. Completely erase and remove everything inside the target area with ZERO remaining fragments or shadows.
+2. Reconstruct the natural background behind the removed object seamlessly — matching exact ambient lighting, perspective lines, wall/ground textures, bokeh, and natural camera grain.
+3. Preserve 100% of every other pixel, color, exposure, and geometric position without shifting, zooming, or cropping the frame.
+4. Do NOT invent new distracting objects in the erased area.
 """
 
-        case .brushPromptEdit(let rawInstruction):
+        case .brushErasePrefilledRestore(let visionInstruction):
+            let contextLine: String
+            if let vi = visionInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !vi.isEmpty {
+                contextLine = "Removal goal: \(vi)"
+            } else {
+                contextLine = "An unwanted foreground object has been erased and temporarily filled with a soft smooth gradient."
+            }
+            return """
+Seamless photographic background texture restoration after object removal.
+\(contextLine)
+In this photograph, the unwanted object has already been roughly erased into a soft, blurry, smudged patch.
+STRICT RULES:
+1. Restore sharp, authentic photographic surface texture, clean continuous structural edges, matching lighting, natural shadows, and real camera grain across ONLY the soft smudged/blurred patch so it blends invisibly with the surrounding background.
+2. CRITICAL: Do NOT re-draw, invent, or bring back any removed object into the cleared area — keep it completely clean empty background.
+3. Preserve 100% of all crisp unedited surroundings in exact original alignment without shifting, zooming, cropping, or changing colors.
+"""
+
+        case .brushPromptEdit(let rawInstruction, let visionInstruction):
             let cleanInstruction = rawInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let vi = visionInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !vi.isEmpty {
+                return """
+\(vi)
+STRICT PHOTOGRAPHIC RULES:
+1. Execute the requested edit accurately and photorealistically on ONLY the specified subject/region.
+2. Match the exact ambient lighting direction, shadows, color temperature, lens depth-of-field, and natural sensor grain of the photograph so the edit blends seamlessly.
+3. Preserve 100% of all surrounding objects, faces, background, and exact camera framing without shifting, zooming, cropping, or recoloring untouched areas.
+4. Keep authentic photographic realism — zero waxy AI smoothing, zero artificial outlines.
+"""
+            }
             let maskNote = hasMaskGuide
-                ? "Image 1 is the source photograph crop. Image 2 is the exact binary edit mask: WHITE marks the ONLY region to edit, BLACK marks regions that MUST stay 100% unchanged."
+                ? "Image 1 is the source photograph crop. Image 2 highlights the exact target region in translucent red — apply the edit ONLY there and remove all red highlight in the output."
                 : "Apply the edit locally without altering the rest of the frame."
             return """
 Surgical local photographic edit. \(maskNote)
-USER INSTRUCTION FOR THE WHITE MASKED REGION: "\(cleanInstruction)"
+USER INSTRUCTION: "\(cleanInstruction)"
 STRICT RULES:
-1. Execute the user's instruction accurately and photorealistically strictly INSIDE the WHITE masked region.
-2. Match the exact ambient lighting direction, shadows, color temperature, lens depth-of-field, and natural sensor grain of Image 1 so the edit blends seamlessly.
-3. Preserve 100% of the BLACK unmasked surroundings in exact original alignment — do NOT shift, zoom, re-crop, recolor, or alter faces/background outside the WHITE mask.
+1. Execute the user's instruction accurately and photorealistically strictly on the target region.
+2. Match the exact ambient lighting direction, shadows, color temperature, lens depth-of-field, and natural sensor grain so the edit blends seamlessly.
+3. Preserve 100% of the unedited surroundings in exact original alignment — do NOT shift, zoom, re-crop, recolor, or alter untouched regions.
 4. Keep authentic photographic realism — zero waxy AI smoothing, zero cartoon outlines.
 """
         }

@@ -1073,6 +1073,38 @@ public struct CapturedPhotoPreviewView: View {
                     .animation(.easeInOut(duration: 0.20), value: photoQRToastMessage)
                 }
 
+                // Clean Monochrome Feedback & Error Toast inside Darkroom Edit Mode (Sửa AI / AI Tự động)
+                if isEditDrawerOpen && !isActivelyCropping, let toast = photoQRToastMessage {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Image(systemName: isSharpenToastNeutralIcon ? "checkmark" : "exclamationmark.circle")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(isSharpenToastNeutralIcon ? .white : Color.white.opacity(0.92))
+                            Text(toast)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color(red: 0.11, green: 0.11, blue: 0.12).opacity(0.92))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
+                        )
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.20), value: photoQRToastMessage)
+                }
+
                 // Zoom Region Mini-Map + Reset Pill When Zoomed In
                 if zoomScale > 1.05 && !isActivelyCropping {
                     VStack {
@@ -1728,6 +1760,9 @@ public struct CapturedPhotoPreviewView: View {
                 : NativeAIEditCompositorBridge.applyPatches(patches, onto: proxyBase)
             self.coordinator.updateBaseSourceImage(patchedProxy) {
                 self.schedulePreviewRender()
+                if self.zoomScale > 2.2 {
+                    self.refreshFullResForDeepZoom()
+                }
             }
         }
     }
@@ -2916,12 +2951,14 @@ public struct CapturedPhotoPreviewView: View {
 
         let promptSnapshot = aiEditPromptText.trimmingCharacters(in: .whitespacesAndNewlines)
         let isErase = promptSnapshot.isEmpty
+        let isEraseLike = isErase || Self.looksLikeErasePrompt(promptSnapshot)
         let rawBaseCG = rawDarkroomBaseCGImage
         let existingPatches = aiEditPatches
         let previewState = currentAIEditPreviewState()
         let meta = renderMetadata
-        let neuralProfile = previewState.isAIEnhanced ? cachedNeuralColorProfile : nil
-        let aiParams: AIColorParameters? = (previewState.isAIEnhanced && neuralProfile == nil)
+        let usesLocalNeural = previewState.isAIEnhanced && cachedGeminiDarkroomRecipe == nil
+        let neuralProfile = usesLocalNeural ? cachedNeuralColorProfile : nil
+        let aiParams: AIColorParameters? = (usesLocalNeural && neuralProfile == nil)
             ? (activeAIColorParams ?? item.sceneType.aiFullColorParameters)
             : nil
         let customLogo = viewModel?.masterWatermarkCustomLogoImage
@@ -2993,64 +3030,145 @@ public struct CapturedPhotoPreviewView: View {
                     throw AIImageEditGatewayError.encodingFailed
                 }
 
-                // Step 3 (Network): Send ONLY the local smart crop + binary mask guide to Multi-Provider Gateway
-                let gatewayTask: AIImageEditTaskKind = isErase ? .brushErase : .brushPromptEdit(instruction: promptSnapshot)
-                let aiResp = try await AIImageEditGateway.shared.executeImageEdit(
-                    cleanImage: prepared.job.sendCleanCropCG,
-                    maskGuideImage: prepared.job.sendMaskGuideCG,
-                    task: gatewayTask,
-                    preferredWidth: Int(prepared.job.plan.sendW),
-                    preferredHeight: Int(prepared.job.plan.sendH)
+                // Step 3 (Fast ~1.2s Vision Mask Grounding): Identify the exact object & background inside the
+                // painted red guide so single-image instruction editors (FLUX.1 Kontext Pro, MAI 2.7, Gemini)
+                // know EXACTLY what to erase/edit instead of ignoring a separate black-and-white mask PNG!
+                let visionInstruction = await AIImageEditGateway.shared.describeMaskedEditInstruction(
+                    redOverlayGuide: prepared.job.sendVisionGuideCG,
+                    userPrompt: isErase ? nil : promptSnapshot
                 )
                 try Task.checkCancellation()
+                if let visionInstruction {
+                    CameraLogger.info("AIBrushEdit Vision grounding: \(visionInstruction)", category: .ai)
+                } else {
+                    CameraLogger.warning("AIBrushEdit Vision grounding unavailable; using direct harmonic/visual fallback", category: .ai)
+                }
 
-                // Step 4 (Background C++20): 5-Layer Surgical Registration + ZNCC Gate + 4-Level Laplacian Compositing
-                let compositeOutcome = await Task.detached(priority: .userInitiated) { () -> (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC)? in
-                    guard let comp = NativeAIEditCompositorBridge.alignAndCompositePatch(
-                        job: prepared.job,
-                        aiReturnedImage: aiResp.image,
-                        isEraseMode: isErase
-                    ) else { return nil }
+                // Helper to run C++20 5-Layer Registration + ZNCC Gate + Anti-No-Op Verification off-main
+                let runCompositeAndVerify: (AIImageEditResponse) async -> (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC, metrics: NAECInsideMaskMetricsC)? = { resp in
+                    await Task.detached(priority: .userInitiated) { () -> (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC, metrics: NAECInsideMaskMetricsC)? in
+                        guard let comp = NativeAIEditCompositorBridge.alignAndCompositePatch(
+                            job: prepared.job,
+                            aiReturnedImage: resp.image,
+                            isEraseMode: isEraseLike
+                        ) else { return nil }
 
-                    let patch = PhotoAIEditPatch(
-                        cropRectPx: prepared.job.plan.cropRectPx,
-                        targetPhotoSize: prepared.fullBaseSize,
-                        patchImage: comp.patchImage,
-                        promptSummary: isErase ? "Xóa vật thể" : promptSnapshot,
-                        modelUsed: "\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)",
-                        ringNCC: comp.diagnostics.ringNCC
+                        let metrics = NativeAIEditCompositorBridge.measureInsideMaskChange(
+                            job: prepared.job,
+                            compositedPatch: comp.patchImage
+                        ) ?? NAECInsideMaskMetricsC.zero
+
+                        let patch = PhotoAIEditPatch(
+                            cropRectPx: prepared.job.plan.cropRectPx,
+                            targetPhotoSize: prepared.fullBaseSize,
+                            patchImage: comp.patchImage,
+                            promptSummary: isErase ? "Xóa vật thể" : promptSnapshot,
+                            modelUsed: "\(resp.provider.shortBadge)/\(resp.modelUsed)",
+                            ringNCC: comp.diagnostics.ringNCC
+                        )
+
+                        let untonedTarget = NativeAIEditCompositorBridge.applyPatches([patch], onto: dustPrep.untonedProxy)
+                        let tonedTarget = PhotoDarkroomRenderEngine.shared.render(
+                            cgImage: untonedTarget,
+                            state: previewState,
+                            metadata: meta,
+                            isInteractiveProxy: true,
+                            applyGeometryCrop: false,
+                            applyFramesAndDate: false,
+                            aiColorParams: aiParams,
+                            neuralColorProfile: neuralProfile,
+                            customWatermarkLogo: customLogo
+                        )
+                        return (patch, tonedTarget, comp.diagnostics, metrics)
+                    }.value
+                }
+
+                var finalResp: AIImageEditResponse? = nil
+                var finalOutcome: (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC, metrics: NAECInsideMaskMetricsC)? = nil
+                var passLabel = "Pass1-Clean"
+
+                // Step 4A (Pass 1 — Best Structural Geometry): Single clean image + Vision-grounded plain-English prompt.
+                // Skipped directly to Pass 2 if Erase mode has no Vision description (prevents blind no-op calls!).
+                let shouldRunPass1 = (visionInstruction != nil) || !isEraseLike
+                if shouldRunPass1 {
+                    let pass1Task: AIImageEditTaskKind = isErase
+                        ? .brushErase(visionInstruction: visionInstruction)
+                        : .brushPromptEdit(instruction: promptSnapshot, visionInstruction: visionInstruction)
+                    // Send ONLY 1 clean image when Vision grounded the instruction; only attach visual red-overlay
+                    // guide as fallback when a prompt-edit has no Vision grounding.
+                    let pass1Guide: CGImage? = (!isEraseLike && visionInstruction == nil) ? prepared.job.sendVisionGuideCG : nil
+                    let resp1 = try await AIImageEditGateway.shared.executeImageEdit(
+                        cleanImage: prepared.job.sendCleanCropCG,
+                        maskGuideImage: pass1Guide,
+                        task: pass1Task,
+                        preferredWidth: Int(prepared.job.plan.sendW),
+                        preferredHeight: Int(prepared.job.plan.sendH)
                     )
+                    try Task.checkCancellation()
 
-                    let untonedTarget = NativeAIEditCompositorBridge.applyPatches([patch], onto: dustPrep.untonedProxy)
-                    let tonedTarget = PhotoDarkroomRenderEngine.shared.render(
-                        cgImage: untonedTarget,
-                        state: previewState,
-                        metadata: meta,
-                        isInteractiveProxy: true,
-                        applyGeometryCrop: false,
-                        applyFramesAndDate: false,
-                        aiColorParams: aiParams,
-                        neuralColorProfile: neuralProfile,
-                        customWatermarkLogo: customLogo
+                    if let out1 = await runCompositeAndVerify(resp1) {
+                        try Task.checkCancellation()
+                        let gateOK = (out1.diag.passedGate == 1)
+                        let eraseChangedOK = (!isEraseLike || out1.metrics.didNotErase == 0)
+                        if gateOK && eraseChangedOK {
+                            finalResp = resp1
+                            finalOutcome = out1
+                        } else {
+                            CameraLogger.warning(
+                                "AIBrushEdit Pass1 rejected [\(resp1.provider.shortBadge)/\(resp1.modelUsed)] gate=\(out1.diag.passedGate) ringNCC=\(String(format: "%.3f", out1.diag.ringNCC)) didNotErase=\(out1.metrics.didNotErase) inNCC=\(String(format: "%.3f", out1.metrics.insideNCC)) p90=\(String(format: "%.3f", out1.metrics.insideP90Diff))",
+                                category: .ai
+                            )
+                            if !isEraseLike {
+                                if !gateOK {
+                                    throw AIImageEditGatewayError.alignmentGateRejected(ringNCC: out1.diag.ringNCC)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Step 4B (Pass 2 — GUARANTEED Physical Erase via C++20 Harmonic Pre-Fill + AI Texture Restore):
+                // Fires automatically for Erase when Pass 1 was skipped, failed ZNCC gate, or returned an un-erased no-op!
+                if finalOutcome == nil && isEraseLike {
+                    passLabel = "Pass2-HarmonicPrefill"
+                    let resp2 = try await AIImageEditGateway.shared.executeImageEdit(
+                        cleanImage: prepared.job.sendPrefilledEraseCG,
+                        maskGuideImage: nil,
+                        task: .brushErasePrefilledRestore(visionInstruction: visionInstruction),
+                        preferredWidth: Int(prepared.job.plan.sendW),
+                        preferredHeight: Int(prepared.job.plan.sendH)
                     )
-                    return (patch, tonedTarget, comp.diagnostics)
-                }.value
+                    try Task.checkCancellation()
 
-                try Task.checkCancellation()
-                guard let outcome = compositeOutcome else {
+                    guard let out2 = await runCompositeAndVerify(resp2) else {
+                        throw AIImageEditGatewayError.encodingFailed
+                    }
+                    try Task.checkCancellation()
+
+                    guard out2.diag.passedGate == 1 else {
+                        CameraLogger.warning(
+                            "AIBrushEdit Pass2 gate rejected [\(resp2.provider.shortBadge)/\(resp2.modelUsed)] ringNCC=\(String(format: "%.3f", out2.diag.ringNCC))",
+                            category: .ai
+                        )
+                        throw AIImageEditGatewayError.alignmentGateRejected(ringNCC: out2.diag.ringNCC)
+                    }
+                    guard out2.metrics.didNotErase == 0 else {
+                        CameraLogger.warning(
+                            "AIBrushEdit Pass2 no-op rejected [\(resp2.provider.shortBadge)/\(resp2.modelUsed)] inNCC=\(String(format: "%.3f", out2.metrics.insideNCC)) p90=\(String(format: "%.3f", out2.metrics.insideP90Diff))",
+                            category: .ai
+                        )
+                        throw AIImageEditGatewayError.eraseNoOpRejected
+                    }
+                    finalResp = resp2
+                    finalOutcome = out2
+                }
+
+                guard let aiResp = finalResp, let outcome = finalOutcome else {
                     throw AIImageEditGatewayError.encodingFailed
                 }
 
-                guard outcome.diag.passedGate == 1 else {
-                    CameraLogger.warning(
-                        "AIBrushEdit gate rejected patch [\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)] ringNCC=\(String(format: "%.3f", outcome.diag.ringNCC)) shift=(\(String(format: "%.1f", outcome.diag.shiftX)),\(String(format: "%.1f", outcome.diag.shiftY))) scale=(\(String(format: "%.3f", outcome.diag.scaleX)),\(String(format: "%.3f", outcome.diag.scaleY)))",
-                        category: .ai
-                    )
-                    throw AIImageEditGatewayError.alignmentGateRejected(ringNCC: outcome.diag.ringNCC)
-                }
-
                 CameraLogger.success(
-                    "AIBrushEdit composite OK [\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)] · \(aiResp.elapsedMs)ms · NCC=\(String(format: "%.3f", outcome.diag.ringNCC)) · shift=(\(String(format: "%.1f", outcome.diag.shiftX)),\(String(format: "%.1f", outcome.diag.shiftY))) · scale=(\(String(format: "%.3f", outcome.diag.scaleX)),\(String(format: "%.3f", outcome.diag.scaleY))) · cpp=\(String(format: "%.1fms", outcome.diag.elapsedMs))",
+                    "AIBrushEdit \(passLabel) OK [\(aiResp.provider.shortBadge)/\(aiResp.modelUsed)] · \(aiResp.elapsedMs)ms · ringNCC=\(String(format: "%.3f", outcome.diag.ringNCC)) · inNCC=\(String(format: "%.3f", outcome.metrics.insideNCC)) · p90=\(String(format: "%.3f", outcome.metrics.insideP90Diff)) · shift=(\(String(format: "%.1f", outcome.diag.shiftX)),\(String(format: "%.1f", outcome.diag.shiftY))) · scale=(\(String(format: "%.3f", outcome.diag.scaleX)),\(String(format: "%.3f", outcome.diag.scaleY))) · cpp=\(String(format: "%.1fms", outcome.diag.elapsedMs))",
                     category: .ai
                 )
 
@@ -3077,6 +3195,16 @@ public struct CapturedPhotoPreviewView: View {
                 }
             }
         }
+    }
+
+    nonisolated private static func looksLikeErasePrompt(_ raw: String) -> Bool {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return true }
+        let eraseKeywords = [
+            "xóa", "xoá", "xoa ", "bỏ ", "loại bỏ", "dọn ", "làm sạch",
+            "remove", "erase", "delete", "clean up", "get rid", "clear out"
+        ]
+        return eraseKeywords.contains(where: { lower.contains($0) })
     }
 
     private func cancelAIBrushEdit() {
@@ -3108,13 +3236,12 @@ public struct CapturedPhotoPreviewView: View {
         isRunningAIBrushEdit = false
         aiBrushEditTask = nil
 
-        // Immediately sync displayed proxy from resolved frame so there is zero blink when removing overlay
+        // Immediately sync BOTH proxy & zoomed full-res display image from the resolved frame so removing
+        // MaskDustRevealView NEVER snaps back to a stale pre-edit full-res image when zoomed in (> 2.2x)!
         if let resolvedCG = activeMaskDustTargetCG {
             let ui = UIImage(cgImage: resolvedCG)
             cachedDisplayUIImage = ui
-            if zoomScale <= 2.2 {
-                cachedFullResUIImage = ui
-            }
+            cachedFullResUIImage = ui
         }
         clearMaskDustOverlay()
         rebuildCoordinatorBaseAndRenderPreview()
@@ -3137,8 +3264,9 @@ public struct CapturedPhotoPreviewView: View {
         withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
             photoQRToastMessage = message
         }
+        let durationNs: UInt64 = neutralIcon ? 2_200_000_000 : 3_600_000_000
         photoQRToastTask = Task {
-            try? await Task.sleep(nanoseconds: 1_900_000_000)
+            try? await Task.sleep(nanoseconds: durationNs)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 withAnimation(.easeOut(duration: 0.20)) {
