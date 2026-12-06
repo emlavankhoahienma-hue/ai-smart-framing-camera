@@ -986,11 +986,17 @@ private final class LiquidGlassDisplayClock: NSObject {
                     }
                     Task { @MainActor in
                         for item in capturedItems {
-                            item.hostView?.finishBatchCommit(
-                                slotIndex: item.slotIndex,
-                                expectedPairID: item.pairObjectID,
-                                succeeded: succeeded
-                            )
+                            if let host = item.hostView {
+                                host.finishBatchCommit(
+                                    surfacePair: item.surfacePair,
+                                    slotIndex: item.slotIndex,
+                                    expectedPairID: item.pairObjectID,
+                                    succeeded: succeeded
+                                )
+                            } else {
+                                // Host view was torn down while GPU was in-flight -> recycle strictly now after GPU completion!
+                                LiquidGlassMetalEngine.shared.recycleIOSurfacePair(item.surfacePair)
+                            }
                         }
                         if !succeeded {
                             LiquidGlassDisplayClock.shared.wake()
@@ -1002,6 +1008,7 @@ private final class LiquidGlassDisplayClock: NSObject {
                 // Guarantee `isCommitInFlight` NEVER gets stuck true if command buffer creation was declined (e.g. backgrounding)!
                 for item in pendingDraws {
                     item.hostView?.finishBatchCommit(
+                        surfacePair: item.surfacePair,
                         slotIndex: item.slotIndex,
                         expectedPairID: item.pairObjectID,
                         succeeded: false
@@ -1164,7 +1171,7 @@ private final class LiquidGlassHostUIView: UIView {
     }
 
     private func releaseIOSurfacePair(reason: String) {
-        if ioSurfacePair != nil {
+        if let oldPair = ioSurfacePair {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             glassContentLayer.opacity = 0.0
@@ -1172,6 +1179,11 @@ private final class LiquidGlassHostUIView: UIView {
             CATransaction.commit()
             ioSurfacePair = nil
             hasPresentedLiveFrame = false
+            // Recycle immediately ONLY when no GPU command buffer is referencing `oldPair`!
+            // If `isCommitInFlight`, `PendingIOSurfaceDraw` retains `oldPair` and recycles it in `finishBatchCommit` after GPU completion.
+            if !isCommitInFlight {
+                LiquidGlassMetalEngine.shared.recycleIOSurfacePair(oldPair)
+            }
             if reason != "teardown" {
                 onLiveCoverageChanged?(false)
             }
@@ -1308,7 +1320,7 @@ private final class LiquidGlassHostUIView: UIView {
         backdrop bkgSnap: LiquidGlassMetalEngine.BackdropSnapshot,
         qualityTier: LiquidGlassQualityTier
     ) -> FrameOutcome {
-        guard isReadyForEvaluation, let win = window, let dev = LiquidGlassMetalEngine.shared.device else {
+        guard isReadyForEvaluation, let win = window, LiquidGlassMetalEngine.shared.device != nil else {
             return FrameOutcome(needsContinuousClock: false, draw: nil)
         }
 
@@ -1385,13 +1397,21 @@ private final class LiquidGlassHostUIView: UIView {
         let pxH = max(4, Int((currentCanvasRect.height * scale).rounded()))
 
         if ioSurfacePair == nil || ioSurfacePair?.width != pxW || ioSurfacePair?.height != pxH {
-            guard let freshPair = LiquidGlassIOSurfacePair(device: dev, width: pxW, height: pxH) else {
+            if let oldPair = ioSurfacePair {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                glassContentLayer.contents = nil
+                CATransaction.commit()
+                ioSurfacePair = nil
+                LiquidGlassMetalEngine.shared.recycleIOSurfacePair(oldPair)
+            }
+            guard let freshPair = LiquidGlassMetalEngine.shared.acquireIOSurfacePair(width: pxW, height: pxH) else {
                 LiquidGlassDiagnostics.shared.record(event: "IOSURF_FAIL", elementID: hostID, detail: "px=\(pxW)x\(pxH)")
                 return FrameOutcome(needsContinuousClock: false, draw: nil)
             }
             ioSurfacePair = freshPair
             LiquidGlassDiagnostics.shared.record(
-                event: "IOSURF_ALLOC",
+                event: "IOSURF_ACQUIRE",
                 elementID: hostID,
                 detail: "role=\(role.rawValue) px=\(pxW)x\(pxH) scale=\(scale)"
             )
@@ -1538,15 +1558,18 @@ private final class LiquidGlassHostUIView: UIView {
         )
     }
 
-    func finishBatchCommit(slotIndex: Int, expectedPairID: ObjectIdentifier, succeeded: Bool) {
+    func finishBatchCommit(surfacePair: LiquidGlassIOSurfacePair, slotIndex: Int, expectedPairID: ObjectIdentifier, succeeded: Bool) {
         isCommitInFlight = false
-        guard !isTornDown else { return }
+        guard !isTornDown, let pair = ioSurfacePair, ObjectIdentifier(pair) == expectedPairID else {
+            // Host was torn down or resized while GPU was in-flight -> recycle `surfacePair` safely now that GPU is done!
+            LiquidGlassMetalEngine.shared.recycleIOSurfacePair(surfacePair)
+            return
+        }
         guard succeeded else {
             // Command buffer aborted (e.g. sudden background transition) -> keep old valid surface and force retry on foreground!
             needsForceDraw = true
             return
         }
-        guard let pair = ioSurfacePair, ObjectIdentifier(pair) == expectedPairID else { return }
 
         let surface = pair.promoteToDisplay(slotIndex: slotIndex)
         CATransaction.begin()

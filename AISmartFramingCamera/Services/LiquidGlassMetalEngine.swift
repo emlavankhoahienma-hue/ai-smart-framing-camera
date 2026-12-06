@@ -134,6 +134,24 @@ public final class LiquidGlassIOSurfacePair: @unchecked Sendable {
         LiquidGlassDiagnostics.shared.trackIOSurfaceDelta(countDelta: -2, bytesDelta: -totalBytes)
     }
 
+    /// Verifies and restores non-volatile state when popped from `LiquidGlassMetalEngine`'s reuse pool.
+    /// Returns `false` if the kernel purged backing pages while idle (caller allocates a fresh pair cleanly).
+    public func ensureNonVolatileForReuse() -> Bool {
+        for surf in surfaces {
+            var oldState: UInt32 = 0
+            let kr = IOSurfaceSetPurgeable(surf, UInt32(IOSurfacePurgeabilityState.purgeableNonVolatile.rawValue), &oldState)
+            if kr != KERN_SUCCESS || oldState == UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue) {
+                return false
+            }
+        }
+        for tex in textures {
+            if tex.setPurgeableState(.nonVolatile) == .empty {
+                return false
+            }
+        }
+        return true
+    }
+
     /// Returns the off-screen write slot index and its `MTLTexture` (guaranteed untouched by CoreAnimation!).
     public func nextWriteTarget() -> (slotIndex: Int, texture: MTLTexture) {
         let writeIdx = 1 - displayIndex
@@ -188,6 +206,11 @@ public final class LiquidGlassMetalEngine: @unchecked Sendable {
     private var cameraMirrorProvider: (() -> Bool)?
     private var isInitialized: Bool = false
 
+    // Bounded exact-size IOSurface reuse pool: eliminates kernel VM:IOSurface phys_footprint churn across 35+ camera re-entries!
+    private let surfacePoolLock = NSLock()
+    private var surfacePool: [LiquidGlassIOSurfacePair] = []
+    private let maxPooledPairs: Int = 10
+
     private var backdropAvailableCallback: (@Sendable () -> Void)?
 
     private init() {
@@ -197,7 +220,59 @@ public final class LiquidGlassMetalEngine: @unchecked Sendable {
         nc.addObserver(self, selector: #selector(handleDidEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(handleWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleMemoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         #endif
+    }
+
+    @objc private func handleMemoryWarning() {
+        drainIOSurfacePool()
+        backdropLock.lock()
+        let cache = textureCache
+        backdropLock.unlock()
+        if let cache {
+            CVMetalTextureCacheFlush(cache, 0)
+        }
+        LiquidGlassDiagnostics.shared.trackLifecycleEdge("MEM_WARNING", detail: "drainedIOSurfacePool=1")
+    }
+
+    /// Acquires an exact-size double-buffered IOSurface pair from the bounded pool or allocates fresh on cache miss.
+    public func acquireIOSurfacePair(width: Int, height: Int) -> LiquidGlassIOSurfacePair? {
+        let w = max(4, width)
+        let h = max(4, height)
+        surfacePoolLock.lock()
+        while let idx = surfacePool.lastIndex(where: { $0.width == w && $0.height == h }) {
+            let candidate = surfacePool.remove(at: idx)
+            surfacePoolLock.unlock()
+            if candidate.ensureNonVolatileForReuse() {
+                return candidate
+            }
+            surfacePoolLock.lock()
+        }
+        surfacePoolLock.unlock()
+
+        guard let dev = device else { return nil }
+        return LiquidGlassIOSurfacePair(device: dev, width: w, height: h)
+    }
+
+    /// Recycles a double-buffered IOSurface pair strictly AFTER GPU completion & `CALayer.contents = nil`.
+    public func recycleIOSurfacePair(_ pair: LiquidGlassIOSurfacePair) {
+        surfacePoolLock.lock()
+        if surfacePool.contains(where: { $0 === pair }) {
+            surfacePoolLock.unlock()
+            return
+        }
+        while surfacePool.count >= maxPooledPairs {
+            surfacePool.removeFirst()
+        }
+        surfacePool.append(pair)
+        surfacePoolLock.unlock()
+    }
+
+    /// Releases all pooled standby IOSurface pairs immediately (called on memory warning).
+    public func drainIOSurfacePool() {
+        surfacePoolLock.lock()
+        surfacePool.removeAll(keepingCapacity: false)
+        surfacePoolLock.unlock()
     }
 
     internal func setBackdropAvailableCallback(_ callback: @escaping @Sendable () -> Void) {
