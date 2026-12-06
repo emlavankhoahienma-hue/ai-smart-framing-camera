@@ -931,7 +931,7 @@ public struct VideoPreviewSheetView: View {
                     isShowingFrameDrawer = false
                     processVideoExport(
                         applyColorGrading: true,
-                        applyWindowCrop: hasWindowedParams && !isWindowedZoomAlreadyCropped && activeMotionTrackResult == nil,
+                        applyWindowCrop: hasWindowedParams && activeMotionTrackResult == nil,
                         frameStyle: activeFrameStyle,
                         autoSave: false,
                         autoShare: false
@@ -1234,7 +1234,7 @@ public struct VideoPreviewSheetView: View {
         } else {
             processVideoExport(
                 applyColorGrading: hasAppliedColorGrade,
-                applyWindowCrop: hasWindowedParams && !isWindowedZoomAlreadyCropped,
+                applyWindowCrop: hasWindowedParams,
                 frameStyle: style,
                 autoSave: false,
                 autoShare: false
@@ -1377,13 +1377,9 @@ public struct VideoPreviewSheetView: View {
             processingTitle = "Đang xử lý khung video chất lượng gốc..."
         }
 
-        // Always read from full-res original videoURL when applying motionTrackExportPlan to avoid double-encoding.
-        let sourceURL: URL
-        if motionPlan != nil {
-            sourceURL = videoURL
-        } else {
-            sourceURL = (isWindowedZoomAlreadyCropped && !applyWindowCrop) ? (processedVideoURL ?? videoURL) : videoURL
-        }
+        // Luôn đọc từ video gốc full-res (videoURL) để tránh nén lại nhiều lần,
+        // áp chồng màu phim nhiều lớp hoặc ghép chồng khung khi đổi/tắt kiểu khung sau Windowed Zoom.
+        let sourceURL: URL = videoURL
         let windowAspect = viewModel.lastRecordedVideoWindowedAspect ?? viewModel.recordedVideoWindowedKeyframes.last?.aspectRatio ?? viewModel.windowedZoomAspectRatio
         let deviceName = viewModel.masterWatermarkDeviceName.isEmpty ? "ALIGN STUDIO" : viewModel.masterWatermarkDeviceName
         let recordedKeyframes = viewModel.recordedVideoWindowedKeyframes
