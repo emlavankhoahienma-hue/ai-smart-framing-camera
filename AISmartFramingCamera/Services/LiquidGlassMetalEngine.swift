@@ -129,7 +129,7 @@ public final class LiquidGlassIOSurfacePair: @unchecked Sendable {
             _ = tex.setPurgeableState(.empty)
         }
         for surf in surfaces {
-            _ = IOSurfaceSetPurgeable(surf, UInt32(kIOSurfacePurgeableEmpty), nil)
+            _ = IOSurfaceSetPurgeable(surf, UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue), nil)
         }
         LiquidGlassDiagnostics.shared.trackIOSurfaceDelta(countDelta: -2, bytesDelta: -totalBytes)
     }

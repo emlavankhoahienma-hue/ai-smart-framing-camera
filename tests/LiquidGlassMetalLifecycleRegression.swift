@@ -106,7 +106,7 @@ final class TestIOSurfacePair {
             _ = tex.setPurgeableState(.empty)
         }
         for surf in surfaces {
-            _ = IOSurfaceSetPurgeable(surf, UInt32(kIOSurfacePurgeableEmpty), nil)
+            _ = IOSurfaceSetPurgeable(surf, UInt32(IOSurfacePurgeabilityState.purgeableEmpty.rawValue), nil)
         }
         TestIOSurfacePair.liveCount -= 2
     }
