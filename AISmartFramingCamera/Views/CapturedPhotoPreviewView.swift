@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 import QuartzCore
 import CoreImage
@@ -47,6 +48,12 @@ public struct CapturedPhotoPreviewView: View {
 
     // Render & Persistence Status
     @State private var isDevelopingPreview: Bool = false
+    @State private var isAISharpeningActive: Bool = false
+    @State private var hasAppliedAISharpen: Bool = false
+    @State private var appliedAISharpenResult: AISharpenPhotoResult? = nil
+    @State private var isPlayingOpticalSharpenReveal: Bool = false
+    @State private var pendingRevealSharpenResult: AISharpenPhotoResult? = nil
+    @State private var isSharpenToastNeutralIcon: Bool = false
     @State private var isSavingToLibrary: Bool = false
     @State private var hasSavedNewEnhancement: Bool = false
     @State private var isPreparingShare: Bool = false
@@ -397,9 +404,28 @@ public struct CapturedPhotoPreviewView: View {
                     // Compute initial histogram from the 220px miniMap (< 0.5ms instead of decoding 48MP!)
                     refreshHistogramAsync(for: cachedMiniMapUIImage.cgImage ?? currentFullResCGImage)
                 }
+                isAISharpeningActive = viewModel?.isSharpeningPhoto(id: item.id) ?? false
+                if let readyResult = viewModel?.sharpenedPhotoResult(for: item.id) {
+                    handleIncomingAISharpenResult(readyResult)
+                }
+            }
+            .onReceive(sharpeningIDsPublisher) { activeIDs in
+                let active = activeIDs.contains(item.id)
+                if active != isAISharpeningActive {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isAISharpeningActive = active
+                    }
+                }
+            }
+            .onReceive(sharpenedResultsPublisher) { results in
+                if let ready = results[item.id] {
+                    handleIncomingAISharpenResult(ready)
+                }
             }
             .onDisappear {
                 CameraLogger.lifecycle("VIEW_DISAPPEAR", detail: "CapturedPhotoPreviewView", category: .photoKit)
+                isPlayingOpticalSharpenReveal = false
+                pendingRevealSharpenResult = nil
                 touchTracker.cancelPendingMultiTap()
                 photoQRScanTask?.cancel()
                 photoQRToastTask?.cancel()
@@ -416,7 +442,7 @@ public struct CapturedPhotoPreviewView: View {
                 liftedTarget = nil
                 isHoldingLiftFinger = false
                 cachedFullResUIImage = cachedDisplayUIImage
-                currentFullResCGImage = item.processedImage
+                currentFullResCGImage = appliedAISharpenResult?.sharpenedImage ?? item.processedImage
                 fullResNeedsRefresh = hasModifiedSinceOpen
                 StillPhotoInteractiveLiftEngine.clearCaches()
                 StillPhotoTextRecognitionEngine.clearCaches()
@@ -425,6 +451,9 @@ public struct CapturedPhotoPreviewView: View {
             .onChangeCompatible(of: isEditDrawerOpen) { editing in
                 touchTracker.cancelPendingMultiTap()
                 if editing {
+                    if isPlayingOpticalSharpenReveal, let pending = pendingRevealSharpenResult {
+                        commitSharpenedPhotoAfterReveal(pending, showToast: false)
+                    }
                     clearStillPhotoQROverlay(resetScanCache: false)
                     exitTextSelectionMode(resetCache: false)
                 }
@@ -752,6 +781,24 @@ public struct CapturedPhotoPreviewView: View {
                     }
                     .allowsHitTesting(false)
                     .transition(.opacity)
+                } else if isAISharpeningActive && !isEditDrawerOpen && !hasAppliedAISharpen && !isPeekingOriginal {
+                    VStack {
+                        HStack(spacing: 7) {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                .scaleEffect(0.68)
+                            Text("Đang làm nét")
+                                .font(.system(size: 11.5, weight: .medium, design: .default))
+                                .foregroundColor(Color.white.opacity(0.90))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5.5)
+                        .background(StudioGlassCapsule(tintOpacity: 0.66, borderOpacity: 0.14))
+                        .padding(.top, 12)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
                 }
 
                 // Peeking Original Indicator
@@ -873,9 +920,9 @@ public struct CapturedPhotoPreviewView: View {
 
                         if let toast = photoQRToastMessage {
                             HStack(spacing: 6) {
-                                Image(systemName: activePhotoQR != nil ? "qrcode.viewfinder" : "sparkles")
+                                Image(systemName: activePhotoQR != nil ? "qrcode.viewfinder" : (isSharpenToastNeutralIcon ? "checkmark" : "sparkles"))
                                     .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundColor(AlignTheme.studioAccent)
+                                    .foregroundColor(isSharpenToastNeutralIcon ? Color.white.opacity(0.88) : AlignTheme.studioAccent)
                                 Text(toast)
                                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                                     .foregroundColor(AlignTheme.studioInkPrimary)
@@ -981,6 +1028,25 @@ public struct CapturedPhotoPreviewView: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: size.width, height: size.height)
+
+                // C++20 60 FPS Monochrome Optical Edge-Priority Sharpening Reveal (Pixel-Locked to Zoom & Pan)
+                if isPlayingOpticalSharpenReveal,
+                   !isPeekingOriginal,
+                   !isEditDrawerOpen,
+                   let reveal = pendingRevealSharpenResult,
+                   let origCG = cachedDisplayUIImage.cgImage,
+                   let sharpCG = reveal.sharpenedDisplayUIImage.cgImage {
+                    OpticalSharpenRevealView(
+                        originalImage: origCG,
+                        sharpenedImage: sharpCG,
+                        focalPoint: reveal.focalPoint,
+                        duration: 0.68
+                    ) {
+                        commitSharpenedPhotoAfterReveal(reveal, showToast: true)
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(false)
+                }
 
                 // Subtle Dimmed Photo Backdrop behind 3D Lifted Subject / QR (Tap outside to settle back down)
                 if !isEditDrawerOpen && !isPeekingOriginal && liftedTarget != nil {
@@ -1534,7 +1600,7 @@ public struct CapturedPhotoPreviewView: View {
 
     private func ensureFullResolutionReady(completion: @escaping (CGImage) -> Void) {
         if !hasModifiedSinceOpen && !fullResNeedsRefresh {
-            completion(item.processedImage)
+            completion(appliedAISharpenResult?.sharpenedImage ?? item.processedImage)
             return
         }
         if !fullResNeedsRefresh {
@@ -2119,7 +2185,7 @@ public struct CapturedPhotoPreviewView: View {
         let ocrCache = textSessionCache
         let canFallbackPeekOriginal = (item.saveFormat != .dng)
             && (zoomScale <= 1.05)
-            && (hasModifiedSinceOpen || item.originalImage !== item.processedImage)
+            && (hasModifiedSinceOpen || hasAppliedAISharpen || item.originalImage !== item.processedImage)
 
         photoQRScanTask = Task {
             let result: (outcome: StillPhotoInteractiveLiftEngine.Outcome, fallbackTextDoc: StillPhotoTextDocument?) = await Task.detached(priority: .userInitiated) {
@@ -2480,8 +2546,67 @@ public struct CapturedPhotoPreviewView: View {
         )
     }
 
-    private func showPhotoQRToast(_ message: String) {
+    private var sharpeningIDsPublisher: AnyPublisher<Set<UUID>, Never> {
+        if let vm = viewModel {
+            return vm.$sharpeningPhotoIDs.eraseToAnyPublisher()
+        }
+        return Empty(completeImmediately: false).eraseToAnyPublisher()
+    }
+
+    private var sharpenedResultsPublisher: AnyPublisher<[UUID: AISharpenPhotoResult], Never> {
+        if let vm = viewModel {
+            return vm.$sharpenedPhotosByID.eraseToAnyPublisher()
+        }
+        return Empty(completeImmediately: false).eraseToAnyPublisher()
+    }
+
+    private func handleIncomingAISharpenResult(_ result: AISharpenPhotoResult) {
+        guard result.photoID == item.id else { return }
+        guard !hasAppliedAISharpen && !isPlayingOpticalSharpenReveal else { return }
+        guard item.saveFormat != .dng else { return }
+
+        if item.processedImage === result.sharpenedImage {
+            appliedAISharpenResult = result
+            hasAppliedAISharpen = true
+            isAISharpeningActive = false
+            return
+        }
+
+        // Never overwrite manual Darkroom edits if user already started editing the original photo.
+        guard !hasModifiedSinceOpen && !isEditDrawerOpen else { return }
+
+        isAISharpeningActive = false
+        if cachedDisplayUIImage.cgImage != nil && result.sharpenedDisplayUIImage.cgImage != nil {
+            pendingRevealSharpenResult = result
+            isPlayingOpticalSharpenReveal = true
+        } else {
+            commitSharpenedPhotoAfterReveal(result, showToast: true)
+        }
+    }
+
+    private func commitSharpenedPhotoAfterReveal(_ result: AISharpenPhotoResult, showToast: Bool) {
+        appliedAISharpenResult = result
+        hasAppliedAISharpen = true
+        isAISharpeningActive = false
+        currentFullResCGImage = result.sharpenedImage
+        cachedDisplayUIImage = result.sharpenedDisplayUIImage
+        cachedFullResUIImage = (zoomScale > 2.2) ? UIImage(cgImage: result.sharpenedImage) : result.sharpenedDisplayUIImage
+        cachedMiniMapUIImage = result.sharpenedMiniMapUIImage
+        fullResNeedsRefresh = false
+        cachedShareURL = nil
+        isPlayingOpticalSharpenReveal = false
+        pendingRevealSharpenResult = nil
+
+        refreshHistogramAsync(for: cachedMiniMapUIImage.cgImage ?? result.sharpenedImage)
+        if showToast {
+            viewModel?.haptics.triggerLight()
+            showPhotoQRToast("Đã làm nét ảnh", neutralIcon: true)
+        }
+    }
+
+    private func showPhotoQRToast(_ message: String, neutralIcon: Bool = false) {
         photoQRToastTask?.cancel()
+        isSharpenToastNeutralIcon = neutralIcon
         withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
             photoQRToastMessage = message
         }
@@ -2492,6 +2617,7 @@ public struct CapturedPhotoPreviewView: View {
                 withAnimation(.easeOut(duration: 0.20)) {
                     if photoQRToastMessage == message {
                         photoQRToastMessage = nil
+                        isSharpenToastNeutralIcon = false
                     }
                 }
             }

@@ -1213,6 +1213,33 @@ public final class GeminiService: ObservableObject {
         return !apiKey.isEmpty
     }
 
+    /// Returns any configured Google AI Studio (Gemini) API key from Keychain (active selection,
+    /// saved `.googleGemini` profile, or provider-level key) even when another AI provider is active.
+    public func googleGeminiAPIKey() -> String {
+        if selectedProvider == .googleGemini {
+            let active = apiKey
+            if !active.isEmpty { return active }
+        }
+        for profile in savedProfiles where profile.provider == .googleGemini {
+            if let key = KeychainHelper.standard.read(forKey: keychainKeyForProvider(.googleGemini, profileID: profile.id))?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !key.isEmpty {
+                return key
+            }
+        }
+        if let provVal = KeychainHelper.standard.read(forKey: keychainKeyForProvider(.googleGemini))?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !provVal.isEmpty {
+            return provVal
+        }
+        if let legacy = KeychainHelper.standard.read(forKey: "gemini_api_key")?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !legacy.isEmpty {
+            return legacy
+        }
+        return ""
+    }
+
     public var activeEndpointURLString: String {
         let custom = customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty {

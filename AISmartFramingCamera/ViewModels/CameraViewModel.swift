@@ -4249,6 +4249,7 @@ public final class CameraViewModel: ObservableObject {
                     latestAlbumThumbnail = Self.makeTinyAlbumThumbnail(from: photo.processedImage)
                 }
                 latestCapturedPhoto = nil
+                pruneCompletedAISharpenResults()
             }
         }
     }
@@ -4738,6 +4739,7 @@ public final class CameraViewModel: ObservableObject {
         case .background:
             isSceneInactive = false
             isAppInBackground = true
+            flushPendingDeferredLibrarySaves()
             updateCameraHibernationState()
 
         case .inactive:
@@ -4806,6 +4808,172 @@ public final class CameraViewModel: ObservableObject {
     @Published public var audioLevels: (left: Float, right: Float) = (0.0, 0.0)
     @Published public var isSaveOriginalPhotoEnabled: Bool = false {
         didSet { UserDefaults.standard.set(isSaveOriginalPhotoEnabled, forKey: "isSaveOriginalPhotoEnabled") }
+    }
+    @Published public var isAISharpenEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(isAISharpenEnabled, forKey: "isAISharpenEnabled") }
+    }
+    @Published public private(set) var sharpeningPhotoIDs: Set<UUID> = []
+    @Published public private(set) var sharpenedPhotosByID: [UUID: AISharpenPhotoResult] = [:]
+    private var sharpenedPhotoLRUOrder: [UUID] = []
+    private var activeAISharpenTasks: [UUID: Task<Void, Never>] = [:]
+    private var pendingDeferredLibrarySaves: [UUID: CapturedPhotoItem] = [:]
+
+    public func isSharpeningPhoto(id: UUID) -> Bool {
+        sharpeningPhotoIDs.contains(id)
+    }
+
+    public func sharpenedPhotoResult(for id: UUID) -> AISharpenPhotoResult? {
+        sharpenedPhotosByID[id]
+    }
+
+    private func pruneCompletedAISharpenResults() {
+        let keepID = latestCapturedPhoto?.id
+        let activeIDs = sharpeningPhotoIDs
+        sharpenedPhotosByID = sharpenedPhotosByID.filter { key, _ in
+            key == keepID || activeIDs.contains(key)
+        }
+        sharpenedPhotoLRUOrder.removeAll { sharpenedPhotosByID[$0] == nil }
+    }
+
+    private func storeAISharpenResult(_ result: AISharpenPhotoResult) {
+        sharpenedPhotosByID[result.photoID] = result
+        sharpenedPhotoLRUOrder.removeAll { $0 == result.photoID }
+        sharpenedPhotoLRUOrder.append(result.photoID)
+        while sharpenedPhotoLRUOrder.count > 2 {
+            let oldest = sharpenedPhotoLRUOrder.removeFirst()
+            if oldest != latestCapturedPhoto?.id {
+                sharpenedPhotosByID.removeValue(forKey: oldest)
+            }
+        }
+    }
+
+    private func flushPendingDeferredLibrarySaves() {
+        for (_, task) in activeAISharpenTasks {
+            task.cancel()
+        }
+        activeAISharpenTasks.removeAll()
+        sharpeningPhotoIDs.removeAll()
+        let pending = pendingDeferredLibrarySaves
+        pendingDeferredLibrarySaves.removeAll()
+        for (_, fallbackItem) in pending {
+            savePhotoToLibrary(fallbackItem)
+        }
+    }
+
+    private func startBackgroundAISharpen(
+        for item: CapturedPhotoItem,
+        sourceBeforeWatermark: CGImage,
+        apiKey: String,
+        watermarkSpecs: PhotoWatermarkSpecs?,
+        watermarkDevice: String,
+        watermarkTheme: WatermarkTheme,
+        watermarkLogo: WatermarkLogoStyle,
+        watermarkCustomLogo: UIImage?
+    ) {
+        let photoID = item.id
+        sharpeningPhotoIDs.insert(photoID)
+        pendingDeferredLibrarySaves[photoID] = item
+
+        let postProcessClosure: (@Sendable (CGImage) -> CGImage)?
+        if let specs = watermarkSpecs {
+            postProcessClosure = { sharpenedCG in
+                MasterWatermarkRenderer.shared.renderWatermark(
+                    on: sharpenedCG,
+                    deviceName: watermarkDevice,
+                    theme: watermarkTheme,
+                    logoStyle: watermarkLogo,
+                    customLogo: watermarkCustomLogo,
+                    specs: specs
+                ) ?? sharpenedCG
+            }
+        } else {
+            postProcessClosure = nil
+        }
+
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let result = try await AISharpenPhotoService.shared.sharpenPhoto(
+                    photoID: photoID,
+                    sourceImage: sourceBeforeWatermark,
+                    apiKey: apiKey,
+                    saveFormat: item.saveFormat,
+                    rawSourceData: item.rawPhotoData,
+                    postProcess: postProcessClosure
+                )
+
+                // Atomically overwrite in-app Align Gallery record with sharpened photo (zero duplicate entry)
+                if let finalData = result.encodedData {
+                    autoreleasepool {
+                        _ = AppPhotoStorageService.shared.persistCapture(
+                            id: photoID,
+                            image: result.sharpenedImage,
+                            mainData: finalData,
+                            format: item.saveFormat,
+                            sceneType: item.sceneType,
+                            preset: item.appliedPreset,
+                            compositionRule: item.compositionRule,
+                            score: item.alignmentScore,
+                            iso: item.iso,
+                            shutterSpeed: item.shutterSpeed
+                        )
+                    }
+                }
+
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.activeAISharpenTasks.removeValue(forKey: photoID)
+                    self.sharpeningPhotoIDs.remove(photoID)
+
+                    let updatedItem = CapturedPhotoItem(
+                        originalImage: item.originalImage,
+                        processedImage: result.sharpenedImage,
+                        rawPhotoData: item.rawPhotoData,
+                        processedCompanionData: result.encodedData ?? item.processedCompanionData,
+                        saveFormat: item.saveFormat,
+                        preservesOriginalFile: false,
+                        rawLocalFileURL: item.rawLocalFileURL,
+                        livePhotoMovieURL: item.livePhotoMovieURL,
+                        sceneType: item.sceneType,
+                        appliedPreset: item.appliedPreset,
+                        compositionRule: item.compositionRule,
+                        alignmentScore: item.alignmentScore,
+                        timestamp: item.timestamp,
+                        iso: item.iso,
+                        shutterSpeed: item.shutterSpeed,
+                        aiColorParameters: item.aiColorParameters,
+                        predecodedDisplayImage: result.sharpenedDisplayUIImage,
+                        predecodedOriginalDisplayImage: item.predecodedOriginalDisplayImage,
+                        predecodedMiniMapImage: result.sharpenedMiniMapUIImage,
+                        id: photoID
+                    )
+
+                    if self.isShowingPhotoDetail || self.pendingPhotoPreview || self.latestCapturedPhoto?.id == photoID {
+                        self.storeAISharpenResult(result)
+                    }
+                    if self.latestCapturedPhoto?.id == photoID {
+                        self.latestCapturedPhoto = updatedItem
+                    }
+                    self.latestAlbumThumbnail = Self.makeTinyAlbumThumbnail(from: result.sharpenedImage)
+
+                    if self.pendingDeferredLibrarySaves.removeValue(forKey: photoID) != nil {
+                        self.savePhotoToLibrary(updatedItem)
+                    }
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    self.activeAISharpenTasks.removeValue(forKey: photoID)
+                    self.sharpeningPhotoIDs.remove(photoID)
+                    if !(error is CancellationError) {
+                        CameraLogger.warning("Làm nét ảnh bỏ qua, giữ ảnh gốc: \(error.localizedDescription)", category: .ai)
+                    }
+                    if let fallbackItem = self.pendingDeferredLibrarySaves.removeValue(forKey: photoID) {
+                        self.savePhotoToLibrary(fallbackItem)
+                    }
+                }
+            }
+        }
+        activeAISharpenTasks[photoID] = task
     }
     @Published public var isKeepScreenAwakeEnabled: Bool = true {
         didSet {
@@ -5102,6 +5270,9 @@ public final class CameraViewModel: ObservableObject {
         }
         if defaults.object(forKey: "isSaveOriginalPhotoEnabled") != nil {
             self.isSaveOriginalPhotoEnabled = defaults.bool(forKey: "isSaveOriginalPhotoEnabled")
+        }
+        if defaults.object(forKey: "isAISharpenEnabled") != nil {
+            self.isAISharpenEnabled = defaults.bool(forKey: "isAISharpenEnabled")
         }
         // Khóa mặc định BẬT cho Giữ màn hình luôn sáng & Âm thanh/rung căn góc (đã xóa nút khỏi Cài đặt)
         self.isKeepScreenAwakeEnabled = true
@@ -10025,6 +10196,9 @@ extension CameraViewModel: CameraServiceDelegate {
         let watermarkLogo = settings.watermarkLogo
         let watermarkCustomLogo = settings.watermarkCustomLogo
         let captureDisplayZoom = settings.captureDisplayZoom
+        let wantsAISharpen = isAISharpenEnabled && format != .dng && !isPhotoboothModeActive
+        let geminiSharpenKey = wantsAISharpen ? geminiService.googleGeminiAPIKey() : ""
+        let shouldRunAISharpen = wantsAISharpen && !geminiSharpenKey.isEmpty && NetworkMonitor.shared.checkConnection().isConnected
 
         // Chuyển sang luồng phụ userInitiated để render CoreImage, không làm đơ Main UI
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -10098,7 +10272,9 @@ extension CameraViewModel: CameraServiceDelegate {
                 }
             }
 
+            let preWatermarkImage: CGImage = processedImageResult
             var didApplyWatermark = false
+            var appliedWatermarkSpecs: PhotoWatermarkSpecs? = nil
             if isMasterWatermark {
                 let focal = isWindowed ? windowFocal : (captureDisplayZoom >= 1.9 ? 52.0 : (captureDisplayZoom <= 0.6 ? 13.0 : 24.0))
                 let specs = PhotoWatermarkSpecs.from(iso: iso, shutterSpeed: shutterSpeed, focalLength: focal, aperture: 1.8)
@@ -10112,6 +10288,7 @@ extension CameraViewModel: CameraServiceDelegate {
                 ) {
                     processedImageResult = framed
                     didApplyWatermark = true
+                    appliedWatermarkSpecs = specs
                 }
             }
 
@@ -10197,7 +10374,20 @@ extension CameraViewModel: CameraServiceDelegate {
                     self.applyPendingCaptureModeIfPossible()
                 }
                 self.presentPendingMediaPreviewIfPossible()
-                self.savePhotoToLibrary(item)
+                if shouldRunAISharpen {
+                    self.startBackgroundAISharpen(
+                        for: item,
+                        sourceBeforeWatermark: preWatermarkImage,
+                        apiKey: geminiSharpenKey,
+                        watermarkSpecs: didApplyWatermark ? appliedWatermarkSpecs : nil,
+                        watermarkDevice: watermarkDevice,
+                        watermarkTheme: watermarkTheme,
+                        watermarkLogo: watermarkLogo,
+                        watermarkCustomLogo: watermarkCustomLogo
+                    )
+                } else {
+                    self.savePhotoToLibrary(item)
+                }
             }
 
             // Lưu vĩnh viễn ảnh vào kho nội bộ app Align Studio trên luồng nền (tái sử dụng encodedEditedData, không mã hóa lần 2)

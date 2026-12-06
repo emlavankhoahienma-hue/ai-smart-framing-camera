@@ -96,6 +96,27 @@ public struct SettingsSheetView: View {
                                 AlignSaveOriginalIcon(color: .white.opacity(0.88))
                             }
 
+                            flatToggleRow(title: "Làm nét ảnh", isOn: $viewModel.isAISharpenEnabled) {
+                                AlignOpticalSharpenIcon(color: .white.opacity(0.88))
+                            }
+
+                            if viewModel.isAISharpenEnabled && geminiService.googleGeminiAPIKey().isEmpty {
+                                NavigationLink(destination: AIEngineSettingsView(viewModel: viewModel)) {
+                                    HStack(spacing: 8) {
+                                        Text("Cần thêm khóa Gemini trong Động cơ AI")
+                                            .font(.system(size: 12.5, weight: .regular))
+                                            .foregroundColor(Color.white.opacity(0.48))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        AlignCleanChevron(color: Color.white.opacity(0.36))
+                                    }
+                                    .padding(.leading, 56)
+                                    .padding(.trailing, 20)
+                                    .padding(.bottom, 10)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
                             flatToggleRow(title: "Khung nhận diện chủ thể", isOn: $viewModel.showDetectionBoxes) {
                                 AlignSubjectBoxIcon(color: .white.opacity(0.88))
                             }

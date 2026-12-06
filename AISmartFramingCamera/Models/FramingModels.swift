@@ -1697,7 +1697,7 @@ public enum FilmPreset: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Captured Photo Item
 public struct CapturedPhotoItem: Identifiable, @unchecked Sendable {
-    public let id: UUID = UUID()
+    public let id: UUID
     public let originalImage: CGImage
     public let processedImage: CGImage
     /// Original camera file. DNG for RAW; JPEG/HEIF for processed captures.
@@ -1770,8 +1770,10 @@ public struct CapturedPhotoItem: Identifiable, @unchecked Sendable {
         aiColorParameters: AIColorParameters? = nil,
         predecodedDisplayImage: UIImage? = nil,
         predecodedOriginalDisplayImage: UIImage? = nil,
-        predecodedMiniMapImage: UIImage? = nil
+        predecodedMiniMapImage: UIImage? = nil,
+        id: UUID = UUID()
     ) {
+        self.id = id
         self.originalImage = originalImage
         self.processedImage = processedImage
         self.rawPhotoData = rawPhotoData

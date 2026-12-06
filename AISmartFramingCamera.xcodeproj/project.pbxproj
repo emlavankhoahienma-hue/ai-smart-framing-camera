@@ -153,6 +153,10 @@
 		B20000000000000000000928 /* AIComposeV2ShotArchitect.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000928 /* AIComposeV2ShotArchitect.swift */; };
 		B20000000000000000000929 /* AIComposeV2LiveCoach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000929 /* AIComposeV2LiveCoach.swift */; };
 		B20000000000000000000930 /* AIComposeV2CloudPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000930 /* AIComposeV2CloudPrompts.swift */; };
+		B20000000000000000000932 /* NativeAISharpenCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000932 /* NativeAISharpenCore.cpp */; };
+		B20000000000000000000933 /* NativeAISharpenBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000933 /* NativeAISharpenBridge.swift */; };
+		B20000000000000000000934 /* AISharpenPhotoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000934 /* AISharpenPhotoService.swift */; };
+		B20000000000000000000935 /* OpticalSharpenRevealView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000935 /* OpticalSharpenRevealView.swift */; };
 		B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000913 /* NativeMainSubjectBridge.swift */; };
 		B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */; };
 		B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */; };
@@ -316,6 +320,11 @@
 		B10000000000000000000928 /* AIComposeV2ShotArchitect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2ShotArchitect.swift; sourceTree = "<group>"; };
 		B10000000000000000000929 /* AIComposeV2LiveCoach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2LiveCoach.swift; sourceTree = "<group>"; };
 		B10000000000000000000930 /* AIComposeV2CloudPrompts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIComposeV2CloudPrompts.swift; sourceTree = "<group>"; };
+		B10000000000000000000931 /* NativeAISharpenCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeAISharpenCore.h; sourceTree = "<group>"; };
+		B10000000000000000000932 /* NativeAISharpenCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeAISharpenCore.cpp; sourceTree = "<group>"; };
+		B10000000000000000000933 /* NativeAISharpenBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAISharpenBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000934 /* AISharpenPhotoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISharpenPhotoService.swift; sourceTree = "<group>"; };
+		B10000000000000000000935 /* OpticalSharpenRevealView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalSharpenRevealView.swift; sourceTree = "<group>"; };
 		B10000000000000000000913 /* NativeMainSubjectBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainSubjectBridge.swift; sourceTree = "<group>"; };
 		B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectDetectorEngine.swift; sourceTree = "<group>"; };
 		B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectBoxesOverlayView.swift; sourceTree = "<group>"; };
@@ -399,6 +408,10 @@
 				B10000000000000000000928 /* AIComposeV2ShotArchitect.swift */,
 				B10000000000000000000929 /* AIComposeV2LiveCoach.swift */,
 				B10000000000000000000930 /* AIComposeV2CloudPrompts.swift */,
+				B10000000000000000000931 /* NativeAISharpenCore.h */,
+				B10000000000000000000932 /* NativeAISharpenCore.cpp */,
+				B10000000000000000000933 /* NativeAISharpenBridge.swift */,
+				B10000000000000000000934 /* AISharpenPhotoService.swift */,
 				B10000000000000000000913 /* NativeMainSubjectBridge.swift */,
 				B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */,
 				B10000000000000000000916 /* NativeHorizonLockCore.h */,
@@ -545,6 +558,7 @@
 				C10000000000000000000050 /* CompositionPreviewSheet.swift */,
 				B1000000000000000000000E /* CameraControlsView.swift */,
 				B1000000000000000000000F /* CapturedPhotoPreviewView.swift */,
+				B10000000000000000000935 /* OpticalSharpenRevealView.swift */,
 				C10000000000000000000093 /* StillPhotoTextOverlayView.swift */,
 				C10000000000000000000094 /* PhotoDarkroomIcons.swift */,
 				B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */,
@@ -661,6 +675,10 @@
 				B20000000000000000000928 /* AIComposeV2ShotArchitect.swift in Sources */,
 				B20000000000000000000929 /* AIComposeV2LiveCoach.swift in Sources */,
 				B20000000000000000000930 /* AIComposeV2CloudPrompts.swift in Sources */,
+				B20000000000000000000932 /* NativeAISharpenCore.cpp in Sources */,
+				B20000000000000000000933 /* NativeAISharpenBridge.swift in Sources */,
+				B20000000000000000000934 /* AISharpenPhotoService.swift in Sources */,
+				B20000000000000000000935 /* OpticalSharpenRevealView.swift in Sources */,
 				B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */,
 				B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */,
 				B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */,

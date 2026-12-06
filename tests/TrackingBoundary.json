@@ -57,7 +57,7 @@
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func verifyAndCaptureWhenReady()",
       "end": null,
-      "sha256": "294fd99687d0a2ef324a18ff3ac6958701c193a28fa5d4f2398a2d025dcae4a7"
+      "sha256": "07a912b11273f79ebd81ec8fa75cff77865786b05f9be35fc18e21a7ef6df050"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
