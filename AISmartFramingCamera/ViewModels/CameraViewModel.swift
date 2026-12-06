@@ -9928,6 +9928,7 @@ extension CameraViewModel: CameraServiceDelegate {
                 }
             }
 
+            var didApplyWatermark = false
             if isMasterWatermark {
                 let focal = isWindowed ? windowFocal : (captureDisplayZoom >= 1.9 ? 52.0 : (captureDisplayZoom <= 0.6 ? 13.0 : 24.0))
                 let specs = PhotoWatermarkSpecs.from(iso: iso, shutterSpeed: shutterSpeed, focalLength: focal, aperture: 1.8)
@@ -9940,10 +9941,11 @@ extension CameraViewModel: CameraServiceDelegate {
                     specs: specs
                 ) {
                     processedImageResult = framed
+                    didApplyWatermark = true
                 }
             }
 
-            let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock)) && rawData != nil
+            let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock && !didApplyWatermark)) && rawData != nil
             let encodedEditedData: Data? = autoreleasepool {
                 if format != .dng && !preservesOriginal {
                     return Self.encodeRenderedPhoto(processedImageResult, sourceData: rawData, format: format)
