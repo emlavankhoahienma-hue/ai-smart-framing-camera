@@ -2893,7 +2893,7 @@ public struct CapturedPhotoPreviewView: View {
             do {
                 // Step 1 (Fast ~6ms off-main): Prepare 1080px toned display proxy + rasterized mask so
                 // C++20 Dust-to-Focus waiting particles start strictly inside the painted region immediately!
-                let dustPrep: (origProxy: CGImage, untonedProxy: CGImage, maskAlpha: Data, w: Int, h: Int)? = await Task.detached(priority: .userInitiated) {
+                let dustPrep = await Task.detached(priority: .userInitiated) { () -> (origProxy: CGImage, untonedProxy: CGImage, maskAlpha: Data, w: Int, h: Int)? in
                     let baseProxy = Self.makeDownsampledCG(rawBaseCG, maxSide: 1080) ?? rawBaseCG
                     let untonedPatched = existingPatches.isEmpty
                         ? baseProxy
@@ -2932,7 +2932,7 @@ public struct CapturedPhotoPreviewView: View {
                 }
 
                 // Step 2 (Background): Build full-res base with prior patches + Context-Aware Smart Crop
-                let prepared: (fullBaseSize: CGSize, job: NativeAIEditCompositorBridge.PreparedBrushEditJob)? = await Task.detached(priority: .userInitiated) {
+                let prepared = await Task.detached(priority: .userInitiated) { () -> (fullBaseSize: CGSize, job: NativeAIEditCompositorBridge.PreparedBrushEditJob)? in
                     let fullBase = existingPatches.isEmpty
                         ? rawBaseCG
                         : NativeAIEditCompositorBridge.applyPatches(existingPatches, onto: rawBaseCG)
@@ -2961,7 +2961,7 @@ public struct CapturedPhotoPreviewView: View {
                 try Task.checkCancellation()
 
                 // Step 4 (Background C++20): 5-Layer Surgical Registration + ZNCC Gate + 4-Level Laplacian Compositing
-                let compositeOutcome: (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC)? = await Task.detached(priority: .userInitiated) {
+                let compositeOutcome = await Task.detached(priority: .userInitiated) { () -> (patch: PhotoAIEditPatch, tonedTargetProxy: CGImage, diag: NAECDiagnosticsC)? in
                     guard let comp = NativeAIEditCompositorBridge.alignAndCompositePatch(
                         job: prepared.job,
                         aiReturnedImage: aiResp.image,
