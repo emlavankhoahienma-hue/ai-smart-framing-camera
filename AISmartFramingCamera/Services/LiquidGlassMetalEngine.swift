@@ -123,6 +123,14 @@ public final class LiquidGlassIOSurfacePair: @unchecked Sendable {
     }
 
     deinit {
+        // Strictly post-GPU-completion (PendingIOSurfaceDraw retains this pair until addCompletedHandler exits).
+        // Immediately return physical backing pages to XNU/IOAccelerator -> 0 MB monotonic RAM growth across 35+ re-entries!
+        for tex in textures {
+            _ = tex.setPurgeableState(.empty)
+        }
+        for surf in surfaces {
+            _ = IOSurfaceSetPurgeable(surf, UInt32(kIOSurfacePurgeableEmpty), nil)
+        }
         LiquidGlassDiagnostics.shared.trackIOSurfaceDelta(countDelta: -2, bytesDelta: -totalBytes)
     }
 

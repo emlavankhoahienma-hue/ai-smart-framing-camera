@@ -60,13 +60,13 @@ static inline LGBandRim lgEvalBandLimitedRim(float edgePt, float2 grad, float2 l
     r.primaryArc   = pow(clamp( dirDot, 0.0f, 1.0f), 1.80f);
     r.secondaryArc = pow(clamp(-dirDot, 0.0f, 1.0f), 2.30f);
 
-    float outerRamp = smoothstep(0.0f, 0.72f, edgePt);
-    float innerFall = exp(-pow(max(0.0f, edgePt - 0.52f) / 1.10f, 1.75f));
+    float outerRamp = smoothstep(0.18f, 1.15f, edgePt);
+    float innerFall = exp(-pow(max(0.0f, edgePt - 0.85f) / 1.30f, 1.75f));
     r.lipMask      = outerRamp * innerFall;
-    r.shoulderMask = outerRamp * exp(-pow(max(0.0f, edgePt - 0.50f) / 2.55f, 1.55f));
+    r.shoulderMask = outerRamp * exp(-pow(max(0.0f, edgePt - 0.75f) / 2.65f, 1.55f));
     // Gentle band-limited dark contact lip on shadow arc ONLY (no hard 1px black spike at d=0!)
-    float tirRamp = smoothstep(0.0f, 0.48f, edgePt);
-    r.outerDarkTIR = tirRamp * exp(-max(0.0f, edgePt - 0.35f) * 3.2f) * (1.0f - r.primaryArc * 0.85f) * 0.20f;
+    float tirRamp = smoothstep(0.12f, 0.65f, edgePt);
+    r.outerDarkTIR = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.8f) * (1.0f - r.primaryArc * 0.85f) * 0.18f;
     return r;
 }
 
@@ -82,11 +82,11 @@ static inline half4 lgEvalDarkChromeCrystal(
     float elevation
 ) {
     float scale = max(1.0f, pixelScale);
-    float aa = clamp(0.75f / scale, 0.24f, 0.55f);
+    float aa = clamp(1.00f / scale, 0.32f, 0.68f);
 
     float2 center = viewSize * 0.5f;
-    // Slight 0.35pt inset so outer AA ramp never clips against view frame bounds
-    float2 halfExt = max(float2(2.0f), center - float2(0.35f));
+    // Slight 0.55pt inset so the full 2px outer AA ramp never clips against view frame bounds on 2x or 3x
+    float2 halfExt = max(float2(2.0f), center - float2(0.55f));
     float r = clamp(cornerRadius, 0.0f, min(halfExt.x, halfExt.y));
     float4 xywh = float4(center, halfExt);
     float d = lgRoundedRectSDF(position, xywh, r);
@@ -359,7 +359,7 @@ fragment half4 liquidGlassFragment(
     // Exact analytical pixel AA (ZERO `fwidth()` 2x2 quad staircasing!)
     float invScale = max(0.25f, u.renderMetrics.x);
     float pixelScale = 1.0f / invScale;
-    float aa = clamp(0.75f * invScale, 0.24f, 0.58f);
+    float aa = clamp(1.00f * invScale, 0.32f, 0.68f);
 
     // Fast skip far outside shadow radius
     if (d > 8.5f) {
@@ -586,7 +586,7 @@ static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
 ) {
     float lift = clamp(activeLift, 0.0f, 1.0f);
     float scale = max(1.0f, pixelScale);
-    float aa = clamp(0.75f / scale, 0.24f, 0.55f);
+    float aa = clamp(1.00f / scale, 0.32f, 0.68f);
 
     float d = lgCapsuleSDF2D(position, lensCenter, lensHalfSize);
     float insideAlpha = smoothstep(aa, -aa, d);

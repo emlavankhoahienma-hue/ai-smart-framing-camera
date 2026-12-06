@@ -447,10 +447,10 @@ void nlg_evaluate_optics(
     const float primaryArc   = std::pow(clampf( dirDot, 0.0f, 1.0f), 1.80f);
     const float secondaryArc = std::pow(clampf(-dirDot, 0.0f, 1.0f), 2.30f);
 
-    const float outerRamp    = smoothstepf(0.0f, 0.72f, depthInside);
-    const float innerFall    = std::exp(-std::pow(std::max(0.0f, depthInside - 0.52f) / 1.10f, 1.75f));
+    const float outerRamp    = smoothstepf(0.18f, 1.15f, depthInside);
+    const float innerFall    = std::exp(-std::pow(std::max(0.0f, depthInside - 0.85f) / 1.30f, 1.75f));
     const float lipMask      = outerRamp * innerFall;
-    const float shoulderMask = outerRamp * std::exp(-std::pow(std::max(0.0f, depthInside - 0.50f) / 2.60f, 1.55f));
+    const float shoulderMask = outerRamp * std::exp(-std::pow(std::max(0.0f, depthInside - 0.75f) / 2.65f, 1.55f));
 
     const float specLip      = lipMask * (primaryArc * 0.78f + secondaryArc * 0.30f + 0.08f);
     const float specShoulder = shoulderMask * primaryArc * 0.16f;

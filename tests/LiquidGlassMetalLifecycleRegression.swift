@@ -102,6 +102,12 @@ final class TestIOSurfacePair {
     }
 
     deinit {
+        for tex in textures {
+            _ = tex.setPurgeableState(.empty)
+        }
+        for surf in surfaces {
+            _ = IOSurfaceSetPurgeable(surf, UInt32(kIOSurfacePurgeableEmpty), nil)
+        }
         TestIOSurfacePair.liveCount -= 2
     }
 
@@ -261,16 +267,16 @@ func makeRubiksCubeSourceTexture(device: MTLDevice, width: Int, height: Int) -> 
     for y in 0..<height {
         for x in 0..<width {
             let idx = (y * width + x) * 4
-            // High-contrast green / white / blue / red Rubik's tiles + diagonal edge
+            // High-contrast green / white+cobalt / red Rubik's tiles matching user photo behind centered Zoom Pill (u=0.30..0.70)
             let u = Double(x) / Double(width)
             let v = Double(y) / Double(height)
             let r: UInt8, g: UInt8, b: UInt8
-            if u < 0.34 {
+            if u < 0.42 {
                 r = 38; g = 188; b = 62 // vivid green tile
-            } else if u < 0.66 {
+            } else if u < 0.58 {
                 // white tile with sharp cobalt diagonal stroke
-                let diag = abs((u - 0.50) * 3.0 - (v - 0.50) * 1.8)
-                if diag < 0.08 {
+                let diag = abs((u - 0.50) * 6.0 - (v - 0.50) * 1.8)
+                if diag < 0.14 {
                     r = 40; g = 115; b = 235
                 } else {
                     r = 236; g = 236; b = 232

@@ -119,20 +119,20 @@ void testSnellCauchyFresnelOptics() {
 
     // 3. Band-limited bell-curve directional rim + opposite-light caustic counter-rim:
     //    Light is top-left (-0.46, -0.62) -> boundary (0.02pt) stays smooth (zero Nyquist step cliff!),
-    //    peaking cleanly at 0.72pt inside top-left rim, decaying sharply by 4.5pt inward,
+    //    peaking cleanly at ~1.0pt inside top-left rim, decaying sharply by 4.5pt inward,
     //    perpendicular arc staying subtle (zero 360-degree chalky outline), and opposite bottom-right getting caustic glow.
     NLGOpticalSample sTopLeftBoundary{}, sTopLeftPeak{}, sTopLeftInward{}, sPerpPeak{}, sBotRight{};
     nlg_evaluate_optics(&st, &orb, 1, 0.0f,  74.56f,  74.56f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeftBoundary);
-    nlg_evaluate_optics(&st, &orb, 1, 0.0f,  75.05f,  75.05f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeftPeak);
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f,  75.25f,  75.25f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeftPeak);
     nlg_evaluate_optics(&st, &orb, 1, 0.0f,  77.73f,  77.73f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sTopLeftInward);
-    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 124.95f,  75.05f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sPerpPeak);
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 124.75f,  75.25f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sPerpPeak);
     nlg_evaluate_optics(&st, &orb, 1, 0.0f, 122.98f, 122.98f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sBotRight);
-    std::printf("  [Band-Limited Rim] TLBound=%.3f TLPeak0.72pt=%.3f TLIn4.5pt=%.3f PerpPeak=%.3f BR(spec=%.3f,caust=%.3f)\n",
+    std::printf("  [Band-Limited Rim] TLBound=%.3f TLPeak1.0pt=%.3f TLIn4.5pt=%.3f PerpPeak=%.3f BR(spec=%.3f,caust=%.3f)\n",
                 sTopLeftBoundary.specular, sTopLeftPeak.specular, sTopLeftInward.specular, sPerpPeak.specular, sBotRight.specular, sBotRight.caustic);
     check(sTopLeftBoundary.specular < sTopLeftPeak.specular * 0.35f,
           "Band-limited rim starts smoothly at boundary d=0 (zero Nyquist aliasing cliff)");
     check(sTopLeftPeak.specular > 0.55f && sTopLeftInward.specular < sTopLeftPeak.specular * 0.40f,
-          "Specular glass lip peaks cleanly at ~0.72pt inside rim and decays rapidly inward");
+          "Specular glass lip peaks cleanly at ~1.0pt inside rim and decays rapidly inward");
     check(sPerpPeak.specular < sTopLeftPeak.specular * 0.35f,
           "Rim highlight is strictly directional rather than a uniform 360-degree chalky outline");
     check(sBotRight.caustic > sTopLeftPeak.caustic + 0.05f,

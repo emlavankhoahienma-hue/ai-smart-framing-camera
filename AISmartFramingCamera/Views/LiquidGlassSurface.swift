@@ -1289,6 +1289,7 @@ private final class LiquidGlassHostUIView: UIView {
 
     struct PendingIOSurfaceDraw: @unchecked Sendable {
         weak var hostView: LiquidGlassHostUIView?
+        let surfacePair: LiquidGlassIOSurfacePair // Keeps pair alive strictly until GPU addCompletedHandler completes!
         let slotIndex: Int
         let pairObjectID: ObjectIdentifier
         let targetTexture: MTLTexture
@@ -1528,6 +1529,7 @@ private final class LiquidGlassHostUIView: UIView {
             needsContinuousClock: stillAnimating || (canUseTierA && bkgSnap.isLiveCamera),
             draw: PendingIOSurfaceDraw(
                 hostView: self,
+                surfacePair: pair,
                 slotIndex: target.slotIndex,
                 pairObjectID: ObjectIdentifier(pair),
                 targetTexture: target.texture,

@@ -158,7 +158,7 @@ run_suite() {
         xcrun -sdk macosx metallib \
           "${RUNNER_TEMP}/LiquidGlassShader_test.air" \
           -o "${RUNNER_TEMP}/LiquidGlassShader_test.metallib"
-        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+        xcrun clang++ -std=gnu++20 -O3 -mmacosx-version-min=14.0 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
           AISmartFramingCamera/Services/NativeLiquidGlassCore.cpp \
           -o "${RUNNER_TEMP}/NativeLiquidGlassCore_metal.o"
         xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
