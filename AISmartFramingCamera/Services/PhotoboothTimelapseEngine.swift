@@ -20,25 +20,42 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
     ])
 
     private var framesBySlot: [Int: [PhotoboothTimelapseClipFrame]] = [:]
-    private var decodedImagesBySlot: [Int: [CGImage]] = [:]
     private var maxFramesPerSlot: Int = 120
     private var lastCaptureTime: CFTimeInterval = 0
     private var isSamplingBusy: Bool = false
+    private var memoryWarningObserver: NSObjectProtocol?
 
-    private init() {}
+    private init() {
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.workQueue.async { [weak self] in
+                self?.ciContext.clearCaches()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     public func resetAll() {
         lock.withLock {
             framesBySlot.removeAll()
-            decodedImagesBySlot.removeAll()
             lastCaptureTime = 0
+        }
+        workQueue.async { [weak self] in
+            self?.ciContext.clearCaches()
         }
     }
 
     public func clearSlot(_ slotIndex: Int) {
         lock.withLock {
             framesBySlot[slotIndex] = []
-            decodedImagesBySlot[slotIndex] = []
         }
     }
 
@@ -53,7 +70,8 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
     }
 
     public func snapshotDecodedImagesBySlot() -> [Int: [CGImage]] {
-        lock.withLock { decodedImagesBySlot }
+        // Không giữ mảng CGImage RGBA chưa nén (~1GB ở 8 ô) trong RAM; exporter giải mã từng khung theo nhu cầu từ JPEG chất lượng cao.
+        [:]
     }
 
     /// Lấy mẫu 1 khung từ `CVPixelBuffer` đang phát live (throttle >= 55ms ~18 FPS, lưu trực tiếp CGImage sắc nét + dữ liệu JPEG).
@@ -115,8 +133,9 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
                     )
                 }
 
-                guard let cg = self.ciContext.createCGImage(ci, from: ci.extent.integral) else { return }
-                let jpegData = Self.encodeFastJPEG(cg, quality: 0.72) ?? Data()
+                guard let cg = self.ciContext.createCGImage(ci, from: ci.extent.integral),
+                      let jpegData = Self.encodeFastJPEG(cg, quality: 0.88),
+                      !jpegData.isEmpty else { return }
 
                 let clipFrame = PhotoboothTimelapseClipFrame(
                     slotIndex: slotIndex,
@@ -131,13 +150,6 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
                         arr.removeFirst(arr.count - self.maxFramesPerSlot)
                     }
                     self.framesBySlot[slotIndex] = arr
-
-                    var cgArr = self.decodedImagesBySlot[slotIndex] ?? []
-                    cgArr.append(cg)
-                    if cgArr.count > self.maxFramesPerSlot {
-                        cgArr.removeFirst(cgArr.count - self.maxFramesPerSlot)
-                    }
-                    self.decodedImagesBySlot[slotIndex] = cgArr
                 }
             }
         }
@@ -371,26 +383,68 @@ public enum PhotoboothTimelapseExporter {
             }
         }
 
-        // Ưu tiên lấy trực tiếp mảng CGImage đã cache sẵn trong RAM (0ms giải mã); nếu thiếu mới fallback giải mã JPEG
-        var decodedClips: [[CGImage]] = Array(repeating: [], count: slotCount)
-        for idx in 0..<slotCount {
-            if let cachedImgs = snapshot.preDecodedImagesBySlot[idx], !cachedImgs.isEmpty {
-                decodedClips[idx] = cachedImgs
-            } else if let rawFrames = snapshot.recordedFramesBySlot[idx], !rawFrames.isEmpty {
-                var imgs: [CGImage] = []
-                imgs.reserveCapacity(rawFrames.count)
-                for f in rawFrames {
-                    if let ui = UIImage(data: f.jpegData), let cg = ui.cgImage {
-                        imgs.append(cg)
+        // Giải mã theo nhu cầu (cache trượt tối đa 2 khung/ô) để giữ đỉnh RAM ~18MB thay vì ~1GB ở 8 ô × 120 khung
+        final class LazySlotClip {
+            private let preDecoded: [CGImage]
+            private let jpegFrames: [PhotoboothTimelapseClipFrame]
+            private let fallback: CGImage?
+            private var cachedIndexA: Int = -1
+            private var cachedImageA: CGImage?
+            private var cachedIndexB: Int = -1
+            private var cachedImageB: CGImage?
+
+            init(preDecoded: [CGImage], jpegFrames: [PhotoboothTimelapseClipFrame], fallback: CGImage?) {
+                self.preDecoded = preDecoded
+                self.jpegFrames = jpegFrames
+                self.fallback = fallback
+            }
+
+            var count: Int {
+                if !preDecoded.isEmpty { return preDecoded.count }
+                if !jpegFrames.isEmpty { return jpegFrames.count }
+                return fallback != nil ? 1 : 0
+            }
+
+            var isEmpty: Bool { count == 0 }
+
+            func frame(at index: Int) -> CGImage? {
+                if !preDecoded.isEmpty {
+                    let clamped = max(0, min(preDecoded.count - 1, index))
+                    return preDecoded[clamped]
+                }
+                if !jpegFrames.isEmpty {
+                    let clamped = max(0, min(jpegFrames.count - 1, index))
+                    if clamped == cachedIndexA, let img = cachedImageA { return img }
+                    if clamped == cachedIndexB, let img = cachedImageB { return img }
+                    let decoded: CGImage? = autoreleasepool {
+                        UIImage(data: jpegFrames[clamped].jpegData)?.cgImage
                     }
+                    if let decoded {
+                        cachedIndexA = cachedIndexB
+                        cachedImageA = cachedImageB
+                        cachedIndexB = clamped
+                        cachedImageB = decoded
+                        return decoded
+                    }
+                    return fallback
                 }
-                if !imgs.isEmpty {
-                    decodedClips[idx] = imgs
-                }
+                return fallback
             }
-            if decodedClips[idx].isEmpty, let finalImg = preScaledFinalCGs[idx] {
-                decodedClips[idx] = [finalImg]
+
+            func releaseCache() {
+                cachedIndexA = -1
+                cachedImageA = nil
+                cachedIndexB = -1
+                cachedImageB = nil
             }
+        }
+
+        let slotClips: [LazySlotClip] = (0..<slotCount).map { idx in
+            LazySlotClip(
+                preDecoded: snapshot.preDecodedImagesBySlot[idx] ?? [],
+                jpegFrames: snapshot.recordedFramesBySlot[idx] ?? [],
+                fallback: preScaledFinalCGs[idx]
+            )
         }
 
         // Nhịp tua mượt ở 30 FPS theo đúng 3 tùy chọn tốc độ (1.25x · 1.5x · 2x)
@@ -484,7 +538,7 @@ public enum PhotoboothTimelapseExporter {
         // Helper vẽ 1 ô ảnh đơn lẻ với nội suy mượt giữa 2 frame liên tiếp khi clip ngắn hơn số frame xuất
         func drawInterpolatedClipSlot(
             cg: CGContext,
-            clip: [CGImage],
+            clip: LazySlotClip,
             fallbackImage: CGImage?,
             progress: Double,
             dstRect: CGRect,
@@ -506,14 +560,17 @@ public enum PhotoboothTimelapseExporter {
                 let idx1 = min(clip.count - 1, idx0 + 1)
                 let frac = CGFloat(exactPos - Double(idx0))
 
-                drawAspectFillUpright(clip[idx0], in: dstRect, zoom: zoom, mirrored: mirrored, cg: cg)
+                if let img0 = clip.frame(at: idx0) ?? fallbackImage {
+                    drawAspectFillUpright(img0, in: dstRect, zoom: zoom, mirrored: mirrored, cg: cg)
+                }
                 // Khi clip có ít frame hơn số frame video (ví dụ hẹn giờ 3s mở ở 1.25x), hòa trộn mềm frame kế tiếp để triệt tiêu hiện tượng khựng bậc thang
-                if idx1 != idx0 && clip.count < framesPerSlotMotion && frac > 0.06 && frac < 0.94 {
+                if idx1 != idx0 && clip.count < framesPerSlotMotion && frac > 0.06 && frac < 0.94,
+                   let img1 = clip.frame(at: idx1) {
                     cg.setAlpha(frac)
-                    drawAspectFillUpright(clip[idx1], in: dstRect, zoom: zoom, mirrored: mirrored, cg: cg)
+                    drawAspectFillUpright(img1, in: dstRect, zoom: zoom, mirrored: mirrored, cg: cg)
                     cg.setAlpha(1.0)
                 }
-            } else if let single = clip.first ?? fallbackImage {
+            } else if let single = clip.frame(at: 0) ?? fallbackImage {
                 drawAspectFillUpright(single, in: dstRect, zoom: zoom, mirrored: mirrored, cg: cg)
             } else {
                 let placeholder = snapshot.usesLightInk ? UIColor(white: 0.14, alpha: 1.0) : UIColor(white: 0.90, alpha: 1.0)
@@ -616,7 +673,7 @@ public enum PhotoboothTimelapseExporter {
 
         // MARK: - Render Phase 1: Từng ô ảnh chuyển động tạo dáng mượt 30 FPS (Pre-Baked Slot Base Canvas)
         for activeSlot in 0..<slotCount {
-            let clip = decodedClips[activeSlot]
+            let clip = slotClips[activeSlot]
             let isStaticOnly = clip.count <= 1
             let activeMirrored = activeSlot < snapshot.slotMirrors.count ? snapshot.slotMirrors[activeSlot] : false
 
@@ -672,7 +729,7 @@ public enum PhotoboothTimelapseExporter {
                             for prev in 0..<activeSlot {
                                 slotImgs[prev] = preScaledFinalCGs[prev]
                             }
-                            slotImgs[activeSlot] = clip.isEmpty ? preScaledFinalCGs[activeSlot] : clip[clipIdx]
+                            slotImgs[activeSlot] = clip.isEmpty ? preScaledFinalCGs[activeSlot] : (clip.frame(at: clipIdx) ?? preScaledFinalCGs[activeSlot])
                             zooms[activeSlot] = motionZoom
                             drawStripComposite(cg: cg, slotImages: slotImgs, zoomFactors: zooms, flashSlotIndex: nil, flashAlpha: 0)
                         }
@@ -733,6 +790,7 @@ public enum PhotoboothTimelapseExporter {
                     }
                 }
             }
+            clip.releaseCache()
         }
 
         // MARK: - Render Phase 2: Tất cả các ô cùng chuyển động đồng bộ 30 FPS (Chữ ký Life4Cuts)
@@ -756,7 +814,7 @@ public enum PhotoboothTimelapseExporter {
                     for rectIdx in 0..<snapshot.slotRectsInStrip.count {
                         let photoIdx = snapshot.layout.photoIndex(forRenderedRectIndex: rectIdx)
                         let dst = snapshot.slotRectsInStrip[rectIdx].offsetBy(dx: stripFrameInOut.minX, dy: stripFrameInOut.minY)
-                        let clip = decodedClips[photoIdx]
+                        let clip = slotClips[photoIdx]
                         let mir = photoIdx < snapshot.slotMirrors.count ? snapshot.slotMirrors[photoIdx] : false
                         let z: CGFloat = clip.count > 1 ? 1.0 : (1.0 + CGFloat(sin(t * .pi)) * 0.035)
                         drawInterpolatedClipSlot(
@@ -776,10 +834,10 @@ public enum PhotoboothTimelapseExporter {
                     var slotImgs: [CGImage?] = Array(repeating: nil, count: slotCount)
                     var zooms: [CGFloat] = Array(repeating: 1.0, count: slotCount)
                     for idx in 0..<slotCount {
-                        let clip = decodedClips[idx]
+                        let clip = slotClips[idx]
                         if clip.count > 1 {
                             let cIdx = min(clip.count - 1, Int(round(t * Double(clip.count - 1))))
-                            slotImgs[idx] = clip[cIdx]
+                            slotImgs[idx] = clip.frame(at: cIdx) ?? preScaledFinalCGs[idx]
                         } else {
                             slotImgs[idx] = preScaledFinalCGs[idx]
                             zooms[idx] = 1.0 + CGFloat(sin(t * .pi)) * 0.035
@@ -789,6 +847,7 @@ public enum PhotoboothTimelapseExporter {
                 }
             }
         }
+        slotClips.forEach { $0.releaseCache() }
 
         // MARK: - Render Phase 3: Lật ảnh & giữ bản in Photobooth hoàn chỉnh sắc nét
         let finalHeroBaked = bakeStaticCompositeFrame { cg in
