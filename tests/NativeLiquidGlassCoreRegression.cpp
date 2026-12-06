@@ -65,11 +65,15 @@ void testSDFAndMetaballUnion() {
     check(sHard.sdf > 2.5f && sLiquid.sdf < 0.0f,
           "Smooth-min liquid metaball bridges a 6pt gap (hard>0, liquid<0)");
 
-    // When far apart (gap=40pt > k=16), smooth-min reduces exactly to hard min
-    pair[1].centerX = 160.0f; // left edge x=130, midpoint x=110 (dist=20 > 16)
+    // When far apart (gap=40pt > k=16), midpoint stays strictly outside (> 10pt -> zero liquid bridge),
+    // and interior of pill 0 (where |d1 - d2| = 90 > k) is untouched bit-for-bit (`sLiquid == sHard`).
+    pair[1].centerX = 160.0f; // left edge x=130, gap=40pt, midpoint x=110
     nlg_evaluate_optics(&st, pair, 2, 0.0f,  110.0f, 40.0f, 390.0f, 844.0f, NLG_VARIANT_CLEAR, &sHard);
     nlg_evaluate_optics(&st, pair, 2, 16.0f, 110.0f, 40.0f, 390.0f, 844.0f, NLG_VARIANT_CLEAR, &sLiquid);
-    check(std::fabs(sHard.sdf - sLiquid.sdf) < 1e-4f,
+    NLGOpticalSample sPill0Hard{}, sPill0Liquid{};
+    nlg_evaluate_optics(&st, pair, 2, 0.0f,  60.0f, 40.0f, 390.0f, 844.0f, NLG_VARIANT_CLEAR, &sPill0Hard);
+    nlg_evaluate_optics(&st, pair, 2, 16.0f, 60.0f, 40.0f, 390.0f, 844.0f, NLG_VARIANT_CLEAR, &sPill0Liquid);
+    check(sLiquid.sdf > 10.0f && std::fabs(sPill0Hard.sdf - sPill0Liquid.sdf) < 1e-4f,
           "Far-apart pills do not spuriously merge when separation exceeds smoothK");
 }
 
@@ -99,17 +103,19 @@ void testSnellCauchyFresnelOptics() {
           "Normal-incidence Schlick Fresnel matches exact optical F0 = ((n1-n2)/(n1+n2))^2");
 
     // 2. Curved meniscus rim (3pt inside right edge -> x = 133): strong Snell bend + ordered Cauchy dispersion
-    NLGOpticalSample sRim{};
+    NLGOpticalSample sRim{}, sGrazing{};
     nlg_evaluate_optics(&st, &orb, 1, 0.0f, 133.0f, 100.0f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sRim);
+    nlg_evaluate_optics(&st, &orb, 1, 0.0f, 135.7f, 100.0f, 390.0f, 844.0f, NLG_VARIANT_LENS, &sGrazing);
     const float absR = std::fabs(sRim.refractUVDeltaRX);
     const float absG = std::fabs(sRim.refractUVDeltaGX);
     const float absB = std::fabs(sRim.refractUVDeltaBX);
-    std::printf("  [Rim Optics] rim=%.3f nx=%.3f nz=%.3f |duR|=%.5f |duG|=%.5f |duB|=%.5f fresnel=%.4f\n",
-                sRim.rimFactor, sRim.nx, sRim.nz, absR, absG, absB, sRim.fresnel);
+    std::printf("  [Rim Optics] rim=%.3f nx=%.3f nz=%.3f |duR|=%.5f |duG|=%.5f |duB|=%.5f fresnel=%.4f grazingFresnel=%.4f\n",
+                sRim.rimFactor, sRim.nx, sRim.nz, absR, absG, absB, sRim.fresnel, sGrazing.fresnel);
     check(sRim.nx > 0.40f && sRim.nz < 0.92f, "Curved meniscus rim produces genuine outward 3D surface normal");
     check(absG > 0.005f && absR < absG && absG < absB,
           "Cauchy chromatic dispersion strictly orders refraction magnitude |dR| < |dG| < |dB|");
-    check(sRim.fresnel > expectedF0 * 1.4f, "Grazing meniscus rim exhibits higher Fresnel reflectance than center");
+    check(sRim.fresnel > expectedF0 && sGrazing.fresnel > expectedF0 * 2.0f,
+          "Grazing meniscus rim exhibits sharply higher Schlick Fresnel reflectance than center");
 
     // 3. Opposite-light caustic counter-rim: light is top-left (-0.46, -0.62), so bottom-right rim (+x, +y) gets caustic glow
     NLGOpticalSample sTopLeft{}, sBotRight{};
