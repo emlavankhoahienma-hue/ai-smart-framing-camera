@@ -579,10 +579,11 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
     float d = lgCapsuleSDF2D(position, lensCenter, lensHalfSize);
     g.insideAlpha = smoothstep(aa, -aa, d);
 
-    // Continuous soft floating contact shadow inside the padded 14pt canvas (ZERO clipping!)
-    float dSh = lgCapsuleSDF2D(position - float2(0.0f, 1.3f + lift * 2.0f), lensCenter, lensHalfSize);
-    g.shadowAlpha = (d < 12.0f)
-        ? exp(-max(0.0f, dSh) * 0.38f) * (0.10f + 0.24f * lift) * (1.0f - g.insideAlpha)
+    // Continuous soft floating contact shadow tapered cleanly to exact 0 inside the 14pt padded canvas (ZERO border clipping!)
+    float dSh = lgCapsuleSDF2D(position - float2(0.0f, 1.3f + lift * 1.9f), lensCenter, lensHalfSize);
+    float shTaper = smoothstep(10.0f, 2.5f, max(0.0f, d));
+    g.shadowAlpha = (d < 10.0f)
+        ? exp(-max(0.0f, dSh) * 0.42f) * (0.08f + 0.24f * lift) * (1.0f - g.insideAlpha) * shTaper
         : 0.0f;
 
     if (g.insideAlpha <= 1e-4f) {
@@ -607,17 +608,17 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
 
     // Bounded C^1/C^2 water-meniscus profile (NO singularity near d=0 -> silky edge everywhere!)
     float edgePt = max(0.0f, -d);
-    float bevelW = mix(5.2f, 10.5f, lift);
+    float bevelW = mix(4.2f, 10.2f, lift);
     float u = clamp(edgePt / bevelW, 0.0f, 1.0f);
     float t = 1.0f - u;
-    float slope = 1.45f * pow(t, 1.85f) * mix(0.24f, 1.0f, lift);
+    float slope = 1.40f * pow(t, 1.90f) * mix(0.14f, 1.0f, lift);
     float3 N = normalize(float3(grad * slope, 1.0f));
 
     // Clean convex optical magnification + curved edge Snell meniscus bending (SINGLE achromatic sample -> ZERO rainbow/color fringes!)
-    float magnify = mix(1.018f, 1.115f, lift);
+    float magnify = mix(1.010f, 1.115f, lift);
     float2 rel = position - lensCenter;
-    float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.32f);
-    float2 bendShift = grad * pow(t, 2.05f) * mix(0.55f, 5.4f, lift);
+    float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.30f);
+    float2 bendShift = grad * pow(t, 2.15f) * mix(0.25f, 4.35f, lift);
     g.samplePos = clamp(position - magShift - bendShift, float2(0.5f), viewSize - float2(0.5f));
 
     // Directional studio lighting (pure neutral white-silver, band-limited strictly inside AA silhouette)
@@ -626,20 +627,21 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
 
     float2 relNorm = rel / max(float2(6.0f), lensHalfSize);
     float domeAlign = clamp(dot(-relNorm, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
-    g.domeGlow = domeAlign * domeAlign * mix(0.028f, 0.045f, lift);
+    g.domeGlow = domeAlign * domeAlign * mix(0.018f, 0.042f, lift);
 
-    // Subtle internal Fresnel reflection along curved perimeter wall (center stays crystal clear!)
+    // Subtle internal Fresnel reflection strictly when lifted into 3D crystal water droplet (resting pill stays razor-sleek!)
     float omc = clamp(1.0f - N.z, 0.0f, 1.0f);
-    float fresnelMask = smoothstep(0.15f, 0.95f, edgePt);
-    g.innerFresnel = pow(omc, 2.15f) * mix(0.05f, 0.28f, lift) * fresnelMask;
+    float fresnelMask = smoothstep(0.22f, 1.25f, edgePt);
+    g.innerFresnel = pow(omc, 2.25f) * mix(0.0f, 0.25f, lift) * fresnelMask;
 
-    // Band-limited dual-arc crystal rim highlight (0.0 at d=0, smooth peak ~1.0pt inside!)
-    g.rimSpec = rim.lipMask * (rim.primaryArc * mix(0.22f, 0.52f, lift) + rim.secondaryArc * mix(0.09f, 0.26f, lift) + mix(0.032f, 0.095f, lift))
-              + rim.shoulderMask * rim.primaryArc * mix(0.04f, 0.12f, lift);
+    // Band-limited dual-arc crystal rim highlight: razor-delicate at rest -> lush luminous liquid crystal when held!
+    float smoothLip = smoothstep(0.22f, 1.28f, edgePt) * exp(-pow(max(0.0f, edgePt - 0.90f) / 1.28f, 1.80f));
+    g.rimSpec = smoothLip * (rim.primaryArc * mix(0.14f, 0.48f, lift) + rim.secondaryArc * mix(0.05f, 0.24f, lift) + mix(0.025f, 0.085f, lift))
+              + rim.shoulderMask * rim.primaryArc * mix(0.0f, 0.11f, lift);
 
     // Subtle dark optical meniscus contour along non-lit edge for crisp glass thickness
-    float tirRamp = smoothstep(0.15f, 0.65f, edgePt);
-    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.6f) * mix(0.08f, 0.22f, lift) * (1.0f - rim.primaryArc * 0.72f);
+    float tirRamp = smoothstep(0.18f, 0.70f, edgePt);
+    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.6f) * mix(0.04f, 0.22f, lift) * (1.0f - rim.primaryArc * 0.72f);
     g.dither = lgMicroDither(position * scale);
     return g;
 }
