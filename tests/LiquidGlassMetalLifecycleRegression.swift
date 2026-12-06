@@ -336,7 +336,10 @@ func makeUniforms(
 
 // MARK: - Main Test Execution
 
-print("=== LiquidGlass v3 Metal GPU Lifecycle, Rim AA & Benchmark Suite ===")
+@main
+enum LiquidGlassMetalLifecycleRunner {
+    static func main() {
+        print("=== LiquidGlass v3 Metal GPU Lifecycle, Rim AA & Benchmark Suite ===")
 
 guard let metallibPath = ProcessInfo.processInfo.environment["NLG_TEST_METALLIB"],
       FileManager.default.fileExists(atPath: metallibPath) else {
@@ -847,3 +850,5 @@ if gFailures > 0 {
     exit(1)
 }
 print("ALL LiquidGlass v3 METAL LIFECYCLE, RIM AA & PERF REGRESSIONS PASSED!")
+    }
+}

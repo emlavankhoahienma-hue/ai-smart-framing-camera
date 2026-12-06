@@ -32,13 +32,6 @@ static inline float lgRoundedRectSDF(float2 p, float4 xywh, float cornerR) {
     return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;
 }
 
-static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
-    float2 he = max(float2(2.0f), halfExt);
-    float r = min(he.x, he.y);
-    float2 q = abs(p - center) - (he - float2(r));
-    return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;
-}
-
 static inline float lgPolySmoothMin(float a, float b, float k) {
     if (k <= 1e-4f) return min(a, b);
     float h = max(k - abs(a - b), 0.0f) / k;
@@ -550,6 +543,13 @@ fragment half4 liquidGlassFragment(
 // MARK: - 120 FPS SwiftUI [[stitchable]] Shaders (Zero CAMetalLayer, Zero IOSurface, Zero Background Purge!)
 
 #ifndef NLG_STANDALONE_METAL_TEST
+
+static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
+    float2 he = max(float2(2.0f), halfExt);
+    float r = min(he.x, he.y);
+    float2 q = abs(p - center) - (he - float2(r));
+    return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;
+}
 
 /// 120 FPS Native CoreAnimation Dark-Chrome Liquid Glass Surface (.colorEffect).
 /// Used for controls over #000000 chrome (TopCameraBar, Mode Switcher track & orbs in Photo/Pro mode) ->
