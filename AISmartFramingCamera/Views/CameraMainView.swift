@@ -1012,19 +1012,100 @@ private struct PuraLiveZoomFloatingLabel: View {
     }
 }
 
-// MARK: - Smoked Frosted Glass Optical Zoom Capsule (0.5x, 1x, 2x, 3x + 60fps Glide + AI Iridescent Ring)
+// MARK: - Unified Liquid Glass Optical Zoom Capsule (0.5x, 1x, 2x, 3x + 120 FPS Sliding Crystal Droplet + Pura AI Ring)
 struct ViewfinderZoomSelectorPill: View {
     @ObservedObject var viewModel: CameraViewModel
+    @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
     @Namespace private var zoomPillNamespace
     @State private var dragStartZoom: CGFloat = 1.0
     @State private var isScrubbingZoom: Bool = false
+
+    // Sliding crystal magnifying droplet state (unified with CameraModeSegmentedSwitcher!)
+    @State private var dropletCenterX: CGFloat = 57.5
+    @State private var dropletLift: CGFloat = 0.0
+    @State private var dropletHalfWidth: CGFloat = 16.5
+    @State private var zoomPulseToken: Int = 0
+
+    private static let itemWidth: CGFloat = 35.0
+    private static let itemHeight: CGFloat = 34.0
+    private static let itemSpacing: CGFloat = 4.0
+    private static let horizPadding: CGFloat = 4.0
+    private static let vertPadding: CGFloat = 3.0
 
     private var zoomOptions: [CGFloat] {
         viewModel.availableDisplayZoomOptions.filter { $0 < 4.9 }
     }
 
+    private var totalPillWidth: CGFloat {
+        let count = CGFloat(max(1, zoomOptions.count))
+        return Self.horizPadding * 2.0 + count * Self.itemWidth + max(0, count - 1) * Self.itemSpacing
+    }
+
+    private var totalPillHeight: CGFloat {
+        Self.itemHeight + Self.vertPadding * 2.0
+    }
+
+    private var selectedIndex: Int {
+        if let idx = zoomOptions.firstIndex(of: viewModel.selectedZoomPreset) {
+            return idx
+        }
+        return 0
+    }
+
+    private func centerX(for index: Int) -> CGFloat {
+        Self.horizPadding + CGFloat(index) * (Self.itemWidth + Self.itemSpacing) + Self.itemWidth * 0.5
+    }
+
+    private func continuousCenterX(for zoom: CGFloat) -> CGFloat {
+        let opts = zoomOptions
+        guard opts.count >= 2 else { return totalPillWidth * 0.5 }
+        let clampedZ = max(opts.first!, min(opts.last!, zoom))
+        for i in 0..<(opts.count - 1) {
+            let z0 = opts[i]
+            let z1 = opts[i + 1]
+            if clampedZ >= z0 && clampedZ <= z1 {
+                let denom = max(1e-4, log(z1) - log(z0))
+                let frac = max(0.0, min(1.0, (log(clampedZ) - log(z0)) / denom))
+                return centerX(for: i) + (centerX(for: i + 1) - centerX(for: i)) * CGFloat(frac)
+            }
+        }
+        return centerX(for: selectedIndex)
+    }
+
+    private func animateDropletToIndex(_ idx: Int, pulse: Bool) {
+        let targetX = centerX(for: idx)
+        let travel = abs(targetX - dropletCenterX)
+        if pulse && travel > 3.0 && !envObserver.isReduceMotionEnabled {
+            zoomPulseToken &+= 1
+            let token = zoomPulseToken
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
+                dropletLift = 0.85
+                dropletHalfWidth = 19.0
+            }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.74)) {
+                dropletCenterX = targetX
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                guard zoomPulseToken == token, !isScrubbingZoom else { return }
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.76)) {
+                    dropletLift = 0.0
+                    dropletHalfWidth = 16.5
+                }
+            }
+        } else {
+            withAnimation(envObserver.isReduceMotionEnabled ? .easeOut(duration: 0.15) : .spring(response: 0.28, dampingFraction: 0.78)) {
+                dropletCenterX = targetX
+                dropletLift = 0.0
+                dropletHalfWidth = 16.5
+            }
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
+        let showAIRing = viewModel.liveZoomVisualState.isAIZoomActiveHighlight
+        let useSlidingShaderLens = !LiquidGlassRuntime.usesNativeIOS26LiquidGlass && envObserver.isOpticalActive && !showAIRing
+
+        HStack(spacing: Self.itemSpacing) {
             ForEach(zoomOptions, id: \.self) { zoom in
                 let isSelected = viewModel.selectedZoomPreset == zoom
                 Button(action: {
@@ -1034,6 +1115,7 @@ struct ViewfinderZoomSelectorPill: View {
                     PuraZoomSelectorItemView(
                         presetZoom: zoom,
                         isSelected: isSelected,
+                        useExternalSlidingLens: useSlidingShaderLens,
                         zoomState: viewModel.liveZoomVisualState,
                         namespace: zoomPillNamespace
                     )
@@ -1043,10 +1125,35 @@ struct ViewfinderZoomSelectorPill: View {
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.84), value: viewModel.selectedZoomPreset)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 3)
-        .background(StudioGlassCapsule(tintOpacity: 0.18, variant: .clear, interactive: true))
+        .padding(.horizontal, Self.horizPadding)
+        .padding(.vertical, Self.vertPadding)
+        .frame(width: totalPillWidth, height: totalPillHeight)
+        .modifier(
+            LiquidGlassSlidingLensModifier(
+                lensCenterX: dropletCenterX,
+                lensCenterY: totalPillHeight * 0.5,
+                lensHalfWidth: dropletHalfWidth,
+                lensHalfHeight: 16.2 + dropletLift * 1.1,
+                activeLift: dropletLift,
+                viewSize: CGSize(width: totalPillWidth, height: totalPillHeight),
+                lightDirXY: CGPoint(x: -0.46, y: -0.78),
+                isLiveZoomStyle: true,
+                isEnabled: useSlidingShaderLens
+            )
+        )
+        .background(StudioGlassCapsule(tintOpacity: 0.16, variant: .clear, interactive: true, role: .floatingLiveCapsule))
         .contentShape(Capsule())
+        .onAppear {
+            dropletCenterX = centerX(for: selectedIndex)
+        }
+        .onChangeCompatible(of: zoomOptions) { _ in
+            dropletCenterX = centerX(for: selectedIndex)
+        }
+        .onChangeCompatible(of: viewModel.selectedZoomPreset) { _ in
+            if !isScrubbingZoom {
+                animateDropletToIndex(selectedIndex, pulse: true)
+            }
+        }
         .highPriorityGesture(
             DragGesture(minimumDistance: 6)
                 .onChanged { value in
@@ -1055,13 +1162,17 @@ struct ViewfinderZoomSelectorPill: View {
                         dragStartZoom = viewModel.liveZoomVisualState.liveDisplayZoom
                         viewModel.beginVideoAwareManualZoomGesture()
                     }
-                    // Vuốt sang phải tăng zoom, sang trái giảm zoom theo thang logarit mượt mà
                     let octaves = Double(value.translation.width) / 95.0
                     let rawTarget = dragStartZoom * CGFloat(pow(2.0, octaves))
                     let minZ = viewModel.minAvailableDisplayZoom
                     let maxZ = min(5.0, viewModel.maxAvailableDisplayZoom)
                     let clamped = max(minZ, min(rawTarget, maxZ))
                     viewModel.setVideoAwareZoomContinuous(clamped)
+                    withAnimation(.interactiveSpring(response: 0.12, dampingFraction: 0.82)) {
+                        dropletCenterX = continuousCenterX(for: clamped)
+                        dropletLift = 0.95
+                        dropletHalfWidth = 18.8
+                    }
                 }
                 .onEnded { value in
                     let octaves = Double(value.translation.width) / 95.0
@@ -1071,6 +1182,7 @@ struct ViewfinderZoomSelectorPill: View {
                     let clamped = max(minZ, min(rawTarget, maxZ))
                     viewModel.finishVideoAwareZoomGesture(clamped)
                     isScrubbingZoom = false
+                    animateDropletToIndex(selectedIndex, pulse: false)
                 }
         )
     }
@@ -1079,6 +1191,7 @@ struct ViewfinderZoomSelectorPill: View {
 private struct PuraZoomSelectorItemView: View {
     let presetZoom: CGFloat
     let isSelected: Bool
+    let useExternalSlidingLens: Bool
     @ObservedObject var zoomState: LiveZoomVisualState
     let namespace: Namespace.ID
 
@@ -1112,8 +1225,6 @@ private struct PuraZoomSelectorItemView: View {
                     if showAIRing {
                         Group {
                             if zoomState.phase != .idle {
-                                // 30fps cap on the 34pt spinning ring avoids burning CoreAnimation shadow passes
-                                // during high-FPS Metal AI Zoom on A12-A19 GPUs while remaining visually fluid.
                                 TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
                                     let deg = (timeline.date.timeIntervalSinceReferenceDate * 54.0)
                                         .truncatingRemainder(dividingBy: 360.0)
@@ -1144,33 +1255,24 @@ private struct PuraZoomSelectorItemView: View {
                             }
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.88)))
-                    }
 
-                    if showAIRing {
                         Circle()
                             .fill(AlignTheme.studioActivePillFill)
                             .frame(width: 29.5, height: 29.5)
-                    } else {
-                        // Crystal Liquid Glass Active Zoom Orb (Refined Apple iOS 26 Camera aesthetic — no flat white sticker!)
-                        Circle()
-                            .fill(Color.white.opacity(0.22))
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.white.opacity(0.56),
-                                                Color.white.opacity(0.06),
-                                                Color.white.opacity(0.24)
-                                            ],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 0.72
-                                    )
-                            )
-                            .shadow(color: Color.black.opacity(0.24), radius: 3, x: 0, y: 1)
-                            .frame(width: 32.0, height: 32.0)
+                    } else if !useExternalSlidingLens {
+                        #if compiler(>=6.2)
+                        if #available(iOS 26.0, *) {
+                            Circle()
+                                .fill(Color.clear)
+                                .frame(width: 32.0, height: 32.0)
+                                .glassEffect(.regular.interactive(), in: Circle())
+                                .glassEffectID("active_zoom_droplet", in: namespace)
+                        } else {
+                            fallbackZoomCircle
+                        }
+                        #else
+                        fallbackZoomCircle
+                        #endif
                     }
                 }
                 .matchedGeometryEffect(id: "active_viewfinder_zoom_ring", in: namespace)
@@ -1182,7 +1284,7 @@ private struct PuraZoomSelectorItemView: View {
                 .foregroundColor(
                     isSelected
                         ? (showAIRing ? AlignTheme.studioActivePillInk : Color.white)
-                        : Color.white.opacity(0.76)
+                        : Color.white.opacity(0.80)
                 )
                 .monospacedDigit()
                 .minimumScaleFactor(0.72)
@@ -1190,6 +1292,23 @@ private struct PuraZoomSelectorItemView: View {
         }
         .frame(width: 35, height: 34)
         .contentShape(Rectangle())
+    }
+
+    private var fallbackZoomCircle: some View {
+        Circle()
+            .fill(Color.white.opacity(0.20))
+            .overlay(
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.45), Color.white.opacity(0.06), Color.white.opacity(0.20)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+            )
+            .frame(width: 32.0, height: 32.0)
     }
 }
 

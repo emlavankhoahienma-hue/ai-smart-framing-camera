@@ -133,6 +133,7 @@ public struct CustomAppIconView: View {
 // MARK: - Apple Liquid Glass Sliding Mode Switcher (ẢNH / PRO / VIDEO — Tap & Interactive Drag + 5-Tap ẢNH Photobooth)
 struct CameraModeSegmentedSwitcher: View {
     @ObservedObject var viewModel: CameraViewModel
+    @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
     @Namespace private var modeAnimationNamespace
 
     @State private var photoTabTapCount: Int = 0
@@ -146,7 +147,6 @@ struct CameraModeSegmentedSwitcher: View {
     @State private var dragHasMoved: Bool = false
     @State private var lastDragX: CGFloat = 0.0
     @State private var hoveredMode: SwitcherMode? = nil
-    @State private var prefVersion: Int = 0
     @State private var tapPulseToken: Int = 0
 
     private static let trackPadding: CGFloat = 3.0
@@ -256,7 +256,7 @@ struct CameraModeSegmentedSwitcher: View {
         let targetX = centerX(for: mode)
         let travelDist = abs(targetX - lensCenterX)
 
-        if pulseLift && travelDist > 4.0 && !LiquidGlassRuntime.isReduceMotionEnabled {
+        if pulseLift && travelDist > 4.0 && !envObserver.isReduceMotionEnabled {
             tapPulseToken &+= 1
             let token = tapPulseToken
             // Lift & stretch the crystal droplet as it glides over intermediate letters (`PRO`), then settle!
@@ -275,7 +275,7 @@ struct CameraModeSegmentedSwitcher: View {
                 }
             }
         } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+            withAnimation(envObserver.isReduceMotionEnabled ? .easeOut(duration: 0.16) : .spring(response: 0.32, dampingFraction: 0.78)) {
                 lensCenterX = targetX
                 activeLift = 0.0
                 lensHalfWidth = 31.0
@@ -339,19 +339,21 @@ struct CameraModeSegmentedSwitcher: View {
     }
     #endif
 
-    // MARK: - iOS 17–18 120 FPS Crystal Magnifying Sliding Liquid Glass Switcher
+    // MARK: - iOS 17–18 120 FPS Crystal Magnifying Sliding Liquid Glass Switcher (Zero Vertical Seam, Alias-Free!)
     private var ios17LiquidGlassModeSwitcher: some View {
-        let _ = prefVersion
         let proAvailability = viewModel.featureAvailability(.proPhoto)
-        let opticalActive = LiquidGlassRuntime.shouldRunOpticalEngine
+        let opticalActive = envObserver.isOpticalActive
         let highlightMode = displayedHighlightedMode
 
         return ZStack {
-            // 1. Outer Floating Liquid Glass Track (Tier A live video refraction in Video mode / sleek obsidian glass in Photo & Pro)
+            // 1. Outer Floating Liquid Glass Track:
+            //    - Photo/Pro over #000000: 120fps SwiftUI band-limited Dark Studio Crystal (0 IOSurface, 0 VRAM!)
+            //    - Video over 9:16 live camera: seamless double-buffered IOSurface live refraction!
             LiquidGlassBackgroundSurface(
+                role: .modeSwitcherTrack,
                 variant: .regular,
                 tint: AlignTheme.studioGlassTint,
-                tintOpacity: viewModel.visualCaptureMode.isVideo ? 0.22 : 0.20,
+                tintOpacity: 0.20,
                 borderOpacity: 0.0,
                 shapeKind: .capsule,
                 interactive: false,
@@ -359,7 +361,8 @@ struct CameraModeSegmentedSwitcher: View {
             )
             .frame(width: Self.trackWidth, height: Self.trackHeight)
 
-            // 2. Crisp Typography Layer Refracted & Magnified at 120 FPS by `liquidGlassTabLens`!
+            // 2. Crisp Typography Layer Refracted & Magnified at 120 FPS by unified `LiquidGlassSlidingLensModifier`
+            //    (`.compositingGroup()` + full-bounds micro-alpha backing inside modifier guarantees ZERO child-tile seams!)
             HStack(spacing: Self.segmentSpacing) {
                 ForEach(SwitcherMode.allCases) { item in
                     let isSelected = (highlightMode == item)
@@ -370,11 +373,10 @@ struct CameraModeSegmentedSwitcher: View {
                         .foregroundColor(
                             isSelected
                                 ? .white
-                                : (isDisabledPro ? Color.white.opacity(0.32) : Color.white.opacity(0.62))
+                                : (isDisabledPro ? Color.white.opacity(0.32) : Color.white.opacity(0.64))
                         )
                         .frame(width: Self.segmentWidth, height: 34)
                         .background {
-                            // Clean accessibility / Low-Power fallback pill when optical shader is disabled
                             if !opticalActive && isSelected {
                                 Capsule()
                                     .fill(Color.white.opacity(0.18))
@@ -387,7 +389,7 @@ struct CameraModeSegmentedSwitcher: View {
             .padding(Self.trackPadding)
             .frame(width: Self.trackWidth, height: Self.trackHeight)
             .modifier(
-                LiquidGlassTabLensModifier(
+                LiquidGlassSlidingLensModifier(
                     lensCenterX: lensCenterX,
                     lensCenterY: Self.trackHeight * 0.5,
                     lensHalfWidth: lensHalfWidth,
@@ -395,6 +397,7 @@ struct CameraModeSegmentedSwitcher: View {
                     activeLift: activeLift,
                     viewSize: CGSize(width: Self.trackWidth, height: Self.trackHeight),
                     lightDirXY: CGPoint(x: -0.46, y: -0.78),
+                    isLiveZoomStyle: false,
                     isEnabled: opticalActive
                 )
             )
@@ -412,9 +415,6 @@ struct CameraModeSegmentedSwitcher: View {
                 animateLensGlideTo(nextMode, pulseLift: true)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: LiquidGlassRuntime.settingsDidChangeNotification)) { _ in
-            prefVersion &+= 1
-        }
     }
 
     // Unified Tap + Interactive Horizontal Finger Drag/Scrub Gesture (60/120 FPS fluid crystal tracking)
@@ -427,7 +427,7 @@ struct CameraModeSegmentedSwitcher: View {
                     dragHasMoved = false
                     lastDragX = locX
                     hoveredMode = activeSwitcherMode
-                    if !LiquidGlassRuntime.isReduceMotionEnabled {
+                    if !envObserver.isReduceMotionEnabled {
                         withAnimation(.spring(response: 0.22, dampingFraction: 0.72)) {
                             activeLift = 0.78
                             lensHalfWidth = 32.8
