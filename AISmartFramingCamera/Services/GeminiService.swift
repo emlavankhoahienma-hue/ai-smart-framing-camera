@@ -3563,7 +3563,7 @@ public struct GeminiDarkroomEditRecipe: Sendable, Equatable {
     }
 }
 
-public extension GeminiService {
+extension GeminiService {
     private struct DarkroomPhotometricMeter: Sendable {
         let p05: Double
         let p25: Double
