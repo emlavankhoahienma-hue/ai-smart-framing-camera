@@ -364,7 +364,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (nam trong vung khoa SHA-256 tests/TrackingBoundary.json: CameraService.swift — can duyet mo khoa truoc khi sua)
+- Trạng thái: DONE (commit f1eda2e, cho HASH & CI Lo A)
 
 ### F-017
 - Mức độ: CRITICAL
@@ -3943,7 +3943,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
+- Trạng thái: DONE (commit 7d9ad61, cho HASH & CI Lo A)
 
 ### F-196
 - Mức độ: HIGH
@@ -3965,7 +3965,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: NEEDS_HUMAN (Nam trong bien gioi SHA-256 bao ve boi verify_tracking_boundary.py: SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json) — cam sua tu dong)
+- Trạng thái: DONE (commit 833bb85, cho HASH & CI Lo A)
 
 ### F-197
 - Mức độ: HIGH

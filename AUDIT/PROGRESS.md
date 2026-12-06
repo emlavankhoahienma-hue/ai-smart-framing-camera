@@ -165,3 +165,9 @@
 - [2026-12-05 13:20:08] **Phân loại (Triage) 71 phát hiện `MEDIUM/LOW` có rủi ro hành vi/crash/bộ nhớ** -> `NEEDS_HUMAN`, và **180 phát hiện `MEDIUM/LOW` tối ưu/tinh chỉnh nhỏ** -> `SKIPPED` (hoàn tất phân loại 541/541 phát hiện, còn 0 `TODO`).
 - `2026-12-05 13:31:15` — **F-169** → `DONE (commit 63083fc + 311ce24, cho CI)` — Sua loi Xcode 'main actor-isolated property player' trong deinit StudioVideoPlayerController bang observedPlayer (commit 311ce24), phat hien boi CI run 47488238026
 - [2026-12-05 18:40:28] CI cuoi cung XANH (run 47489364232, commit e770c8d): 19 bo kiem thu native + build iOS + stress test + benchmark + dong goi IPA deu thanh cong. Nang 116 muc DONE len 'DA KIEM CHUNG CI XANH'.
+
+## ĐỢT 2: SỬA CÁC LỖI ẢNH HƯỞNG TRẢI NGHIỆM NGƯỜI DÙNG
+- [2026-12-06 10:36:58] **Bước 0 hoàn tất**: Nhánh `audit/overnight-2026-12-04` sạch tại `def905b`, `main` nguyên vẹn tại `8dda90e`, CI Đợt 1 xanh (`run 47489364232`), `verify_tracking_boundary.py` PASS (`19/19 + 3/3`). Bắt đầu Đợt 2 (23 phát hiện chia 5 lô A–E).
+- `2026-12-06 10:39:12` — **F-016** → `DONE (commit f1eda2e, cho HASH & CI Lo A)` — Xoa requestID khoi inFlightPhotoRequests/pendingPhoto, dat isPhotoCaptureInFlight = false va goi applyCaptureModeIfPossible() khi timeout 30s tai CameraService.swift (commit f1eda2e)
+- `2026-12-06 10:39:13` — **F-196** → `DONE (commit 833bb85, cho HASH & CI Lo A)` — Them guard !Task.isCancelled trong screenFlashWatchdogTask va phuc hoi isShutterPressing/aiSessionState khi flash man hinh bi tat trong 200ms cho AE tai CameraViewModel.swift (commit 833bb85)
+- `2026-12-06 10:39:52` — **F-195** → `DONE (commit 7d9ad61, cho HASH & CI Lo A)` — Them co didApplyWatermark khi renderWatermark thanh cong va dua !didApplyWatermark vao preservesOriginal tai CameraViewModel.swift (commit 7d9ad61)
