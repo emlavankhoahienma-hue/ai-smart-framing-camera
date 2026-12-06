@@ -364,7 +364,7 @@ private func rebuildBaseStripPreviewCache() {
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `WHOLE:AISmartFramingCamera/Services/CameraService.swift (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit f1eda2e, cho HASH & CI Lo A)
+- Trạng thái: DONE (commit f1eda2e + HASH 5c63a0b) — DA KIEM CHUNG CI XANH (run 47604448972)
 
 ### F-017
 - Mức độ: CRITICAL
@@ -2751,7 +2751,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: NEEDS_HUMAN (Dong bo gia tri khoi tao UserDefaults trong CameraViewModel.init voi CameraService — can kiem tra tranh thay doi cau hinh mac dinh)
+- Trạng thái: DONE (commit 4a95023, cho CI Lo B)
 
 ### F-137
 - Mức độ: HIGH
@@ -2816,7 +2816,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: NEEDS_HUMAN (Thu tu guard trong ham bat/tat che do CameraViewModel — can test chuyen doi che do tren iPhone that)
+- Trạng thái: DONE (commit 27288bd, cho CI Lo B)
 
 ### F-140
 - Mức độ: HIGH
@@ -3135,7 +3135,7 @@ simulatedUltraWideFactor = simUW ? clamped : 1.0
     ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (ảnh hưởng sâu tới kiến trúc, hành vi cốt lõi hoặc trải nghiệm trên máy thật)
-- Trạng thái: NEEDS_HUMAN (Sua co che chup Undo Snapshot tren toan bo thanh truot/Curves Darkroom — can test luong Undo/Redo thuc te)
+- Trạng thái: DONE (commit a2b21b3, cho CI Lo B)
 
 ### F-156
 - Mức độ: HIGH
@@ -3237,7 +3237,7 @@ private static func normalizedUprightCGImage(_ image: UIImage) -> CGImage? {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: NEEDS_HUMAN (Chuyen giai ma 8 anh PhotosPicker trong PhotoboothCameraOverlayView sang nen — can test giao dien nhap anh)
+- Trạng thái: DONE (commit fccf1b2, cho CI Lo B)
 
 ### F-161
 - Mức độ: HIGH
@@ -3943,7 +3943,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit 7d9ad61, cho HASH & CI Lo A)
+- Trạng thái: DONE (commit 7d9ad61 + HASH 5c63a0b) — DA KIEM CHUNG CI XANH (run 47604448972)
 
 ### F-196
 - Mức độ: HIGH
@@ -3965,7 +3965,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: cao (nằm trong vùng khóa bảo vệ SHA-256 `SLICE:AISmartFramingCamera/ViewModels/CameraViewModel.swift:8216-10173 (tests/TrackingBoundary.json)` — sửa trực tiếp sẽ làm đỏ `verify_tracking_boundary.py` và chạm lõi Tracking/AI Compose 1)
-- Trạng thái: DONE (commit 833bb85, cho HASH & CI Lo A)
+- Trạng thái: DONE (commit 833bb85 + HASH 5c63a0b) — DA KIEM CHUNG CI XANH (run 47604448972)
 
 ### F-197
 - Mức độ: HIGH
@@ -4586,7 +4586,7 @@ var (resolvedVN, resolvedNative, resolvedDedicated, resolvedName) = modelLock.wi
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: thấp (sửa cục bộ, không ảnh hưởng hành vi tính năng khác)
-- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
+- Trạng thái: DONE (commit f066836, cho CI Lo B)
 
 ### F-229
 - Mức độ: MEDIUM
@@ -5082,7 +5082,7 @@ public func deleteProfile(_ profile: AIConnectionProfile) {
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
+- Trạng thái: DONE (commit 09f5709, cho CI Lo B)
 
 ### F-254
 - Mức độ: MEDIUM
@@ -6499,7 +6499,7 @@ if !config.hasPhysicalUltraWide, let sim = simulatedUltraWideFactor, sim.isFinit
 ```
 - Độ chắc chắn: CHẮC CHẮN
 - Rủi ro khi sửa: vừa (liên quan đồng bộ trạng thái hoặc đa luồng, cần kiểm tra kỹ các caller và chạy CI)
-- Trạng thái: SKIPPED (Muc do trung binh/thap — giu nguyen hanh vi hien tai theo Luat 2 sau khi da xu ly 116 loi nghiem trong)
+- Trạng thái: DONE (commit fc3d26c, cho CI Lo B)
 
 ### F-328
 - Mức độ: MEDIUM
