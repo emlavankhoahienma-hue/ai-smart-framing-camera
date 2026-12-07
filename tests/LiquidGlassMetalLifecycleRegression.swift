@@ -1106,13 +1106,13 @@ do {
 
     check(restSpread <= 2 && heldSpread <= 2 && dragSpread <= 2 && videoSpread <= 2,
           "Full Liquid Glass Panel + Droplet has ZERO rainbow/color fringes across all states (maxRGBSpread <= 2/255)")
-    check(outerPanelTopPeak >= 45.0 && outerPanelMaxVertStep < 52.0,
-          "Entire outer ẢNH|PRO|VIDEO panel renders luminous sculpted Liquid Glass rim with smooth AA (peak=\(String(format: "%.1f", outerPanelTopPeak))/255, step=\(String(format: "%.1f", outerPanelMaxVertStep))/px)")
+    check(outerPanelTopPeak >= 115.0 && outerPanelMaxVertStep < 58.0,
+          "Entire outer ẢNH|PRO|VIDEO panel renders luminous crystalline dual-glare Liquid Glass rim with smooth AA (peak=\(String(format: "%.1f", outerPanelTopPeak))/255, step=\(String(format: "%.1f", outerPanelMaxVertStep))/px)")
     check(videoPanelBodyAlpha >= 65 && videoPanelBodyAlpha <= 165,
           "Video-mode outer Liquid Glass panel stays cleanly translucent (alpha=\(videoPanelBodyAlpha)/255)")
     check(maxBorderAlpha == 0, "Padded 224x68pt canvas prevents ALL top/bottom clipping when panel breathes & droplet expands")
-    check(heldInteriorLuma < restInteriorLuma - 10.0, "Held droplet melts crystal-clear transparent (interior luma drops cleanly vs resting pill — not milky!)")
-    check(overhangPeakLuma >= 55.0 && heldTopMaxVertStep < 68.0, "Held overhanging top rim renders smooth luminous crystal highlight above the 40pt glass panel")
+    check(heldInteriorLuma < restInteriorLuma - 12.0, "Held droplet melts crystal-clear transparent (interior luma drops cleanly vs resting pill — not milky!)")
+    check(overhangPeakLuma >= 95.0 && heldTopMaxVertStep < 78.0, "Held overhanging top rim renders bright luminous crystal meniscus above the 40pt glass panel")
     check(tabMedMs < 2.0, "Unified 2-body 3x Tab Panel + Droplet shader runs well under 2ms GPU budget (0ms when idle!)")
 
     if let dir = artifactDir {

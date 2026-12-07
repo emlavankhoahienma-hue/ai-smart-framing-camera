@@ -581,16 +581,16 @@ static inline LGOuterPanelSample lgEvalTabGlassPanel(
 
     float2 panelCenter = viewSize * 0.5f;
     // Subtle organic liquid breath across the entire outer panel when finger presses/drags
-    float2 effHalf = max(float2(8.0f), panelHalfSize * float2(1.0f + 0.012f * lift, 1.0f + 0.018f * lift));
+    float2 effHalf = max(float2(8.0f), panelHalfSize * float2(1.0f + 0.014f * lift, 1.0f + 0.020f * lift));
     float dP = lgCapsuleSDF2D(position, panelCenter, effHalf);
 
     float insideP = smoothstep(aa, -aa, dP);
 
     // Continuous soft ambient shadow underneath the entire outer panel, tapered to exact 0 inside 14pt canvas padding
-    float dShP = lgCapsuleSDF2D(position - float2(0.0f, 1.5f + 0.8f * lift), panelCenter, effHalf);
+    float dShP = lgCapsuleSDF2D(position - float2(0.0f, 1.6f + 0.8f * lift), panelCenter, effHalf);
     float shTaper = smoothstep(9.5f, 2.0f, max(0.0f, dP));
     float shAlpha = (dP < 9.5f)
-        ? exp(-max(0.0f, dShP) * 0.46f) * (liveVid ? 0.22f : 0.16f) * (1.0f - insideP) * shTaper
+        ? exp(-max(0.0f, dShP) * 0.46f) * (liveVid ? 0.24f : 0.18f) * (1.0f - insideP) * shTaper
         : 0.0f;
     half4 shadowPremul = half4(0.0h, 0.0h, 0.0h, half(shAlpha));
 
@@ -610,58 +610,80 @@ static inline LGOuterPanelSample lgEvalTabGlassPanel(
     gradP = (gLen > 1e-4f) ? (gradP / gLen) : float2(0.0f);
 
     float edgePt = max(0.0f, -dP);
-    float bevelP = 7.4f;
+    float bevelP = 8.4f;
     float uP = clamp(edgePt / bevelP, 0.0f, 1.0f);
     float tP = 1.0f - uP;
 
+    // Circular blown-glass meniscus normal (temoki/lq physics: h = sqrt(R^2 - (R-edge)^2))
+    float nCosP = clamp(tP, 0.0f, 0.97f);
+    float nSinP = sqrt(max(0.04f, 1.0f - nCosP * nCosP));
+    float3 Np = normalize(float3(gradP * nCosP, nSinP));
+
     // Gentle optical edge meniscus bend inside the outer panel's curved glass rim
-    float2 rimBend = gradP * pow(tP, 2.35f) * 0.65f;
+    float2 rimBend = gradP * pow(tP, 2.25f) * 0.72f;
     res.textSamplePos = clamp(position - rimBend, float2(0.5f), viewSize - float2(0.5f));
 
-    // Smooth C^2 glass bevel normal & Schlick Fresnel along outer panel perimeter
-    float slopeP = 1.05f * pow(tP, 1.95f) * (1.0f + 0.15f * lift);
-    float3 Np = normalize(float3(gradP * slopeP, 1.0f));
+    // Continuous velvety Schlick Fresnel wall along the entire outer crystal perimeter
     float omcP = clamp(1.0f - Np.z, 0.0f, 1.0f);
-    float fresnelP = pow(omcP, 2.55f) * smoothstep(0.20f, 1.20f, edgePt);
+    float rimRampSmooth = smoothstep(0.20f, 1.85f, edgePt); // 5px band-limited ramp at 3x -> zero aliasing!
+    float fresnelP = pow(omcP, 2.35f) * rimRampSmooth;
 
+    // Dual-Diagonal Crystalline Glare Catchlights (DnV1eX/LiquidGlassKit + temoki/lq):
+    // Bright upper-left primary arc + luminous opposing bottom-right internal bounce arc
     float2 Lxy = normalize(lightDirXY);
-    LGBandRim rimP = lgEvalBandLimitedRim(edgePt, gradP, Lxy);
+    float dirDot = dot(gradP, Lxy);
+    float relAngle = atan2(gradP.y, gradP.x) - atan2(Lxy.y, Lxy.x);
+    float dualLobe = pow(0.5f + 0.5f * cos(relAngle * 2.0f), 1.85f);
+    float sideBias = mix(0.68f, 1.00f, smoothstep(-0.30f, 0.30f, dirDot));
+    float glareArc = dualLobe * sideBias;
 
-    // Glass-on-glass caustic rim coupling: light glides smoothly along the outer glass panel walls with the moving droplet!
-    float proxX = exp(-pow((position.x - lensCenter.x) / max(18.0f, lensHalfSize.x * 1.18f), 2.0f));
-    float causticCoupling = 1.0f + proxX * (0.24f + 0.34f * lift);
+    // Blinn-Phong dual studio specular glint + soft inward bevel bleed (temoki/lq)
+    float3 L1 = normalize(float3(Lxy, 0.68f));
+    float3 L2 = normalize(float3(-Lxy, 0.68f));
+    float3 H1 = normalize(L1 + float3(0.0f, 0.0f, 1.0f));
+    float3 H2 = normalize(L2 + float3(0.0f, 0.0f, 1.0f));
+    float ndh1 = max(0.0f, dot(Np, H1));
+    float ndh2 = max(0.0f, dot(Np, H2));
+    float sharpGlint = (pow(ndh1, 28.0f) + 0.52f * pow(ndh2, 28.0f)) * rimRampSmooth * tP;
+    float softBleed  = (pow(ndh1, 6.5f)  + 0.42f * pow(ndh2, 6.5f))  * rimRampSmooth * pow(tP, 1.15f);
 
-    // Smooth overhead studio dome reflection across the entire 196x40pt liquid glass slab
+    // Glass-on-glass caustic rim coupling: bright wave glides smoothly along the outer crystal walls above/below droplet!
+    float proxX = exp(-pow((position.x - lensCenter.x) / max(18.0f, lensHalfSize.x * 1.15f), 2.0f));
+    float causticCoupling = 1.0f + proxX * (0.18f + 0.38f * lift);
+
+    // Smooth overhead studio dome reflection + subtle dark concave chamber depth for real crystal contrast on OLED
     float2 normP = (position - panelCenter) / max(float2(8.0f), effHalf);
     float domeAlign = clamp(dot(-normP, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
     float domeCurve = domeAlign * domeAlign;
-    // Subtle concave inner depth pocket near vertical center for authentic thick glass slab feel
-    float vertShelf = 1.0f - 0.22f * (1.0f - normP.y * normP.y);
+    float vertShelf = 1.0f - 0.24f * (1.0f - normP.y * normP.y);
 
-    // Band-limited dual-arc directional specular catchlights + velvety Fresnel wall (strictly 0 at dP=0 -> zero jagged pixels!)
-    float smoothLip = smoothstep(0.20f, 1.24f, edgePt) * exp(-pow(max(0.0f, edgePt - 0.88f) / 1.32f, 1.78f));
-    float specPanel = (smoothLip * (rimP.primaryArc * 0.29f + rimP.secondaryArc * 0.145f + 0.062f)
-                     + rimP.shoulderMask * rimP.primaryArc * 0.068f
-                     + fresnelP * 0.15f) * causticCoupling;
+    // Band-limited crystalline outer bevel lip (strictly 0 at dP=0, rises smoothly over ~5px at 3x to luminous ~155/255!)
+    float lipEnvelope = rimRampSmooth * exp(-pow(max(0.0f, edgePt - 1.18f) / 1.75f, 1.75f));
+    float specPanel = (lipEnvelope * (glareArc * 0.40f + 0.095f)
+                     + fresnelP * 0.22f
+                     + sharpGlint * 0.16f
+                     + softBleed * 0.075f) * causticCoupling;
 
     // Subtle internal dark TIR thickness contour on shadow-facing outer wall
-    float darkTIR = rimP.outerDarkTIR * (liveVid ? 0.55f : 0.72f);
+    float tirRamp = smoothstep(0.16f, 0.72f, edgePt);
+    float darkTIR = tirRamp * exp(-max(0.0f, edgePt - 0.48f) * 2.5f) * (1.0f - clamp(dirDot, 0.0f, 1.0f) * 0.85f) * (liveVid ? 0.12f : 0.16f);
     float dither = lgMicroDither(position * scale);
 
     half4 panelGlassPremul;
     if (liveVid) {
-        // Translucent liquid crystal over live 9:16 Video `.ultraThinMaterial` camera feed
-        float bodyLum = (0.042f + 0.048f * domeCurve) * vertShelf;
+        // Translucent luminous crystal over live 9:16 Video `.ultraThinMaterial` camera feed
+        float bodyLum = (0.044f + 0.052f * domeCurve) * vertShelf;
         float bodyA = 0.34f;
-        float frontLight = clamp(specPanel * 1.12f, 0.0f, 0.72f);
-        float outA = clamp(bodyA + frontLight * (1.0f - bodyA) * 0.88f, 0.0f, 0.92f);
-        float lum = clamp(bodyLum * bodyA * (1.0f - darkTIR) + frontLight * 0.78f + dither, 0.0f, outA);
+        float frontLight = clamp(specPanel * 1.08f, 0.0f, 0.78f);
+        float outA = clamp(bodyA + frontLight * (1.0f - bodyA) * 0.90f, 0.0f, 0.94f);
+        float lum = clamp(bodyLum * bodyA * (1.0f - darkTIR) + frontLight * 0.82f + dither, 0.0f, outA);
         panelGlassPremul = half4(half(lum), half(lum), half(lum), half(outA));
     } else {
-        // Sculpted Apple Studio Smoked Liquid Crystal over #000000 OLED Photo/Pro dock
-        float baseLum = (0.064f + 0.046f * domeCurve + 0.014f * proxX * lift) * vertShelf;
+        // Sculpted Blown Obsidian Liquid Crystal over #000000 OLED Photo/Pro dock:
+        // Deep dark glass chamber (~14..24/255) framed by bright dual-diagonal silver crystal walls (~150..175/255)!
+        float baseLum = (0.050f + 0.042f * domeCurve + 0.016f * proxX * lift) * vertShelf;
         float lum = clamp((baseLum * (1.0f - darkTIR)) + specPanel + dither, 0.0f, 1.0f);
-        half a = 0.94h;
+        half a = 0.95h;
         half premulL = half(lum) * a;
         panelGlassPremul = half4(premulL, premulL, premulL, a);
     }
@@ -732,42 +754,57 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
     float gLen = length(grad);
     grad = (gLen > 1e-4f) ? (grad / gLen) : float2(0.0f);
 
-    // Bounded C^1/C^2 water-meniscus profile (NO singularity near d=0 -> silky edge everywhere!)
+    // Circular blown-glass water meniscus profile (temoki/lq): smooth rounded normal with ZERO edge singularity!
     float edgePt = max(0.0f, -d);
-    float bevelW = mix(4.2f, 10.4f, lift);
+    float bevelW = mix(5.2f, 11.4f, lift);
     float u = clamp(edgePt / bevelW, 0.0f, 1.0f);
     float t = 1.0f - u;
-    float slope = 1.42f * pow(t, 1.90f) * mix(0.16f, 1.0f, lift);
-    float3 N = normalize(float3(grad * slope, 1.0f));
+    float nCos = clamp(t * mix(0.62f, 0.96f, lift), 0.0f, 0.96f);
+    float nSin = sqrt(max(0.04f, 1.0f - nCos * nCos));
+    float3 N = normalize(float3(grad * nCos, nSin));
 
-    // Clean convex optical magnification + curved edge Snell meniscus bending (SINGLE achromatic sample -> ZERO rainbow/color fringes!)
-    float magnify = mix(1.012f, 1.118f, lift);
+    // True Snell's Law Edge Refraction (DnV1eX/LiquidGlassKit) + Convex Water Magnification (100% achromatic -> ZERO rainbow!)
+    float sinI = pow(t, 1.85f) * 0.84f;
+    float thetaI = asin(sinI);
+    float thetaT = asin(sinI / 1.48f);
+    float snellShift = max(0.0f, -tan(thetaT - thetaI));
+
+    float magnify = mix(1.018f, 1.135f, lift);
     float2 rel = position - lensCenter;
-    float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.30f);
-    float2 bendShift = grad * pow(t, 2.15f) * mix(0.28f, 4.45f, lift);
+    float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.28f);
+    float2 bendShift = grad * snellShift * mix(0.65f, 11.5f, lift);
     g.samplePos = clamp(position - magShift - bendShift, float2(0.5f), viewSize - float2(0.5f));
 
-    // Directional studio lighting (pure neutral white-silver, band-limited strictly inside AA silhouette)
+    // Dual-Diagonal Crystalline Glare & Blinn-Phong Studio Glint (DnV1eX/LiquidGlassKit + temoki/lq)
     float2 Lxy = normalize(lightDirXY);
-    LGBandRim rim = lgEvalBandLimitedRim(edgePt, grad, Lxy);
+    float dirDot = dot(grad, Lxy);
+    float relAngle = atan2(grad.y, grad.x) - atan2(Lxy.y, Lxy.x);
+    float dualLobe = pow(0.5f + 0.5f * cos(relAngle * 2.0f), 1.90f);
+    float sideBias = mix(0.64f, 1.00f, smoothstep(-0.30f, 0.30f, dirDot));
+    float glareArc = dualLobe * sideBias;
 
     float2 relNorm = rel / max(float2(6.0f), lensHalfSize);
     float domeAlign = clamp(dot(-relNorm, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
-    g.domeGlow = domeAlign * domeAlign * mix(0.022f, 0.044f, lift);
+    g.domeGlow = domeAlign * domeAlign * mix(0.036f, 0.052f, lift);
 
-    // Subtle internal Fresnel reflection strictly when lifted into 3D crystal water droplet (resting pill stays razor-sleek!)
+    // Band-limited smooth ramp (~5px at 3x) keeps overhanging bright crystal lip 100% silky with ZERO staircasing!
+    float rimRamp = smoothstep(0.22f, 1.82f, edgePt);
     float omc = clamp(1.0f - N.z, 0.0f, 1.0f);
-    float fresnelMask = smoothstep(0.22f, 1.25f, edgePt);
-    g.innerFresnel = pow(omc, 2.25f) * mix(0.0f, 0.26f, lift) * fresnelMask;
+    g.innerFresnel = pow(omc, 2.20f) * mix(0.09f, 0.34f, lift) * rimRamp;
 
-    // Band-limited dual-arc crystal rim highlight: crisp sculpted pill at rest -> lush luminous liquid crystal when held!
-    float smoothLip = smoothstep(0.22f, 1.28f, edgePt) * exp(-pow(max(0.0f, edgePt - 0.90f) / 1.28f, 1.80f));
-    g.rimSpec = smoothLip * (rim.primaryArc * mix(0.16f, 0.50f, lift) + rim.secondaryArc * mix(0.06f, 0.25f, lift) + mix(0.030f, 0.088f, lift))
-              + rim.shoulderMask * rim.primaryArc * mix(0.0f, 0.115f, lift);
+    float3 L1 = normalize(float3(Lxy, 0.65f));
+    float3 L2 = normalize(float3(-Lxy, 0.65f));
+    float3 H1 = normalize(L1 + float3(0.0f, 0.0f, 1.0f));
+    float3 H2 = normalize(L2 + float3(0.0f, 0.0f, 1.0f));
+    float sharpGlint = (pow(max(0.0f, dot(N, H1)), 32.0f) + 0.50f * pow(max(0.0f, dot(N, H2)), 32.0f)) * rimRamp * t;
+
+    float lipEnv = rimRamp * exp(-pow(max(0.0f, edgePt - 1.15f) / 1.65f, 1.75f));
+    g.rimSpec = lipEnv * (glareArc * mix(0.38f, 0.66f, lift) + mix(0.065f, 0.115f, lift))
+              + sharpGlint * mix(0.10f, 0.24f, lift);
 
     // Subtle dark optical meniscus contour along non-lit edge for crisp glass thickness
-    float tirRamp = smoothstep(0.18f, 0.70f, edgePt);
-    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.6f) * mix(0.05f, 0.22f, lift) * (1.0f - rim.primaryArc * 0.72f);
+    float tirRamp = smoothstep(0.18f, 0.72f, edgePt);
+    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.5f) * mix(0.06f, 0.24f, lift) * (1.0f - clamp(dirDot, 0.0f, 1.0f) * 0.72f);
     g.dither = lgMicroDither(position * scale);
     return g;
 }
@@ -786,21 +823,21 @@ static inline half4 lgComposeTabDroplet(half4 outerBase, half4 refrSample, LGTab
 
     // Crisp refracted outer Liquid Glass panel + text (100% achromatic neutral crystal — zero rainbow smear!)
     half refrA = clamp(refrSample.a, 0.0h, 1.0h);
-    half3 refrRGB = min(half3(refrA), refrSample.rgb * half(mix(1.02f, 1.07f, lift)));
+    half3 refrRGB = min(half3(refrA), refrSample.rgb * half(mix(1.03f, 1.09f, lift)));
 
-    // Dual-state glass body: sleek raised crystal pill at rest -> melts crystal-clear transparent water when held!
-    half bodyLift = half(mix(0.135f, 0.016f, lift) + g.domeGlow);
-    half volMinA  = half(mix(0.18f, 0.11f, lift));
+    // Dual-state glass body: clearly separated luminous crystal pill at rest -> melts crystal-clear water when held!
+    half bodyLift = half(mix(0.195f, 0.014f, lift) + g.domeGlow);
+    half volMinA  = half(mix(0.20f, 0.11f, lift));
     half baseA    = clamp(refrA + volMinA * (1.0h - refrA), 0.0h, 1.0h);
 
     // Screen-like neutral lift elevates dark glass track smoothly at rest without washing out crisp white text
     half3 baseRGB = clamp(refrRGB + max(half3(0.0h), half3(baseA) - refrRGB) * bodyLift, 0.0h, half3(baseA));
     baseRGB *= half(1.0f - g.outerDarkEdge);
 
-    // Front-surface neutral silver-white Fresnel wall + directional specular rim ON TOP of glass
-    half frontLight = half(clamp(g.rimSpec + g.innerFresnel, 0.0f, 0.85f));
-    half compA = clamp(baseA + frontLight * (1.0h - baseA) * 0.85h, 0.0h, 1.0h);
-    half3 compRGB = clamp(baseRGB + half3(frontLight * 0.68h) + half3(g.dither), 0.0h, half3(compA));
+    // Front-surface neutral silver-white Fresnel wall + dual-diagonal glare catchlight ON TOP of glass
+    half frontLight = half(clamp(g.rimSpec + g.innerFresnel, 0.0f, 0.94f));
+    half compA = clamp(baseA + frontLight * (1.0h - baseA) * 0.88h, 0.0h, 1.0h);
+    half3 compRGB = clamp(baseRGB + half3(frontLight * 0.78h) + half3(g.dither), 0.0h, half3(compA));
 
     return mix(shadowOuter, half4(compRGB, compA), half(g.insideAlpha));
 }
