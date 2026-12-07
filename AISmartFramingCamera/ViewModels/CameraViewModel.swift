@@ -2856,6 +2856,41 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Direct RAW (Pure Multi-Frame Bayer RAW ISP-Bypass + LMC XML Config)
+    @Published public var isDirectRAWEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(isDirectRAWEnabled, forKey: DirectRAWConfigStore.enabledDefaultsKey)
+            guard oldValue != isDirectRAWEnabled else { return }
+            if isDirectRAWEnabled {
+                if isLivePhotoEnabled {
+                    isLivePhotoEnabled = false
+                }
+                if isUltraSharpEnabled {
+                    isUltraSharpEnabled = false
+                }
+                cameraService.setDirectBayerRAWMode(true)
+            } else {
+                if directRAWProgressString != nil {
+                    cancelDirectRAWCapture()
+                }
+                cameraService.setDirectBayerRAWMode(false)
+                DirectRAWMetalEngine.shared.releaseAllResources()
+                directRAWSessionStatus = .inactive
+            }
+        }
+    }
+    @Published public private(set) var directRAWSessionStatus: DirectRAWSessionStatus = .inactive
+    @Published public var directRAWProgressString: String? = nil {
+        didSet {
+            if (oldValue == nil) != (directRAWProgressString == nil) {
+                updateCameraHibernationState()
+            }
+        }
+    }
+    @Published public var directRAWProgressPercentage: Float = 0.0
+    private var directRAWGeneration: UInt64 = 0
+    private var directRAWPendingCaptureSeq: UInt64? = nil
+
     // MARK: - Ultra Sharp (Bậc 1: Computational Photography Multi-Frame Fusion)
     @Published public var isUltraSharpEnabled: Bool = false {
         didSet {
@@ -4410,7 +4445,7 @@ public final class CameraViewModel: ObservableObject {
         if wantsVideoRecording || recordingState != .idle {
             w.insert(.recordingVideo)
         }
-        if isShutterPressing || aiSessionState == .capturing || ultraSharpProgressString != nil {
+        if isShutterPressing || aiSessionState == .capturing || ultraSharpProgressString != nil || directRAWProgressString != nil {
             w.insert(.capturingPhoto)
         }
         return w
@@ -4511,6 +4546,9 @@ public final class CameraViewModel: ObservableObject {
 
             if decision.currentTier == .deepFreeze && ultraSharpProgressString != nil {
                 cancelUltraSharpCapture()
+            }
+            if decision.currentTier == .deepFreeze && directRAWProgressString != nil {
+                cancelDirectRAWCapture()
             }
 
             // Pause MTKView preview during Soft/Deep Freeze (active video recording encodes directly off
@@ -5274,6 +5312,15 @@ public final class CameraViewModel: ObservableObject {
         if defaults.object(forKey: "isAISharpenEnabled") != nil {
             self.isAISharpenEnabled = defaults.bool(forKey: "isAISharpenEnabled")
         }
+        if defaults.object(forKey: DirectRAWConfigStore.enabledDefaultsKey) != nil {
+            self.isDirectRAWEnabled = defaults.bool(forKey: DirectRAWConfigStore.enabledDefaultsKey)
+        }
+        if self.isDirectRAWEnabled {
+            if self.isLivePhotoEnabled {
+                self.isLivePhotoEnabled = false
+            }
+            self.cameraService.setDirectBayerRAWMode(true)
+        }
         // Khóa mặc định BẬT cho Giữ màn hình luôn sáng & Âm thanh/rung căn góc (đã xóa nút khỏi Cài đặt)
         self.isKeepScreenAwakeEnabled = true
         self.isProximityHapticsEnabled = true
@@ -5475,6 +5522,140 @@ public final class CameraViewModel: ObservableObject {
         aiSessionState = .idle
         photoCapturePhase = .preparing
         showHUDNotice("Đã hủy Ultra Sharp")
+    }
+
+    // MARK: - Direct RAW Multi-Frame Bayer Execution & Cancellation
+
+    public func performDirectRAWPhotoCapture() {
+        guard (isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning),
+              !isCameraHibernating, pendingCaptureMode == nil,
+              recordingState == .idle,
+              !isShutterPressing, aiSessionState != .capturing else { return }
+
+        // Honest graceful fallback for non-Bayer modes (Front TrueDepth, Dual Cam, Video, Photobooth)
+        if isFrontCamera || isDualCameraActive || captureMode.isVideo || isPhotoboothModeActive {
+            if isFrontCamera {
+                showHUDNotice("Camera trước dùng chụp chuẩn")
+            } else if isDualCameraActive {
+                showHUDNotice("Dual Cam dùng chụp chuẩn")
+            }
+            performStandardDirectPhotoCapture()
+            return
+        }
+
+        if aiSessionState == .analyzing { cancelAISession() }
+        pinZoomPlanTask?.cancel()
+        isPreparingPinZoom = false
+        zoomVerificationTask?.cancel()
+        if zoomAwaitingVerification || zoomFallbackAfter.isFinite { cameraService.cancelZoomRamp() }
+        zoomAwaitingVerification = false
+        isRevealingZoomTarget = false
+        autoCaptureTask?.cancel()
+        autoCaptureTask = nil
+        isPerfectAlignment = false
+        stateBeforeCapture = aiSessionState
+        visionEngine.stopTrackingObject()
+        SpatialTrackingEngine.shared.stopTracking()
+        activeFocusSquarePoint = nil
+        isShowingSunSlider = false
+        let now = CACurrentMediaTime()
+        manualFocusLockUntil = now + 3.0
+        ignoreSubjectAreaChangeUntil = now + 3.0
+
+        let activeConfig = DirectRAWConfigStore.shared.activeConfig
+        let lutURL = DirectRAWConfigStore.shared.resolveLUTURL(fileName: activeConfig.color.lutFileName)
+
+        withAnimation {
+            aiSessionState = .capturing
+            isShutterPressing = true
+        }
+        photoCapturePhase = .preparing
+        if let prevSeq = directRAWPendingCaptureSeq {
+            removeQueuedPhotoCapture(sequenceID: prevSeq)
+        }
+        directRAWPendingCaptureSeq = enqueuePhotoCaptureSettings()
+        hasTriggeredInstantShutterForCurrentCapture = false
+        directRAWGeneration &+= 1
+        let expectedGen = directRAWGeneration
+        directRAWProgressPercentage = 0.03
+        directRAWProgressString = "Direct RAW · \(activeConfig.name)"
+
+        DirectRAWService.shared.captureAndProcess(
+            cameraService: cameraService,
+            config: activeConfig,
+            lutFileURL: lutURL,
+            progress: { [weak self] pct, msg in
+                Task { @MainActor [weak self] in
+                    guard let self, self.directRAWGeneration == expectedGen else { return }
+                    self.directRAWProgressPercentage = pct
+                    self.directRAWProgressString = msg
+                }
+            },
+            completion: { [weak self] result in
+                Task { @MainActor [weak self] in
+                    guard let self, self.directRAWGeneration == expectedGen else { return }
+                    self.directRAWProgressString = nil
+                    self.directRAWProgressPercentage = 0.0
+                    self.isShutterPressing = false
+                    self.aiSessionState = .idle
+
+                    switch result {
+                    case .success(let outcome):
+                        self.directRAWPendingCaptureSeq = nil
+                        if let mergedDNG = outcome.mergedLinearDNGData {
+                            let fmt = DateFormatter()
+                            fmt.dateFormat = "yyyyMMdd_HHmmss"
+                            let rawName = "AlignAI_DirectRAW_\(fmt.string(from: Date())).dng"
+                            _ = Self.saveRawFileToAppSandbox(data: mergedDNG, filename: rawName)
+                        }
+                        self.cameraService(
+                            self.cameraService,
+                            didCapturePhoto: outcome.image,
+                            rawData: nil,
+                            processedCompanionData: nil,
+                            livePhotoMovieURL: nil,
+                            iso: outcome.iso,
+                            shutterSpeed: outcome.exposureSeconds,
+                            format: .heif,
+                            requestedHighResolution: true
+                        )
+                        let dngTag = outcome.mergedLinearDNGData != nil ? " + DNG" : ""
+                        self.showHUDNotice("Direct RAW · \(outcome.mergedFrameCount) khung (\(outcome.bayerPhase.label))\(dngTag)")
+
+                    case .failure(let error):
+                        if let seq = self.directRAWPendingCaptureSeq {
+                            self.removeQueuedPhotoCapture(sequenceID: seq)
+                            self.directRAWPendingCaptureSeq = nil
+                        }
+                        self.photoCapturePhase = .preparing
+                        if case DirectRAWBurstError.cancelled = error {
+                            return
+                        }
+                        if case DirectRAWBurstError.unsupportedOnActiveLens(let reason) = error {
+                            self.showHUDNotice("\(reason) — dùng chụp chuẩn")
+                            self.performStandardDirectPhotoCapture()
+                            return
+                        }
+                        self.showHUDNotice("Direct RAW: \(error.localizedDescription)")
+                    }
+                }
+            }
+        )
+    }
+
+    public func cancelDirectRAWCapture() {
+        directRAWGeneration &+= 1
+        DirectRAWService.shared.cancelCurrentCapture()
+        directRAWProgressString = nil
+        directRAWProgressPercentage = 0.0
+        if let seq = directRAWPendingCaptureSeq {
+            removeQueuedPhotoCapture(sequenceID: seq)
+            directRAWPendingCaptureSeq = nil
+        }
+        isShutterPressing = false
+        aiSessionState = .idle
+        photoCapturePhase = .preparing
+        showHUDNotice("Đã hủy Direct RAW")
     }
 
     /// Chỉ dùng trong Simulator UI Snapshot CI (`-UI_SNAPSHOT_MODE`), tuyệt đối không chạy trên người dùng thật
@@ -6163,6 +6344,11 @@ public final class CameraViewModel: ObservableObject {
         cameraService.onRAWFallbackToHEIFNotice = { [weak self] notice in
             guard let self = self else { return }
             self.showHUDNotice(notice)
+        }
+
+        cameraService.onDirectRAWStatusUpdated = { [weak self] status in
+            guard let self = self else { return }
+            self.directRAWSessionStatus = status
         }
     }
 
@@ -9684,6 +9870,14 @@ public final class CameraViewModel: ObservableObject {
     }
 
     public func performDirectPhotoCapture() {
+        if isDirectRAWEnabled && !captureMode.isVideo && !isPhotoboothModeActive {
+            performDirectRAWPhotoCapture()
+            return
+        }
+        performStandardDirectPhotoCapture()
+    }
+
+    private func performStandardDirectPhotoCapture() {
         guard (isCameraReady || isDualCameraActive || cameraService.isAnySessionRunning),
               !isCameraHibernating, pendingCaptureMode == nil,
               recordingState == .idle,
@@ -10196,7 +10390,7 @@ extension CameraViewModel: CameraServiceDelegate {
         let watermarkLogo = settings.watermarkLogo
         let watermarkCustomLogo = settings.watermarkCustomLogo
         let captureDisplayZoom = settings.captureDisplayZoom
-        let wantsAISharpen = isAISharpenEnabled && format != .dng && !isPhotoboothModeActive
+        let wantsAISharpen = isAISharpenEnabled && !isDirectRAWEnabled && format != .dng && !isPhotoboothModeActive
         let geminiSharpenKey = wantsAISharpen ? geminiService.googleGeminiAPIKey() : ""
         let shouldRunAISharpen = wantsAISharpen && geminiService.hasImageEditProviderKey && NetworkMonitor.shared.checkConnection().isConnected
 

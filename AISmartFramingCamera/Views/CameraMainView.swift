@@ -223,8 +223,9 @@ public struct CameraMainView: View {
                                 .transition(.opacity)
                             }
 
-                            // Ultra Sharp Progress HUD & Cancel Button (Borderless Frosted Monochrome)
-                            if let progressText = viewModel.ultraSharpProgressString {
+                            // Direct RAW / Ultra Sharp Progress HUD & Cancel Button (Borderless Frosted Monochrome)
+                            if let progressText = viewModel.directRAWProgressString ?? viewModel.ultraSharpProgressString {
+                                let isDirectRAWActiveProgress = (viewModel.directRAWProgressString != nil)
                                 VStack {
                                     HStack(spacing: 8) {
                                         ProgressView()
@@ -237,7 +238,11 @@ public struct CameraMainView: View {
                                             .lineLimit(1)
 
                                         Button(action: {
-                                            viewModel.cancelUltraSharpCapture()
+                                            if isDirectRAWActiveProgress {
+                                                viewModel.cancelDirectRAWCapture()
+                                            } else {
+                                                viewModel.cancelUltraSharpCapture()
+                                            }
                                         }) {
                                             Image(systemName: "xmark")
                                                 .font(.system(size: 10, weight: .semibold))

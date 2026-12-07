@@ -693,7 +693,7 @@ struct MainCaptureButton: View {
                         viewModel.startPhotoboothCaptureOrSequence()
                     } else {
                         if viewModel.aiSessionState != .capturing {
-                            if viewModel.isUltraSharpEnabled && viewModel.captureMode == .photo && viewModel.featureAvailability(.ultraSharp).isAvailable {
+                            if !viewModel.isDirectRAWEnabled && viewModel.isUltraSharpEnabled && viewModel.captureMode == .photo && viewModel.featureAvailability(.ultraSharp).isAvailable {
                                 viewModel.performUltraSharpPhotoCapture()
                             } else {
                                 viewModel.takePhotoManual()

@@ -122,6 +122,10 @@ public final class CameraService: NSObject {
     private var ultraWideCameraDevice: AVCaptureDevice?
     private var multiCameraDevice: AVCaptureDevice?
     private var wantsDNGPhotoMode: Bool = false
+    private var wantsDirectBayerRAWMode: Bool = false
+    public private(set) var activeDirectRAWStatus: DirectRAWSessionStatus = .inactive
+    public var onDirectRAWStatusUpdated: ((DirectRAWSessionStatus) -> Void)?
+    private var activeDirectRAWBurstController: DirectRAWBurstController?
     private var rearVirtualSupportsAppleProRAW: Bool = false
     private var cachedUltraWideSupportsBayerRAW: Bool? = nil
     public private(set) var activeRAWCaptureTier: RAWCaptureModeTier = .unsupportedFallbackHEIF
@@ -1003,9 +1007,9 @@ public final class CameraService: NSObject {
                     if self.isVirtualMultiCameraDevice(camera) {
                         self.rearVirtualSupportsAppleProRAW = self.photoOutput.isAppleProRAWSupported
                     }
-                    let enableProRAWNow = self.wantsDNGPhotoMode && !self.desiredCaptureMode.isVideo && self.photoOutput.isAppleProRAWSupported
+                    let enableProRAWNow = self.wantsDNGPhotoMode && !self.wantsDirectBayerRAWMode && !self.desiredCaptureMode.isVideo && self.photoOutput.isAppleProRAWSupported
                     if self.photoOutput.isLivePhotoCaptureSupported {
-                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode && !self.wantsDNGPhotoMode && !enableProRAWNow
+                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode && !self.wantsDNGPhotoMode && !self.wantsDirectBayerRAWMode && !enableProRAWNow
                     }
                     if self.photoOutput.isAppleProRAWSupported {
                         self.photoOutput.isAppleProRAWEnabled = enableProRAWNow
@@ -1111,6 +1115,9 @@ public final class CameraService: NSObject {
                         }
 
                         self.publishSessionRunning(false)
+                        if self.activeDirectRAWBurstController != nil {
+                            self.activeDirectRAWBurstController?.cancel()
+                        }
                         if self.recordingState != .idle {
                             self.recordingInterruptionError = CameraServiceError.recordingInterrupted
                             self.stopRecordingInternal()
@@ -1172,6 +1179,9 @@ public final class CameraService: NSObject {
                     self?.sessionQueue.async { [weak self] in
                         guard let self else { return }
                         self.publishSessionRunning(false)
+                        if self.activeDirectRAWBurstController != nil {
+                            self.activeDirectRAWBurstController?.cancel()
+                        }
                         if self.recordingState != .idle {
                             self.recordingInterruptionError = error ?? CameraServiceError.recordingInterrupted
                             self.stopRecordingInternal()
@@ -2369,9 +2379,9 @@ public final class CameraService: NSObject {
                     if targetPosition == .back && self.isVirtualMultiCameraDevice(newCamera) {
                         self.rearVirtualSupportsAppleProRAW = self.photoOutput.isAppleProRAWSupported
                     }
-                    let enableProRAWOnSwitch = targetPosition == .back && self.wantsDNGPhotoMode && !self.currentCaptureMode.isVideo && self.photoOutput.isAppleProRAWSupported
+                    let enableProRAWOnSwitch = targetPosition == .back && self.wantsDNGPhotoMode && !self.wantsDirectBayerRAWMode && !self.currentCaptureMode.isVideo && self.photoOutput.isAppleProRAWSupported
                     if self.photoOutput.isLivePhotoCaptureSupported {
-                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode && !self.wantsDNGPhotoMode && !enableProRAWOnSwitch && !self.currentCaptureMode.isVideo
+                        self.photoOutput.isLivePhotoCaptureEnabled = self.isLivePhotoMode && !self.wantsDNGPhotoMode && !self.wantsDirectBayerRAWMode && !enableProRAWOnSwitch && !self.currentCaptureMode.isVideo
                     }
                     if self.photoOutput.isAppleProRAWSupported {
                         self.photoOutput.isAppleProRAWEnabled = enableProRAWOnSwitch
@@ -2564,7 +2574,7 @@ public final class CameraService: NSObject {
             }
 
             let effectiveTargetDisplay = decision.targetDisplayZoom
-            let lockPhysicalBayerRAW = self.wantsDNGPhotoMode && !self.rearVirtualSupportsAppleProRAW && !self.currentCaptureMode.isVideo && !self.isFrontCamera && !self.isDualCameraActive
+            let lockPhysicalBayerRAW = (self.wantsDirectBayerRAWMode || (self.wantsDNGPhotoMode && !self.rearVirtualSupportsAppleProRAW)) && !self.currentCaptureMode.isVideo && !self.isFrontCamera && !self.isDualCameraActive
             self.isSimulatedUltraWideActive = lockPhysicalBayerRAW ? false : decision.usesSimulatedUltraWide
             self.simulatedUltraWideFactor = self.isSimulatedUltraWideActive ? effectiveTargetDisplay : 1.0
 
@@ -2591,6 +2601,17 @@ public final class CameraService: NSObject {
                         CameraLogger.info("CameraService: Bayer RAW physical lens switch -> \(physCam.localizedName) (\(effectiveTargetDisplay)x)", category: .capture)
                         _ = self.switchInputDeviceInternal(to: physCam, initialDisplayZoom: effectiveTargetDisplay)
                         self.refreshActiveRAWTierOnly()
+                        if self.wantsDirectBayerRAWMode {
+                            let fmt = self.photoOutput.availableRawPhotoPixelFormatTypes.first {
+                                AVCapturePhotoOutput.isBayerRAWPixelFormat($0) && !AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+                            }
+                            if let fmt {
+                                let phase = BayerCFAPhase.from(pixelFormat: fmt)?.label ?? "BAYER"
+                                self.publishDirectRAWStatus(.activePureBayer(lensName: physCam.localizedName, bayerFormat: phase))
+                            } else {
+                                self.publishDirectRAWStatus(.fallbackStandard(reason: "Ống kính hiện tại không hỗ trợ Bayer RAW — sẽ dùng chụp chuẩn."))
+                            }
+                        }
                     }
                 } else if let virtualMultiCam = self.multiCameraDevice {
                     if self.activeCamera != virtualMultiCam && canSwitchDevice {
@@ -4177,8 +4198,8 @@ public final class CameraService: NSObject {
             guard let self = self else { return }
             self.isLivePhotoMode = enabled
             guard !self.isPhotoCaptureInFlight, !self.currentCaptureMode.isVideo else { return }
-            // Never enable Live Photo while Apple ProRAW / DNG mode is active (AVFoundation forbids simultaneous Live Photo + ProRAW).
-            let effectiveEnabled = enabled && !self.wantsDNGPhotoMode && !self.photoOutput.isAppleProRAWEnabled
+            // Never enable Live Photo while Apple ProRAW / DNG / Direct Bayer RAW mode is active (AVFoundation forbids simultaneous Live Photo + RAW).
+            let effectiveEnabled = enabled && !self.wantsDNGPhotoMode && !self.wantsDirectBayerRAWMode && !self.photoOutput.isAppleProRAWEnabled
             if self.photoOutput.isLivePhotoCaptureSupported {
                 if self.photoOutput.isLivePhotoCaptureEnabled != effectiveEnabled {
                     self.captureSession.beginConfiguration()
@@ -4268,6 +4289,96 @@ public final class CameraService: NSObject {
 
         if self.videoDeviceInput == nil && !self.isDualCameraActive {
             return nil
+        }
+
+        // Direct RAW (Pure Multi-Frame Bayer RAW ISP-Bypass) Branch:
+        // Strictly binds a physical single rear lens (NEVER virtual multi-cam, NEVER Apple ProRAW!) on ALL iPhones (XS -> 18 Pro Max+).
+        if self.wantsDirectBayerRAWMode {
+            if self.isFrontCamera {
+                self.publishDirectRAWStatus(.fallbackStandard(reason: "Camera trước không hỗ trợ Bayer RAW — đang dùng chụp chuẩn."))
+            } else if self.isDualCameraActive {
+                self.publishDirectRAWStatus(.fallbackStandard(reason: "Dual Cam không hỗ trợ Bayer RAW — đang dùng chụp chuẩn."))
+            } else if self.currentCaptureMode.isVideo {
+                self.publishDirectRAWStatus(.fallbackStandard(reason: "Chế độ Video đang dùng luồng quay chuẩn."))
+            } else {
+                // Probe physical Ultra-Wide Bayer RAW dynamically once if user is at < 0.85x
+                let curDispZoom = Double(self.convertDeviceZoomToDisplayZoom(self.currentZoom))
+                if self.cachedUltraWideSupportsBayerRAW == nil,
+                   let uwCam = self.ultraWideCameraDevice,
+                   curDispZoom < 0.85 {
+                    if self.switchInputDeviceInternal(to: uwCam, initialDisplayZoom: 1.0) {
+                        self.cachedUltraWideSupportsBayerRAW = self.photoOutput.availableRawPhotoPixelFormatTypes.contains {
+                            AVCapturePhotoOutput.isBayerRAWPixelFormat($0) && !AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+                        }
+                    } else {
+                        self.cachedUltraWideSupportsBayerRAW = false
+                    }
+                }
+
+                let desiredDevice: AVCaptureDevice?
+                let desiredZoom: CGFloat?
+                if curDispZoom < 0.85,
+                   self.cachedUltraWideSupportsBayerRAW == true,
+                   let uwCam = self.ultraWideCameraDevice {
+                    desiredDevice = uwCam
+                    desiredZoom = 1.0
+                } else if let teleZoom = self.telephotoOpticalDisplayZoom,
+                          curDispZoom >= Double(teleZoom) - 0.15,
+                          let teleCam = self.telephotoCameraDevice {
+                    desiredDevice = teleCam
+                    desiredZoom = teleZoom
+                } else {
+                    desiredDevice = self.wideCameraDevice ?? self.telephotoCameraDevice
+                    desiredZoom = max(1.0, CGFloat(curDispZoom))
+                }
+
+                // Disable ProRAW & Live Photo strictly BEFORE physical Bayer switch
+                if (self.photoOutput.isAppleProRAWSupported && self.photoOutput.isAppleProRAWEnabled) ||
+                   (self.photoOutput.isLivePhotoCaptureSupported && self.photoOutput.isLivePhotoCaptureEnabled) {
+                    self.captureSession.beginConfiguration()
+                    if self.photoOutput.isLivePhotoCaptureSupported && self.photoOutput.isLivePhotoCaptureEnabled {
+                        self.photoOutput.isLivePhotoCaptureEnabled = false
+                    }
+                    if self.photoOutput.isAppleProRAWSupported && self.photoOutput.isAppleProRAWEnabled {
+                        self.photoOutput.isAppleProRAWEnabled = false
+                    }
+                    self.captureSession.commitConfiguration()
+                }
+
+                if let targetDev = desiredDevice, self.activeCamera != targetDev {
+                    _ = self.switchInputDeviceInternal(to: targetDev, initialDisplayZoom: desiredZoom)
+                }
+
+                // Verify pure Bayer RAW is actually available; if Telephoto didn't advertise Bayer RAW, fall back to physical Wide!
+                var pureBayerFmt = self.photoOutput.availableRawPhotoPixelFormatTypes.first {
+                    AVCapturePhotoOutput.isBayerRAWPixelFormat($0) && !AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+                }
+                if pureBayerFmt == nil, let wide = self.wideCameraDevice, self.activeCamera != wide {
+                    _ = self.switchInputDeviceInternal(to: wide, initialDisplayZoom: max(1.0, CGFloat(curDispZoom)))
+                    pureBayerFmt = self.photoOutput.availableRawPhotoPixelFormatTypes.first {
+                        AVCapturePhotoOutput.isBayerRAWPixelFormat($0) && !AVCapturePhotoOutput.isAppleProRAWPixelFormat($0)
+                    }
+                }
+
+                if let activeCam = self.activeCamera {
+                    self.updateMaxPhotoDimensions(for: activeCam)
+                }
+
+                if let fmt = pureBayerFmt, let activeCam = self.activeCamera {
+                    let phaseLabel = BayerCFAPhase.from(pixelFormat: fmt)?.label ?? "BAYER"
+                    self.activeRAWCaptureTier = .bayerRAWPhysical
+                    self.publishDirectRAWStatus(.activePureBayer(lensName: activeCam.localizedName, bayerFormat: phaseLabel))
+                    CameraLogger.info(
+                        "CameraService: Direct RAW active on physical \(activeCam.localizedName) (\(phaseLabel), proRAW=\(self.photoOutput.isAppleProRAWEnabled))",
+                        category: .capture
+                    )
+                } else {
+                    self.publishDirectRAWStatus(.fallbackStandard(reason: "Ống kính hiện tại không hỗ trợ Bayer RAW — sẽ dùng chụp chuẩn."))
+                }
+                return nil
+            }
+        } else if self.activeDirectRAWStatus != .inactive {
+            self.publishDirectRAWStatus(.inactive)
         }
 
         // First-time dynamic probe of Ultra-Wide Bayer RAW support when user is zoomed <0.85x on a non-Pro multi-cam
@@ -4402,6 +4513,110 @@ public final class CameraService: NSObject {
             if let completion {
                 DispatchQueue.main.async { completion(tier, notice) }
             }
+        }
+    }
+
+    // MARK: - Direct RAW (Pure Multi-Frame Bayer RAW ISP-Bypass Session Branch)
+
+    private func publishDirectRAWStatus(_ status: DirectRAWSessionStatus) {
+        self.activeDirectRAWStatus = status
+        DispatchQueue.main.async { [weak self] in
+            self?.onDirectRAWStatusUpdated?(status)
+        }
+    }
+
+    /// Cleanly toggles the camera session between standard default pipeline (OFF: 0 overhead, original Virtual Multi-Cam)
+    /// and pure physical-lens Bayer RAW pipeline (ON: disables ProRAW/LivePhoto, binds physical rear Bayer lens).
+    public func setDirectBayerRAWMode(_ enabled: Bool, completion: ((DirectRAWSessionStatus) -> Void)? = nil) {
+        sessionQueue.async { [weak self] in
+            guard let self else {
+                if let completion { DispatchQueue.main.async { completion(.inactive) } }
+                return
+            }
+            self.wantsDirectBayerRAWMode = enabled
+            if !enabled {
+                self.activeDirectRAWBurstController?.cancel()
+                self.activeDirectRAWBurstController = nil
+            }
+            _ = self.reconcilePhotoFormatHardwareInternal(emitNotice: false)
+            let status = self.activeDirectRAWStatus
+            if let completion {
+                DispatchQueue.main.async { completion(status) }
+            }
+        }
+    }
+
+    /// Fires a true multi-frame pure Bayer RAW chained bracket capture on `sessionQueue`.
+    /// Never uses JPEG/HEIC or Apple ProRAW; cleanly reports `.unsupportedOnActiveLens` on front/dual/unsupported lenses.
+    public func captureDirectBayerRAWBurst(
+        config: DirectRAWConfig,
+        progress: @escaping (Float, String) -> Void,
+        completion: @escaping (Result<DirectRAWBurstOutput, Error>) -> Void
+    ) {
+        sessionQueue.async { [weak self] in
+            guard let self else {
+                completion(.failure(DirectRAWBurstError.sessionNotReady))
+                return
+            }
+            guard !self.isPhotoCaptureInFlight, self.activeDirectRAWBurstController == nil else {
+                completion(.failure(DirectRAWBurstError.captureAlreadyInProgress))
+                return
+            }
+            if self.isFrontCamera {
+                completion(.failure(DirectRAWBurstError.unsupportedOnActiveLens("Camera trước không hỗ trợ Bayer RAW")))
+                return
+            }
+            if self.isDualCameraActive {
+                completion(.failure(DirectRAWBurstError.unsupportedOnActiveLens("Dual Cam không hỗ trợ Bayer RAW")))
+                return
+            }
+            guard self.captureSession.isRunning && !self.captureSession.isInterrupted && !self.currentCaptureMode.isVideo else {
+                completion(.failure(DirectRAWBurstError.sessionNotReady))
+                return
+            }
+
+            // Ensure session is bound to pure-Bayer physical rear lens before building bracket settings
+            if !self.wantsDirectBayerRAWMode || self.isVirtualMultiCameraDevice(self.activeCamera) || self.photoOutput.isAppleProRAWEnabled {
+                self.wantsDirectBayerRAWMode = true
+                _ = self.reconcilePhotoFormatHardwareInternal(emitNotice: false)
+            }
+
+            guard let device = self.activeCamera,
+                  let conn = self.photoOutput.connection(with: .video),
+                  conn.isActive else {
+                completion(.failure(DirectRAWBurstError.sessionNotReady))
+                return
+            }
+
+            guard let controller = DirectRAWBurstController(
+                sessionQueue: self.sessionQueue,
+                photoOutput: self.photoOutput,
+                device: device,
+                config: config,
+                orientationRotationAngle: 90
+            ) else {
+                completion(.failure(DirectRAWBurstError.unsupportedOnActiveLens("Ống kính hiện tại không quảng cáo định dạng Bayer RAW")))
+                return
+            }
+
+            self.isPhotoCaptureInFlight = true
+            self.activeDirectRAWBurstController = controller
+            controller.start(
+                progress: progress,
+                onSessionRelease: { [weak self] in
+                    guard let self else { return }
+                    self.activeDirectRAWBurstController = nil
+                    self.isPhotoCaptureInFlight = false
+                    self.applyCaptureModeIfPossible()
+                },
+                completion: completion
+            )
+        }
+    }
+
+    public func cancelDirectBayerRAWBurst() {
+        sessionQueue.async { [weak self] in
+            self?.activeDirectRAWBurstController?.cancel()
         }
     }
 

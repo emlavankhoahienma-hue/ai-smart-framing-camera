@@ -39,7 +39,21 @@
     },
     {
       "path": "AISmartFramingCamera/Services/CameraService.swift",
-      "sha256": "1ebe3843a3020a892b7e135f45f126630a410d6a165982e6e08f0e7c3ca2609e"
+      "start": "    // MARK: - Intelligent Optical Lens State Machine (Hysteresis & Google Pixel-style Switching)",
+      "end": "    // MARK: - Session Setup",
+      "sha256": "afacb9a2dda880dff99a31337373b8a3531e76fd12c98d2c8d8042648e98ab0c"
+    },
+    {
+      "path": "AISmartFramingCamera/Services/CameraService.swift",
+      "start": "    // MARK: - Native photo capture (HEIF default + XS-to-18PM Adaptive DNG RAW)",
+      "end": "    // MARK: - Dynamic Audio Input & Output Management",
+      "sha256": "7abfea19a98930a41a948e1dcbb1832df5f909ceb6bbf952834ff2bb34b05914"
+    },
+    {
+      "path": "AISmartFramingCamera/Services/CameraService.swift",
+      "start": "// MARK: - AVCaptureVideoDataOutputSampleBufferDelegate & AVCaptureAudioDataOutputSampleBufferDelegate",
+      "end": "// MARK: - AVCapturePhotoCaptureDelegate",
+      "sha256": "7aad1f456112f79029b40a55390a13d47ddef64a057bf4a7615bd32116919984"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
@@ -56,8 +70,8 @@
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
       "start": "    private func verifyAndCaptureWhenReady()",
-      "end": null,
-      "sha256": "ae88b0b2ddc91eb0514557ba93a69d34227675c85364b5c344bc431293da9833"
+      "end": "    // MARK: - Actions",
+      "sha256": "2f33ba6ae7c93e22d07b42a67227d8e1ae44968656d3727a4e3cb3eb19f1d66f"
     },
     {
       "path": "AISmartFramingCamera/ViewModels/CameraViewModel.swift",
