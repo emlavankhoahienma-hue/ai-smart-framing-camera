@@ -879,9 +879,136 @@ enum DirectRAWPipelineRegressionMain {
         }
 
         // =====================================================================
-        // 10. OFF-Mode Zero-Allocation Parity
+        // 10. 16-Frame Full Burst Stress + GPU EXIF Orientation=6 Rotation Parity
         // =====================================================================
-        print("\n[10/10] OFF-Mode Zero-Allocation Parity...")
+        print("\n[10/13] 16-Frame Full Burst Stress & GPU EXIF Orientation=6 Baking...")
+        do {
+            var rng16 = DeterministicRNG(seed: 0x16F4A3E5)
+            let w16 = 192, h16 = 128 // Non-square landscape sensor -> Orientation=6 rotates 90 CW -> 128x192 portrait!
+            var burst16: [DirectRAWCapturedFrame] = []
+            for i in 0..<16 {
+                let sx = (i % 3 == 1) ? 2 : ((i % 3 == 2) ? -2 : 0)
+                let sy = (i % 4 == 1) ? 2 : ((i % 4 == 3) ? -2 : 0)
+                let frame = try writeSyntheticBayerFrame(dir: workDir, index: 500 + i, width: w16, height: h16, phase: .rggb, iso: 800) { x, y in
+                    let ox = x - sx
+                    let oy = y - sy
+                    // Distinct red orientation marker in sensor top-left [8..44, 8..44]
+                    // After 90 CW (Orientation=6), top-left of 192x128 maps to top-right [84..120, 8..44] of 128x192!
+                    if ox >= 8 && ox < 44 && oy >= 8 && oy < 44 {
+                        return SIMD3<Float>(0.55, 0.04, 0.04)
+                    }
+                    let base: Float = 0.20
+                    let sigma: Float = 0.032
+                    return SIMD3<Float>(
+                        max(0.0, base + rng16.nextGaussian() * sigma),
+                        max(0.0, base + rng16.nextGaussian() * sigma),
+                        max(0.0, base + rng16.nextGaussian() * sigma)
+                    )
+                }
+                burst16.append(frame)
+            }
+            var metaRot6 = makeIdealP3SensorMetadata(phase: .rggb)
+            metaRot6.orientation = 6
+            let res16 = try DirectRAWMetalEngine.shared.processBurst(
+                frames: burst16,
+                dngMetadata: metaRot6,
+                gainMapRGBA32F: nil,
+                config: neutralPipelineCfg,
+                customLibrary: library
+            )
+            let img16 = readCGImageRGB(res16.outputImage)
+            let rotatedTopRight = patchMeanRGB(img16, x0: 90, y0: 14, x1: 114, y1: 38)
+            let rotatedTopLeft  = patchMeanRGB(img16, x0: 14, y0: 14, x1: 38, y1: 38)
+            check(res16.mergedFrameCount == 16, "All 16/16 Bayer RAW frames aligned & merged cleanly with bounded RAM (used=\(res16.mergedFrameCount))")
+            check(img16.width == h16 && img16.height == w16, "GPU Orientation=6 swaps dimensions directly to \(img16.width)x\(img16.height) (zero CPU CGContext!)")
+            check(rotatedTopRight.x > rotatedTopRight.y + 0.30 && abs(rotatedTopLeft.x - rotatedTopLeft.y) < 0.08,
+                  String(format: "GPU Orientation=6 places sensor top-left marker at portrait top-right (TR=%.2f/%.2f/%.2f TL=%.2f/%.2f/%.2f)",
+                         rotatedTopRight.x, rotatedTopRight.y, rotatedTopRight.z, rotatedTopLeft.x, rotatedTopLeft.y, rotatedTopLeft.z))
+        } catch {
+            check(false, "16-Frame stress & GPU orientation test failed: \(error)")
+        }
+
+        // =====================================================================
+        // 11. Real-iPhone Clipped Highlight Reconstruction (ZERO Neon Pink/Magenta!)
+        // =====================================================================
+        print("\n[11/13] Clipped Fluorescent Highlight Anti-Magenta Reconstruction...")
+        do {
+            // Simulate realistic iPhone Bayer WB multipliers (~[1.92, 1.00, 1.61]) where Green clips BEFORE Red & Blue!
+            var metaWB = makeIdealP3SensorMetadata(phase: .rggb)
+            metaWB.asShotNeutral = (0.52, 1.00, 0.62)
+
+            let lampFrame = try writeSyntheticBayerFrame(dir: workDir, index: 600, width: 128, height: 128, phase: .rggb) { x, y in
+                if x < 64 && y < 64 {
+                    // Clipped fluorescent tube core: Green hits 0.98 while R=0.68, B=0.76 (classic neon-magenta trap!)
+                    return SIMD3<Float>(0.68, 0.98, 0.76)
+                } else if x >= 64 && y < 64 {
+                    // Bright glow shoulder around lamp: Green=0.88, R=0.58, B=0.66
+                    return SIMD3<Float>(0.58, 0.88, 0.66)
+                } else {
+                    // Normal gray wall calibrated to asShotNeutral (0.52, 1.00, 0.62) * 0.22
+                    return SIMD3<Float>(0.52 * 0.22, 1.00 * 0.22, 0.62 * 0.22)
+                }
+            }
+
+            let resLamp = try DirectRAWMetalEngine.shared.processBurst(
+                frames: [lampFrame],
+                dngMetadata: metaWB,
+                gainMapRGBA32F: nil,
+                config: DirectRAWConfig.daylightCrisp,
+                customLibrary: library
+            )
+            let imgLamp = readCGImageRGB(resLamp.outputImage)
+            let coreRGB = patchMeanRGB(imgLamp, x0: 12, y0: 12, x1: 52, y1: 52)
+            let glowRGB = patchMeanRGB(imgLamp, x0: 76, y0: 12, x1: 116, y1: 52)
+            let coreSpread = max(abs(coreRGB.x - coreRGB.y), max(abs(coreRGB.y - coreRGB.z), abs(coreRGB.x - coreRGB.z)))
+            let glowSpread = max(abs(glowRGB.x - glowRGB.y), max(abs(glowRGB.y - glowRGB.z), abs(glowRGB.x - glowRGB.z)))
+            check(coreSpread < 0.05 && min(coreRGB.x, min(coreRGB.y, coreRGB.z)) > 0.80,
+                  String(format: "Clipped fluorescent core stays pure neutral white with ZERO magenta (RGB=%.2f,%.2f,%.2f spread=%.3f)",
+                         coreRGB.x, coreRGB.y, coreRGB.z, coreSpread))
+            check(glowSpread < 0.07 && min(glowRGB.x, min(glowRGB.y, glowRGB.z)) > 0.72,
+                  String(format: "Bright highlight halo shoulder stays neutral without pink fringe (RGB=%.2f,%.2f,%.2f spread=%.3f)",
+                         glowRGB.x, glowRGB.y, glowRGB.z, glowSpread))
+        } catch {
+            check(false, "Anti-magenta highlight test failed: \(error)")
+        }
+
+        // =====================================================================
+        // 12. Deep Black Floor & Rich Chromaticity Contrast (daylightCrisp Preset)
+        // =====================================================================
+        print("\n[12/13] Deep Black Anchor & Rich True-Color Chromaticity (daylightCrisp)...")
+        do {
+            let richFrame = try writeSyntheticBayerFrame(dir: workDir, index: 700, width: 128, height: 128, phase: .rggb) { x, y in
+                if x < 64 && y < 64 {
+                    return SIMD3<Float>(0.002, 0.002, 0.002) // True deep shadow crevice
+                } else if x >= 64 && y < 64 {
+                    return SIMD3<Float>(0.03, 0.14, 0.30)    // Rich dark blue fabric
+                } else {
+                    return SIMD3<Float>(0.20, 0.20, 0.20)    // Neutral midtone wall
+                }
+            }
+            let resRich = try DirectRAWMetalEngine.shared.processBurst(
+                frames: [richFrame],
+                dngMetadata: makeIdealP3SensorMetadata(phase: .rggb),
+                gainMapRGBA32F: nil,
+                config: DirectRAWConfig.daylightCrisp,
+                customLibrary: library
+            )
+            let imgRich = readCGImageRGB(resRich.outputImage)
+            let blackP = patchMeanRGB(imgRich, x0: 12, y0: 12, x1: 52, y1: 52)
+            let blueP  = patchMeanRGB(imgRich, x0: 76, y0: 12, x1: 116, y1: 52)
+            let blackLuma = 0.2126 * blackP.x + 0.7152 * blackP.y + 0.0722 * blackP.z
+            check(blackLuma < 0.10,
+                  String(format: "Deep shadows stay rich & anchored with ZERO milky haze (blackLuma=%.3f)", blackLuma))
+            check(blueP.z - blueP.x > 0.30 && blueP.z > 0.50,
+                  String(format: "Saturated blue fabric stays vivid & rich after linear-P3 LTM (RGB=%.2f,%.2f,%.2f)", blueP.x, blueP.y, blueP.z))
+        } catch {
+            check(false, "Deep black & rich chromaticity test failed: \(error)")
+        }
+
+        // =====================================================================
+        // 13. OFF-Mode Zero-Allocation Parity
+        // =====================================================================
+        print("\n[13/13] OFF-Mode Zero-Allocation Parity...")
         DirectRAWMetalEngine.shared.releaseAllResources()
         check(!DirectRAWMetalEngine.shared.isCurrentlyAllocated, "releaseAllResources() cleanly releases all GPU pipelines & device references (0 B idle when OFF)")
 

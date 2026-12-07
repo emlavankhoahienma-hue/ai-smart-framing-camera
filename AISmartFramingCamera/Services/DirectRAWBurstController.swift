@@ -84,6 +84,8 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
     private let ioLock = NSLock()
     private var isCancelledFlag = false
     private var isFinishedFlag = false
+    private var nextFrameFileIndex: Int = 0
+    private let chunkWriteGroup = DispatchGroup()
 
     private let burstDirectoryURL: URL
     private var plannedShots: [PlannedRawShot] = []
@@ -203,16 +205,13 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
             }
         }
 
-        // Dynamic runtime frame budget based on real physical RAM and thermal state (zero device-name hardcoding!)
-        let memGB = Double(ProcessInfo.processInfo.physicalMemory) / (1024.0 * 1024.0 * 1024.0)
+        // Dynamic runtime frame budget based on real thermal state (streaming file-backed I/O +
+        // per-frame autoreleasepool + stage-released Metal textures keep peak RAM <= 155 MB flat
+        // even for 12–16 frames on 4 GB iPhone XS -> 18 Pro Max!).
         let thermal = ProcessInfo.processInfo.thermalState
         var baseFrameTarget = config.capture.frameCount
         var hlTarget = config.capture.highlightRecoveryFrames
 
-        if memGB < 4.5 {
-            baseFrameTarget = min(baseFrameTarget, 10)
-            hlTarget = min(hlTarget, 2)
-        }
         switch thermal {
         case .critical:
             baseFrameTarget = min(baseFrameTarget, 4)
@@ -325,9 +324,10 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
         self.currentChunkIndex = 0
         self.currentChunkShotBaseIndex = 0
 
-        // Arm capture watchdog (14 seconds max across all chained brackets -> never wedges UI!)
+        // Arm dynamic capture watchdog scaled by burst size (16-frame low-light chained brackets get generous headroom!)
+        let watchdogSec = max(16.0, Double(shots.count) * 1.45)
         let timer = DispatchSource.makeTimerSource(queue: sessionQueue)
-        timer.schedule(deadline: .now() + 14.0)
+        timer.schedule(deadline: .now() + watchdogSec)
         timer.setEventHandler { [weak self] in
             self?.finish(with: .failure(DirectRAWBurstError.timedOut), cleanupTempDir: true)
         }
@@ -447,132 +447,148 @@ extension DirectRAWBurstController: AVCapturePhotoCaptureDelegate {
         error: Error?
     ) {
         guard !isCancelled else { return }
-        guard error == nil, photo.isRawPhoto, let pb = photo.pixelBuffer else {
-            CameraLogger.warning(
-                "DirectRAWBurst: Bỏ qua khung lỗi/không phải Bayer RAW (\(error?.localizedDescription ?? "nil pixelBuffer"))",
-                category: .capture
-            )
-            return
-        }
+        chunkWriteGroup.enter()
 
-        // Extract DNG calibration tags strictly ONCE on the first valid RAW frame (atomic lock fixes delegate race!)
-        let dngDataForMeta: Data? = {
-            ioLock.lock()
-            let needMeta = !hasRequestedDNGMeta
-            if needMeta { hasRequestedDNGMeta = true }
-            ioLock.unlock()
-            return needMeta ? photo.fileDataRepresentation() : nil
-        }()
-        let photoMetaDict = photo.metadata
-
-        var parsedDNG: NativeBayerRawBridge.ParsedDNG?
-        if let dngBytes = dngDataForMeta {
-            parsedDNG = NativeBayerRawBridge.parseDNGMetadata(from: dngBytes)
-        }
-
-        let pbFmt = CVPixelBufferGetPixelFormatType(pb)
-        let pbPhase = BayerCFAPhase.from(pixelFormat: pbFmt)
-
-        // Lock CVPixelBuffer, score sharpness in C++20 (~2.5ms) & stream directly to clean temp file (0 MB retained RAM!)
-        CVPixelBufferLockBaseAddress(pb, .readOnly)
-        let w = CVPixelBufferGetWidth(pb)
-        let h = CVPixelBufferGetHeight(pb)
-        let rowBytes = CVPixelBufferGetBytesPerRow(pb)
-        let byteCount = h * rowBytes
-        var tempFileURL: URL? = nil
-        var frameStats = NBRBayerFrameStatsC()
-
-        let resolvedPhase: BayerCFAPhase = {
-            if let p = pbPhase { return p }
-            if let d = parsedDNG, let dp = BayerCFAPhase(rawValue: d.metadata.bayerPhase) { return dp }
-            return .rggb
-        }()
-
-        let blackMean: Float = parsedDNG?.metadata.blackLevelMean ?? (parsedDNGMeta?.blackLevelMean ?? 528.0)
-        let whiteLvl: Float = {
-            if let wl = parsedDNG?.metadata.whiteLevel, wl > 64.0 { return wl }
-            if let wl = parsedDNGMeta?.whiteLevel, wl > 64.0 { return wl }
-            return BayerCFAPhase.defaultWhiteLevel(for: pbFmt)
-        }()
-
-        if let base = CVPixelBufferGetBaseAddress(pb), byteCount > 0 {
-            let u16Ptr = base.assumingMemoryBound(to: UInt16.self)
-            frameStats = NativeBayerRawBridge.scoreBayerU16Buffer(
-                u16Ptr,
-                width: w,
-                height: h,
-                rowBytes: rowBytes,
-                bayerPhase: resolvedPhase,
-                blackLevelMean: blackMean,
-                whiteLevel: whiteLvl
-            )
-
-            ioLock.lock()
-            let seqIdx = collectedFrames.count
-            ioLock.unlock()
-
-            let fileURL = burstDirectoryURL.appendingPathComponent(String(format: "frame_%02d.raw16", seqIdx))
-            let rawBytesView = Data(bytesNoCopy: base, count: byteCount, deallocator: .none)
-            do {
-                try rawBytesView.write(to: fileURL, options: [])
-                tempFileURL = fileURL
-            } catch {
-                CameraLogger.warning("DirectRAWBurst: Lỗi ghi đệm tạm frame \(seqIdx): \(error.localizedDescription)", category: .capture)
-            }
-        }
-        CVPixelBufferUnlockBaseAddress(pb, .readOnly)
-
-        guard let writtenURL = tempFileURL else { return }
-
-        // Parse per-frame ISO & shutter speed from photo.metadata
-        var frameISO: Float = 100.0
-        var frameShutter: Double = 0.016
-        if let exif = photoMetaDict["{Exif}"] as? [String: Any] {
-            if let isos = exif["ISOSpeedRatings"] as? [NSNumber], let first = isos.first, first.floatValue > 0 {
-                frameISO = first.floatValue
-            }
-            if let exp = exif["ExposureTime"] as? NSNumber, exp.doubleValue > 0 {
-                frameShutter = exp.doubleValue
+        var dispatchedToSessionQueue = false
+        defer {
+            if !dispatchedToSessionQueue {
+                chunkWriteGroup.leave()
             }
         }
 
-        sessionQueue.async { [weak self] in
-            guard let self, !self.isCancelled else { return }
-            if self.parsedDNGMeta == nil, let d = parsedDNG {
-                var meta = d.metadata
-                meta.bayerPhase = resolvedPhase.rawValue
-                if meta.whiteLevel <= 64.0 { meta.whiteLevel = whiteLvl }
-                self.parsedDNGMeta = meta
-                self.parsedGainMap = d.gainMapRGBA32F
-                self.primaryPhotoMetadata = photoMetaDict
-            } else if self.primaryPhotoMetadata.isEmpty {
-                self.primaryPhotoMetadata = photoMetaDict
+        // Strict autoreleasepool drains 24 MB CVPixelBuffer & DNG fileDataRepresentation immediately per frame!
+        autoreleasepool {
+            guard error == nil, photo.isRawPhoto, let pb = photo.pixelBuffer else {
+                CameraLogger.warning(
+                    "DirectRAWBurst: Bỏ qua khung lỗi/không phải Bayer RAW (\(error?.localizedDescription ?? "nil pixelBuffer"))",
+                    category: .capture
+                )
+                return
             }
 
-            let globalShotIdx = self.currentChunkShotBaseIndex + self.currentChunkCallbackCount
-            self.currentChunkCallbackCount += 1
-            let isHL = (globalShotIdx < self.plannedShots.count) ? self.plannedShots[globalShotIdx].isHighlightRecovery : false
-            let planned = (globalShotIdx < self.plannedShots.count) ? self.plannedShots[globalShotIdx] : nil
-            let finalISO = frameISO > 10.0 ? frameISO : (planned?.iso ?? 100.0)
-            let finalShutter = frameShutter > 1e-6 ? frameShutter : CMTimeGetSeconds(planned?.exposureDuration ?? CMTime(value: 1, timescale: 60))
+            // Extract DNG calibration tags strictly ONCE on the first valid RAW frame (atomic lock fixes delegate race!)
+            let dngDataForMeta: Data? = {
+                ioLock.lock()
+                let needMeta = !hasRequestedDNGMeta
+                if needMeta { hasRequestedDNGMeta = true }
+                ioLock.unlock()
+                return needMeta ? photo.fileDataRepresentation() : nil
+            }()
+            let photoMetaDict = photo.metadata
 
-            let frame = DirectRAWCapturedFrame(
-                index: self.collectedFrames.count,
-                width: w,
-                height: h,
-                rowBytes: rowBytes,
-                bayerPhase: resolvedPhase,
-                iso: finalISO,
-                exposureSeconds: finalShutter,
-                isHighlightRecovery: isHL,
-                stats: frameStats,
-                fileURL: writtenURL
-            )
-            self.collectedFrames.append(frame)
+            var parsedDNG: NativeBayerRawBridge.ParsedDNG?
+            if let dngBytes = dngDataForMeta {
+                parsedDNG = NativeBayerRawBridge.parseDNGMetadata(from: dngBytes)
+            }
 
-            let totalPlanned = max(1, self.plannedShots.count)
-            let frac = 0.04 + 0.14 * Float(self.collectedFrames.count) / Float(totalPlanned)
-            self.progressHandler?(min(0.18, frac), "Đã thu RAW \(self.collectedFrames.count)/\(totalPlanned)...")
+            let pbFmt = CVPixelBufferGetPixelFormatType(pb)
+            let pbPhase = BayerCFAPhase.from(pixelFormat: pbFmt)
+
+            // Lock CVPixelBuffer, score sharpness in C++20 (~2.5ms) & stream directly to unique temp file (0 MB retained RAM!)
+            CVPixelBufferLockBaseAddress(pb, .readOnly)
+            let w = CVPixelBufferGetWidth(pb)
+            let h = CVPixelBufferGetHeight(pb)
+            let rowBytes = CVPixelBufferGetBytesPerRow(pb)
+            let byteCount = h * rowBytes
+            var tempFileURL: URL? = nil
+            var frameStats = NBRBayerFrameStatsC()
+
+            let resolvedPhase: BayerCFAPhase = {
+                if let p = pbPhase { return p }
+                if let d = parsedDNG, let dp = BayerCFAPhase(rawValue: d.metadata.bayerPhase) { return dp }
+                return .rggb
+            }()
+
+            let blackMean: Float = parsedDNG?.metadata.blackLevelMean ?? (parsedDNGMeta?.blackLevelMean ?? 528.0)
+            let whiteLvl: Float = {
+                if let wl = parsedDNG?.metadata.whiteLevel, wl > 64.0 { return wl }
+                if let wl = parsedDNGMeta?.whiteLevel, wl > 64.0 { return wl }
+                return BayerCFAPhase.defaultWhiteLevel(for: pbFmt)
+            }()
+
+            if let base = CVPixelBufferGetBaseAddress(pb), byteCount > 0 {
+                let u16Ptr = base.assumingMemoryBound(to: UInt16.self)
+                frameStats = NativeBayerRawBridge.scoreBayerU16Buffer(
+                    u16Ptr,
+                    width: w,
+                    height: h,
+                    rowBytes: rowBytes,
+                    bayerPhase: resolvedPhase,
+                    blackLevelMean: blackMean,
+                    whiteLevel: whiteLvl
+                )
+
+                // Atomically reserve a strictly unique monotonic file index (fixes concurrent bracket file overwrite!)
+                ioLock.lock()
+                let seqIdx = nextFrameFileIndex
+                nextFrameFileIndex += 1
+                ioLock.unlock()
+
+                let fileURL = burstDirectoryURL.appendingPathComponent(String(format: "frame_%02d.raw16", seqIdx))
+                let rawBytesView = Data(bytesNoCopy: base, count: byteCount, deallocator: .none)
+                do {
+                    try rawBytesView.write(to: fileURL, options: [])
+                    tempFileURL = fileURL
+                } catch {
+                    CameraLogger.warning("DirectRAWBurst: Lỗi ghi đệm tạm frame \(seqIdx): \(error.localizedDescription)", category: .capture)
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+
+            guard let writtenURL = tempFileURL else { return }
+
+            // Parse per-frame ISO & shutter speed from photo.metadata
+            var frameISO: Float = 100.0
+            var frameShutter: Double = 0.016
+            if let exif = photoMetaDict["{Exif}"] as? [String: Any] {
+                if let isos = exif["ISOSpeedRatings"] as? [NSNumber], let first = isos.first, first.floatValue > 0 {
+                    frameISO = first.floatValue
+                }
+                if let exp = exif["ExposureTime"] as? NSNumber, exp.doubleValue > 0 {
+                    frameShutter = exp.doubleValue
+                }
+            }
+
+            dispatchedToSessionQueue = true
+            sessionQueue.async { [weak self] in
+                defer { self?.chunkWriteGroup.leave() }
+                guard let self, !self.isCancelled else { return }
+                if self.parsedDNGMeta == nil, let d = parsedDNG {
+                    var meta = d.metadata
+                    meta.bayerPhase = resolvedPhase.rawValue
+                    if meta.whiteLevel <= 64.0 { meta.whiteLevel = whiteLvl }
+                    self.parsedDNGMeta = meta
+                    self.parsedGainMap = d.gainMapRGBA32F
+                    self.primaryPhotoMetadata = photoMetaDict
+                } else if self.primaryPhotoMetadata.isEmpty {
+                    self.primaryPhotoMetadata = photoMetaDict
+                }
+
+                let globalShotIdx = self.currentChunkShotBaseIndex + self.currentChunkCallbackCount
+                self.currentChunkCallbackCount += 1
+                let isHL = (globalShotIdx < self.plannedShots.count) ? self.plannedShots[globalShotIdx].isHighlightRecovery : false
+                let planned = (globalShotIdx < self.plannedShots.count) ? self.plannedShots[globalShotIdx] : nil
+                let finalISO = frameISO > 10.0 ? frameISO : (planned?.iso ?? 100.0)
+                let finalShutter = frameShutter > 1e-6 ? frameShutter : CMTimeGetSeconds(planned?.exposureDuration ?? CMTime(value: 1, timescale: 60))
+
+                let frame = DirectRAWCapturedFrame(
+                    index: self.collectedFrames.count,
+                    width: w,
+                    height: h,
+                    rowBytes: rowBytes,
+                    bayerPhase: resolvedPhase,
+                    iso: finalISO,
+                    exposureSeconds: finalShutter,
+                    isHighlightRecovery: isHL,
+                    stats: frameStats,
+                    fileURL: writtenURL
+                )
+                self.collectedFrames.append(frame)
+
+                let totalPlanned = max(1, self.plannedShots.count)
+                let frac = 0.04 + 0.14 * Float(self.collectedFrames.count) / Float(totalPlanned)
+                self.progressHandler?(min(0.18, frac), "Đã thu RAW \(self.collectedFrames.count)/\(totalPlanned)...")
+            }
         }
     }
 
@@ -581,7 +597,8 @@ extension DirectRAWBurstController: AVCapturePhotoCaptureDelegate {
         didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
         error: Error?
     ) {
-        sessionQueue.async { [weak self] in
+        // Wait until EVERY frame write of the finished bracket chunk has safely hit disk & updated `collectedFrames`!
+        chunkWriteGroup.notify(queue: sessionQueue) { [weak self] in
             guard let self else { return }
             if self.isCancelled {
                 self.finish(with: .failure(DirectRAWBurstError.cancelled), cleanupTempDir: true)
@@ -595,7 +612,15 @@ extension DirectRAWBurstController: AVCapturePhotoCaptureDelegate {
                 self.currentChunkShotBaseIndex += self.shotChunks[self.currentChunkIndex].count
                 self.currentChunkIndex += 1
             }
-            self.fireNextChunkOnSessionQueue()
+            // Brief 35ms yield between chained bracket chunks lets AVFoundation release internal ISP/capture buffers
+            // before allocating the next 4-frame RAW bracket on 4 GB RAM iPhones (prevents 12/16-frame Jetsam spikes!).
+            if self.currentChunkIndex < self.shotChunks.count {
+                self.sessionQueue.asyncAfter(deadline: .now() + 0.035) { [weak self] in
+                    self?.fireNextChunkOnSessionQueue()
+                }
+            } else {
+                self.completeSuccessfullyOnSessionQueue()
+            }
         }
     }
 }

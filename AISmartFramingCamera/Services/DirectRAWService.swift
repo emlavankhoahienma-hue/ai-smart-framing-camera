@@ -137,92 +137,94 @@ public final class DirectRAWService: @unchecked Sendable {
 
                 case .success(let burstOutput):
                     self.processingQueue.async {
-                        // Guaranteed cleanup of ALL temporary raw frame files even on error or cancel!
-                        defer {
-                            try? FileManager.default.removeItem(at: burstOutput.burstDirectoryURL)
-                            self.clearActiveCameraIfMatching(gen: gen)
-                        }
-
-                        if isCancelled() {
-                            completion(.failure(DirectRAWBurstError.cancelled))
-                            return
-                        }
-
-                        let lutData: Data? = {
-                            guard let url = lutFileURL, config.color.lutIntensity > 0.001 else { return nil }
-                            return try? Data(contentsOf: url)
-                        }()
-
-                        do {
-                            let gpuResult = try DirectRAWMetalEngine.shared.processBurst(
-                                frames: burstOutput.frames,
-                                dngMetadata: burstOutput.dngMetadata,
-                                gainMapRGBA32F: burstOutput.gainMapRGBA32F,
-                                config: config,
-                                lutData: lutData,
-                                isCancelled: isCancelled,
-                                progress: progress
-                            )
-
-                            let sanitizedMeta = DirectRAWMetalEngine.sanitizeOutputEXIFMetadata(
-                                burstOutput.primaryMetadata,
-                                iso: burstOutput.capturedISO,
-                                exposureSeconds: burstOutput.capturedExposureSeconds,
-                                configName: config.name,
-                                width: gpuResult.outputImage.width,
-                                height: gpuResult.outputImage.height
-                            )
-                            let hasRealExif = (burstOutput.primaryMetadata["{Exif}"] as? [String: Any]) != nil
-                                || (burstOutput.primaryMetadata["{TIFF}"] as? [String: Any]) != nil
-                            let shotDiag = DirectRAWLastShotDiagnostics(
-                                timestamp: Date(),
-                                configName: config.name,
-                                lensName: burstOutput.deviceLensName,
-                                pixelFormatFourCC: BayerCFAPhase.fourCCString(for: burstOutput.bayerPixelFormat),
-                                bayerPhase: gpuResult.bayerPhase.label,
-                                outputWidth: gpuResult.outputImage.width,
-                                outputHeight: gpuResult.outputImage.height,
-                                mergedFrames: gpuResult.mergedFrameCount,
-                                totalFrames: burstOutput.frames.count,
-                                iso: burstOutput.capturedISO,
-                                exposureSeconds: burstOutput.capturedExposureSeconds,
-                                solvedCCT: gpuResult.solvedCCT,
-                                elapsedMs: gpuResult.elapsedMs,
-                                hasExifCameraInfo: hasRealExif,
-                                engine: gpuResult.diagnostics
-                            )
-                            Task { @MainActor in
-                                DirectRAWDiagnosticsStore.shared.record(shotDiag)
+                        autoreleasepool {
+                            // Guaranteed cleanup of ALL temporary raw frame files even on error or cancel!
+                            defer {
+                                try? FileManager.default.removeItem(at: burstOutput.burstDirectoryURL)
+                                self.clearActiveCameraIfMatching(gen: gen)
                             }
 
-                            let outcome = DirectRAWCaptureOutcome(
-                                image: gpuResult.outputImage,
-                                sanitizedMetadata: sanitizedMeta,
-                                mergedLinearDNGData: gpuResult.mergedLinearDNGData,
-                                iso: burstOutput.capturedISO,
-                                exposureSeconds: burstOutput.capturedExposureSeconds,
-                                mergedFrameCount: gpuResult.mergedFrameCount,
-                                totalCapturedFrames: burstOutput.frames.count,
-                                bayerPhase: gpuResult.bayerPhase,
-                                solvedCCT: gpuResult.solvedCCT,
-                                elapsedMs: gpuResult.elapsedMs,
-                                configName: config.name,
-                                diagnostics: shotDiag
-                            )
-                            CameraLogger.success(
-                                String(
-                                    format: "Direct RAW hoàn tất: %dx%d · %d/%d khung · %@ (>>%d) · %.0fK · meanY=%.2f · %.0fms · config=%@",
-                                    outcome.image.width, outcome.image.height,
-                                    outcome.mergedFrameCount, outcome.totalCapturedFrames,
-                                    outcome.bayerPhase.label, gpuResult.diagnostics.appliedRightShift,
-                                    outcome.solvedCCT, gpuResult.diagnostics.outputLumaMean,
-                                    outcome.elapsedMs, outcome.configName
-                                ),
-                                category: .capture
-                            )
-                            completion(.success(outcome))
-                        } catch {
-                            completion(.failure(error))
+                            if isCancelled() {
+                                completion(.failure(DirectRAWBurstError.cancelled))
+                                return
+                            }
+
+                            let lutData: Data? = {
+                                guard let url = lutFileURL, config.color.lutIntensity > 0.001 else { return nil }
+                                return try? Data(contentsOf: url)
+                            }()
+
+                            do {
+                                let gpuResult = try DirectRAWMetalEngine.shared.processBurst(
+                                    frames: burstOutput.frames,
+                                    dngMetadata: burstOutput.dngMetadata,
+                                    gainMapRGBA32F: burstOutput.gainMapRGBA32F,
+                                    config: config,
+                                    lutData: lutData,
+                                    isCancelled: isCancelled,
+                                    progress: progress
+                                )
+
+                                let sanitizedMeta = DirectRAWMetalEngine.sanitizeOutputEXIFMetadata(
+                                    burstOutput.primaryMetadata,
+                                    iso: burstOutput.capturedISO,
+                                    exposureSeconds: burstOutput.capturedExposureSeconds,
+                                    configName: config.name,
+                                    width: gpuResult.outputImage.width,
+                                    height: gpuResult.outputImage.height
+                                )
+                                let hasRealExif = (burstOutput.primaryMetadata["{Exif}"] as? [String: Any]) != nil
+                                    || (burstOutput.primaryMetadata["{TIFF}"] as? [String: Any]) != nil
+                                let shotDiag = DirectRAWLastShotDiagnostics(
+                                    timestamp: Date(),
+                                    configName: config.name,
+                                    lensName: burstOutput.deviceLensName,
+                                    pixelFormatFourCC: BayerCFAPhase.fourCCString(for: burstOutput.bayerPixelFormat),
+                                    bayerPhase: gpuResult.bayerPhase.label,
+                                    outputWidth: gpuResult.outputImage.width,
+                                    outputHeight: gpuResult.outputImage.height,
+                                    mergedFrames: gpuResult.mergedFrameCount,
+                                    totalFrames: burstOutput.frames.count,
+                                    iso: burstOutput.capturedISO,
+                                    exposureSeconds: burstOutput.capturedExposureSeconds,
+                                    solvedCCT: gpuResult.solvedCCT,
+                                    elapsedMs: gpuResult.elapsedMs,
+                                    hasExifCameraInfo: hasRealExif,
+                                    engine: gpuResult.diagnostics
+                                )
+                                Task { @MainActor in
+                                    DirectRAWDiagnosticsStore.shared.record(shotDiag)
+                                }
+
+                                let outcome = DirectRAWCaptureOutcome(
+                                    image: gpuResult.outputImage,
+                                    sanitizedMetadata: sanitizedMeta,
+                                    mergedLinearDNGData: gpuResult.mergedLinearDNGData,
+                                    iso: burstOutput.capturedISO,
+                                    exposureSeconds: burstOutput.capturedExposureSeconds,
+                                    mergedFrameCount: gpuResult.mergedFrameCount,
+                                    totalCapturedFrames: burstOutput.frames.count,
+                                    bayerPhase: gpuResult.bayerPhase,
+                                    solvedCCT: gpuResult.solvedCCT,
+                                    elapsedMs: gpuResult.elapsedMs,
+                                    configName: config.name,
+                                    diagnostics: shotDiag
+                                )
+                                CameraLogger.success(
+                                    String(
+                                        format: "Direct RAW hoàn tất: %dx%d · %d/%d khung · %@ (>>%d) · %.0fK · meanY=%.2f · %.0fms · config=%@",
+                                        outcome.image.width, outcome.image.height,
+                                        outcome.mergedFrameCount, outcome.totalCapturedFrames,
+                                        outcome.bayerPhase.label, gpuResult.diagnostics.appliedRightShift,
+                                        outcome.solvedCCT, gpuResult.diagnostics.outputLumaMean,
+                                        outcome.elapsedMs, outcome.configName
+                                    ),
+                                    category: .capture
+                                )
+                                completion(.success(outcome))
+                            } catch {
+                                completion(.failure(error))
+                            }
                         }
                     }
                 }

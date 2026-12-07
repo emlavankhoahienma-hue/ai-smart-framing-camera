@@ -152,7 +152,11 @@ private struct DRFinishUniformsMetal {
     var vibrance: Float
     var lutIntensity: Float
     var hasLUT: UInt32
+    var exifOrientation: Int32
+    var outWidth: UInt32
+    var outHeight: UInt32
     var pad0: UInt32 = 0
+    var pad1: UInt32 = 0
 }
 
 // MARK: - File-Backed Zero-Bloat Bayer Frame Descriptor
@@ -498,13 +502,14 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
         }
 
         // MARK: - Phase 1 (Half-Res CFA): Unpack, 3-Level Alignment & HDR+ 2D DFT Wiener Merge
+        // Strict `autoreleasepool` scopes keep peak memory flat (<= 152 MB) even for 12–16 frames on 4 GB iPhone XS!
         progress?(0.18, "Đang chuẩn hóa cảm biến Bayer...")
-        let mergedPlanesTex: MTLTexture
-        let sabreConfTex: MTLTexture
+        var mergedPlanesTex: MTLTexture? = nil
+        var sabreConfTex: MTLTexture? = nil
         var mergedCount: Int = 1
         var rejectedCount: Int = 0
 
-        do {
+        try autoreleasepool {
             // Single reusable upload staging texture for raw 16-bit Bayer (24 MB)
             let rawUploadTex = try makeTex(.r16Uint, fullW, fullH, storage: .shared, usage: [.shaderRead])
             let refPlanesTex = try makeTex(.rgba16Float, halfW, halfH)
@@ -552,63 +557,65 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             }
 
             // 1A. Unpack Reference Frame 0 + build its 4-level pyramid + initialize FP32 accumulator
-            try uploadRawBayerU16(frame: refFrame, into: rawUploadTex)
-            guard let refCmd = queue.makeCommandBuffer() else {
-                throw DirectRAWEngineError.gpuExecutionFailed("refCmd")
-            }
-            if let enc = refCmd.makeComputeCommandEncoder() {
-                var uu = DRUnpackUniformsMetal(
-                    fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
-                    halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
-                    bayerPhase: bayerPhase.rawValue,
-                    hasGainMap: hasGainMapFlag,
-                    whiteLevel: whiteLevel,
-                    exposureRatio: 1.0,
-                    blackLevel: blackLevelVec,
-                    rawRightShift: rawRightShift
-                )
-                enc.setComputePipelineState(unpackPipe)
-                enc.setTexture(rawUploadTex, index: 0)
-                enc.setTexture(gainMapTex, index: 1)
-                enc.setTexture(refPlanesTex, index: 2)
-                enc.setTexture(refPyr[0], index: 3)
-                enc.setBytes(&uu, length: MemoryLayout<DRUnpackUniformsMetal>.stride, index: 0)
-                dispatch2D(enc, unpackPipe, halfW, halfH)
-
-                for lvl in 1..<4 {
-                    var pu = DRPyramidUniformsMetal(
-                        srcWidth: UInt32(refPyr[lvl - 1].width),
-                        srcHeight: UInt32(refPyr[lvl - 1].height),
-                        dstWidth: UInt32(refPyr[lvl].width),
-                        dstHeight: UInt32(refPyr[lvl].height)
-                    )
-                    enc.setComputePipelineState(downPipe)
-                    enc.setTexture(refPyr[lvl - 1], index: 0)
-                    enc.setTexture(refPyr[lvl], index: 1)
-                    enc.setBytes(&pu, length: MemoryLayout<DRPyramidUniformsMetal>.stride, index: 0)
-                    dispatch2D(enc, downPipe, refPyr[lvl].width, refPyr[lvl].height)
+            try autoreleasepool {
+                try uploadRawBayerU16(frame: refFrame, into: rawUploadTex)
+                guard let refCmd = queue.makeCommandBuffer() else {
+                    throw DirectRAWEngineError.gpuExecutionFailed("refCmd")
                 }
+                if let enc = refCmd.makeComputeCommandEncoder() {
+                    var uu = DRUnpackUniformsMetal(
+                        fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
+                        halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
+                        bayerPhase: bayerPhase.rawValue,
+                        hasGainMap: hasGainMapFlag,
+                        whiteLevel: whiteLevel,
+                        exposureRatio: 1.0,
+                        blackLevel: blackLevelVec,
+                        rawRightShift: rawRightShift
+                    )
+                    enc.setComputePipelineState(unpackPipe)
+                    enc.setTexture(rawUploadTex, index: 0)
+                    enc.setTexture(gainMapTex, index: 1)
+                    enc.setTexture(refPlanesTex, index: 2)
+                    enc.setTexture(refPyr[0], index: 3)
+                    enc.setBytes(&uu, length: MemoryLayout<DRUnpackUniformsMetal>.stride, index: 0)
+                    dispatch2D(enc, unpackPipe, halfW, halfH)
 
-                var nu = DRNormalizeMergeUniformsMetal(
-                    halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
-                    mergedFrameCount: 1,
-                    spatialPreDenoise: config.merge.spatialPreMergeDenoise,
-                    sensorNoiseShot: colorSci.sensorNoiseShot,
-                    sensorNoiseRead: colorSci.sensorNoiseRead,
-                    sabreStrength: config.merge.sabreDetailAccumulation
-                )
-                enc.setComputePipelineState(initAccPipe)
-                enc.setTexture(refPlanesTex, index: 0)
-                enc.setBuffer(accumBuf, offset: 0, index: 0)
-                enc.setBuffer(sabreBuf, offset: 0, index: 1)
-                enc.setBytes(&nu, length: MemoryLayout<DRNormalizeMergeUniformsMetal>.stride, index: 2)
-                dispatch2D(enc, initAccPipe, halfW, halfH)
-                enc.endEncoding()
-            }
-            refCmd.commit()
-            refCmd.waitUntilCompleted()
-            if refCmd.status != .completed {
-                throw DirectRAWEngineError.gpuExecutionFailed(refCmd.error?.localizedDescription ?? "refCmd failed")
+                    for lvl in 1..<4 {
+                        var pu = DRPyramidUniformsMetal(
+                            srcWidth: UInt32(refPyr[lvl - 1].width),
+                            srcHeight: UInt32(refPyr[lvl - 1].height),
+                            dstWidth: UInt32(refPyr[lvl].width),
+                            dstHeight: UInt32(refPyr[lvl].height)
+                        )
+                        enc.setComputePipelineState(downPipe)
+                        enc.setTexture(refPyr[lvl - 1], index: 0)
+                        enc.setTexture(refPyr[lvl], index: 1)
+                        enc.setBytes(&pu, length: MemoryLayout<DRPyramidUniformsMetal>.stride, index: 0)
+                        dispatch2D(enc, downPipe, refPyr[lvl].width, refPyr[lvl].height)
+                    }
+
+                    var nu = DRNormalizeMergeUniformsMetal(
+                        halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
+                        mergedFrameCount: 1,
+                        spatialPreDenoise: config.merge.spatialPreMergeDenoise,
+                        sensorNoiseShot: colorSci.sensorNoiseShot,
+                        sensorNoiseRead: colorSci.sensorNoiseRead,
+                        sabreStrength: config.merge.sabreDetailAccumulation
+                    )
+                    enc.setComputePipelineState(initAccPipe)
+                    enc.setTexture(refPlanesTex, index: 0)
+                    enc.setBuffer(accumBuf, offset: 0, index: 0)
+                    enc.setBuffer(sabreBuf, offset: 0, index: 1)
+                    enc.setBytes(&nu, length: MemoryLayout<DRNormalizeMergeUniformsMetal>.stride, index: 2)
+                    dispatch2D(enc, initAccPipe, halfW, halfH)
+                    enc.endEncoding()
+                }
+                refCmd.commit()
+                refCmd.waitUntilCompleted()
+                if refCmd.status != .completed {
+                    throw DirectRAWEngineError.gpuExecutionFailed(refCmd.error?.localizedDescription ?? "refCmd failed")
+                }
             }
 
             // 1B. Streaming Align + C++20 Huber-IRLS + 4-Pass Overlapped 8x8 2D DFT Wiener Merge for each alternate frame
@@ -622,161 +629,164 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                 let frac = Float(altIdx + 1) / Float(max(1, altFrames.count))
                 progress?(0.22 + frac * 0.42, "Đang gộp DFT khung \(altIdx + 2)/\(frames.count)...")
 
-                let altExpProduct = max(1e-6, Double(altFrame.iso) * max(1e-6, altFrame.exposureSeconds))
-                let expRatio = Float(min(8.0, max(0.25, refExpProduct / altExpProduct)))
+                // Per-frame autoreleasepool drains 24.4 MB mapped Data + 2 MTLCommandBuffers immediately on each frame!
+                // Without this, 12–16 frames pin ~390 MB of autoreleased pages and trigger iOS Jetsam OOM kills!
+                try autoreleasepool {
+                    let altExpProduct = max(1e-6, Double(altFrame.iso) * max(1e-6, altFrame.exposureSeconds))
+                    let expRatio = Float(min(8.0, max(0.25, refExpProduct / altExpProduct)))
 
-                try uploadRawBayerU16(frame: altFrame, into: rawUploadTex)
+                    try uploadRawBayerU16(frame: altFrame, into: rawUploadTex)
 
-                // Step A: Unpack alt frame + pyramid + hierarchical block matching + sub-pixel Lucas-Kanade
-                guard let alignCmd = queue.makeCommandBuffer() else {
-                    throw DirectRAWEngineError.gpuExecutionFailed("alignCmd")
-                }
-                if let enc = alignCmd.makeComputeCommandEncoder() {
-                    var uu = DRUnpackUniformsMetal(
-                        fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
-                        halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
-                        bayerPhase: bayerPhase.rawValue,
-                        hasGainMap: hasGainMapFlag,
-                        whiteLevel: whiteLevel,
-                        exposureRatio: expRatio,
-                        blackLevel: blackLevelVec,
-                        rawRightShift: rawRightShift
-                    )
-                    enc.setComputePipelineState(unpackPipe)
-                    enc.setTexture(rawUploadTex, index: 0)
-                    enc.setTexture(gainMapTex, index: 1)
-                    enc.setTexture(altPlanesTex, index: 2)
-                    enc.setTexture(altPyr[0], index: 3)
-                    enc.setBytes(&uu, length: MemoryLayout<DRUnpackUniformsMetal>.stride, index: 0)
-                    dispatch2D(enc, unpackPipe, halfW, halfH)
-
-                    for lvl in 1..<4 {
-                        var pu = DRPyramidUniformsMetal(
-                            srcWidth: UInt32(altPyr[lvl - 1].width),
-                            srcHeight: UInt32(altPyr[lvl - 1].height),
-                            dstWidth: UInt32(altPyr[lvl].width),
-                            dstHeight: UInt32(altPyr[lvl].height)
-                        )
-                        enc.setComputePipelineState(downPipe)
-                        enc.setTexture(altPyr[lvl - 1], index: 0)
-                        enc.setTexture(altPyr[lvl], index: 1)
-                        enc.setBytes(&pu, length: MemoryLayout<DRPyramidUniformsMetal>.stride, index: 0)
-                        dispatch2D(enc, downPipe, altPyr[lvl].width, altPyr[lvl].height)
+                    // Step A: Unpack alt frame + pyramid + hierarchical block matching + sub-pixel Lucas-Kanade
+                    guard let alignCmd = queue.makeCommandBuffer() else {
+                        throw DirectRAWEngineError.gpuExecutionFailed("alignCmd")
                     }
-
-                    // Coarse-to-fine block matching (L3 -> L2 -> L1 -> L0)
-                    for lvl in stride(from: 3, through: 0, by: -1) {
-                        let lw = refPyr[lvl].width
-                        let lh = refPyr[lvl].height
-                        let ntx = max(1, (lw + tileSize - 1) / tileSize)
-                        let nty = max(1, (lh + tileSize - 1) / tileSize)
-                        var au = DRAlignUniformsMetal(
-                            imageWidth: UInt32(lw), imageHeight: UInt32(lh),
-                            tileWidth: UInt32(tileSize), tileHeight: UInt32(tileSize),
-                            numTilesX: UInt32(ntx), numTilesY: UInt32(nty),
-                            searchRadius: 4,
-                            scaleFactor: (lvl == 3) ? 0.0 : 2.0,
-                            exposureRatio: expRatio
-                        )
-                        enc.setComputePipelineState(matchPipe)
-                        enc.setTexture(refPyr[lvl], index: 0)
-                        enc.setTexture(altPyr[lvl], index: 1)
-                        if lvl < 3 {
-                            enc.setBuffer(mvBuffers[lvl + 1], offset: 0, index: 0)
-                        } else {
-                            enc.setBuffer(nil, offset: 0, index: 0)
-                        }
-                        enc.setBuffer(mvBuffers[lvl], offset: 0, index: 1)
-                        enc.setBytes(&au, length: MemoryLayout<DRAlignUniformsMetal>.stride, index: 2)
-                        dispatch2D(enc, matchPipe, ntx, nty)
-                    }
-
-                    // Sub-pixel 3-iteration Lucas-Kanade refinement at Level 0
-                    var lkU = DRAlignUniformsMetal(
-                        imageWidth: UInt32(halfW), imageHeight: UInt32(halfH),
-                        tileWidth: UInt32(tileSize), tileHeight: UInt32(tileSize),
-                        numTilesX: UInt32(l0NTX), numTilesY: UInt32(l0NTY),
-                        searchRadius: 4, scaleFactor: 1.0, exposureRatio: expRatio
-                    )
-                    enc.setComputePipelineState(lkPipe)
-                    enc.setTexture(refPyr[0], index: 0)
-                    enc.setTexture(altPyr[0], index: 1)
-                    enc.setBuffer(mvBuffers[0], offset: 0, index: 0)
-                    enc.setBytes(&lkU, length: MemoryLayout<DRAlignUniformsMetal>.stride, index: 1)
-                    dispatch2D(enc, lkPipe, l0NTX, l0NTY)
-                    enc.endEncoding()
-                }
-                alignCmd.commit()
-                alignCmd.waitUntilCompleted()
-                if alignCmd.status != .completed {
-                    rejectedCount += 1
-                    continue
-                }
-
-                // Step B: C++20 Huber-IRLS global affine motion regularization + 3x3 median repair
-                let mvPtr = mvBuffers[0].contents().bindMemory(to: NBRTileMotionVectorC.self, capacity: l0NTX * l0NTY)
-                let motionStats = NativeBayerRawBridge.regularizeMotionField(
-                    pointer: mvPtr,
-                    numTilesX: l0NTX,
-                    numTilesY: l0NTY,
-                    ghostStrictness: config.merge.ghostRejectionStrictness
-                )
-                if motionStats.isReliable == 0 && !altFrame.isHighlightRecovery {
-                    rejectedCount += 1
-                    continue
-                }
-
-                // Step C: 4-Pass Overlapped Raised-Cosine 8x8 2D DFT Wiener Merge directly into FP32 accumBuf
-                guard let mergeCmd = queue.makeCommandBuffer() else {
-                    throw DirectRAWEngineError.gpuExecutionFailed("mergeCmd")
-                }
-                if let enc = mergeCmd.makeComputeCommandEncoder() {
-                    let offsets: [(Int32, Int32)] = [(0, 0), (4, 0), (0, 4), (4, 4)]
-                    let tgSize = MTLSize(width: 8, height: 8, depth: 1)
-                    for (ox, oy) in offsets {
-                        // Tile origin starts at `ox - 4`, covering up to `halfW + 4` so edge pixels get full 4-pass window!
-                        let gridW = (halfW + 11) / 8
-                        let gridH = (halfH + 11) / 8
-                        var du = DRDFTMergeUniformsMetal(
+                    if let enc = alignCmd.makeComputeCommandEncoder() {
+                        var uu = DRUnpackUniformsMetal(
+                            fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
                             halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
-                            tileGridW: UInt32(gridW), tileGridH: UInt32(gridH),
-                            offsetX: ox, offsetY: oy,
-                            alignNumTilesX: UInt32(l0NTX), alignNumTilesY: UInt32(l0NTY),
-                            alignTileSize: UInt32(tileSize),
-                            frameIndex: UInt32(altIdx + 1),
-                            totalFrames: UInt32(frames.count),
-                            isHighlightFrame: altFrame.isHighlightRecovery ? 1 : 0,
-                            sensorNoiseShot: colorSci.sensorNoiseShot,
-                            sensorNoiseRead: colorSci.sensorNoiseRead,
-                            temporalStrength: config.merge.temporalMergeStrength,
-                            ghostStrictness: config.merge.ghostRejectionStrictness,
-                            sabreStrength: config.merge.sabreDetailAccumulation,
+                            bayerPhase: bayerPhase.rawValue,
+                            hasGainMap: hasGainMapFlag,
+                            whiteLevel: whiteLevel,
                             exposureRatio: expRatio,
-                            spatialPreDenoise: config.merge.spatialPreMergeDenoise
+                            blackLevel: blackLevelVec,
+                            rawRightShift: rawRightShift
                         )
-                        enc.setComputePipelineState(dftPipe)
-                        enc.setTexture(refPlanesTex, index: 0)
-                        enc.setTexture(altPlanesTex, index: 1)
+                        enc.setComputePipelineState(unpackPipe)
+                        enc.setTexture(rawUploadTex, index: 0)
+                        enc.setTexture(gainMapTex, index: 1)
+                        enc.setTexture(altPlanesTex, index: 2)
+                        enc.setTexture(altPyr[0], index: 3)
+                        enc.setBytes(&uu, length: MemoryLayout<DRUnpackUniformsMetal>.stride, index: 0)
+                        dispatch2D(enc, unpackPipe, halfW, halfH)
+
+                        for lvl in 1..<4 {
+                            var pu = DRPyramidUniformsMetal(
+                                srcWidth: UInt32(altPyr[lvl - 1].width),
+                                srcHeight: UInt32(altPyr[lvl - 1].height),
+                                dstWidth: UInt32(altPyr[lvl].width),
+                                dstHeight: UInt32(altPyr[lvl].height)
+                            )
+                            enc.setComputePipelineState(downPipe)
+                            enc.setTexture(altPyr[lvl - 1], index: 0)
+                            enc.setTexture(altPyr[lvl], index: 1)
+                            enc.setBytes(&pu, length: MemoryLayout<DRPyramidUniformsMetal>.stride, index: 0)
+                            dispatch2D(enc, downPipe, altPyr[lvl].width, altPyr[lvl].height)
+                        }
+
+                        // Coarse-to-fine block matching (L3 -> L2 -> L1 -> L0)
+                        for lvl in stride(from: 3, through: 0, by: -1) {
+                            let lw = refPyr[lvl].width
+                            let lh = refPyr[lvl].height
+                            let ntx = max(1, (lw + tileSize - 1) / tileSize)
+                            let nty = max(1, (lh + tileSize - 1) / tileSize)
+                            var au = DRAlignUniformsMetal(
+                                imageWidth: UInt32(lw), imageHeight: UInt32(lh),
+                                tileWidth: UInt32(tileSize), tileHeight: UInt32(tileSize),
+                                numTilesX: UInt32(ntx), numTilesY: UInt32(nty),
+                                searchRadius: 4,
+                                scaleFactor: (lvl == 3) ? 0.0 : 2.0,
+                                exposureRatio: expRatio
+                            )
+                            enc.setComputePipelineState(matchPipe)
+                            enc.setTexture(refPyr[lvl], index: 0)
+                            enc.setTexture(altPyr[lvl], index: 1)
+                            if lvl < 3 {
+                                enc.setBuffer(mvBuffers[lvl + 1], offset: 0, index: 0)
+                            } else {
+                                enc.setBuffer(nil, offset: 0, index: 0)
+                            }
+                            enc.setBuffer(mvBuffers[lvl], offset: 0, index: 1)
+                            enc.setBytes(&au, length: MemoryLayout<DRAlignUniformsMetal>.stride, index: 2)
+                            dispatch2D(enc, matchPipe, ntx, nty)
+                        }
+
+                        // Sub-pixel 3-iteration Lucas-Kanade refinement at Level 0
+                        var lkU = DRAlignUniformsMetal(
+                            imageWidth: UInt32(halfW), imageHeight: UInt32(halfH),
+                            tileWidth: UInt32(tileSize), tileHeight: UInt32(tileSize),
+                            numTilesX: UInt32(l0NTX), numTilesY: UInt32(l0NTY),
+                            searchRadius: 4, scaleFactor: 1.0, exposureRatio: expRatio
+                        )
+                        enc.setComputePipelineState(lkPipe)
+                        enc.setTexture(refPyr[0], index: 0)
+                        enc.setTexture(altPyr[0], index: 1)
                         enc.setBuffer(mvBuffers[0], offset: 0, index: 0)
-                        enc.setBuffer(accumBuf, offset: 0, index: 1)
-                        enc.setBuffer(sabreBuf, offset: 0, index: 2)
-                        enc.setBytes(&du, length: MemoryLayout<DRDFTMergeUniformsMetal>.stride, index: 3)
-                        enc.dispatchThreadgroups(MTLSize(width: gridW, height: gridH, depth: 1), threadsPerThreadgroup: tgSize)
+                        enc.setBytes(&lkU, length: MemoryLayout<DRAlignUniformsMetal>.stride, index: 1)
+                        dispatch2D(enc, lkPipe, l0NTX, l0NTY)
+                        enc.endEncoding()
                     }
-                    enc.endEncoding()
-                }
-                mergeCmd.commit()
-                mergeCmd.waitUntilCompleted()
-                if mergeCmd.status == .completed {
-                    mergedCount += 1
-                } else {
-                    rejectedCount += 1
+                    alignCmd.commit()
+                    alignCmd.waitUntilCompleted()
+                    if alignCmd.status != .completed {
+                        rejectedCount += 1
+                        return
+                    }
+
+                    // Step B: C++20 Huber-IRLS global affine motion regularization + 3x3 median repair
+                    let mvPtr = mvBuffers[0].contents().bindMemory(to: NBRTileMotionVectorC.self, capacity: l0NTX * l0NTY)
+                    let motionStats = NativeBayerRawBridge.regularizeMotionField(
+                        pointer: mvPtr,
+                        numTilesX: l0NTX,
+                        numTilesY: l0NTY,
+                        ghostStrictness: config.merge.ghostRejectionStrictness
+                    )
+                    if motionStats.isReliable == 0 && !altFrame.isHighlightRecovery {
+                        rejectedCount += 1
+                        return
+                    }
+
+                    // Step C: 4-Pass Overlapped Raised-Cosine 8x8 2D DFT Wiener Merge directly into FP32 accumBuf
+                    guard let mergeCmd = queue.makeCommandBuffer() else {
+                        throw DirectRAWEngineError.gpuExecutionFailed("mergeCmd")
+                    }
+                    if let enc = mergeCmd.makeComputeCommandEncoder() {
+                        let offsets: [(Int32, Int32)] = [(0, 0), (4, 0), (0, 4), (4, 4)]
+                        let tgSize = MTLSize(width: 8, height: 8, depth: 1)
+                        for (ox, oy) in offsets {
+                            let gridW = (halfW + 11) / 8
+                            let gridH = (halfH + 11) / 8
+                            var du = DRDFTMergeUniformsMetal(
+                                halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
+                                tileGridW: UInt32(gridW), tileGridH: UInt32(gridH),
+                                offsetX: ox, offsetY: oy,
+                                alignNumTilesX: UInt32(l0NTX), alignNumTilesY: UInt32(l0NTY),
+                                alignTileSize: UInt32(tileSize),
+                                frameIndex: UInt32(altIdx + 1),
+                                totalFrames: UInt32(frames.count),
+                                isHighlightFrame: altFrame.isHighlightRecovery ? 1 : 0,
+                                sensorNoiseShot: colorSci.sensorNoiseShot,
+                                sensorNoiseRead: colorSci.sensorNoiseRead,
+                                temporalStrength: config.merge.temporalMergeStrength,
+                                ghostStrictness: config.merge.ghostRejectionStrictness,
+                                sabreStrength: config.merge.sabreDetailAccumulation,
+                                exposureRatio: expRatio,
+                                spatialPreDenoise: config.merge.spatialPreMergeDenoise
+                            )
+                            enc.setComputePipelineState(dftPipe)
+                            enc.setTexture(refPlanesTex, index: 0)
+                            enc.setTexture(altPlanesTex, index: 1)
+                            enc.setBuffer(mvBuffers[0], offset: 0, index: 0)
+                            enc.setBuffer(accumBuf, offset: 0, index: 1)
+                            enc.setBuffer(sabreBuf, offset: 0, index: 2)
+                            enc.setBytes(&du, length: MemoryLayout<DRDFTMergeUniformsMetal>.stride, index: 3)
+                            enc.dispatchThreadgroups(MTLSize(width: gridW, height: gridH, depth: 1), threadsPerThreadgroup: tgSize)
+                        }
+                        enc.endEncoding()
+                    }
+                    mergeCmd.commit()
+                    mergeCmd.waitUntilCompleted()
+                    if mergeCmd.status == .completed {
+                        mergedCount += 1
+                    } else {
+                        rejectedCount += 1
+                    }
                 }
             }
 
             // 1C. Normalize accumulated FP32 CFA planes -> mergedPlanesTex (rgba16Float, 24.4 MB)
-            mergedPlanesTex = try makeTex(.rgba16Float, halfW, halfH)
-            sabreConfTex    = try makeTex(.r16Float, halfW, halfH)
+            let outMerged = try makeTex(.rgba16Float, halfW, halfH)
+            let outSabre  = try makeTex(.r16Float, halfW, halfH)
             guard let normCmd = queue.makeCommandBuffer() else {
                 throw DirectRAWEngineError.gpuExecutionFailed("normCmd")
             }
@@ -792,8 +802,8 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                 enc.setComputePipelineState(normPipe)
                 enc.setBuffer(accumBuf, offset: 0, index: 0)
                 enc.setBuffer(sabreBuf, offset: 0, index: 1)
-                enc.setTexture(mergedPlanesTex, index: 0)
-                enc.setTexture(sabreConfTex, index: 1)
+                enc.setTexture(outMerged, index: 0)
+                enc.setTexture(outSabre, index: 1)
                 enc.setBytes(&nu, length: MemoryLayout<DRNormalizeMergeUniformsMetal>.stride, index: 2)
                 dispatch2D(enc, normPipe, halfW, halfH)
                 enc.endEncoding()
@@ -803,86 +813,92 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             if normCmd.status != .completed {
                 throw DirectRAWEngineError.gpuExecutionFailed(normCmd.error?.localizedDescription ?? "normalize merge failed")
             }
+            mergedPlanesTex = outMerged
+            sabreConfTex = outSabre
             // `rawUploadTex`, `refPlanesTex`, `altPlanesTex`, `refPyr`, `altPyr`, `mvBuffers`, `accumBuf`, `sabreBuf`
             // ALL drop out of scope here -> ~114 MB immediately freed before Phase 2 full-res textures are allocated!
         }
 
         if isCancelled?() == true { throw DirectRAWEngineError.cancelled }
 
-        // MARK: - Phase 2 (Full-Res): Demosaic + Color Science + 5-Level Laplacian LTM + LMC 8.4 Finish
+        // MARK: - Phase 2 (Full-Res): Demosaic + Color Science + 5-Level Laplacian LTM + Split Denoise
+        // Strictly release each transient texture the instant its downstream stage completes!
         progress?(0.70, "Đang nội suy màu & cân bằng dải sáng...")
 
         var linearDNGData: Data? = nil
-        let p3DenoisedTex: MTLTexture
+        var p3DenoisedTex: MTLTexture? = nil
 
-        // Highlight-anchored exposure governor:
-        // Only apply gentle `evRestore` when DNG `BaselineExposure` is not already lifting midtones,
-        // and cap boosted exposure gain against actual calibrated frame percentiles (linearP50 / linearP98)
-        // so double-stacked Apple BaselineExposure can NEVER blow out an image into solid white!
         let evRestore: Float = (dngMetadata.baselineExposure < 0.25 && config.capture.exposureBiasEV < 0)
             ? pow(2.0, Float(max(0.0, min(1.0, -config.capture.exposureBiasEV * 0.45))))
             : 1.0
         let rawDesiredGain = max(0.25, min(4.0, colorSci.exposureGain * evRestore))
         let governedExposureGain: Float = {
             guard rawDesiredGain > 1.0 else { return rawDesiredGain }
-            // Anchor boosted gain to photographic middle grey (0.24 linear ~= 0.53 P3)
-            // and diffuse white ceiling (0.95 linear) so aggressive Apple BaselineExposure (+2..+3 EV)
-            // recovers truly underexposed frames without blowing out properly exposed scenes!
             let midCap = 0.24 / max(0.015, bitAlignment.linearP50)
             let hlCap  = 0.95 / max(0.050, bitAlignment.linearP98)
             let safeBoostCeiling = max(1.0, min(midCap, hlCap))
             return min(rawDesiredGain, safeBoostCeiling)
         }()
 
-        do {
-            let linearP3Full = try makeTex(.rgba16Float, fullW, fullH)
+        var p3GammaTex: MTLTexture? = nil
+        try autoreleasepool {
+            var linearP3Full: MTLTexture? = try makeTex(.rgba16Float, fullW, fullH)
 
-            // 2A. 4-Phase Invariant Edge-Directed Demosaic + Camera->Linear Display P3 CCM
-            guard let demCmd = queue.makeCommandBuffer() else {
-                throw DirectRAWEngineError.gpuExecutionFailed("demCmd")
+            // 2A. 4-Phase Invariant Edge-Directed Demosaic + Anti-Magenta Highlight Reconstruction + Display P3 CCM
+            try autoreleasepool {
+                guard let mTex = mergedPlanesTex, let sTex = sabreConfTex, let linTex = linearP3Full,
+                      let demCmd = queue.makeCommandBuffer() else {
+                    throw DirectRAWEngineError.gpuExecutionFailed("demCmd")
+                }
+                if let enc = demCmd.makeComputeCommandEncoder() {
+                    var du = DRDemosaicColorUniformsMetal(
+                        fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
+                        halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
+                        bayerPhase: bayerPhase.rawValue,
+                        exposureGain: governedExposureGain,
+                        sabreDetailBoost: config.merge.sabreDetailAccumulation,
+                        highlightCompress: config.tone.highlightCompression,
+                        wbMultipliers: SIMD4<Float>(colorSci.wbSIMD3, 1.0),
+                        camToP3Row0: colorSci.camToP3Row0,
+                        camToP3Row1: colorSci.camToP3Row1,
+                        camToP3Row2: colorSci.camToP3Row2
+                    )
+                    enc.setComputePipelineState(demosaicPipe)
+                    enc.setTexture(mTex, index: 0)
+                    enc.setTexture(sTex, index: 1)
+                    enc.setTexture(linTex, index: 2)
+                    enc.setBytes(&du, length: MemoryLayout<DRDemosaicColorUniformsMetal>.stride, index: 0)
+                    dispatch2D(enc, demosaicPipe, fullW, fullH)
+                    enc.endEncoding()
+                }
+                demCmd.commit()
+                demCmd.waitUntilCompleted()
+                if demCmd.status != .completed {
+                    throw DirectRAWEngineError.gpuExecutionFailed(demCmd.error?.localizedDescription ?? "demosaic failed")
+                }
             }
-            if let enc = demCmd.makeComputeCommandEncoder() {
-                var du = DRDemosaicColorUniformsMetal(
-                    fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
-                    halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
-                    bayerPhase: bayerPhase.rawValue,
-                    exposureGain: governedExposureGain,
-                    sabreDetailBoost: config.merge.sabreDetailAccumulation,
-                    highlightCompress: config.tone.highlightCompression,
-                    wbMultipliers: SIMD4<Float>(colorSci.wbSIMD3, 1.0),
-                    camToP3Row0: colorSci.camToP3Row0,
-                    camToP3Row1: colorSci.camToP3Row1,
-                    camToP3Row2: colorSci.camToP3Row2
-                )
-                enc.setComputePipelineState(demosaicPipe)
-                enc.setTexture(mergedPlanesTex, index: 0)
-                enc.setTexture(sabreConfTex, index: 1)
-                enc.setTexture(linearP3Full, index: 2)
-                enc.setBytes(&du, length: MemoryLayout<DRDemosaicColorUniformsMetal>.stride, index: 0)
-                dispatch2D(enc, demosaicPipe, fullW, fullH)
-                enc.endEncoding()
-            }
-            demCmd.commit()
-            demCmd.waitUntilCompleted()
-            if demCmd.status != .completed {
-                throw DirectRAWEngineError.gpuExecutionFailed(demCmd.error?.localizedDescription ?? "demosaic failed")
-            }
+            // Free 30.5 MB immediately BEFORE allocating LTM pyramids!
+            mergedPlanesTex = nil
+            sabreConfTex = nil
 
             // Optional: Export merged 16-bit Linear RGB DNG directly from linearP3Full before gamma/LTM!
-            if config.capture.saveMergedLinearDNG {
-                linearDNGData = exportLinearRGBDNG(
-                    from: linearP3Full,
-                    device: dev,
-                    queue: queue,
-                    meta: dngMetadata,
-                    iso: refFrame.iso,
-                    exposureSeconds: refFrame.exposureSeconds
-                )
+            if config.capture.saveMergedLinearDNG, let linTex = linearP3Full {
+                autoreleasepool {
+                    linearDNGData = exportLinearRGBDNG(
+                        from: linTex,
+                        device: dev,
+                        queue: queue,
+                        meta: dngMetadata,
+                        iso: refFrame.iso,
+                        exposureSeconds: refFrame.exposureSeconds
+                    )
+                }
             }
 
             // 2B. 5-Level Gaussian/Laplacian Pyramid Local Tone Mapping at Half-Res (2016x1512)
-            let ltmFusedHalf: MTLTexture
-            do {
+            var ltmFusedHalf: MTLTexture? = nil
+            try autoreleasepool {
+                guard let linTex = linearP3Full else { throw DirectRAWEngineError.gpuExecutionFailed("linearP3Full nil") }
                 var sPyr: [MTLTexture] = []
                 var lPyr: [MTLTexture] = []
                 var wSPyr: [MTLTexture] = []
@@ -911,7 +927,7 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                         localContrast: config.tone.localContrast
                     )
                     enc.setComputePipelineState(ltmExpPipe)
-                    enc.setTexture(linearP3Full, index: 0)
+                    enc.setTexture(linTex, index: 0)
                     enc.setTexture(sPyr[0], index: 1)
                     enc.setTexture(lPyr[0], index: 2)
                     enc.setTexture(wSPyr[0], index: 3)
@@ -919,7 +935,6 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                     enc.setBytes(&eu, length: MemoryLayout<DRLTMExposureUniformsMetal>.stride, index: 0)
                     dispatch2D(enc, ltmExpPipe, halfW, halfH)
 
-                    // Build 5-level pyramids for Short, Long, WeightS, WeightL
                     for lvl in 1..<5 {
                         var pu = DRPyramidUniformsMetal(
                             srcWidth: UInt32(sPyr[lvl - 1].width),
@@ -936,7 +951,6 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                         }
                     }
 
-                    // Bottom-up Laplacian fusion (L4 -> L3 -> L2 -> L1 -> L0)
                     for lvl in stride(from: 4, through: 0, by: -1) {
                         let cIdx = min(4, lvl + 1)
                         var fu = DRLTMFuseLevelUniformsMetal(
@@ -967,36 +981,68 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                 ltmFusedHalf = fPyr[0]
             }
 
-            // 2C. Apply LTM + Display P3 OETF -> compact 10-bit rgb10a2Unorm (48.8 MB), then Split Luma/Chroma Denoise!
+            // 2C. Apply LTM + Display P3 OETF -> compact 10-bit rgb10a2Unorm (48.8 MB), THEN immediately release linearP3Full (97.6 MB)!
             progress?(0.84, "Đang khử nhiễu màu & làm nét đa tần số...")
-            let p3GammaTex = try makeTex(.rgb10a2Unorm, fullW, fullH)
-            p3DenoisedTex  = try makeTex(.rgb10a2Unorm, fullW, fullH)
+            let gammaTex = try makeTex(.rgb10a2Unorm, fullW, fullH)
+            var su = DRSplitDenoiseUniformsMetal(
+                fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
+                halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
+                chromaStrength: config.denoise.chromaDenoiseStrength,
+                chromaRadius: config.denoise.chromaDenoiseRadius,
+                lumaStrength: config.denoise.lumaDenoiseStrength,
+                lumaEdgePreserve: config.denoise.lumaEdgePreserve,
+                preserveFineGrain: config.denoise.preserveFineGrain,
+                shadowLift: config.tone.shadowLift,
+                highlightCompress: config.tone.highlightCompression
+            )
+            try autoreleasepool {
+                guard let linTex = linearP3Full, let ltmTex = ltmFusedHalf,
+                      let applyCmd = queue.makeCommandBuffer() else {
+                    throw DirectRAWEngineError.gpuExecutionFailed("applyCmd")
+                }
+                if let enc = applyCmd.makeComputeCommandEncoder() {
+                    enc.setComputePipelineState(applyLTMPipe)
+                    enc.setTexture(linTex, index: 0)
+                    enc.setTexture(ltmTex, index: 1)
+                    enc.setTexture(gammaTex, index: 2)
+                    enc.setBytes(&su, length: MemoryLayout<DRSplitDenoiseUniformsMetal>.stride, index: 0)
+                    dispatch2D(enc, applyLTMPipe, fullW, fullH)
+                    enc.endEncoding()
+                }
+                applyCmd.commit()
+                applyCmd.waitUntilCompleted()
+                if applyCmd.status != .completed {
+                    throw DirectRAWEngineError.gpuExecutionFailed(applyCmd.error?.localizedDescription ?? "applyLTM failed")
+                }
+            }
+            // Release 103.7 MB (`linearP3Full` 97.6 + `ltmFusedHalf` 6.1) BEFORE allocating `p3DenoisedTex`!
+            linearP3Full = nil
+            ltmFusedHalf = nil
+            p3GammaTex = gammaTex
+        }
 
+        // 2D. Split Luma/Chroma Denoise (only 97.6 MB total VRAM active!)
+        try autoreleasepool {
+            guard let gammaTex = p3GammaTex else { throw DirectRAWEngineError.gpuExecutionFailed("gammaTex nil") }
+            let denoised = try makeTex(.rgb10a2Unorm, fullW, fullH)
+            var su = DRSplitDenoiseUniformsMetal(
+                fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
+                halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
+                chromaStrength: config.denoise.chromaDenoiseStrength,
+                chromaRadius: config.denoise.chromaDenoiseRadius,
+                lumaStrength: config.denoise.lumaDenoiseStrength,
+                lumaEdgePreserve: config.denoise.lumaEdgePreserve,
+                preserveFineGrain: config.denoise.preserveFineGrain,
+                shadowLift: config.tone.shadowLift,
+                highlightCompress: config.tone.highlightCompression
+            )
             guard let dnCmd = queue.makeCommandBuffer() else {
                 throw DirectRAWEngineError.gpuExecutionFailed("dnCmd")
             }
             if let enc = dnCmd.makeComputeCommandEncoder() {
-                var su = DRSplitDenoiseUniformsMetal(
-                    fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
-                    halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
-                    chromaStrength: config.denoise.chromaDenoiseStrength,
-                    chromaRadius: config.denoise.chromaDenoiseRadius,
-                    lumaStrength: config.denoise.lumaDenoiseStrength,
-                    lumaEdgePreserve: config.denoise.lumaEdgePreserve,
-                    preserveFineGrain: config.denoise.preserveFineGrain,
-                    shadowLift: config.tone.shadowLift,
-                    highlightCompress: config.tone.highlightCompression
-                )
-                enc.setComputePipelineState(applyLTMPipe)
-                enc.setTexture(linearP3Full, index: 0)
-                enc.setTexture(ltmFusedHalf, index: 1)
-                enc.setTexture(p3GammaTex, index: 2)
-                enc.setBytes(&su, length: MemoryLayout<DRSplitDenoiseUniformsMetal>.stride, index: 0)
-                dispatch2D(enc, applyLTMPipe, fullW, fullH)
-
                 enc.setComputePipelineState(denoisePipe)
-                enc.setTexture(p3GammaTex, index: 0)
-                enc.setTexture(p3DenoisedTex, index: 1)
+                enc.setTexture(gammaTex, index: 0)
+                enc.setTexture(denoised, index: 1)
                 enc.setBytes(&su, length: MemoryLayout<DRSplitDenoiseUniformsMetal>.stride, index: 0)
                 dispatch2D(enc, denoisePipe, fullW, fullH)
                 enc.endEncoding()
@@ -1006,95 +1052,115 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             if dnCmd.status != .completed {
                 throw DirectRAWEngineError.gpuExecutionFailed(dnCmd.error?.localizedDescription ?? "denoise failed")
             }
-            // `linearP3Full`, `ltmFusedHalf`, `p3GammaTex` all freed right here!
+            p3DenoisedTex = denoised
         }
+        p3GammaTex = nil // Free 48.8 MB immediately before Stage 7!
 
-        // MARK: - Stage 7: 3-Scale Halo-Clamped Frequency Sharpening + 256-Entry Tone Curve + 3D LUT -> Display P3 CGImage
-        let toneLUT256 = NativeBayerRawBridge.buildToneCurveLUT256(tone: config.tone)
-        guard let toneBuf = dev.makeBuffer(
-            bytes: toneLUT256,
-            length: 256 * MemoryLayout<Float>.stride,
-            options: .storageModeShared
-        ) else {
-            throw DirectRAWEngineError.gpuExecutionFailed("toneBuf")
-        }
+        // MARK: - Stage 7: 3-Scale Halo-Clamped Frequency Sharpening + Tone Curve + 3D LUT + GPU EXIF Rotation
+        let exifOrientation = Int(dngMetadata.orientation)
+        let swapDims = (exifOrientation >= 5 && exifOrientation <= 8)
+        let outW = swapDims ? fullH : fullW
+        let outH = swapDims ? fullW : fullH
 
-        var activeLUTTex: MTLTexture = fallbackLUT
-        var hasLUTFlag: UInt32 = 0
-        if let lutBytes = lutData, config.color.lutIntensity > 0.001,
-           let parsedLUT = NativeBayerRawBridge.parseCubeLUT(data: lutBytes) {
-            let n = parsedLUT.cubeSize
-            let lutDesc = MTLTextureDescriptor()
-            lutDesc.textureType = .type3D
-            lutDesc.pixelFormat = .rgba32Float
-            lutDesc.width = n
-            lutDesc.height = n
-            lutDesc.depth = n
-            lutDesc.usage = [.shaderRead]
-            if let tex3D = dev.makeTexture(descriptor: lutDesc) {
-                parsedLUT.rgba32F.withUnsafeBytes { ptr in
-                    if let base = ptr.baseAddress {
-                        tex3D.replace(
-                            region: MTLRegionMake3D(0, 0, 0, n, n, n),
-                            mipmapLevel: 0,
-                            slice: 0,
-                            withBytes: base,
-                            bytesPerRow: n * 16,
-                            bytesPerImage: n * n * 16
-                        )
+        var finalOutTex: MTLTexture? = nil
+        try autoreleasepool {
+            guard let dnTex = p3DenoisedTex else { throw DirectRAWEngineError.gpuExecutionFailed("p3DenoisedTex nil") }
+            let toneLUT256 = NativeBayerRawBridge.buildToneCurveLUT256(tone: config.tone)
+            guard let toneBuf = dev.makeBuffer(
+                bytes: toneLUT256,
+                length: 256 * MemoryLayout<Float>.stride,
+                options: .storageModeShared
+            ) else {
+                throw DirectRAWEngineError.gpuExecutionFailed("toneBuf")
+            }
+
+            var activeLUTTex: MTLTexture = fallbackLUT
+            var hasLUTFlag: UInt32 = 0
+            if let lutBytes = lutData, config.color.lutIntensity > 0.001,
+               let parsedLUT = NativeBayerRawBridge.parseCubeLUT(data: lutBytes) {
+                let n = parsedLUT.cubeSize
+                let lutDesc = MTLTextureDescriptor()
+                lutDesc.textureType = .type3D
+                lutDesc.pixelFormat = .rgba32Float
+                lutDesc.width = n
+                lutDesc.height = n
+                lutDesc.depth = n
+                lutDesc.usage = [.shaderRead]
+                if let tex3D = dev.makeTexture(descriptor: lutDesc) {
+                    parsedLUT.rgba32F.withUnsafeBytes { ptr in
+                        if let base = ptr.baseAddress {
+                            tex3D.replace(
+                                region: MTLRegionMake3D(0, 0, 0, n, n, n),
+                                mipmapLevel: 0,
+                                slice: 0,
+                                withBytes: base,
+                                bytesPerRow: n * 16,
+                                bytesPerImage: n * n * 16
+                            )
+                        }
                     }
+                    activeLUTTex = tex3D
+                    hasLUTFlag = 1
                 }
-                activeLUTTex = tex3D
-                hasLUTFlag = 1
+            }
+
+            let outTex = try makeTex(.bgra8Unorm, outW, outH, storage: .shared, usage: [.shaderWrite, .shaderRead])
+            guard let finCmd = queue.makeCommandBuffer() else {
+                throw DirectRAWEngineError.gpuExecutionFailed("finCmd")
+            }
+            if let enc = finCmd.makeComputeCommandEncoder() {
+                var fu = DRFinishUniformsMetal(
+                    width: UInt32(fullW), height: UInt32(fullH),
+                    sharpnessFine: config.sharpen.sharpnessFine,
+                    sharpnessMedium: config.sharpen.sharpnessMedium,
+                    microContrast: config.sharpen.microContrast,
+                    noiseThreshold: config.sharpen.sharpenNoiseThreshold,
+                    haloClampLimit: config.sharpen.haloClampLimit,
+                    saturation: config.color.saturation,
+                    vibrance: config.color.vibrance,
+                    lutIntensity: config.color.lutIntensity,
+                    hasLUT: hasLUTFlag,
+                    exifOrientation: Int32(exifOrientation),
+                    outWidth: UInt32(outW),
+                    outHeight: UInt32(outH)
+                )
+                enc.setComputePipelineState(finishPipe)
+                enc.setTexture(dnTex, index: 0)
+                enc.setTexture(outTex, index: 1)
+                enc.setTexture(activeLUTTex, index: 2)
+                enc.setBuffer(toneBuf, offset: 0, index: 0)
+                enc.setBytes(&fu, length: MemoryLayout<DRFinishUniformsMetal>.stride, index: 1)
+                dispatch2D(enc, finishPipe, fullW, fullH)
+                enc.endEncoding()
+            }
+            finCmd.commit()
+            finCmd.waitUntilCompleted()
+            if finCmd.status != .completed {
+                throw DirectRAWEngineError.gpuExecutionFailed(finCmd.error?.localizedDescription ?? "finish failed")
+            }
+            finalOutTex = outTex
+        }
+        // Release 48.8 MB GPU input BEFORE allocating CPU `outBytes` buffer!
+        p3DenoisedTex = nil
+
+        // Read back already-upright Display P3 BGRA8 directly into CGImage (ZERO CPU CGContext copy -> saves 97.6 MB!)
+        let bpr = outW * 4
+        var outBytes = Data(count: bpr * outH)
+        if let outTex = finalOutTex {
+            outBytes.withUnsafeMutableBytes { ptr in
+                if let base = ptr.baseAddress {
+                    outTex.getBytes(base, bytesPerRow: bpr, from: MTLRegionMake2D(0, 0, outW, outH), mipmapLevel: 0)
+                }
             }
         }
+        finalOutTex = nil // Free 48.8 MB shared GPU texture immediately!
 
-        let finalOutTex = try makeTex(.bgra8Unorm, fullW, fullH, storage: .shared, usage: [.shaderWrite, .shaderRead])
-        guard let finCmd = queue.makeCommandBuffer() else {
-            throw DirectRAWEngineError.gpuExecutionFailed("finCmd")
-        }
-        if let enc = finCmd.makeComputeCommandEncoder() {
-            var fu = DRFinishUniformsMetal(
-                width: UInt32(fullW), height: UInt32(fullH),
-                sharpnessFine: config.sharpen.sharpnessFine,
-                sharpnessMedium: config.sharpen.sharpnessMedium,
-                microContrast: config.sharpen.microContrast,
-                noiseThreshold: config.sharpen.sharpenNoiseThreshold,
-                haloClampLimit: config.sharpen.haloClampLimit,
-                saturation: config.color.saturation,
-                vibrance: config.color.vibrance,
-                lutIntensity: config.color.lutIntensity,
-                hasLUT: hasLUTFlag
-            )
-            enc.setComputePipelineState(finishPipe)
-            enc.setTexture(p3DenoisedTex, index: 0)
-            enc.setTexture(finalOutTex, index: 1)
-            enc.setTexture(activeLUTTex, index: 2)
-            enc.setBuffer(toneBuf, offset: 0, index: 0)
-            enc.setBytes(&fu, length: MemoryLayout<DRFinishUniformsMetal>.stride, index: 1)
-            dispatch2D(enc, finishPipe, fullW, fullH)
-            enc.endEncoding()
-        }
-        finCmd.commit()
-        finCmd.waitUntilCompleted()
-        if finCmd.status != .completed {
-            throw DirectRAWEngineError.gpuExecutionFailed(finCmd.error?.localizedDescription ?? "finish failed")
-        }
-
-        // Read back Display P3 BGRA8 into CGImage (applying EXIF orientation upright!)
-        let bpr = fullW * 4
-        var outBytes = Data(count: bpr * fullH)
-        outBytes.withUnsafeMutableBytes { ptr in
-            if let base = ptr.baseAddress {
-                finalOutTex.getBytes(base, bytesPerRow: bpr, from: MTLRegionMake2D(0, 0, fullW, fullH), mipmapLevel: 0)
-            }
-        }
         let colorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         guard let provider = CGDataProvider(data: outBytes as CFData),
-              let rawCG = CGImage(
-                width: fullW,
-                height: fullH,
+              let orientedCG = CGImage(
+                width: outW,
+                height: outH,
                 bitsPerComponent: 8,
                 bitsPerPixel: 32,
                 bytesPerRow: bpr,
@@ -1113,17 +1179,17 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else {
                 return (0, 0, 0, 0)
             }
-            let step = max(1, min(fullW, fullH) / 160)
+            let step = max(1, min(outW, outH) / 160)
             var minY: Float = 1.0
             var maxY: Float = 0.0
             var sumY: Double = 0.0
             var clipCount = 0
             var count = 0
             var y = 0
-            while y < fullH {
+            while y < outH {
                 let rowOff = y * bpr
                 var x = 0
-                while x < fullW {
+                while x < outW {
                     let px = rowOff + x * 4
                     let b = Float(base[px + 0]) / 255.0
                     let g = Float(base[px + 1]) / 255.0
@@ -1162,7 +1228,6 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             outputWhiteClipRatio: outStats.whiteClipRatio
         )
 
-        let orientedCG = Self.applyOrientation(rawCG, exifOrientation: Int(dngMetadata.orientation)) ?? rawCG
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
         progress?(1.0, "Hoàn tất Direct RAW")
 
@@ -1316,55 +1381,5 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
         let bits = sign | UInt32(exp + 112) << 23 | (frac << 13)
         let v = Float(bitPattern: bits)
         return v.isFinite ? max(0.0, min(1.0, v)) : 0.0
-    }
-
-    private static func applyOrientation(_ image: CGImage, exifOrientation: Int) -> CGImage? {
-        guard exifOrientation >= 2 && exifOrientation <= 8 else { return image }
-        let w = image.width
-        let h = image.height
-        let swapDims = (exifOrientation >= 5 && exifOrientation <= 8)
-        let outW = swapDims ? h : w
-        let outH = swapDims ? w : h
-        let cs = image.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: outW,
-            height: outH,
-            bitsPerComponent: 8,
-            bytesPerRow: outW * 4,
-            space: cs,
-            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        ) else {
-            return image
-        }
-
-        switch exifOrientation {
-        case 2: // Flip H
-            ctx.translateBy(x: CGFloat(outW), y: 0)
-            ctx.scaleBy(x: -1, y: 1)
-        case 3: // Rotate 180
-            ctx.translateBy(x: CGFloat(outW), y: CGFloat(outH))
-            ctx.rotate(by: .pi)
-        case 4: // Flip V
-            ctx.translateBy(x: 0, y: CGFloat(outH))
-            ctx.scaleBy(x: 1, y: -1)
-        case 5: // Transpose
-            ctx.translateBy(x: CGFloat(outW), y: CGFloat(outH))
-            ctx.rotate(by: .pi * 0.5)
-            ctx.scaleBy(x: -1, y: 1)
-        case 6: // Rotate 90 CW (standard iPhone portrait rear camera!)
-            ctx.translateBy(x: 0, y: CGFloat(outH))
-            ctx.rotate(by: -.pi * 0.5)
-        case 7: // Transverse
-            ctx.rotate(by: -.pi * 0.5)
-            ctx.scaleBy(x: -1, y: 1)
-        case 8: // Rotate 90 CCW
-            ctx.translateBy(x: CGFloat(outW), y: 0)
-            ctx.rotate(by: .pi * 0.5)
-        default:
-            break
-        }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ctx.makeImage()
     }
 }

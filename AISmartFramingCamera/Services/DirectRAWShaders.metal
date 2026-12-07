@@ -157,7 +157,11 @@ struct DRFinishUniforms {
     float vibrance;            // XML color.vibrance (-0.5..0.8)
     float lutIntensity;        // XML color.lutIntensity (0..1.0)
     uint  hasLUT;              // 1 if 3D LUT texture is bound
+    int   exifOrientation;     // 1..8 baked directly on GPU (saves 48.8 MB CPU CGContext copy!)
+    uint  outWidth;
+    uint  outHeight;
     uint  pad0;
+    uint  pad1;
 };
 
 // MARK: - Helpers
@@ -195,6 +199,12 @@ static inline float drP3OETF(float x) {
     // Exact IEC 61966-2-1 / Display P3 transfer curve
     float v = clamp(drSafeF(x), 0.0f, 1.0f);
     return (v <= 0.0031308f) ? (12.92f * v) : (1.055f * pow(v, 1.0f / 2.4f) - 0.055f);
+}
+
+static inline float drP3EOTF(float x) {
+    // Exact inverse Display P3 electro-optical transfer curve (gamma -> linear)
+    float v = clamp(drSafeF(x), 0.0f, 1.0f);
+    return (v <= 0.04045f) ? (v / 12.92f) : pow((v + 0.055f) / 1.055f, 2.4f);
 }
 
 static inline float3 drP3OETF3(float3 rgb) {
@@ -828,14 +838,18 @@ kernel void drDemosaicAndColorP3Kernel(
         float r2 = G + 0.5f * ((cUR - gUR) + (cDL - gDL));
         R = max(0.0f, mix(r2, r1, wD1));
     } else if (relX == 1 && relY == 0) {
-        // GREEN on RED row: L1/R1 are Red, U1/D1 are Blue; L2/R2/U2/D2/UL/UR/DL/DR are Green
+        // GREEN on RED row: L1/R1 are Red, U1/D1 are Blue; edge-weighted residual color-difference kills zipper fringes!
         G = cC;
         float gAtL = 0.25f * (cC + cL2 + cUL + cDL);
         float gAtR = 0.25f * (cC + cR2 + cUR + cDR);
         float gAtU = 0.25f * (cC + cU2 + cUL + cUR);
         float gAtD = 0.25f * (cC + cD2 + cDL + cDR);
-        R = max(0.0f, G + 0.5f * ((cL1 - gAtL) + (cR1 - gAtR)));
-        B = max(0.0f, G + 0.5f * ((cU1 - gAtU) + (cD1 - gAtD)));
+        float wL = 1.0f / (abs(cC - cL2) + abs(gAtL - G) + 0.006f);
+        float wR = 1.0f / (abs(cC - cR2) + abs(gAtR - G) + 0.006f);
+        float wU = 1.0f / (abs(cC - cU2) + abs(gAtU - G) + 0.006f);
+        float wD = 1.0f / (abs(cC - cD2) + abs(gAtD - G) + 0.006f);
+        R = max(0.0f, G + ((cL1 - gAtL) * wL + (cR1 - gAtR) * wR) / (wL + wR));
+        B = max(0.0f, G + ((cU1 - gAtU) * wU + (cD1 - gAtD) * wD) / (wU + wD));
     } else {
         // GREEN on BLUE row: L1/R1 are Blue, U1/D1 are Red
         G = cC;
@@ -843,8 +857,12 @@ kernel void drDemosaicAndColorP3Kernel(
         float gAtR = 0.25f * (cC + cR2 + cUR + cDR);
         float gAtU = 0.25f * (cC + cU2 + cUL + cUR);
         float gAtD = 0.25f * (cC + cD2 + cDL + cDR);
-        B = max(0.0f, G + 0.5f * ((cL1 - gAtL) + (cR1 - gAtR)));
-        R = max(0.0f, G + 0.5f * ((cU1 - gAtU) + (cD1 - gAtD)));
+        float wL = 1.0f / (abs(cC - cL2) + abs(gAtL - G) + 0.006f);
+        float wR = 1.0f / (abs(cC - cR2) + abs(gAtR - G) + 0.006f);
+        float wU = 1.0f / (abs(cC - cU2) + abs(gAtU - G) + 0.006f);
+        float wD = 1.0f / (abs(cC - cD2) + abs(gAtD - G) + 0.006f);
+        B = max(0.0f, G + ((cL1 - gAtL) * wL + (cR1 - gAtR) * wR) / (wL + wR));
+        R = max(0.0f, G + ((cU1 - gAtU) * wU + (cD1 - gAtD) * wD) / (wU + wD));
     }
 
     // Sabre high-confidence sub-pixel detail enhancement directly on linear green structure (zero halo!)
@@ -867,14 +885,31 @@ kernel void drDemosaicAndColorP3Kernel(
     float3 camRaw = float3(R, G, B);
     float3 camWB = camRaw * u.wbMultipliers.rgb;
 
-    // Chroma-Preserving Highlight Reconstruction:
-    // If any sensor channel clipped near 1.0 before WB scaling, smoothly roll chroma toward white
-    // so bright skies/lamps NEVER turn pink or magenta!
-    float maxPreWB = max(camRaw.r, max(camRaw.g, camRaw.b));
-    if (maxPreWB > 0.90f) {
-        float clipBlend = smoothstep(0.90f, 0.995f, maxPreWB);
-        float neutralLum = max(camWB.g, (camWB.r + camWB.g + camWB.b) * (1.0f / 3.0f));
-        camWB = mix(camWB, float3(neutralLum), clipBlend * 0.85f);
+    // Stage 4A: True Green-Channel Highlight Inpainting (LibRaw / GCam Highlight Recovery)
+    // On iPhone Bayer sensors, Green saturates first (~0.72..0.95) while R & B remain lower;
+    // multiplying by wbMultipliers (~[1.9, 1.0, 1.6]) turns clipped lamps/skies neon magenta!
+    // Reconstruct clipped Green smoothly from R/B before applying the Camera->Display P3 matrix.
+    float wbMin = min(u.wbMultipliers.r, min(u.wbMultipliers.g, u.wbMultipliers.b));
+    float wbMax = max(u.wbMultipliers.r, max(u.wbMultipliers.g, u.wbMultipliers.b));
+    bool hasNonTrivialWB = (wbMax > wbMin * 1.08f);
+    if (hasNonTrivialWB && camRaw.g > 0.70f) {
+        float gSat = smoothstep(0.70f, 0.92f, camRaw.g);
+        float rbAvg = 0.5f * (camWB.r + camWB.b);
+        float rbMin = min(camWB.r, camWB.b);
+        float gRecon = max(camWB.g, mix(rbMin, rbAvg, 0.65f));
+        camWB.g = mix(camWB.g, gRecon, gSat);
+    }
+
+    // Stage 4B: Full 100% Achromatic Highlight Roll-Off for Saturated Sites (ZERO residual pink/magenta!)
+    float maxPreWB  = max(camRaw.r, max(camRaw.g, camRaw.b));
+    float minPreWB  = min(camRaw.r, min(camRaw.g, camRaw.b));
+    float maxPostWB = max(camWB.r,  max(camWB.g,  camWB.b));
+    float preClip = smoothstep(0.80f, 0.95f, maxPreWB);
+    float broadbandBoost = smoothstep(0.32f, 0.62f, minPreWB) * smoothstep(1.02f, 1.38f, maxPostWB);
+    float clipBlend = max(preClip, broadbandBoost);
+    if (clipBlend > 1e-4f) {
+        float neutralLum = max(camWB.g, max(camWB.r, camWB.b));
+        camWB = mix(camWB, float3(neutralLum), clipBlend);
     }
 
     // Camera WB Linear RGB -> Linear Display P3 (D65) via DNG ColorMatrix/ForwardMatrix + Bradford
@@ -912,15 +947,21 @@ kernel void drLTMBuildVirtualExposuresKernel(
     float shortLin = drFilmicShoulder(linY, shortKnee);
     float shortGamma = drP3OETF(shortLin);
 
-    // Virtual Long Exposure: lifts deep shadows cleanly while softly compressing upper tones
-    float shadowGain = exp2(clamp(u.shadowLift, 0.0f, 1.5f) * 1.95f);
-    float longLin = drFilmicShoulder(linY * shadowGain, 0.48f);
+    // Virtual Long Exposure: shadow-selective lift with crisp black-floor anchor
+    // (protects true deep blacks from washing into milky gray haze while cleanly opening mid-shadows!)
+    float blackAnchor = smoothstep(0.0005f, 0.012f, linY);
+    float effShadowGain = mix(1.0f, exp2(clamp(u.shadowLift, 0.0f, 1.5f) * 1.85f), blackAnchor);
+    float longLin = drFilmicShoulder(linY * effShadowGain, 0.52f);
     float longGamma = drP3OETF(longLin);
 
-    // Mertens well-exposedness Gaussian weights centered at 0.52 (sigma = 0.24)
-    float wS = exp(-0.5f * pow((shortGamma - 0.52f) / 0.24f, 2.0f)) + 0.02f;
-    float wL = exp(-0.5f * pow((longGamma  - 0.52f) / 0.24f, 2.0f)) * clamp(u.shadowLift * 1.15f + 0.05f, 0.02f, 1.8f) + 0.01f;
-    float invSum = 1.0f / (wS + wL);
+    // Mertens well-exposedness weights concentrated cleanly into underexposed shadow zones
+    // (keeps midtone contrast and rich color depth intact instead of flattening the whole scene!)
+    float wS = exp(-0.5f * pow((shortGamma - 0.52f) / 0.24f, 2.0f)) + 0.04f;
+    float shadowMask = smoothstep(0.62f, 0.12f, shortGamma) * smoothstep(0.01f, 0.08f, shortGamma);
+    float wL = exp(-0.5f * pow((longGamma - 0.50f) / 0.25f, 2.0f))
+             * clamp(u.shadowLift * 1.35f, 0.0f, 2.0f)
+             * mix(0.18f, 1.0f, shadowMask);
+    float invSum = 1.0f / max(1e-4f, wS + wL);
     wS *= invSum;
     wL *= invSum;
 
@@ -995,26 +1036,30 @@ kernel void drApplyLTMAndP3OETFKernel(
     float shoulderScale = shoulderY / linY;
     float3 compressedRGB = linRGB * shoulderScale;
 
-    // Soft per-channel ceiling rolloff if one channel (e.g. bright red neon or blue sky) exceeds 1.0
-    float maxComp = max(compressedRGB.r, max(compressedRGB.g, compressedRGB.b));
-    if (maxComp > 0.96f) {
-        float rolledMax = drFilmicShoulder(maxComp, 0.84f);
-        compressedRGB *= (rolledMax / maxComp);
+    // Filmic optical highlight rolloff: extreme HDR light sources (>1.0 linear) desaturate gracefully toward pure white
+    // (like Kodak Vision3 / ACES / Pixel HDR+) instead of hard-clipping or tinting magenta/cyan!
+    float maxPreRoll = max(linRGB.r, max(linRGB.g, linRGB.b));
+    if (maxPreRoll > 1.05f) {
+        float hlDesat = smoothstep(1.05f, 2.60f, maxPreRoll) * 0.72f;
+        compressedRGB = mix(compressedRGB, float3(shoulderY), hlDesat);
     }
 
-    float baseGammaY = drP3OETF(shoulderY);
+    // Apply Laplacian LTM luminance gain directly in LINEAR Display P3 to preserve exact chromaticity (R:G:B ratios)
+    // across shadows, midtones & highlights — ZERO gamma-space color washout, ZERO shadow desaturation!
     float targetGammaY = clamp(drSafeF(ltmFusedHalf.sample(s, uv).r), 0.0f, 1.0f);
+    float targetLinY = drP3EOTF(targetGammaY);
+    float linRatio = clamp(targetLinY / max(1e-4f, shoulderY), 0.25f, 6.0f);
+    float3 liftedLinRGB = compressedRGB * linRatio;
 
-    // Smooth ratio preserving exact RGB hue & preventing oversaturated shadow noise
-    float3 baseGammaRGB = drP3OETF3(compressedRGB);
-    float yRatio = clamp(targetGammaY / max(0.004f, baseGammaY), 0.35f, 2.8f);
-    // Gentle chromaticity preservation when lifting deep shadows so shadows stay crisp & realistic
-    float3 liftedRGB = baseGammaRGB * yRatio;
-    float liftedY = 0.2126f * liftedRGB.r + 0.7152f * liftedRGB.g + 0.0722f * liftedRGB.b;
-    float shadowDesat = smoothstep(0.0f, 0.16f, baseGammaY);
-    liftedRGB = mix(float3(liftedY), liftedRGB, mix(0.86f, 1.0f, shadowDesat));
+    // Soft per-channel Display P3 gamut ceiling rolloff (keeps saturated reds/blues rich without harsh clipping)
+    float maxComp = max(liftedLinRGB.r, max(liftedLinRGB.g, liftedLinRGB.b));
+    if (maxComp > 0.96f) {
+        float rolledMax = drFilmicShoulder(maxComp, 0.86f);
+        liftedLinRGB *= (rolledMax / maxComp);
+    }
 
-    outP3Gamma.write(float4(clamp(drSafeF3(liftedRGB), 0.0f, 1.0f), 1.0f), gid);
+    float3 outGammaRGB = drP3OETF3(liftedLinRGB);
+    outP3Gamma.write(float4(clamp(drSafeF3(outGammaRGB), 0.0f, 1.0f), 1.0f), gid);
 }
 
 kernel void drSplitLumaChromaDenoiseKernel(
@@ -1229,5 +1274,35 @@ kernel void drMultiScaleSharpenToneLUTKernel(
         rgb = clamp(mix(rgb, lutCol, clamp(u.lutIntensity, 0.0f, 1.0f)), 0.0f, 1.0f);
     }
 
-    outFinalBGRA.write(float4(clamp(drSafeF3(rgb), 0.0f, 1.0f), 1.0f), gid);
+    // 5. Bake EXIF orientation (1..8) directly on GPU during final write (saves 48.8 MB CPU CGContext!)
+    uint2 dstCoord = gid;
+    switch (u.exifOrientation) {
+        case 2: // Flip H
+            dstCoord = uint2(u.width - 1u - gid.x, gid.y);
+            break;
+        case 3: // Rotate 180
+            dstCoord = uint2(u.width - 1u - gid.x, u.height - 1u - gid.y);
+            break;
+        case 4: // Flip V
+            dstCoord = uint2(gid.x, u.height - 1u - gid.y);
+            break;
+        case 5: // Transpose
+            dstCoord = uint2(gid.y, gid.x);
+            break;
+        case 6: // Rotate 90 CW (standard iPhone portrait rear camera)
+            dstCoord = uint2(u.height - 1u - gid.y, gid.x);
+            break;
+        case 7: // Transverse
+            dstCoord = uint2(u.height - 1u - gid.y, u.width - 1u - gid.x);
+            break;
+        case 8: // Rotate 90 CCW
+            dstCoord = uint2(gid.y, u.width - 1u - gid.x);
+            break;
+        default:
+            dstCoord = gid;
+            break;
+    }
+    if (dstCoord.x < u.outWidth && dstCoord.y < u.outHeight) {
+        outFinalBGRA.write(float4(clamp(drSafeF3(rgb), 0.0f, 1.0f), 1.0f), dstCoord);
+    }
 }

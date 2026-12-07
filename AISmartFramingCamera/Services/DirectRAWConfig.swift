@@ -345,29 +345,29 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
             preserveFineGrain: 0.55
         ),
         sharpen: DirectRAWSharpenConfig(
-            sharpnessFine: 0.62,
-            sharpnessMedium: 0.30,
-            microContrast: 0.24,
-            sharpenNoiseThreshold: 0.0075,
-            haloClampLimit: 0.040
+            sharpnessFine: 0.68,
+            sharpnessMedium: 0.34,
+            microContrast: 0.28,
+            sharpenNoiseThreshold: 0.0070,
+            haloClampLimit: 0.042
         ),
         tone: DirectRAWToneConfig(
-            shadowLift: 0.46,
-            highlightCompression: 0.62,
-            localContrast: 0.34,
-            blackPoint: 0.007,
+            shadowLift: 0.30,
+            highlightCompression: 0.64,
+            localContrast: 0.42,
+            blackPoint: 0.014,
             midtoneGamma: 1.00,
-            curveShadows: 0.02,
-            curveDarks: 0.00,
+            curveShadows: -0.02,
+            curveDarks: -0.01,
             curveMidtones: 0.02,
-            curveLights: 0.02,
-            curveHighlights: -0.03
+            curveLights: 0.03,
+            curveHighlights: -0.02
         ),
         color: DirectRAWColorConfig(
             wbTemperatureShift: 0.0,
             wbTintShift: 0.0,
-            saturation: 1.05,
-            vibrance: 0.10,
+            saturation: 1.12,
+            vibrance: 0.16,
             redGain: 1.00,
             greenGain: 1.00,
             blueGain: 1.00
@@ -378,7 +378,7 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
         id: "builtin.natural_camera",
         name: "Tự nhiên máy ảnh",
         author: "Align Studio",
-        notes: "Chất ảnh trung tính như máy ảnh ống kính rời, độ nét dịu quang học, không kéo tương phản gắt.",
+        notes: "Chất ảnh giàu chiều sâu như máy ảnh ống kính rời, đen sâu tự nhiên, màu trung thực không nhợt nhạt.",
         isBuiltIn: true,
         capture: DirectRAWCaptureConfig(
             frameCount: 8,
@@ -392,40 +392,40 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
             noiseModelBetaScale: 0.95,
             temporalMergeStrength: 1.20,
             ghostRejectionStrictness: 1.05,
-            sabreDetailAccumulation: 0.62,
+            sabreDetailAccumulation: 0.64,
             spatialPreMergeDenoise: 0.00
         ),
         denoise: DirectRAWDenoiseConfig(
-            chromaDenoiseStrength: 0.68,
+            chromaDenoiseStrength: 0.70,
             chromaDenoiseRadius: 2.25,
             lumaDenoiseStrength: 0.04,
             lumaEdgePreserve: 1.60,
             preserveFineGrain: 0.72
         ),
         sharpen: DirectRAWSharpenConfig(
-            sharpnessFine: 0.26,
-            sharpnessMedium: 0.14,
-            microContrast: 0.12,
-            sharpenNoiseThreshold: 0.0095,
-            haloClampLimit: 0.028
+            sharpnessFine: 0.38,
+            sharpnessMedium: 0.20,
+            microContrast: 0.16,
+            sharpenNoiseThreshold: 0.0085,
+            haloClampLimit: 0.030
         ),
         tone: DirectRAWToneConfig(
-            shadowLift: 0.32,
-            highlightCompression: 0.48,
-            localContrast: 0.20,
-            blackPoint: 0.004,
-            midtoneGamma: 0.99,
-            curveShadows: 0.01,
+            shadowLift: 0.22,
+            highlightCompression: 0.50,
+            localContrast: 0.28,
+            blackPoint: 0.010,
+            midtoneGamma: 1.00,
+            curveShadows: -0.01,
             curveDarks: -0.01,
-            curveMidtones: 0.00,
-            curveLights: 0.01,
+            curveMidtones: 0.01,
+            curveLights: 0.02,
             curveHighlights: -0.02
         ),
         color: DirectRAWColorConfig(
             wbTemperatureShift: 0.0,
             wbTintShift: 0.0,
-            saturation: 1.00,
-            vibrance: 0.04,
+            saturation: 1.07,
+            vibrance: 0.10,
             redGain: 1.00,
             greenGain: 1.00,
             blueGain: 1.00
@@ -436,7 +436,7 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
         id: "builtin.night_clean",
         name: "Chụp đêm sạch nhiễu",
         author: "Align Studio",
-        notes: "Gộp 12 khung hình ở vùng sáng yếu, triệt nhiễu màu mạnh, kéo tối sạch và chống cháy bảng đèn.",
+        notes: "Gộp 12 khung hình ở vùng sáng yếu, triệt nhiễu màu mạnh, nền đêm đen sâu sạch và chống cháy bảng đèn.",
         isBuiltIn: true,
         capture: DirectRAWCaptureConfig(
             frameCount: 12,
@@ -461,29 +461,29 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
             preserveFineGrain: 0.25
         ),
         sharpen: DirectRAWSharpenConfig(
-            sharpnessFine: 0.42,
-            sharpnessMedium: 0.24,
-            microContrast: 0.20,
-            sharpenNoiseThreshold: 0.0160,
+            sharpnessFine: 0.46,
+            sharpnessMedium: 0.26,
+            microContrast: 0.22,
+            sharpenNoiseThreshold: 0.0150,
             haloClampLimit: 0.036
         ),
         tone: DirectRAWToneConfig(
-            shadowLift: 0.78,
-            highlightCompression: 0.82,
-            localContrast: 0.36,
-            blackPoint: 0.010,
-            midtoneGamma: 1.05,
-            curveShadows: 0.06,
-            curveDarks: 0.03,
+            shadowLift: 0.60,
+            highlightCompression: 0.84,
+            localContrast: 0.38,
+            blackPoint: 0.016,
+            midtoneGamma: 1.04,
+            curveShadows: 0.01,
+            curveDarks: 0.01,
             curveMidtones: 0.02,
-            curveLights: 0.00,
-            curveHighlights: -0.06
+            curveLights: 0.01,
+            curveHighlights: -0.05
         ),
         color: DirectRAWColorConfig(
             wbTemperatureShift: -80.0,
             wbTintShift: 0.0,
-            saturation: 1.04,
-            vibrance: 0.12,
+            saturation: 1.10,
+            vibrance: 0.15,
             redGain: 1.00,
             greenGain: 1.00,
             blueGain: 1.01
@@ -494,12 +494,12 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
         id: "builtin.portrait_gentle",
         name: "Chân dung dịu da",
         author: "Align Studio",
-        notes: "Giữ nét mắt & sợi tóc tự nhiên, làm dịu vi hạt vùng da, tông màu ấm hài hòa.",
+        notes: "Giữ nét mắt & sợi tóc tự nhiên, làm dịu vi hạt vùng da, tông màu ấm sâu hài hòa.",
         isBuiltIn: true,
         capture: DirectRAWCaptureConfig(
             frameCount: 8,
             exposureBiasEV: -0.45,
-            minHandheldShutterSeconds: 1.0 / 50.0,
+            minHandheldShutterSeconds: 0.020000,
             highlightRecoveryFrames: 1,
             saveMergedLinearDNG: false
         ),
@@ -519,29 +519,29 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
             preserveFineGrain: 0.32
         ),
         sharpen: DirectRAWSharpenConfig(
-            sharpnessFine: 0.32,
-            sharpnessMedium: 0.14,
-            microContrast: 0.12,
-            sharpenNoiseThreshold: 0.0120,
-            haloClampLimit: 0.026
+            sharpnessFine: 0.36,
+            sharpnessMedium: 0.16,
+            microContrast: 0.14,
+            sharpenNoiseThreshold: 0.0110,
+            haloClampLimit: 0.028
         ),
         tone: DirectRAWToneConfig(
-            shadowLift: 0.42,
-            highlightCompression: 0.50,
-            localContrast: 0.18,
-            blackPoint: 0.003,
-            midtoneGamma: 1.02,
-            curveShadows: 0.03,
-            curveDarks: 0.02,
+            shadowLift: 0.30,
+            highlightCompression: 0.52,
+            localContrast: 0.24,
+            blackPoint: 0.008,
+            midtoneGamma: 1.01,
+            curveShadows: 0.00,
+            curveDarks: 0.00,
             curveMidtones: 0.02,
-            curveLights: 0.01,
+            curveLights: 0.02,
             curveHighlights: -0.02
         ),
         color: DirectRAWColorConfig(
-            wbTemperatureShift: 120.0,
+            wbTemperatureShift: 100.0,
             wbTintShift: 2.0,
-            saturation: 1.01,
-            vibrance: 0.06,
+            saturation: 1.06,
+            vibrance: 0.09,
             redGain: 1.01,
             greenGain: 1.00,
             blueGain: 0.99
