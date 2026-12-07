@@ -542,13 +542,139 @@ fragment half4 liquidGlassFragment(
 
 // MARK: - 120 FPS SwiftUI [[stitchable]] Shaders (Zero CAMetalLayer, Zero IOSurface, Zero Background Purge!)
 
-// MARK: - 120 FPS Unified Padded Crystal Tab Droplet (Shared 1:1 by SwiftUI [[stitchable]] & macOS GPU CI Test!)
+// MARK: - 120 FPS Unified Two-Body Optical Liquid Glass Panel + Sliding Droplet (Shared 1:1 by SwiftUI [[stitchable]] & macOS GPU CI!)
 
 static inline float lgCapsuleSDF2D(float2 p, float2 center, float2 halfExt) {
     float2 he = max(float2(2.0f), halfExt);
     float r = min(he.x, he.y);
     float2 q = abs(p - center) - (he - float2(r));
     return length(max(q, float2(0.0f))) + min(max(q.x, q.y), 0.0f) - r;
+}
+
+/// Evaluates the ENTIRE outer `ẢNH | PRO | VIDEO` Liquid Glass Panel capsule (196x40pt centered in padded 224x68pt canvas)
+/// with genuine convex curved glass bevel, band-limited dual-arc directional catchlights, dark optical TIR lip,
+/// glass-on-glass caustic rim coupling near the sliding droplet, and adaptive dark-dock vs live-video translucency.
+/// Strictly 100% achromatic neutral crystal (ZERO rainbow fringes, ZERO border clipping!).
+struct LGOuterPanelSample {
+    half4 premulColor;
+    float2 textSamplePos;
+};
+
+static inline LGOuterPanelSample lgEvalTabGlassPanel(
+    float2 position,
+    float2 viewSize,
+    float2 panelHalfSize,
+    float2 lensCenter,
+    float2 lensHalfSize,
+    float activeLift,
+    float2 lightDirXY,
+    float pixelScale,
+    float isVideoBackdrop
+) {
+    LGOuterPanelSample res;
+    res.textSamplePos = clamp(position, float2(0.5f), viewSize - float2(0.5f));
+
+    float lift = clamp(activeLift, 0.0f, 1.0f);
+    float scale = max(1.0f, pixelScale);
+    float aa = clamp(1.00f / scale, 0.32f, 0.68f);
+    bool liveVid = (isVideoBackdrop > 0.5f);
+
+    float2 panelCenter = viewSize * 0.5f;
+    // Subtle organic liquid breath across the entire outer panel when finger presses/drags
+    float2 effHalf = max(float2(8.0f), panelHalfSize * float2(1.0f + 0.012f * lift, 1.0f + 0.018f * lift));
+    float dP = lgCapsuleSDF2D(position, panelCenter, effHalf);
+
+    float insideP = smoothstep(aa, -aa, dP);
+
+    // Continuous soft ambient shadow underneath the entire outer panel, tapered to exact 0 inside 14pt canvas padding
+    float dShP = lgCapsuleSDF2D(position - float2(0.0f, 1.5f + 0.8f * lift), panelCenter, effHalf);
+    float shTaper = smoothstep(9.5f, 2.0f, max(0.0f, dP));
+    float shAlpha = (dP < 9.5f)
+        ? exp(-max(0.0f, dShP) * 0.46f) * (liveVid ? 0.22f : 0.16f) * (1.0f - insideP) * shTaper
+        : 0.0f;
+    half4 shadowPremul = half4(0.0h, 0.0h, 0.0h, half(shAlpha));
+
+    if (insideP <= 1e-4f) {
+        res.premulColor = shadowPremul;
+        return res;
+    }
+
+    // 4-tap analytical outward gradient on outer panel capsule
+    constexpr float eps = 0.45f;
+    float dR = lgCapsuleSDF2D(position + float2(eps, 0.0f), panelCenter, effHalf);
+    float dL = lgCapsuleSDF2D(position - float2(eps, 0.0f), panelCenter, effHalf);
+    float dD = lgCapsuleSDF2D(position + float2(0.0f, eps), panelCenter, effHalf);
+    float dU = lgCapsuleSDF2D(position - float2(0.0f, eps), panelCenter, effHalf);
+    float2 gradP = float2(dR - dL, dD - dU);
+    float gLen = length(gradP);
+    gradP = (gLen > 1e-4f) ? (gradP / gLen) : float2(0.0f);
+
+    float edgePt = max(0.0f, -dP);
+    float bevelP = 7.4f;
+    float uP = clamp(edgePt / bevelP, 0.0f, 1.0f);
+    float tP = 1.0f - uP;
+
+    // Gentle optical edge meniscus bend inside the outer panel's curved glass rim
+    float2 rimBend = gradP * pow(tP, 2.35f) * 0.65f;
+    res.textSamplePos = clamp(position - rimBend, float2(0.5f), viewSize - float2(0.5f));
+
+    // Smooth C^2 glass bevel normal & Schlick Fresnel along outer panel perimeter
+    float slopeP = 1.05f * pow(tP, 1.95f) * (1.0f + 0.15f * lift);
+    float3 Np = normalize(float3(gradP * slopeP, 1.0f));
+    float omcP = clamp(1.0f - Np.z, 0.0f, 1.0f);
+    float fresnelP = pow(omcP, 2.55f) * smoothstep(0.20f, 1.20f, edgePt);
+
+    float2 Lxy = normalize(lightDirXY);
+    LGBandRim rimP = lgEvalBandLimitedRim(edgePt, gradP, Lxy);
+
+    // Glass-on-glass caustic rim coupling: light glides smoothly along the outer glass panel walls with the moving droplet!
+    float proxX = exp(-pow((position.x - lensCenter.x) / max(18.0f, lensHalfSize.x * 1.18f), 2.0f));
+    float causticCoupling = 1.0f + proxX * (0.24f + 0.34f * lift);
+
+    // Smooth overhead studio dome reflection across the entire 196x40pt liquid glass slab
+    float2 normP = (position - panelCenter) / max(float2(8.0f), effHalf);
+    float domeAlign = clamp(dot(-normP, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
+    float domeCurve = domeAlign * domeAlign;
+    // Subtle concave inner depth pocket near vertical center for authentic thick glass slab feel
+    float vertShelf = 1.0f - 0.22f * (1.0f - normP.y * normP.y);
+
+    // Band-limited dual-arc directional specular catchlights + velvety Fresnel wall (strictly 0 at dP=0 -> zero jagged pixels!)
+    float smoothLip = smoothstep(0.20f, 1.24f, edgePt) * exp(-pow(max(0.0f, edgePt - 0.88f) / 1.32f, 1.78f));
+    float specPanel = (smoothLip * (rimP.primaryArc * 0.29f + rimP.secondaryArc * 0.145f + 0.062f)
+                     + rimP.shoulderMask * rimP.primaryArc * 0.068f
+                     + fresnelP * 0.15f) * causticCoupling;
+
+    // Subtle internal dark TIR thickness contour on shadow-facing outer wall
+    float darkTIR = rimP.outerDarkTIR * (liveVid ? 0.55f : 0.72f);
+    float dither = lgMicroDither(position * scale);
+
+    half4 panelGlassPremul;
+    if (liveVid) {
+        // Translucent liquid crystal over live 9:16 Video `.ultraThinMaterial` camera feed
+        float bodyLum = (0.042f + 0.048f * domeCurve) * vertShelf;
+        float bodyA = 0.34f;
+        float frontLight = clamp(specPanel * 1.12f, 0.0f, 0.72f);
+        float outA = clamp(bodyA + frontLight * (1.0f - bodyA) * 0.88f, 0.0f, 0.92f);
+        float lum = clamp(bodyLum * bodyA * (1.0f - darkTIR) + frontLight * 0.78f + dither, 0.0f, outA);
+        panelGlassPremul = half4(half(lum), half(lum), half(lum), half(outA));
+    } else {
+        // Sculpted Apple Studio Smoked Liquid Crystal over #000000 OLED Photo/Pro dock
+        float baseLum = (0.064f + 0.046f * domeCurve + 0.014f * proxX * lift) * vertShelf;
+        float lum = clamp((baseLum * (1.0f - darkTIR)) + specPanel + dither, 0.0f, 1.0f);
+        half a = 0.94h;
+        half premulL = half(lum) * a;
+        panelGlassPremul = half4(premulL, premulL, premulL, a);
+    }
+
+    res.premulColor = mix(shadowPremul, panelGlassPremul, half(insideP));
+    return res;
+}
+
+static inline half4 lgCompositeTextOverPanel(half4 textPremul, half4 panelPremul) {
+    half aT = clamp(textPremul.a, 0.0h, 1.0h);
+    half3 rgb = clamp(textPremul.rgb + panelPremul.rgb * (1.0h - aT), 0.0h, 1.0h);
+    half a = clamp(aT + panelPremul.a * (1.0h - aT), 0.0h, 1.0h);
+    return half4(min(rgb, half3(a)), a);
 }
 
 struct LGTabDropletGeo {
@@ -583,7 +709,7 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
     float dSh = lgCapsuleSDF2D(position - float2(0.0f, 1.3f + lift * 1.9f), lensCenter, lensHalfSize);
     float shTaper = smoothstep(10.0f, 2.5f, max(0.0f, d));
     g.shadowAlpha = (d < 10.0f)
-        ? exp(-max(0.0f, dSh) * 0.42f) * (0.08f + 0.24f * lift) * (1.0f - g.insideAlpha) * shTaper
+        ? exp(-max(0.0f, dSh) * 0.42f) * (0.09f + 0.24f * lift) * (1.0f - g.insideAlpha) * shTaper
         : 0.0f;
 
     if (g.insideAlpha <= 1e-4f) {
@@ -608,17 +734,17 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
 
     // Bounded C^1/C^2 water-meniscus profile (NO singularity near d=0 -> silky edge everywhere!)
     float edgePt = max(0.0f, -d);
-    float bevelW = mix(4.2f, 10.2f, lift);
+    float bevelW = mix(4.2f, 10.4f, lift);
     float u = clamp(edgePt / bevelW, 0.0f, 1.0f);
     float t = 1.0f - u;
-    float slope = 1.40f * pow(t, 1.90f) * mix(0.14f, 1.0f, lift);
+    float slope = 1.42f * pow(t, 1.90f) * mix(0.16f, 1.0f, lift);
     float3 N = normalize(float3(grad * slope, 1.0f));
 
     // Clean convex optical magnification + curved edge Snell meniscus bending (SINGLE achromatic sample -> ZERO rainbow/color fringes!)
-    float magnify = mix(1.010f, 1.115f, lift);
+    float magnify = mix(1.012f, 1.118f, lift);
     float2 rel = position - lensCenter;
     float2 magShift = rel * (1.0f - 1.0f / magnify) * (1.0f - t * 0.30f);
-    float2 bendShift = grad * pow(t, 2.15f) * mix(0.25f, 4.35f, lift);
+    float2 bendShift = grad * pow(t, 2.15f) * mix(0.28f, 4.45f, lift);
     g.samplePos = clamp(position - magShift - bendShift, float2(0.5f), viewSize - float2(0.5f));
 
     // Directional studio lighting (pure neutral white-silver, band-limited strictly inside AA silhouette)
@@ -627,21 +753,21 @@ static inline LGTabDropletGeo lgEvalTabDropletGeo(
 
     float2 relNorm = rel / max(float2(6.0f), lensHalfSize);
     float domeAlign = clamp(dot(-relNorm, Lxy) * 0.5f + 0.5f, 0.0f, 1.0f);
-    g.domeGlow = domeAlign * domeAlign * mix(0.018f, 0.042f, lift);
+    g.domeGlow = domeAlign * domeAlign * mix(0.022f, 0.044f, lift);
 
     // Subtle internal Fresnel reflection strictly when lifted into 3D crystal water droplet (resting pill stays razor-sleek!)
     float omc = clamp(1.0f - N.z, 0.0f, 1.0f);
     float fresnelMask = smoothstep(0.22f, 1.25f, edgePt);
-    g.innerFresnel = pow(omc, 2.25f) * mix(0.0f, 0.25f, lift) * fresnelMask;
+    g.innerFresnel = pow(omc, 2.25f) * mix(0.0f, 0.26f, lift) * fresnelMask;
 
-    // Band-limited dual-arc crystal rim highlight: razor-delicate at rest -> lush luminous liquid crystal when held!
+    // Band-limited dual-arc crystal rim highlight: crisp sculpted pill at rest -> lush luminous liquid crystal when held!
     float smoothLip = smoothstep(0.22f, 1.28f, edgePt) * exp(-pow(max(0.0f, edgePt - 0.90f) / 1.28f, 1.80f));
-    g.rimSpec = smoothLip * (rim.primaryArc * mix(0.14f, 0.48f, lift) + rim.secondaryArc * mix(0.05f, 0.24f, lift) + mix(0.025f, 0.085f, lift))
-              + rim.shoulderMask * rim.primaryArc * mix(0.0f, 0.11f, lift);
+    g.rimSpec = smoothLip * (rim.primaryArc * mix(0.16f, 0.50f, lift) + rim.secondaryArc * mix(0.06f, 0.25f, lift) + mix(0.030f, 0.088f, lift))
+              + rim.shoulderMask * rim.primaryArc * mix(0.0f, 0.115f, lift);
 
     // Subtle dark optical meniscus contour along non-lit edge for crisp glass thickness
     float tirRamp = smoothstep(0.18f, 0.70f, edgePt);
-    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.6f) * mix(0.04f, 0.22f, lift) * (1.0f - rim.primaryArc * 0.72f);
+    g.outerDarkEdge = tirRamp * exp(-max(0.0f, edgePt - 0.45f) * 2.6f) * mix(0.05f, 0.22f, lift) * (1.0f - rim.primaryArc * 0.72f);
     g.dither = lgMicroDither(position * scale);
     return g;
 }
@@ -658,16 +784,16 @@ static inline half4 lgComposeTabDroplet(half4 outerBase, half4 refrSample, LGTab
     float lift = clamp(activeLift, 0.0f, 1.0f);
     half4 shadowOuter = lgApplyDropletShadow(outerBase, g.shadowAlpha);
 
-    // Crisp refracted track + text (100% achromatic neutral crystal — zero rainbow smear!)
+    // Crisp refracted outer Liquid Glass panel + text (100% achromatic neutral crystal — zero rainbow smear!)
     half refrA = clamp(refrSample.a, 0.0h, 1.0h);
     half3 refrRGB = min(half3(refrA), refrSample.rgb * half(mix(1.02f, 1.07f, lift)));
 
-    // Dual-state glass body: sleek quiet smoked pill at rest -> melts crystal-clear transparent water when held!
-    half bodyLift = half(mix(0.115f, 0.018f, lift) + g.domeGlow);
+    // Dual-state glass body: sleek raised crystal pill at rest -> melts crystal-clear transparent water when held!
+    half bodyLift = half(mix(0.135f, 0.016f, lift) + g.domeGlow);
     half volMinA  = half(mix(0.18f, 0.11f, lift));
     half baseA    = clamp(refrA + volMinA * (1.0h - refrA), 0.0h, 1.0h);
 
-    // Screen-like neutral lift elevates dark track smoothly at rest without washing out crisp white text
+    // Screen-like neutral lift elevates dark glass track smoothly at rest without washing out crisp white text
     half3 baseRGB = clamp(refrRGB + max(half3(0.0h), half3(baseA) - refrRGB) * bodyLift, 0.0h, half3(baseA));
     baseRGB *= half(1.0f - g.outerDarkEdge);
 
@@ -699,28 +825,41 @@ static inline half4 lgComposeTabDroplet(half4 outerBase, half4 refrSample, LGTab
     return lgEvalDarkChromeCrystal(position, viewSize, cornerRadius, pressAmount, activeBoost, lightDirXY, pixelScale, elevation);
 }
 
-/// 120 FPS Achromatic Crystal-Clear Liquid Glass Droplet for `ẢNH | PRO | VIDEO` (.layerEffect).
-/// Runs over a padded `.compositingGroup()` containing BOTH track + labels -> zero clipping, zero top-rim color fringes!
+/// 120 FPS Unified Two-Body Liquid Glass Panel + Sliding Droplet for `ẢNH | PRO | VIDEO` (.layerEffect).
+/// Renders BOTH the entire sculpted outer Liquid Glass panel AND the magnifying inner sliding droplet in one GPU pass,
+/// refracting BOTH the crisp typography AND the outer glass panel's luminous rim with ZERO clipping & ZERO color fringes!
 [[ stitchable ]] half4 liquidGlassTabDroplet(
     float2 position,
     SwiftUI::Layer layer,
     float2 viewSize,
+    float2 panelHalfSize,
     float2 lensCenter,
     float2 lensHalfSize,
     float activeLift,
     float2 lightDirXY,
-    float pixelScale
+    float pixelScale,
+    float isVideoBackdrop
 ) {
     LGTabDropletGeo g = lgEvalTabDropletGeo(position, viewSize, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale);
-    half4 outerBase = layer.sample(position);
+    LGOuterPanelSample outerPanel = lgEvalTabGlassPanel(
+        position, viewSize, panelHalfSize, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale, isVideoBackdrop
+    );
+    half4 outerText = layer.sample(outerPanel.textSamplePos);
+    half4 outerComposed = lgCompositeTextOverPanel(outerText, outerPanel.premulColor);
     if (g.insideAlpha <= 1e-4f) {
-        return lgApplyDropletShadow(outerBase, g.shadowAlpha);
+        return lgApplyDropletShadow(outerComposed, g.shadowAlpha);
     }
-    half4 refr = layer.sample(g.samplePos);
-    return lgComposeTabDroplet(outerBase, refr, g, activeLift);
+
+    // Inside the water droplet: refract BOTH the outer Liquid Glass panel's luminous bevel rim AND the crisp text!
+    LGOuterPanelSample refrPanel = lgEvalTabGlassPanel(
+        g.samplePos, viewSize, panelHalfSize, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale, isVideoBackdrop
+    );
+    half4 refrText = layer.sample(g.samplePos);
+    half4 refrComposed = lgCompositeTextOverPanel(refrText, refrPanel.premulColor);
+    return lgComposeTabDroplet(outerComposed, refrComposed, g, activeLift);
 }
 
-/// Legacy compatibility entry point delegating to the upgraded achromatic crystal droplet math.
+/// Legacy compatibility entry point delegating to the unified two-body Liquid Glass panel + droplet shader.
 [[ stitchable ]] half4 liquidGlassSlidingLens(
     float2 position,
     SwiftUI::Layer layer,
@@ -733,13 +872,22 @@ static inline half4 lgComposeTabDroplet(half4 outerBase, half4 refrSample, LGTab
     float lensStyleMode
 ) {
     (void)lensStyleMode;
+    float2 defaultPanelHalf = max(float2(16.0f), viewSize * 0.5f - float2(14.0f));
     LGTabDropletGeo g = lgEvalTabDropletGeo(position, viewSize, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale);
-    half4 outerBase = layer.sample(position);
+    LGOuterPanelSample outerPanel = lgEvalTabGlassPanel(
+        position, viewSize, defaultPanelHalf, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale, 0.0f
+    );
+    half4 outerText = layer.sample(outerPanel.textSamplePos);
+    half4 outerComposed = lgCompositeTextOverPanel(outerText, outerPanel.premulColor);
     if (g.insideAlpha <= 1e-4f) {
-        return lgApplyDropletShadow(outerBase, g.shadowAlpha);
+        return lgApplyDropletShadow(outerComposed, g.shadowAlpha);
     }
-    half4 refr = layer.sample(g.samplePos);
-    return lgComposeTabDroplet(outerBase, refr, g, activeLift);
+    LGOuterPanelSample refrPanel = lgEvalTabGlassPanel(
+        g.samplePos, viewSize, defaultPanelHalf, lensCenter, lensHalfSize, activeLift, lightDirXY, pixelScale, 0.0f
+    );
+    half4 refrText = layer.sample(g.samplePos);
+    half4 refrComposed = lgCompositeTextOverPanel(refrText, refrPanel.premulColor);
+    return lgComposeTabDroplet(outerComposed, refrComposed, g, activeLift);
 }
 
 #else
@@ -764,7 +912,8 @@ kernel void liquidGlassTestTabDropletKernel(
     texture2d<half, access::write>  outTex [[texture(1)]],
     constant float4& paramsA [[buffer(0)]], // (viewW, viewH, lensCenterX, lensCenterY)
     constant float4& paramsB [[buffer(1)]], // (lensHalfW, lensHalfH, activeLift, pixelScale)
-    constant float4& paramsC [[buffer(2)]], // (lightX, lightY, 0, 0)
+    constant float4& paramsC [[buffer(2)]], // (lightX, lightY, panelHalfW, panelHalfH)
+    constant float4& paramsD [[buffer(3)]], // (isVideoBackdrop, 0, 0, 0)
     uint2 gid [[thread_position_in_grid]]
 ) {
     uint w = outTex.get_width();
@@ -773,15 +922,25 @@ kernel void liquidGlassTestTabDropletKernel(
     constexpr sampler linSampler(coord::normalized, address::clamp_to_edge, filter::linear);
     float scale = max(1.0f, paramsB.w);
     float2 viewSize = max(float2(1.0f), paramsA.xy);
+    float2 panelHalf = (paramsC.z > 4.0f && paramsC.w > 4.0f) ? paramsC.zw : float2(98.0f, 20.0f);
+    float isVid = paramsD.x;
     float2 posPt = (float2(gid) + 0.5f) / scale;
 
     LGTabDropletGeo g = lgEvalTabDropletGeo(posPt, viewSize, paramsA.zw, paramsB.xy, paramsB.z, paramsC.xy, scale);
-    half4 outerBase = inTex.sample(linSampler, posPt / viewSize);
+    LGOuterPanelSample outerPanel = lgEvalTabGlassPanel(
+        posPt, viewSize, panelHalf, paramsA.zw, paramsB.xy, paramsB.z, paramsC.xy, scale, isVid
+    );
+    half4 outerText = inTex.sample(linSampler, outerPanel.textSamplePos / viewSize);
+    half4 outerComposed = lgCompositeTextOverPanel(outerText, outerPanel.premulColor);
     if (g.insideAlpha <= 1e-4f) {
-        outTex.write(lgApplyDropletShadow(outerBase, g.shadowAlpha), gid);
+        outTex.write(lgApplyDropletShadow(outerComposed, g.shadowAlpha), gid);
         return;
     }
-    half4 refr = inTex.sample(linSampler, g.samplePos / viewSize);
-    outTex.write(lgComposeTabDroplet(outerBase, refr, g, paramsB.z), gid);
+    LGOuterPanelSample refrPanel = lgEvalTabGlassPanel(
+        g.samplePos, viewSize, panelHalf, paramsA.zw, paramsB.xy, paramsB.z, paramsC.xy, scale, isVid
+    );
+    half4 refrText = inTex.sample(linSampler, g.samplePos / viewSize);
+    half4 refrComposed = lgCompositeTextOverPanel(refrText, refrPanel.premulColor);
+    outTex.write(lgComposeTabDroplet(outerComposed, refrComposed, g, paramsB.z), gid);
 }
 #endif

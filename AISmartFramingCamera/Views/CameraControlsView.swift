@@ -300,13 +300,14 @@ struct CameraModeSegmentedSwitcher: View {
         #endif
     }
 
-    // MARK: - iOS 26+ Native Apple Liquid Glass Tab Bar (Zero Emulation Overhead)
+    // MARK: - iOS 26+ Native Apple Liquid Glass Tab Bar (Entire Panel + Morphing Active Lens)
     #if compiler(>=6.2)
     @available(iOS 26.0, *)
     private var nativeIOS26ModeSwitcher: some View {
         let proAvailability = viewModel.featureAvailability(.proPhoto)
         let highlightMode = displayedHighlightedMode
-        return GlassEffectContainer(spacing: 8) {
+        let isVideoLiveBackdrop = viewModel.visualCaptureMode.isVideo
+        return GlassEffectContainer(spacing: 12) {
             HStack(spacing: Self.segmentSpacing) {
                 ForEach(SwitcherMode.allCases) { item in
                     let isSelected = (highlightMode == item)
@@ -324,7 +325,7 @@ struct CameraModeSegmentedSwitcher: View {
                             if isSelected {
                                 Capsule()
                                     .fill(Color.clear)
-                                    .glassEffect(.regular.interactive(), in: Capsule())
+                                    .glassEffect(.clear.interactive(), in: Capsule())
                                     .glassEffectID("active_mode_glass_lens", in: modeAnimationNamespace)
                             }
                         }
@@ -334,17 +335,21 @@ struct CameraModeSegmentedSwitcher: View {
             .padding(Self.trackPadding)
             .frame(width: Self.trackWidth, height: Self.trackHeight)
             .glassEffect(
-                .regular.tint(Color.black.opacity(viewModel.visualCaptureMode.isVideo ? 0.22 : 0.34)),
+                .regular
+                    .tint(Color.black.opacity(isVideoLiveBackdrop ? 0.18 : 0.30))
+                    .interactive(),
                 in: Capsule()
             )
+            .scaleEffect(isDraggingLens && !envObserver.isReduceMotionEnabled ? 1.022 : 1.0)
             .contentShape(Capsule())
             .gesture(interactiveTabScrubGesture)
         }
-        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: highlightMode)
+        .animation(.spring(response: 0.32, dampingFraction: 0.76), value: highlightMode)
+        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: isDraggingLens)
     }
     #endif
 
-    // MARK: - iOS 17–18 120 FPS Padded Crystal Liquid Glass Switcher (0 IOSurface, 0 CAMetalLayer, 0 Color Fringes!)
+    // MARK: - iOS 17–18 120 FPS Unified Two-Body Liquid Glass Panel + Sliding Droplet (0 IOSurface, 0 CAMetalLayer, 0 Color Fringes!)
     private var ios17LiquidGlassModeSwitcher: some View {
         let proAvailability = viewModel.featureAvailability(.proPhoto)
         let opticalActive = envObserver.isOpticalActive
@@ -354,7 +359,7 @@ struct CameraModeSegmentedSwitcher: View {
         return Color.clear
             .frame(width: Self.trackWidth, height: Self.trackHeight)
             .background {
-                // Live native hardware blur behind the track ONLY in 9:16 Video mode (outside .compositingGroup() so UIVisualEffectView stays live!)
+                // Live native hardware blur behind the glass panel ONLY in 9:16 Video mode (outside .compositingGroup() so UIVisualEffectView stays live!)
                 if isVideoLiveBackdrop {
                     Capsule()
                         .fill(.ultraThinMaterial)
@@ -362,20 +367,23 @@ struct CameraModeSegmentedSwitcher: View {
                 }
             }
             .overlay {
-                // Unified 224x68pt padded canvas containing BOTH the outer track AND the 3 labels:
-                // When held/dragged, the crystal water droplet expands +2.8pt above & below the 40pt track,
-                // genuinely refracting both the track rim and the typography with ZERO clipping and ZERO color fringes!
+                // Unified 224x68pt padded canvas:
+                // - When opticalActive == true: our single-pass 120 FPS Metal shader renders BOTH the entire outer 196x40pt
+                //   Liquid Glass Panel (sculpted convex meniscus bevel, directional dual-arc catchlights & caustic rim coupling)
+                //   AND the inner sliding crystal water droplet that refracts BOTH the outer glass rim and the 3 labels!
+                // - When opticalActive == false (Reduce Transparency / User OFF / Thermal Critical): clean native flat fallback.
                 ZStack {
-                    // 1. Sleek smoked obsidian outer track (subtle 0.6pt neutral rim refracted cleanly by the water bead!)
-                    Capsule()
-                        .fill(isVideoLiveBackdrop ? Color.black.opacity(0.30) : Color(white: 0.105).opacity(0.95))
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.6)
-                        )
-                        .frame(width: Self.trackWidth, height: Self.trackHeight)
+                    if !opticalActive {
+                        Capsule()
+                            .fill(isVideoLiveBackdrop ? Color.black.opacity(0.32) : Color(white: 0.11).opacity(0.95))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.6)
+                            )
+                            .frame(width: Self.trackWidth, height: Self.trackHeight)
+                    }
 
-                    // 2. Crisp Typography Layer
+                    // Crisp Typography Layer
                     HStack(spacing: Self.segmentSpacing) {
                         ForEach(SwitcherMode.allCases) { item in
                             let isSelected = (highlightMode == item)
@@ -411,7 +419,9 @@ struct CameraModeSegmentedSwitcher: View {
                         lensHalfHeight: lensHalfHeight,
                         activeLift: activeLift,
                         viewSize: CGSize(width: Self.canvasWidth, height: Self.canvasHeight),
+                        panelHalfSize: CGSize(width: Self.trackWidth * 0.5, height: Self.trackHeight * 0.5),
                         lightDirXY: CGPoint(x: lightDirX, y: -0.82),
+                        isVideoBackdrop: isVideoLiveBackdrop,
                         isLiveZoomStyle: false,
                         isEnabled: opticalActive
                     )

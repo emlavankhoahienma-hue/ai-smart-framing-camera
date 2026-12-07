@@ -257,7 +257,7 @@ private struct LiquidGlassDarkChromeLayer: View {
     }
 }
 
-// MARK: - 120 FPS Padded Achromatic Crystal Liquid Glass Droplet Modifier (`ẢNH | PRO | VIDEO`)
+// MARK: - 120 FPS Unified Two-Body Liquid Glass Panel + Sliding Droplet Modifier (`ẢNH | PRO | VIDEO`)
 
 public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
     public var lensCenterX: CGFloat
@@ -266,7 +266,9 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
     public var lensHalfHeight: CGFloat
     public var activeLift: CGFloat
     public var viewSize: CGSize
+    public var panelHalfSize: CGSize
     public var lightDirXY: CGPoint
+    public var isVideoBackdrop: Bool
     public var isLiveZoomStyle: Bool
     public var isEnabled: Bool
 
@@ -298,7 +300,9 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
         lensHalfHeight: CGFloat,
         activeLift: CGFloat,
         viewSize: CGSize,
+        panelHalfSize: CGSize = CGSize(width: 98, height: 20),
         lightDirXY: CGPoint = CGPoint(x: -0.42, y: -0.82),
+        isVideoBackdrop: Bool = false,
         isLiveZoomStyle: Bool = false,
         isEnabled: Bool = true
     ) {
@@ -308,7 +312,9 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
         self.lensHalfHeight = lensHalfHeight
         self.activeLift = activeLift
         self.viewSize = viewSize
+        self.panelHalfSize = panelHalfSize
         self.lightDirXY = lightDirXY
+        self.isVideoBackdrop = isVideoBackdrop
         self.isLiveZoomStyle = isLiveZoomStyle
         self.isEnabled = isEnabled
     }
@@ -317,7 +323,8 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
     public func body(content: Content) -> some View {
         if isEnabled && viewSize.width > 8 && viewSize.height > 8 {
             // Full-bounds micro-alpha backing + `.compositingGroup()` guarantees ONE continuous padded layer
-            // before `.layerEffect` runs -> zero child-tile seams, zero top/bottom clipping when expanded!
+            // before `.layerEffect` runs -> BOTH the outer Liquid Glass panel AND inner sliding droplet render
+            // cleanly in one 120 FPS pass with zero child-tile seams and zero border clipping!
             ZStack {
                 Rectangle()
                     .fill(Color.white.opacity(0.0001))
@@ -329,11 +336,13 @@ public struct LiquidGlassSlidingLensModifier: ViewModifier, Animatable {
             .layerEffect(
                 ShaderLibrary.liquidGlassTabDroplet(
                     .float2(Float(viewSize.width), Float(viewSize.height)),
+                    .float2(Float(max(8, panelHalfSize.width)), Float(max(8, panelHalfSize.height))),
                     .float2(Float(lensCenterX), Float(lensCenterY)),
                     .float2(Float(max(4, lensHalfWidth)), Float(max(4, lensHalfHeight))),
                     .float(Float(max(0, min(1, activeLift)))),
                     .float2(Float(lightDirXY.x), Float(lightDirXY.y)),
-                    .float(Float(max(1.0, displayScale)))
+                    .float(Float(max(1.0, displayScale))),
+                    .float(isVideoBackdrop ? 1.0 : 0.0)
                 ),
                 maxSampleOffset: CGSize(width: 14, height: 14)
             )

@@ -927,22 +927,8 @@ do {
             ctx.translateBy(x: 0, y: CGFloat(pxH))
             ctx.scaleBy(x: scale, y: -scale)
 
-            // 1. Sleek smoked obsidian outer capsule (196x40pt centered at (112, 34))
-            let trackRect = CGRect(x: pad, y: pad, width: trackW, height: trackH)
-            let pillPath = CGPath(roundedRect: trackRect, cornerWidth: trackH * 0.5, cornerHeight: trackH * 0.5, transform: nil)
-            ctx.setFillColor(CGColor(red: 0.105, green: 0.105, blue: 0.105, alpha: 0.95))
-            ctx.addPath(pillPath)
-            ctx.fillPath()
-
-            // Subtle 0.6pt neutral outer hairline
-            let strokeRect = trackRect.insetBy(dx: 0.3, dy: 0.3)
-            let strokePath = CGPath(roundedRect: strokeRect, cornerWidth: strokeRect.height * 0.5, cornerHeight: strokeRect.height * 0.5, transform: nil)
-            ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.11))
-            ctx.setLineWidth(0.6)
-            ctx.addPath(strokePath)
-            ctx.strokePath()
-
-            // 2. Crisp typography labels ("ẢNH", "PRO", "VIDEO")
+            // Pure Typography Layer ONLY (zero flat grey capsule behind it! Our unified 2-body Liquid Glass shader
+            // renders BOTH the entire 196x40pt outer Liquid Glass Panel AND the inner sliding crystal droplet!)
             let labels = ["ẢNH", "PRO", "VIDEO"]
             let centersX: [CGFloat] = [pad + 34.0, pad + 98.0, pad + 162.0]
             let fontBold = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 11.4, nil)
@@ -982,7 +968,8 @@ do {
         halfW: Float,
         halfH: Float,
         lift: Float,
-        lightX: Float
+        lightX: Float,
+        isVideoBackdrop: Bool = false
     ) -> [UInt8] {
         let pxW = inTex.width
         let pxH = inTex.height
@@ -993,7 +980,8 @@ do {
 
         var pA = SIMD4<Float>(224.0, 68.0, centerX, 34.0)
         var pB = SIMD4<Float>(halfW, halfH, lift, Float(scale))
-        var pC = SIMD4<Float>(lightX, -0.82, 0.0, 0.0)
+        var pC = SIMD4<Float>(lightX, -0.82, 98.0, 20.0)
+        var pD = SIMD4<Float>(isVideoBackdrop ? 1.0 : 0.0, 0.0, 0.0, 0.0)
 
         let cmd = queue.makeCommandBuffer()!
         let enc = cmd.makeComputeCommandEncoder()!
@@ -1003,6 +991,7 @@ do {
         enc.setBytes(&pA, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         enc.setBytes(&pB, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         enc.setBytes(&pC, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        enc.setBytes(&pD, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
         dispatch2D(enc, pipe: tabPipe, width: pxW, height: pxH)
         enc.endEncoding()
         cmd.commit()
@@ -1011,11 +1000,12 @@ do {
     }
 
     let track3x = makePaddedTabTrackTexture(scale: 3.0, highlightIndex: 0)
-    let restBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 31.0, halfH: 16.5, lift: 0.0, lightX: -0.42)
-    let heldBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 35.0, halfH: 22.8, lift: 1.0, lightX: -0.42)
-    let dragBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 84.0, halfW: 39.2, halfH: 21.3, lift: 1.0, lightX: -0.20)
+    let restBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 31.0, halfH: 16.5, lift: 0.0, lightX: -0.42, isVideoBackdrop: false)
+    let heldBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 35.0, halfH: 22.8, lift: 1.0, lightX: -0.42, isVideoBackdrop: false)
+    let dragBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 84.0, halfW: 39.2, halfH: 21.3, lift: 1.0, lightX: -0.20, isVideoBackdrop: false)
+    let videoRestBGRA = runTabDroplet(inTex: track3x.tex, scale: 3.0, centerX: 48.0, halfW: 31.0, halfH: 16.5, lift: 0.0, lightX: -0.42, isVideoBackdrop: true)
 
-    // 1. Prove ZERO rainbow/color fringes on held & dragged canvases (especially top rim!)
+    // 1. Prove ZERO rainbow/color fringes on rest, held, dragged & video canvases (entire outer panel + inner droplet!)
     func maxRGBChannelSpread(_ bgra: [UInt8]) -> Int {
         var maxSpread = 0
         var i = 0
@@ -1028,10 +1018,12 @@ do {
         return maxSpread
     }
 
+    let restSpread = maxRGBChannelSpread(restBGRA)
     let heldSpread = maxRGBChannelSpread(heldBGRA)
     let dragSpread = maxRGBChannelSpread(dragBGRA)
+    let videoSpread = maxRGBChannelSpread(videoRestBGRA)
 
-    // 2. Prove ZERO top/bottom border clipping when held & expanded (+2.8pt above track!)
+    // 2. Prove ZERO top/bottom border clipping when held & expanded (+2.8pt above outer glass panel!)
     var maxBorderAlpha = 0
     for x in 0..<track3x.w {
         let topA = Int(heldBGRA[x * 4 + 3])
@@ -1039,13 +1031,31 @@ do {
         maxBorderAlpha = max(maxBorderAlpha, max(topA, botA))
     }
 
-    // 3. Prove dual-state crystal-clear water morph on hold (dark background inside droplet gets CLEARER, not milky!)
-    // Sample dark track area inside droplet to the left of "ẢNH" text: x = 25pt (75px), y = 34pt (102px)
+    // 3. Prove ENTIRE outer `ẢNH | PRO | VIDEO` panel has real sculpted Liquid Glass rim (tested at x=112pt over PRO, OUTSIDE resting droplet!)
+    let panelScanX = Int(112.0 * 3.0)
+    var outerPanelTopPeak = 0.0
+    var outerPanelMaxVertStep = 0.0
+    var prevOuterL = 0.0
+    for y in 0..<68 {
+        let idx = (y * track3x.w + panelScanX) * 4
+        let l = (Double(restBGRA[idx]) + Double(restBGRA[idx + 1]) + Double(restBGRA[idx + 2])) / 3.0
+        if l > outerPanelTopPeak { outerPanelTopPeak = l }
+        let step = abs(l - prevOuterL)
+        if step > outerPanelMaxVertStep { outerPanelMaxVertStep = step }
+        prevOuterL = l
+    }
+
+    // 3B. Prove Video-mode outer glass panel stays genuinely translucent so live .ultraThinMaterial camera shows through!
+    let videoPanelBodyIdx = (Int(34.0 * 3.0) * track3x.w + Int(140.0 * 3.0)) * 4
+    let videoPanelBodyAlpha = Int(videoRestBGRA[videoPanelBodyIdx + 3])
+
+    // 4. Prove dual-state crystal-clear water morph on hold (dark background inside droplet gets CLEARER, not milky!)
+    // Sample dark glass panel area inside droplet to the left of "ẢNH" text: x = 25pt (75px), y = 34pt (102px)
     let interiorIdx = (102 * track3x.w + 75) * 4
     let restInteriorLuma = (Double(restBGRA[interiorIdx]) + Double(restBGRA[interiorIdx + 1]) + Double(restBGRA[interiorIdx + 2])) / 3.0
     let heldInteriorLuma = (Double(heldBGRA[interiorIdx]) + Double(heldBGRA[interiorIdx + 1]) + Double(heldBGRA[interiorIdx + 2])) / 3.0
 
-    // 4. Prove genuine top overhang above the 40pt track (y = 12pt -> 36px, track starts at y = 14pt -> 42px) AND silky top rim!
+    // 5. Prove genuine top overhang above the 40pt panel (y = 12pt -> 36px, panel starts at y = 14pt -> 42px) AND silky top rim!
     let overhangX = Int(48.0 * 3.0)
     var overhangPeakLuma = 0.0
     var heldTopMaxVertStep = 0.0
@@ -1059,7 +1069,7 @@ do {
         prevTopL = l
     }
 
-    // 5. Real GPU 200-frame micro-benchmark of the single-pass `liquidGlassTestTabDropletKernel` at 3x (672x204)
+    // 6. Real GPU 200-frame micro-benchmark of the single-pass two-body `liquidGlassTestTabDropletKernel` at 3x (672x204)
     let benchOutDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: track3x.w, height: track3x.h, mipmapped: false)
     benchOutDesc.usage = [.shaderWrite]
     benchOutDesc.storageMode = .private
@@ -1069,7 +1079,8 @@ do {
     for f in 0..<200 {
         var pA = SIMD4<Float>(224.0, 68.0, 48.0 + Float(f % 114), 34.0)
         var pB = SIMD4<Float>(37.5, 21.8, 1.0, 3.0)
-        var pC = SIMD4<Float>(-0.28, -0.82, 0.0, 0.0)
+        var pC = SIMD4<Float>(-0.28, -0.82, 98.0, 20.0)
+        var pD = SIMD4<Float>(0.0, 0.0, 0.0, 0.0)
         let t0 = CACurrentMediaTime()
         let cmd = queue.makeCommandBuffer()!
         let enc = cmd.makeComputeCommandEncoder()!
@@ -1079,6 +1090,7 @@ do {
         enc.setBytes(&pA, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         enc.setBytes(&pB, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         enc.setBytes(&pC, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        enc.setBytes(&pD, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
         dispatch2D(enc, pipe: tabPipe, width: track3x.w, height: track3x.h)
         enc.endEncoding()
         cmd.commit()
@@ -1089,14 +1101,19 @@ do {
     let tabMedMs = sortedTabMs[sortedTabMs.count / 2]
     let tabP95Ms = sortedTabMs[Int(Double(sortedTabMs.count - 1) * 0.95)]
 
-    print(String(format: "  [TabDroplet 3x] rgbSpread(held=%d, drag=%d)/255 borderClipAlpha=%d interiorLuma(rest=%.1f -> held=%.1f) overhangPeak=%.1f topVertStep=%.1f/px gpu=%.2fms(p95 %.2fms)",
-                 heldSpread, dragSpread, maxBorderAlpha, restInteriorLuma, heldInteriorLuma, overhangPeakLuma, heldTopMaxVertStep, tabMedMs, tabP95Ms))
+    print(String(format: "  [FullTabGlass 3x] rgbSpread(rest=%d,held=%d,drag=%d,vid=%d)/255 outerPanelRim(peak=%.1f,step=%.1f/px) vidBodyA=%d borderClip=%d interior(rest=%.1f->held=%.1f) overhangPeak=%.1f topStep=%.1f/px gpu=%.2fms(p95 %.2fms)",
+                 restSpread, heldSpread, dragSpread, videoSpread, outerPanelTopPeak, outerPanelMaxVertStep, videoPanelBodyAlpha, maxBorderAlpha, restInteriorLuma, heldInteriorLuma, overhangPeakLuma, heldTopMaxVertStep, tabMedMs, tabP95Ms))
 
-    check(heldSpread <= 2 && dragSpread <= 2, "Tab Droplet held/dragged top rim has ZERO rainbow/color fringes (maxRGBSpread <= 2/255)")
-    check(maxBorderAlpha == 0, "Padded 224x68pt canvas prevents ALL top/bottom clipping when droplet expands above track")
+    check(restSpread <= 2 && heldSpread <= 2 && dragSpread <= 2 && videoSpread <= 2,
+          "Full Liquid Glass Panel + Droplet has ZERO rainbow/color fringes across all states (maxRGBSpread <= 2/255)")
+    check(outerPanelTopPeak >= 45.0 && outerPanelMaxVertStep < 52.0,
+          "Entire outer ẢNH|PRO|VIDEO panel renders luminous sculpted Liquid Glass rim with smooth AA (peak=\(String(format: "%.1f", outerPanelTopPeak))/255, step=\(String(format: "%.1f", outerPanelMaxVertStep))/px)")
+    check(videoPanelBodyAlpha >= 65 && videoPanelBodyAlpha <= 165,
+          "Video-mode outer Liquid Glass panel stays cleanly translucent (alpha=\(videoPanelBodyAlpha)/255)")
+    check(maxBorderAlpha == 0, "Padded 224x68pt canvas prevents ALL top/bottom clipping when panel breathes & droplet expands")
     check(heldInteriorLuma < restInteriorLuma - 10.0, "Held droplet melts crystal-clear transparent (interior luma drops cleanly vs resting pill — not milky!)")
-    check(overhangPeakLuma >= 55.0 && heldTopMaxVertStep < 68.0, "Held overhanging top rim renders smooth luminous crystal highlight above the 40pt track")
-    check(tabMedMs < 2.0, "Single-pass 3x Tab Droplet shader runs well under 2ms GPU budget (0ms when idle!)")
+    check(overhangPeakLuma >= 55.0 && heldTopMaxVertStep < 68.0, "Held overhanging top rim renders smooth luminous crystal highlight above the 40pt glass panel")
+    check(tabMedMs < 2.0, "Unified 2-body 3x Tab Panel + Droplet shader runs well under 2ms GPU budget (0ms when idle!)")
 
     if let dir = artifactDir {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -1104,6 +1121,7 @@ do {
         savePNG(bgra: restBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_rest_3x.png"))
         savePNG(bgra: heldBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_held_3x.png"))
         savePNG(bgra: dragBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_drag_3x.png"))
+        savePNG(bgra: videoRestBGRA, width: track3x.w, height: track3x.h, to: baseURL.appendingPathComponent("liquid_glass_tab_video_rest_3x.png"))
         saveZoomedCropPNG(
             bgra: heldBGRA, width: track3x.w, height: track3x.h,
             cropX: 24, cropY: 16, cropW: 240, cropH: 96, zoom: 4,
