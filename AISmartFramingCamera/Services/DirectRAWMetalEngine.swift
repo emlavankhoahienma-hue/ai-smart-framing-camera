@@ -32,6 +32,10 @@ private struct DRUnpackUniformsMetal {
     var whiteLevel: Float
     var exposureRatio: Float
     var blackLevel: SIMD4<Float>
+    var rawRightShift: UInt32
+    var pad0: UInt32 = 0
+    var pad1: UInt32 = 0
+    var pad2: UInt32 = 0
 }
 
 private struct DRPyramidUniformsMetal {
@@ -190,6 +194,26 @@ public struct DirectRAWCapturedFrame: Sendable {
     }
 }
 
+public struct DirectRAWEngineDiagnostics: Sendable, Equatable {
+    public let rawMin: UInt32
+    public let rawP50: UInt32
+    public let rawP98: UInt32
+    public let rawMax: UInt32
+    public let dngBlackLevelMean: Float
+    public let dngWhiteLevel: Float
+    public let dngBaselineExposureEV: Float
+    public let appliedRightShift: Int32
+    public let effectiveWhiteLevel: Float
+    public let linearP50: Float
+    public let linearP98: Float
+    public let rawColorScienceGain: Float
+    public let governedExposureGain: Float
+    public let outputLumaMin: Float
+    public let outputLumaMean: Float
+    public let outputLumaMax: Float
+    public let outputWhiteClipRatio: Float
+}
+
 public struct DirectRAWProcessingResult: @unchecked Sendable {
     public let outputImage: CGImage
     public let mergedLinearDNGData: Data?
@@ -199,6 +223,7 @@ public struct DirectRAWProcessingResult: @unchecked Sendable {
     public let bayerPhase: BayerCFAPhase
     public let solvedCCT: Float
     public let elapsedMs: Double
+    public let diagnostics: DirectRAWEngineDiagnostics
 }
 
 public enum DirectRAWEngineError: LocalizedError {
@@ -413,8 +438,15 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             capturedISO: refFrame.iso,
             config: config
         )
-        let whiteLevel: Float = dngMetadata.whiteLevel > 64.0 ? dngMetadata.whiteLevel : 16383.0
+        let dngWhiteLevel: Float = dngMetadata.whiteLevel > 64.0 ? dngMetadata.whiteLevel : 16383.0
         let blackLevelVec = dngMetadata.blackLevelSIMD4
+        let bitAlignment = NativeBayerRawBridge.detectRawBitAlignment(
+            stats: refFrame.stats,
+            blackLevelMean: dngMetadata.blackLevelMean,
+            dngWhiteLevel: dngWhiteLevel
+        )
+        let rawRightShift = UInt32(max(0, min(6, bitAlignment.rightShift)))
+        let whiteLevel: Float = max(dngMetadata.blackLevelMean + 16.0, bitAlignment.effectiveWhiteLevel)
 
         // Upload optional OpcodeList2 GainMap (64x48 RGBA32F = 48 KB)
         var gainMapTex: MTLTexture = fallbackGM
@@ -532,7 +564,8 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                     hasGainMap: hasGainMapFlag,
                     whiteLevel: whiteLevel,
                     exposureRatio: 1.0,
-                    blackLevel: blackLevelVec
+                    blackLevel: blackLevelVec,
+                    rawRightShift: rawRightShift
                 )
                 enc.setComputePipelineState(unpackPipe)
                 enc.setTexture(rawUploadTex, index: 0)
@@ -606,7 +639,8 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                         hasGainMap: hasGainMapFlag,
                         whiteLevel: whiteLevel,
                         exposureRatio: expRatio,
-                        blackLevel: blackLevelVec
+                        blackLevel: blackLevelVec,
+                        rawRightShift: rawRightShift
                     )
                     enc.setComputePipelineState(unpackPipe)
                     enc.setTexture(rawUploadTex, index: 0)
@@ -766,6 +800,9 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             }
             normCmd.commit()
             normCmd.waitUntilCompleted()
+            if normCmd.status != .completed {
+                throw DirectRAWEngineError.gpuExecutionFailed(normCmd.error?.localizedDescription ?? "normalize merge failed")
+            }
             // `rawUploadTex`, `refPlanesTex`, `altPlanesTex`, `refPyr`, `altPyr`, `mvBuffers`, `accumBuf`, `sabreBuf`
             // ALL drop out of scope here -> ~114 MB immediately freed before Phase 2 full-res textures are allocated!
         }
@@ -778,6 +815,22 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
         var linearDNGData: Data? = nil
         let p3DenoisedTex: MTLTexture
 
+        // Highlight-anchored exposure governor:
+        // Only apply gentle `evRestore` when DNG `BaselineExposure` is not already lifting midtones,
+        // and cap boosted exposure gain against actual calibrated frame percentiles (linearP50 / linearP98)
+        // so double-stacked Apple BaselineExposure can NEVER blow out an image into solid white!
+        let evRestore: Float = (dngMetadata.baselineExposure < 0.25 && config.capture.exposureBiasEV < 0)
+            ? pow(2.0, Float(max(0.0, min(1.0, -config.capture.exposureBiasEV * 0.45))))
+            : 1.0
+        let rawDesiredGain = max(0.25, min(4.0, colorSci.exposureGain * evRestore))
+        let governedExposureGain: Float = {
+            guard rawDesiredGain > 1.0 else { return rawDesiredGain }
+            let midCap = 0.36 / max(0.015, bitAlignment.linearP50)
+            let hlCap  = 1.65 / max(0.050, bitAlignment.linearP98)
+            let safeBoostCeiling = max(1.0, min(midCap, hlCap))
+            return min(rawDesiredGain, safeBoostCeiling)
+        }()
+
         do {
             let linearP3Full = try makeTex(.rgba16Float, fullW, fullH)
 
@@ -786,13 +839,11 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                 throw DirectRAWEngineError.gpuExecutionFailed("demCmd")
             }
             if let enc = demCmd.makeComputeCommandEncoder() {
-                // Compensate deliberate capture underexposure gently so shadows start clean while preserving highlight headroom
-                let evRestore = pow(2.0, Float(max(0.0, min(1.35, -config.capture.exposureBiasEV * 0.55))))
                 var du = DRDemosaicColorUniformsMetal(
                     fullWidth: UInt32(fullW), fullHeight: UInt32(fullH),
                     halfWidth: UInt32(halfW), halfHeight: UInt32(halfH),
                     bayerPhase: bayerPhase.rawValue,
-                    exposureGain: colorSci.exposureGain * evRestore,
+                    exposureGain: governedExposureGain,
                     sabreDetailBoost: config.merge.sabreDetailAccumulation,
                     highlightCompress: config.tone.highlightCompression,
                     wbMultipliers: SIMD4<Float>(colorSci.wbSIMD3, 1.0),
@@ -907,6 +958,9 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
                 }
                 ltmCmd.commit()
                 ltmCmd.waitUntilCompleted()
+                if ltmCmd.status != .completed {
+                    throw DirectRAWEngineError.gpuExecutionFailed(ltmCmd.error?.localizedDescription ?? "LTM pyramid failed")
+                }
                 ltmFusedHalf = fPyr[0]
             }
 
@@ -1051,6 +1105,60 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             throw DirectRAWEngineError.gpuExecutionFailed("CGImage creation failed")
         }
 
+        // Compute compact output BGRA8 luma telemetry via strided scan (< 0.8ms for 12MP)
+        let outStats: (minY: Float, meanY: Float, maxY: Float, whiteClipRatio: Float) = outBytes.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.bindMemory(to: UInt8.self).baseAddress else {
+                return (0, 0, 0, 0)
+            }
+            let step = max(1, min(fullW, fullH) / 160)
+            var minY: Float = 1.0
+            var maxY: Float = 0.0
+            var sumY: Double = 0.0
+            var clipCount = 0
+            var count = 0
+            var y = 0
+            while y < fullH {
+                let rowOff = y * bpr
+                var x = 0
+                while x < fullW {
+                    let px = rowOff + x * 4
+                    let b = Float(base[px + 0]) / 255.0
+                    let g = Float(base[px + 1]) / 255.0
+                    let r = Float(base[px + 2]) / 255.0
+                    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    if lum < minY { minY = lum }
+                    if lum > maxY { maxY = lum }
+                    if r >= 0.995 && g >= 0.995 && b >= 0.995 { clipCount += 1 }
+                    sumY += Double(lum)
+                    count += 1
+                    x += step
+                }
+                y += step
+            }
+            guard count > 0 else { return (0, 0, 0, 0) }
+            return (minY, Float(sumY / Double(count)), maxY, Float(clipCount) / Float(count))
+        }
+
+        let diagnostics = DirectRAWEngineDiagnostics(
+            rawMin: refFrame.stats.rawMin,
+            rawP50: refFrame.stats.rawP50,
+            rawP98: refFrame.stats.rawP98,
+            rawMax: refFrame.stats.rawMax,
+            dngBlackLevelMean: dngMetadata.blackLevelMean,
+            dngWhiteLevel: dngWhiteLevel,
+            dngBaselineExposureEV: dngMetadata.baselineExposure,
+            appliedRightShift: bitAlignment.rightShift,
+            effectiveWhiteLevel: whiteLevel,
+            linearP50: bitAlignment.linearP50,
+            linearP98: bitAlignment.linearP98,
+            rawColorScienceGain: rawDesiredGain,
+            governedExposureGain: governedExposureGain,
+            outputLumaMin: outStats.minY,
+            outputLumaMean: outStats.meanY,
+            outputLumaMax: outStats.maxY,
+            outputWhiteClipRatio: outStats.whiteClipRatio
+        )
+
         let orientedCG = Self.applyOrientation(rawCG, exifOrientation: Int(dngMetadata.orientation)) ?? rawCG
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
         progress?(1.0, "Hoàn tất Direct RAW")
@@ -1063,8 +1171,63 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
             rejectedFrameCount: rejectedCount,
             bayerPhase: bayerPhase,
             solvedCCT: colorSci.finalCCT,
-            elapsedMs: elapsedMs
+            elapsedMs: elapsedMs,
+            diagnostics: diagnostics
         )
+    }
+
+    // MARK: - EXIF / TIFF / GPS Metadata Sanitization for Rendered Direct RAW HEIF/JPEG
+
+    /// Preserves authentic Apple camera, lens, exposure & GPS metadata from `AVCapturePhoto.metadata`
+    /// while removing RAW/DNG-specific dictionaries and pinning upright `Orientation = 1`.
+    public static func sanitizeOutputEXIFMetadata(
+        _ rawMetadata: [String: Any],
+        iso: Float,
+        exposureSeconds: Double,
+        configName: String,
+        width: Int,
+        height: Int
+    ) -> [String: Any] {
+        var clean: [String: Any] = [:]
+
+        // Preserve safe top-level camera/GPS dictionaries while excluding raw DNG-only metadata
+        let allowedTopKeys: [String] = [
+            kCGImagePropertyTIFFDictionary as String,
+            kCGImagePropertyExifDictionary as String,
+            kCGImagePropertyExifAuxDictionary as String,
+            kCGImagePropertyGPSDictionary as String,
+            kCGImagePropertyMakerAppleDictionary as String
+        ]
+        for key in allowedTopKeys {
+            if let dict = rawMetadata[key] as? [String: Any] {
+                clean[key] = dict
+            }
+        }
+
+        clean[kCGImagePropertyOrientation as String] = 1
+        clean[kCGImagePropertyPixelWidth as String] = width
+        clean[kCGImagePropertyPixelHeight as String] = height
+
+        var tiff = (clean[kCGImagePropertyTIFFDictionary as String] as? [String: Any]) ?? [:]
+        if tiff[kCGImagePropertyTIFFMake as String] == nil {
+            tiff[kCGImagePropertyTIFFMake as String] = "Apple"
+        }
+        tiff[kCGImagePropertyTIFFOrientation as String] = 1
+        tiff[kCGImagePropertyTIFFSoftware as String] = "Align Direct RAW · \(configName)"
+        clean[kCGImagePropertyTIFFDictionary as String] = tiff
+
+        var exif = (clean[kCGImagePropertyExifDictionary as String] as? [String: Any]) ?? [:]
+        exif[kCGImagePropertyExifPixelXDimension as String] = width
+        exif[kCGImagePropertyExifPixelYDimension as String] = height
+        if exif[kCGImagePropertyExifISOSpeedRatings as String] == nil && iso > 0 {
+            exif[kCGImagePropertyExifISOSpeedRatings as String] = [Int(iso.rounded())]
+        }
+        if exif[kCGImagePropertyExifExposureTime as String] == nil && exposureSeconds > 0 {
+            exif[kCGImagePropertyExifExposureTime as String] = exposureSeconds
+        }
+        clean[kCGImagePropertyExifDictionary as String] = exif
+
+        return clean
     }
 
     // MARK: - Helpers

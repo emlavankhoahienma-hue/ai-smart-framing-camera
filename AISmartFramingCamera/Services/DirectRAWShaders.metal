@@ -27,9 +27,13 @@ struct DRUnpackUniforms {
     uint halfHeight;
     int  bayerPhase;         // 0=RGGB, 1=GRBG, 2=GBRG, 3=BGGR
     uint hasGainMap;         // 1 if gainMapTex carries OpcodeList2 lens shading
-    float whiteLevel;        // e.g. 16383.0
+    float whiteLevel;        // Effective WhiteLevel aligned to shifted raw range
     float exposureRatio;     // refExpISO / thisExpISO (1.0 for normal, >1.0 for short highlight frame)
     float4 blackLevel;       // (c00, c10, c01, c11) per 2x2 Bayer cell
+    uint rawRightShift;      // 0, 2, 4, or 6 bits right-shift to undo CoreVideo MSB packing
+    uint pad0;
+    uint pad1;
+    uint pad2;
 };
 
 struct DRPyramidUniforms {
@@ -158,9 +162,38 @@ struct DRFinishUniforms {
 
 // MARK: - Helpers
 
+static inline float drSafeF(float v) {
+    return isfinite(v) ? v : 0.0f;
+}
+
+static inline float3 drSafeF3(float3 v) {
+    return float3(drSafeF(v.x), drSafeF(v.y), drSafeF(v.z));
+}
+
+static inline float4 drSafeF4(float4 v) {
+    return float4(drSafeF(v.x), drSafeF(v.y), drSafeF(v.z), drSafeF(v.w));
+}
+
+// C1-continuous filmic highlight shoulder:
+// Exact 1:1 linear for x <= knee (zero midtone muddiness), smoothly approaches 1.0 asymptotically above knee
+// so bright skies/lamps NEVER hard-clip into solid #FFFFFF white slabs!
+static inline float drFilmicShoulder(float x, float knee) {
+    float v = max(0.0f, drSafeF(x));
+    float t0 = clamp(knee, 0.25f, 0.85f);
+    if (v <= t0) return v;
+    float d = v - t0;
+    float headroom = 1.0f - t0;
+    return t0 + headroom * (d / (d + headroom));
+}
+
+static inline float drReadRawShifted(texture2d<uint, access::read> rawTex, int x, int y, uint rightShift) {
+    uint rawVal = rawTex.read(uint2(uint(x), uint(y))).r;
+    return float(rawVal >> min(rightShift, 6u));
+}
+
 static inline float drP3OETF(float x) {
     // Exact IEC 61966-2-1 / Display P3 transfer curve
-    float v = clamp(x, 0.0f, 1.0f);
+    float v = clamp(drSafeF(x), 0.0f, 1.0f);
     return (v <= 0.0031308f) ? (12.92f * v) : (1.055f * pow(v, 1.0f / 2.4f) - 0.055f);
 }
 
@@ -220,10 +253,10 @@ kernel void drUnpackBayerToPlanesKernel(
     int y1 = min(y0 + 1, int(u.fullHeight) - 1);
 
     float4 rawQuad = float4(
-        float(rawBayerTex.read(uint2(uint(x0), uint(y0))).r),
-        float(rawBayerTex.read(uint2(uint(x1), uint(y0))).r),
-        float(rawBayerTex.read(uint2(uint(x0), uint(y1))).r),
-        float(rawBayerTex.read(uint2(uint(x1), uint(y1))).r)
+        drReadRawShifted(rawBayerTex, x0, y0, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x1, y0, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x0, y1, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x1, y1, u.rawRightShift)
     );
 
     // Hot/dead impulse pixel check against 4 same-CFA neighbors (+-2px)
@@ -233,28 +266,28 @@ kernel void drUnpackBayerToPlanesKernel(
     int yD = min(int(u.fullHeight) - 2, y0 + 2);
 
     float4 nL = float4(
-        float(rawBayerTex.read(uint2(uint(xL),     uint(y0))).r),
-        float(rawBayerTex.read(uint2(uint(xL + 1), uint(y0))).r),
-        float(rawBayerTex.read(uint2(uint(xL),     uint(y1))).r),
-        float(rawBayerTex.read(uint2(uint(xL + 1), uint(y1))).r)
+        drReadRawShifted(rawBayerTex, xL,     y0, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, xL + 1, y0, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, xL,     y1, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, xL + 1, y1, u.rawRightShift)
     );
     float4 nR = float4(
-        float(rawBayerTex.read(uint2(uint(xR),     uint(y0))).r),
-        float(rawBayerTex.read(uint2(uint(xR + 1), uint(y0))).r),
-        float(rawBayerTex.read(uint2(uint(xR),     uint(y1))).r),
-        float(rawBayerTex.read(uint2(uint(xR + 1), uint(y1))).r)
+        drReadRawShifted(rawBayerTex, xR,     y0, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, xR + 1, y0, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, xR,     y1, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, xR + 1, y1, u.rawRightShift)
     );
     float4 nU = float4(
-        float(rawBayerTex.read(uint2(uint(x0), uint(yU))).r),
-        float(rawBayerTex.read(uint2(uint(x1), uint(yU))).r),
-        float(rawBayerTex.read(uint2(uint(x0), uint(yU + 1))).r),
-        float(rawBayerTex.read(uint2(uint(x1), uint(yU + 1))).r)
+        drReadRawShifted(rawBayerTex, x0, yU,     u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x1, yU,     u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x0, yU + 1, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x1, yU + 1, u.rawRightShift)
     );
     float4 nD = float4(
-        float(rawBayerTex.read(uint2(uint(x0), uint(yD))).r),
-        float(rawBayerTex.read(uint2(uint(x1), uint(yD))).r),
-        float(rawBayerTex.read(uint2(uint(x0), uint(yD + 1))).r),
-        float(rawBayerTex.read(uint2(uint(x1), uint(yD + 1))).r)
+        drReadRawShifted(rawBayerTex, x0, yD,     u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x1, yD,     u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x0, yD + 1, u.rawRightShift),
+        drReadRawShifted(rawBayerTex, x1, yD + 1, u.rawRightShift)
     );
 
     float4 nMax = max(max(nL, nR), max(nU, nD));
@@ -266,17 +299,17 @@ kernel void drUnpackBayerToPlanesKernel(
 
     // Per-phase black level subtraction & linear normalization into [0..1+]
     float4 denom = max(float4(u.whiteLevel) - u.blackLevel, float4(16.0f));
-    float4 linQuad = max(float4(0.0f), (rawQuad - u.blackLevel) / denom);
+    float4 linQuad = clamp(drSafeF4((rawQuad - u.blackLevel) / denom), float4(0.0f), float4(4.0f));
 
     // Apply OpcodeList2 4-phase Lens Shading GainMap if available
     if (u.hasGainMap != 0u) {
         constexpr sampler linSamp(coord::normalized, address::clamp_to_edge, filter::linear);
         float2 uv = (float2(gid) + 0.5f) / float2(float(u.halfWidth), float(u.halfHeight));
-        float4 gm = clamp(gainMapTex.sample(linSamp, uv), float4(0.5f), float4(4.0f));
+        float4 gm = clamp(drSafeF4(gainMapTex.sample(linSamp, uv)), float4(0.5f), float4(4.0f));
         linQuad *= gm;
     }
 
-    outPlanes.write(linQuad, gid);
+    outPlanes.write(drSafeF4(linQuad), gid);
 
     // Extract Bayer green channel average for alignment pyramid (independent of R/B WB!)
     float gLuma = (u.bayerPhase == 1 || u.bayerPhase == 2)
@@ -705,7 +738,7 @@ kernel void drNormalizeMergedPlanesKernel(
     if (gid.x >= u.halfWidth || gid.y >= u.halfHeight) return;
     uint idx = gid.y * u.halfWidth + gid.x;
     float invN = 1.0f / float(max(1u, u.mergedFrameCount));
-    float4 merged = max(float4(0.0f), accumBuffer[idx] * invN);
+    float4 merged = clamp(drSafeF4(accumBuffer[idx] * invN), float4(0.0f), float4(8.0f));
     outMergedPlanes.write(merged, gid);
 
     float maxAlt = float(max(1u, u.mergedFrameCount - 1u));
@@ -850,7 +883,7 @@ kernel void drDemosaicAndColorP3Kernel(
         dot(u.camToP3Row1.rgb, camWB),
         dot(u.camToP3Row2.rgb, camWB)
     );
-    linP3 = max(float3(0.0f), linP3) * u.exposureGain;
+    linP3 = clamp(drSafeF3(linP3) * max(0.05f, u.exposureGain), float3(0.0f), float3(12.0f));
 
     outLinearP3Full.write(float4(linP3, 1.0f), gid);
 }
@@ -870,17 +903,18 @@ kernel void drLTMBuildVirtualExposuresKernel(
     if (gid.x >= u.width || gid.y >= u.height) return;
     constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 uv = (float2(gid) + 0.5f) / float2(float(u.width), float(u.height));
-    float3 rgb = max(float3(0.0f), linearP3Full.sample(s, uv).rgb);
+    float3 rgb = max(float3(0.0f), drSafeF3(linearP3Full.sample(s, uv).rgb));
     float linY = max(1e-5f, 0.2126f * rgb.r + 0.7152f * rgb.g + 0.0722f * rgb.b);
 
-    // Virtual Short Exposure: highlight shoulder roll-off controlled by XML highlightCompression
-    float hComp = max(0.05f, u.highlightCompress);
-    float shortLin = linY / (1.0f + linY * (0.45f * hComp));
+    // Virtual Short Exposure: C1-continuous asymptotic highlight shoulder (never clips hard to #FFFFFF!)
+    float hNorm = clamp(u.highlightCompress / 1.5f, 0.0f, 1.0f);
+    float shortKnee = mix(0.72f, 0.42f, hNorm);
+    float shortLin = drFilmicShoulder(linY, shortKnee);
     float shortGamma = drP3OETF(shortLin);
 
-    // Virtual Long Exposure: pulls deep shadows cleanly from the high-SNR merged RAW controlled by XML shadowLift
-    float shadowGain = exp2(u.shadowLift * 2.15f);
-    float longLin = (linY * shadowGain) / (1.0f + (linY * shadowGain) * 0.42f);
+    // Virtual Long Exposure: lifts deep shadows cleanly while softly compressing upper tones
+    float shadowGain = exp2(clamp(u.shadowLift, 0.0f, 1.5f) * 1.95f);
+    float longLin = drFilmicShoulder(linY * shadowGain, 0.48f);
     float longGamma = drP3OETF(longLin);
 
     // Mertens well-exposedness Gaussian weights centered at 0.52 (sigma = 0.24)
@@ -951,23 +985,36 @@ kernel void drApplyLTMAndP3OETFKernel(
     constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 uv = (float2(gid) + 0.5f) / float2(float(u.fullWidth), float(u.fullHeight));
 
-    float3 linRGB = max(float3(0.0f), linearP3Full.read(gid).rgb);
+    float3 linRGB = max(float3(0.0f), drSafeF3(linearP3Full.read(gid).rgb));
     float linY = max(1e-5f, 0.2126f * linRGB.r + 0.7152f * linRGB.g + 0.0722f * linRGB.b);
 
-    // Baseline P3 gamma luminance vs Laplacian-fused target luminance
-    float baseGammaY = drP3OETF(linY / (1.0f + linY * (0.18f * u.highlightCompress)));
-    float targetGammaY = clamp(ltmFusedHalf.sample(s, uv).r, 0.0f, 1.0f);
+    // Apply uniform-luma C1 filmic highlight shoulder so hue NEVER twists in bright skies/speculars
+    float hNorm = clamp(u.highlightCompress / 1.5f, 0.0f, 1.0f);
+    float shoulderKnee = mix(0.78f, 0.48f, hNorm);
+    float shoulderY = drFilmicShoulder(linY, shoulderKnee);
+    float shoulderScale = shoulderY / linY;
+    float3 compressedRGB = linRGB * shoulderScale;
+
+    // Soft per-channel ceiling rolloff if one channel (e.g. bright red neon or blue sky) exceeds 1.0
+    float maxComp = max(compressedRGB.r, max(compressedRGB.g, compressedRGB.b));
+    if (maxComp > 0.96f) {
+        float rolledMax = drFilmicShoulder(maxComp, 0.84f);
+        compressedRGB *= (rolledMax / maxComp);
+    }
+
+    float baseGammaY = drP3OETF(shoulderY);
+    float targetGammaY = clamp(drSafeF(ltmFusedHalf.sample(s, uv).r), 0.0f, 1.0f);
 
     // Smooth ratio preserving exact RGB hue & preventing oversaturated shadow noise
-    float3 baseGammaRGB = drP3OETF3(linRGB / (1.0f + linY * (0.18f * u.highlightCompress)));
-    float yRatio = clamp(targetGammaY / max(0.004f, baseGammaY), 0.35f, 3.2f);
+    float3 baseGammaRGB = drP3OETF3(compressedRGB);
+    float yRatio = clamp(targetGammaY / max(0.004f, baseGammaY), 0.35f, 2.8f);
     // Gentle chromaticity preservation when lifting deep shadows so shadows stay crisp & realistic
     float3 liftedRGB = baseGammaRGB * yRatio;
     float liftedY = 0.2126f * liftedRGB.r + 0.7152f * liftedRGB.g + 0.0722f * liftedRGB.b;
     float shadowDesat = smoothstep(0.0f, 0.16f, baseGammaY);
     liftedRGB = mix(float3(liftedY), liftedRGB, mix(0.86f, 1.0f, shadowDesat));
 
-    outP3Gamma.write(float4(clamp(liftedRGB, 0.0f, 1.0f), 1.0f), gid);
+    outP3Gamma.write(float4(clamp(drSafeF3(liftedRGB), 0.0f, 1.0f), 1.0f), gid);
 }
 
 kernel void drSplitLumaChromaDenoiseKernel(
@@ -1182,5 +1229,5 @@ kernel void drMultiScaleSharpenToneLUTKernel(
         rgb = clamp(mix(rgb, lutCol, clamp(u.lutIntensity, 0.0f, 1.0f)), 0.0f, 1.0f);
     }
 
-    outFinalBGRA.write(float4(rgb, 1.0f), gid);
+    outFinalBGRA.write(float4(clamp(drSafeF3(rgb), 0.0f, 1.0f), 1.0f), gid);
 }

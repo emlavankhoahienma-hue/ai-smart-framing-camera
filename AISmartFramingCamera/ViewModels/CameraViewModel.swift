@@ -2890,6 +2890,7 @@ public final class CameraViewModel: ObservableObject {
     @Published public var directRAWProgressPercentage: Float = 0.0
     private var directRAWGeneration: UInt64 = 0
     private var directRAWPendingCaptureSeq: UInt64? = nil
+    private var pendingDirectRAWMetadata: [String: Any]? = nil
 
     // MARK: - Ultra Sharp (Bậc 1: Computational Photography Multi-Frame Fusion)
     @Published public var isUltraSharpEnabled: Bool = false {
@@ -5608,6 +5609,7 @@ public final class CameraViewModel: ObservableObject {
                             let rawName = "AlignAI_DirectRAW_\(fmt.string(from: Date())).dng"
                             _ = Self.saveRawFileToAppSandbox(data: mergedDNG, filename: rawName)
                         }
+                        self.pendingDirectRAWMetadata = outcome.sanitizedMetadata
                         self.cameraService(
                             self.cameraService,
                             didCapturePhoto: outcome.image,
@@ -10075,9 +10077,9 @@ public final class CameraViewModel: ObservableObject {
     /// Encodes only edited, already-upright pixels. Unedited captures and DNG
     /// bypass this function and retain the camera's file, profile and metadata.
     private nonisolated static func encodeRenderedPhoto(_ image: CGImage,
-        sourceData: Data?, format: PhotoSaveFormat) -> Data? {
-        var metadata: [String: Any] = [:]
-        if let data = sourceData, !SuperResolutionRAWEngine.isDNGData(data),
+        sourceData: Data?, format: PhotoSaveFormat, overrideMetadata: [String: Any]? = nil) -> Data? {
+        var metadata: [String: Any] = overrideMetadata ?? [:]
+        if metadata.isEmpty, let data = sourceData, !SuperResolutionRAWEngine.isDNGData(data),
            let source = CGImageSourceCreateWithData(data as CFData, nil),
            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
             metadata = properties
@@ -10365,6 +10367,8 @@ extension CameraViewModel: CameraServiceDelegate {
         CameraLogger.info("Bắt đầu xử lý bộ lọc ảnh màu AI (Kích thước: \(photo.width)x\(photo.height), LivePhoto: \(livePhotoMovieURL != nil ? "CÓ" : "KHÔNG"))", category: .capture)
 
         let consumedCapture = pendingPhotoCaptureQueue.isEmpty ? nil : pendingPhotoCaptureQueue.removeFirst()
+        let directRAWOverrideMeta = pendingDirectRAWMetadata
+        pendingDirectRAWMetadata = nil
         let captureSeq = consumedCapture?.sequenceID
         let settings = consumedCapture?.settings ?? currentPhotoProcessingSettings()
         let finalColorParams = format == .dng ? nil : settings.params
@@ -10489,7 +10493,12 @@ extension CameraViewModel: CameraServiceDelegate {
             let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock && !didApplyWatermark)) && rawData != nil
             let encodedEditedData: Data? = autoreleasepool {
                 if format != .dng && !preservesOriginal {
-                    return Self.encodeRenderedPhoto(processedImageResult, sourceData: rawData, format: format)
+                    return Self.encodeRenderedPhoto(
+                        processedImageResult,
+                        sourceData: rawData,
+                        format: format,
+                        overrideMetadata: directRAWOverrideMeta
+                    )
                 }
                 return processedCompanionData
             }

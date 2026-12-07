@@ -34,7 +34,21 @@ typedef struct NBRBayerFrameStats {
     float meanNormalizedLuma;  // Normalized mean green signal in [0..1]
     float highlightClipRatio;  // Fraction of pixels near saturation (>= 98.5% whiteLevel)
     float shadowRatio;         // Fraction of pixels in deep shadow (< 3% whiteLevel)
+    uint32_t rawMin;           // Minimum raw uint16 sample observed in CVPixelBuffer
+    uint32_t rawP01;           // 1st percentile raw uint16 sample (tracks shifted BlackLevel)
+    uint32_t rawP50;           // Median raw uint16 sample
+    uint32_t rawP98;           // 98th percentile raw uint16 sample
+    uint32_t rawMax;           // Maximum raw uint16 sample
+    float low2BitsZeroRatio;   // Fraction of samples with (raw & 0x3) == 0 (detects 14-bit MSB << 2)
+    float low4BitsZeroRatio;   // Fraction of samples with (raw & 0xF) == 0 (detects 12-bit MSB << 4)
 } NBRBayerFrameStats;
+
+typedef struct NBRRawBitAlignment {
+    int32_t rightShift;          // 0, 2, 4, or 6 bits to align CVPixelBuffer uint16 to DNG WhiteLevel
+    float effectiveWhiteLevel;   // WhiteLevel guaranteed >= shifted rawMax
+    float linearP50;             // Calibrated linear median in [0..1] after shift & black/white norm
+    float linearP98;             // Calibrated linear 98th percentile in [0..1]
+} NBRRawBitAlignment;
 
 typedef struct NBRColorScienceResult {
     float wbMultipliers[3];    // [R, G, B] applied to linear sensor RGB (normalized so min == 1.0 for clean highlight headroom!)
@@ -64,6 +78,15 @@ void nbr_score_bayer_frame_u16(
     float blackLevelMean,
     float whiteLevel,
     NBRBayerFrameStats* outStats
+);
+
+// Detect MSB/LSB bit alignment between raw uint16 CVPixelBuffer samples and DNG BlackLevel/WhiteLevel
+// (prevents 4x/16x white-out when Apple CoreVideo delivers 14-bit/12-bit Bayer MSB-shifted in uint16).
+void nbr_detect_raw_bit_alignment(
+    const NBRBayerFrameStats* stats,
+    float blackLevelMean,
+    float dngWhiteLevel,
+    NBRRawBitAlignment* outAlignment
 );
 
 // Solve Adobe DNG 1.6 white balance, CCT, Bradford chromatic adaptation, Camera->Linear Display P3 matrix,

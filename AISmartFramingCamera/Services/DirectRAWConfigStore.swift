@@ -22,16 +22,33 @@ public final class DirectRAWConfigStore: ObservableObject {
     @Published public private(set) var customConfigs: [DirectRAWConfig] = []
     @Published public private(set) var activeConfigID: String
     @Published public private(set) var availableLUTFiles: [String] = []
+    /// Live working tweaks when adjusting an immutable built-in preset (applies immediately on the next capture
+    /// without forcing the user to tap Save first; user can commit to a custom XML file or revert anytime).
+    @Published public private(set) var liveBuiltInDraft: DirectRAWConfig? = nil
+
+    private var pendingAutoSaveWorkItem: DispatchWorkItem?
 
     public var allConfigs: [DirectRAWConfig] {
         builtInConfigs + customConfigs
     }
 
     public var activeConfig: DirectRAWConfig {
+        if let draft = liveBuiltInDraft, draft.id == activeConfigID {
+            return draft
+        }
         if let found = allConfigs.first(where: { $0.id == activeConfigID }) {
             return found
         }
         return DirectRAWConfig.daylightCrisp
+    }
+
+    public var hasUnsavedBuiltInTweaks: Bool {
+        guard let draft = liveBuiltInDraft,
+              draft.id == activeConfigID,
+              let base = builtInConfigs.first(where: { $0.id == activeConfigID }) else {
+            return false
+        }
+        return draft != base
     }
 
     private let fileManager = FileManager.default
@@ -89,14 +106,67 @@ public final class DirectRAWConfigStore: ObservableObject {
 
     public func selectConfig(id: String) {
         guard allConfigs.contains(where: { $0.id == id }) else { return }
+        if activeConfigID != id {
+            liveBuiltInDraft = nil
+        }
         activeConfigID = id
         UserDefaults.standard.set(id, forKey: Self.activeConfigIDDefaultsKey)
+    }
+
+    /// Applies slider/toggle edits live so the very next photo uses the exact updated parameters.
+    /// - Custom XML configs: updated immediately in memory + debounced atomic write to disk.
+    /// - Built-in presets: kept as an instant live draft overlay (never overwrites the built-in template).
+    public func applyLiveEdit(_ edited: DirectRAWConfig) {
+        var target = edited
+        target.clampAll()
+
+        if target.isBuiltIn || target.id.hasPrefix("builtin.") {
+            if let base = builtInConfigs.first(where: { $0.id == target.id }), base == target {
+                liveBuiltInDraft = nil
+            } else {
+                liveBuiltInDraft = target
+            }
+            return
+        }
+
+        liveBuiltInDraft = nil
+        if let idx = customConfigs.firstIndex(where: { $0.id == target.id }) {
+            customConfigs[idx] = target
+        }
+        scheduleCustomAutoSave(target)
+    }
+
+    public func discardLiveBuiltInDraft() {
+        liveBuiltInDraft = nil
+    }
+
+    @discardableResult
+    public func renameCustomConfig(id: String, newName: String) -> DirectRAWConfig? {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = customConfigs.firstIndex(where: { $0.id == id }) else { return nil }
+        var updated = customConfigs[idx]
+        updated.name = String(trimmed.prefix(64))
+        return saveEditedConfig(updated)
+    }
+
+    private func scheduleCustomAutoSave(_ config: DirectRAWConfig) {
+        pendingAutoSaveWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.ensureDirectoriesExist()
+            let fileURL = self.xmlFileURL(forID: config.id)
+            let data = DirectRAWConfigXMLCodec.encodeToData(config)
+            try? data.write(to: fileURL, options: [.atomic])
+        }
+        pendingAutoSaveWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
     }
 
     /// Saves edits to the active config. If editing an immutable built-in preset, automatically forks it into
     /// a custom XML file (`"<Preset> (Tùy chỉnh)"`) so built-in references always stay clean and restorable.
     @discardableResult
     public func saveEditedConfig(_ edited: DirectRAWConfig) -> DirectRAWConfig {
+        pendingAutoSaveWorkItem?.cancel()
         ensureDirectoriesExist()
         var target = edited
         target.clampAll()
@@ -120,6 +190,7 @@ public final class DirectRAWConfigStore: ObservableObject {
             customConfigs.append(target)
             customConfigs.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
+        liveBuiltInDraft = nil
         selectConfig(id: target.id)
         return target
     }

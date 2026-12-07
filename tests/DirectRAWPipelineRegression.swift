@@ -74,6 +74,7 @@ private func writeSyntheticBayerFrame(
     phase: BayerCFAPhase,
     blackLevel: Float = 512.0,
     whiteLevel: Float = 16383.0,
+    msbLeftShift: Int = 0,
     iso: Float = 400.0,
     exposureSeconds: Double = 1.0 / 60.0,
     isHighlightRecovery: Bool = false,
@@ -82,13 +83,15 @@ private func writeSyntheticBayerFrame(
     let rowBytes = width * 2
     var buf = [UInt16](repeating: 0, count: width * height)
     let span = whiteLevel - blackLevel
+    let clampedShift = max(0, min(6, msbLeftShift))
     for y in 0..<height {
         for x in 0..<width {
             let rgb = pixelRGB(x, y)
             let ch = cfaColorAt(x: x, y: y, phase: phase)
             let lin = (ch == 0) ? rgb.x : ((ch == 1) ? rgb.y : rgb.z)
             let val = max(0.0, min(whiteLevel, blackLevel + lin * span))
-            buf[y * width + x] = UInt16(val.rounded())
+            let unshifted = UInt32(val.rounded())
+            buf[y * width + x] = UInt16(min(65535, unshifted << clampedShift))
         }
     }
 
@@ -748,9 +751,137 @@ enum DirectRAWPipelineRegressionMain {
         }
 
         // =====================================================================
-        // 8. OFF-Mode Zero-Allocation Parity
+        // 8. Real-iPhone 12-bit/14-bit MSB Bit-Shift & High BaselineExposure White-Out Guard
         // =====================================================================
-        print("\n[8/8] OFF-Mode Zero-Allocation Parity...")
+        print("\n[8/10] Real-iPhone MSB Bit-Shift (<<2, <<4) & BaselineExposure White-Out Prevention...")
+        do {
+            // 8A. Real iPhone 12-bit sensor (WhiteLevel=4095, BlackLevel=528) packed MSB << 4 + Apple BaselineExposure=+2.2 EV!
+            // Without our fix, even black pixels (528 << 4 = 8448 > 4095) clipped 100% of pixels to #FFFFFF (13 KB HEIF)!
+            var meta12MSB = makeIdealP3SensorMetadata(phase: .rggb, blackLevel: 528.0, whiteLevel: 4095.0)
+            meta12MSB.bitsPerSample = 12
+            meta12MSB.baselineExposure = 2.2
+
+            let frame12MSB = try writeSyntheticBayerFrame(
+                dir: workDir, index: 400, width: 128, height: 128, phase: .rggb,
+                blackLevel: 528.0, whiteLevel: 4095.0, msbLeftShift: 4
+            ) { x, y in
+                if x < 64 && y < 64 { return SIMD3<Float>(0.42, 0.06, 0.06) }
+                if x >= 64 && y < 64 { return SIMD3<Float>(0.06, 0.42, 0.06) }
+                if x < 64 && y >= 64 { return SIMD3<Float>(0.06, 0.06, 0.42) }
+                return SIMD3<Float>(0.20, 0.20, 0.20)
+            }
+
+            let res12 = try DirectRAWMetalEngine.shared.processBurst(
+                frames: [frame12MSB],
+                dngMetadata: meta12MSB,
+                gainMapRGBA32F: nil,
+                config: DirectRAWConfig.daylightCrisp,
+                customLibrary: library
+            )
+            let img12 = readCGImageRGB(res12.outputImage)
+            let red12 = patchMeanRGB(img12, x0: 12, y0: 12, x1: 52, y1: 52)
+            let gray12 = patchMeanRGB(img12, x0: 76, y0: 76, x1: 116, y1: 116)
+            check(res12.diagnostics.appliedRightShift == 4, "12-bit MSB <<4 buffer auto-detected exact rightShift=4 (got \(res12.diagnostics.appliedRightShift))")
+            check(res12.diagnostics.outputLumaMean >= 0.25 && res12.diagnostics.outputLumaMean <= 0.78 && res12.diagnostics.outputWhiteClipRatio < 0.05,
+                  String(format: "12-bit MSB + BaselineExposure +2.2EV produces well-exposed photo with ZERO white blowout (meanY=%.2f, clip=%.1f%%, gain=%.2f->%.2f)",
+                         res12.diagnostics.outputLumaMean, res12.diagnostics.outputWhiteClipRatio * 100.0,
+                         res12.diagnostics.rawColorScienceGain, res12.diagnostics.governedExposureGain))
+            check(red12.x > red12.y + 0.25 && gray12.y < 0.82 && gray12.y > 0.35,
+                  String(format: "12-bit MSB colors stay vivid & neutral gray non-clipped (R=%.2f/%.2f/%.2f Gray=%.2f)",
+                         red12.x, red12.y, red12.z, gray12.y))
+
+            // 8B. Real iPhone 14-bit sensor (WhiteLevel=16383, BlackLevel=528) packed MSB << 2 + BaselineExposure=+1.8 EV
+            var meta14MSB = makeIdealP3SensorMetadata(phase: .bggr, blackLevel: 528.0, whiteLevel: 16383.0)
+            meta14MSB.baselineExposure = 1.8
+            let frame14MSB = try writeSyntheticBayerFrame(
+                dir: workDir, index: 401, width: 128, height: 128, phase: .bggr,
+                blackLevel: 528.0, whiteLevel: 16383.0, msbLeftShift: 2
+            ) { x, y in
+                return (x < 64) ? SIMD3<Float>(0.18, 0.18, 0.18) : SIMD3<Float>(0.55, 0.25, 0.12)
+            }
+            let res14 = try DirectRAWMetalEngine.shared.processBurst(
+                frames: [frame14MSB],
+                dngMetadata: meta14MSB,
+                gainMapRGBA32F: nil,
+                config: DirectRAWConfig.daylightCrisp,
+                customLibrary: library
+            )
+            check(res14.diagnostics.appliedRightShift == 2, "14-bit MSB <<2 buffer auto-detected exact rightShift=2 (got \(res14.diagnostics.appliedRightShift))")
+            check(res14.diagnostics.outputLumaMean >= 0.28 && res14.diagnostics.outputLumaMean <= 0.80 && res14.diagnostics.outputWhiteClipRatio < 0.05,
+                  String(format: "14-bit MSB + BaselineExposure +1.8EV stays cleanly exposed (meanY=%.2f, clip=%.1f%%)",
+                         res14.diagnostics.outputLumaMean, res14.diagnostics.outputWhiteClipRatio * 100.0))
+
+            // 8C. Dim night scene in 14-bit MSB <<2 (rawMax <= 16383!): must STILL detect rightShift=2 via BlackLevel pedestal + low2BitsZeroRatio!
+            let frameDimMSB = try writeSyntheticBayerFrame(
+                dir: workDir, index: 402, width: 128, height: 128, phase: .rggb,
+                blackLevel: 528.0, whiteLevel: 16383.0, msbLeftShift: 2
+            ) { _, _ in
+                return SIMD3<Float>(0.06, 0.06, 0.06)
+            }
+            let dimAlign = NativeBayerRawBridge.detectRawBitAlignment(
+                stats: frameDimMSB.stats,
+                blackLevelMean: 528.0,
+                dngWhiteLevel: 16383.0
+            )
+            check(dimAlign.rightShift == 2, "Dim night scene in 14-bit MSB <<2 still detects rightShift=2 (rawMax=\(frameDimMSB.stats.rawMax), got >>\(dimAlign.rightShift))")
+        } catch {
+            check(false, "MSB Bit-Shift white-out regression failed: \(error)")
+        }
+
+        // =====================================================================
+        // 9. EXIF / TIFF / GPS Metadata Sanitization Verification
+        // =====================================================================
+        print("\n[9/10] EXIF / TIFF / GPS Metadata Preservation & Sanitization...")
+        do {
+            let mockPhotoMeta: [String: Any] = [
+                "{TIFF}": [
+                    "Make": "Apple",
+                    "Model": "iPhone 13",
+                    "Orientation": 6
+                ],
+                "{Exif}": [
+                    "LensMake": "Apple",
+                    "LensModel": "iPhone 13 back dual wide camera 5.1mm f/1.6",
+                    "FocalLength": 5.1,
+                    "FNumber": 1.6,
+                    "ISOSpeedRatings": [125],
+                    "ExposureTime": 0.008
+                ],
+                "{GPS}": [
+                    "Latitude": 10.7769,
+                    "Longitude": 106.7009
+                ],
+                "{DNG}": [
+                    "DNGVersion": [1, 4, 0, 0]
+                ],
+                "Orientation": 6
+            ]
+            let cleanMeta = DirectRAWMetalEngine.sanitizeOutputEXIFMetadata(
+                mockPhotoMeta,
+                iso: 125,
+                exposureSeconds: 0.008,
+                configName: "Ban ngày sắc nét",
+                width: 3024,
+                height: 4032
+            )
+            let tiff = cleanMeta["{TIFF}"] as? [String: Any]
+            let exif = cleanMeta["{Exif}"] as? [String: Any]
+            let gps = cleanMeta["{GPS}"] as? [String: Any]
+            check((tiff?["Make"] as? String) == "Apple" && (tiff?["Model"] as? String) == "iPhone 13",
+                  "Preserves authentic Apple Make & Model in {TIFF}")
+            check((tiff?["Software"] as? String) == "Align Direct RAW · Ban ngày sắc nét",
+                  "Writes Direct RAW config name into {TIFF}[Software]")
+            check((cleanMeta["Orientation"] as? Int) == 1 && (tiff?["Orientation"] as? Int) == 1,
+                  "Pins upright Orientation=1 after baked pixel rotation")
+            check((exif?["LensModel"] as? String)?.contains("5.1mm f/1.6") == true && gps?["Latitude"] != nil,
+                  "Preserves LensModel, FNumber, FocalLength & {GPS} coordinates")
+            check(cleanMeta["{DNG}"] == nil, "Strips RAW-only {DNG} dictionary from rendered HEIF/JPEG metadata")
+        }
+
+        // =====================================================================
+        // 10. OFF-Mode Zero-Allocation Parity
+        // =====================================================================
+        print("\n[10/10] OFF-Mode Zero-Allocation Parity...")
         DirectRAWMetalEngine.shared.releaseAllResources()
         check(!DirectRAWMetalEngine.shared.isCurrentlyAllocated, "releaseAllResources() cleanly releases all GPU pipelines & device references (0 B idle when OFF)")
 

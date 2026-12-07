@@ -61,9 +61,12 @@ public struct DirectRAWBurstOutput: @unchecked Sendable {
     public let capturedISO: Float
     public let capturedExposureSeconds: Double
     public let deviceLensName: String
+    public let bayerPixelFormat: OSType
 }
 
 private struct PlannedRawShot: Sendable {
+    let usesAutoExposure: Bool
+    let autoExposureBias: Float
     let exposureDuration: CMTime
     let iso: Float
     let isHighlightRecovery: Bool
@@ -90,6 +93,7 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
     private var currentChunkCallbackCount: Int = 0
 
     private var collectedFrames: [DirectRAWCapturedFrame] = []
+    private var hasRequestedDNGMeta = false
     private var parsedDNGMeta: NBRDNGMetadataC?
     private var parsedGainMap: [Float]?
     private var primaryPhotoMetadata: [String: Any] = [:]
@@ -220,7 +224,11 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
             break
         }
 
-        // Compute highlight-preserving manual exposure from current metered exposure
+        // Choose Auto-Exposure vs Manual-Exposure bracketing cleanly:
+        // - Normal Auto Photo mode (`device.exposureMode != .custom`): use `AVCaptureAutoExposureBracketedStillImageSettings`
+        //   so Apple's real-time hardware AE meters accurately right after lens switches (eliminating stale manual exposure blowouts!).
+        // - Pro Manual mode (`device.exposureMode == .custom`): strictly honor user's custom ISO & shutter duration!
+        let useAutoExposureBracket = (device.exposureMode != .custom)
         let fmt = device.activeFormat
         let minISO = fmt.minISO
         let maxISO = fmt.maxISO
@@ -240,11 +248,9 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
         var baseISO = Float(targetProduct / max(minDurSec, baseSec))
 
         if baseISO > maxISO {
-            // Very dark scene: allow shutter to extend gently above handheld floor up to 0.25s cap
             baseISO = maxISO
             baseSec = min(maxDurSec, min(0.25, targetProduct / Double(maxISO)))
         } else if baseISO < minISO {
-            // Very bright daylight: push ISO to native base ISO and shorten shutter further!
             baseISO = minISO
             baseSec = max(minDurSec, min(maxDurSec, targetProduct / Double(minISO)))
         }
@@ -258,19 +264,49 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
         let baseCM = clampedCMTime(baseSec)
         let clampedBaseISO = max(minISO, min(maxISO, baseISO))
 
+        let minBias = device.minExposureTargetBias
+        let maxBias = device.maxExposureTargetBias
+        let currentUserBias = device.exposureTargetBias
+        let baseAEBias = max(minBias, min(maxBias, currentUserBias + config.capture.exposureBiasEV))
+
         var shots: [PlannedRawShot] = []
         shots.reserveCapacity(baseFrameTarget + hlTarget)
         for _ in 0..<baseFrameTarget {
-            shots.append(PlannedRawShot(exposureDuration: baseCM, iso: clampedBaseISO, isHighlightRecovery: false))
+            shots.append(PlannedRawShot(
+                usesAutoExposure: useAutoExposureBracket,
+                autoExposureBias: baseAEBias,
+                exposureDuration: baseCM,
+                iso: clampedBaseISO,
+                isHighlightRecovery: false
+            ))
         }
 
-        // Optional shorter-shutter highlight recovery frames (~ -1.6 EV below base)
-        if hlTarget > 0 && baseSec > minDurSec * 2.1 {
-            let hlSec = max(minDurSec, baseSec * 0.33)
-            let hlCM = clampedCMTime(hlSec)
-            let hlISO = max(minISO, min(maxISO, clampedBaseISO * 0.85))
-            for _ in 0..<hlTarget {
-                shots.append(PlannedRawShot(exposureDuration: hlCM, iso: hlISO, isHighlightRecovery: true))
+        // Optional shorter-shutter highlight recovery frames (~ -1.5 EV below base)
+        if hlTarget > 0 {
+            if useAutoExposureBracket {
+                let hlBias = max(minBias, min(maxBias, baseAEBias - 1.5))
+                for _ in 0..<hlTarget {
+                    shots.append(PlannedRawShot(
+                        usesAutoExposure: true,
+                        autoExposureBias: hlBias,
+                        exposureDuration: baseCM,
+                        iso: clampedBaseISO,
+                        isHighlightRecovery: true
+                    ))
+                }
+            } else if baseSec > minDurSec * 2.1 {
+                let hlSec = max(minDurSec, baseSec * 0.33)
+                let hlCM = clampedCMTime(hlSec)
+                let hlISO = max(minISO, min(maxISO, clampedBaseISO * 0.85))
+                for _ in 0..<hlTarget {
+                    shots.append(PlannedRawShot(
+                        usesAutoExposure: false,
+                        autoExposureBias: baseAEBias - 1.5,
+                        exposureDuration: hlCM,
+                        iso: hlISO,
+                        isHighlightRecovery: true
+                    ))
+                }
             }
         }
 
@@ -316,16 +352,23 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
         currentChunkCallbackCount = 0
 
         if chunk.count >= 2 && photoOutput.maxBracketedCapturePhotoCount >= chunk.count {
-            let manualSettings: [AVCaptureBracketedStillImageSettings] = chunk.map { shot in
-                AVCaptureManualExposureBracketedStillImageSettings.manualExposureSettings(
-                    exposureDuration: shot.exposureDuration,
-                    iso: shot.iso
-                )
+            let usesAE = chunk.first?.usesAutoExposure ?? true
+            let bracketedSpecs: [AVCaptureBracketedStillImageSettings] = chunk.map { shot in
+                if usesAE {
+                    return AVCaptureAutoExposureBracketedStillImageSettings.autoExposureSettings(
+                        exposureTargetBias: shot.autoExposureBias
+                    )
+                } else {
+                    return AVCaptureManualExposureBracketedStillImageSettings.manualExposureSettings(
+                        exposureDuration: shot.exposureDuration,
+                        iso: shot.iso
+                    )
+                }
             }
             let bracketSettings = AVCapturePhotoBracketSettings(
                 rawPixelFormatType: bayerPixelFormat,
                 processedFormat: nil,
-                bracketedSettings: manualSettings
+                bracketedSettings: bracketedSpecs
             )
             bracketSettings.maxPhotoDimensions = maxRawDimensions
             bracketSettings.flashMode = .off
@@ -358,7 +401,8 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
             burstDirectoryURL: burstDirectoryURL,
             capturedISO: first.iso,
             capturedExposureSeconds: first.exposureSeconds,
-            deviceLensName: device.localizedName
+            deviceLensName: device.localizedName,
+            bayerPixelFormat: bayerPixelFormat
         )
         finish(with: .success(out), cleanupTempDir: false)
     }
@@ -411,11 +455,11 @@ extension DirectRAWBurstController: AVCapturePhotoCaptureDelegate {
             return
         }
 
-        // Extract DNG calibration tags ONCE on the first valid RAW frame (for exact CFAPattern, Black/WhiteLevel,
-        // ColorMatrix1/2, ForwardMatrix1/2, AsShotNeutral, NoiseProfile, OpcodeList2 GainMap!)
+        // Extract DNG calibration tags strictly ONCE on the first valid RAW frame (atomic lock fixes delegate race!)
         let dngDataForMeta: Data? = {
             ioLock.lock()
-            let needMeta = (parsedDNGMeta == nil)
+            let needMeta = !hasRequestedDNGMeta
+            if needMeta { hasRequestedDNGMeta = true }
             ioLock.unlock()
             return needMeta ? photo.fileDataRepresentation() : nil
         }()

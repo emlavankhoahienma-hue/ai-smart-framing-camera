@@ -70,6 +70,17 @@ public enum BayerCFAPhase: Int32, Sendable, Equatable, CaseIterable {
         case .bggr: return "BGGR"
         }
     }
+
+    public static func fourCCString(for pixelFormat: OSType) -> String {
+        let bytes: [UInt8] = [
+            UInt8((pixelFormat >> 24) & 0xFF),
+            UInt8((pixelFormat >> 16) & 0xFF),
+            UInt8((pixelFormat >> 8) & 0xFF),
+            UInt8(pixelFormat & 0xFF)
+        ]
+        let ascii = bytes.map { (32...126).contains($0) ? $0 : UInt8(ascii: "?") }
+        return String(bytes: ascii, encoding: .ascii) ?? String(format: "0x%08X", pixelFormat)
+    }
 }
 
 /// Bit-identical C layout mirror of `NBRDNGMetadata` in `NativeBayerDNGParser.h`.
@@ -128,6 +139,22 @@ public struct NBRBayerFrameStatsC: Sendable {
     public var meanNormalizedLuma: Float = 0
     public var highlightClipRatio: Float = 0
     public var shadowRatio: Float = 0
+    public var rawMin: UInt32 = 0
+    public var rawP01: UInt32 = 0
+    public var rawP50: UInt32 = 0
+    public var rawP98: UInt32 = 0
+    public var rawMax: UInt32 = 0
+    public var low2BitsZeroRatio: Float = 0
+    public var low4BitsZeroRatio: Float = 0
+    public init() {}
+}
+
+/// Bit-identical C layout mirror of `NBRRawBitAlignment` in `NativeBayerRawCore.h`.
+public struct NBRRawBitAlignmentC: Sendable {
+    public var rightShift: Int32 = 0
+    public var effectiveWhiteLevel: Float = 16383.0
+    public var linearP50: Float = 0.18
+    public var linearP98: Float = 0.75
     public init() {}
 }
 
@@ -204,6 +231,14 @@ private func c_nbr_score_bayer_frame_u16(
     _ blackLevelMean: Float,
     _ whiteLevel: Float,
     _ outStats: UnsafeMutablePointer<NBRBayerFrameStatsC>?
+)
+
+@_silgen_name("nbr_detect_raw_bit_alignment")
+private func c_nbr_detect_raw_bit_alignment(
+    _ stats: UnsafePointer<NBRBayerFrameStatsC>?,
+    _ blackLevelMean: Float,
+    _ dngWhiteLevel: Float,
+    _ outAlignment: UnsafeMutablePointer<NBRRawBitAlignmentC>?
 )
 
 @_silgen_name("nbr_compute_color_science")
@@ -321,6 +356,17 @@ public enum NativeBayerRawBridge {
             &stats
         )
         return stats
+    }
+
+    public static func detectRawBitAlignment(
+        stats: NBRBayerFrameStatsC,
+        blackLevelMean: Float,
+        dngWhiteLevel: Float
+    ) -> NBRRawBitAlignmentC {
+        var s = stats
+        var out = NBRRawBitAlignmentC()
+        c_nbr_detect_raw_bit_alignment(&s, blackLevelMean, dngWhiteLevel, &out)
+        return out
     }
 
     public static func computeColorScience(

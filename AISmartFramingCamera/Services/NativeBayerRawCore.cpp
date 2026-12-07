@@ -239,9 +239,6 @@ extern "C" void nbr_score_bayer_frame_u16(
     const int32_t stride = rowBytes / 2;
     const float bl = std::max(0.0f, blackLevelMean);
     const float wl = std::max(bl + 16.0f, whiteLevel > 64.0f ? whiteLevel : 16383.0f);
-    const float invRange = 1.0f / (wl - bl);
-    const float clipThresh = wl * 0.985f;
-    const float shadowThresh = bl + (wl - bl) * 0.03f;
 
     // Green site offset within each 2x2 Bayer cell:
     // RGGB(0): G at (1,0) and (0,1) -> row0 green offset = 1
@@ -260,51 +257,169 @@ extern "C" void nbr_score_bayer_frame_u16(
 
     double weightedGradSum = 0.0;
     double weightSum = 0.0;
-    double lumaSum = 0.0;
     int64_t totalSamples = 0;
-    int64_t clippedSamples = 0;
-    int64_t shadowSamples = 0;
+
+    // 1024-bin raw histogram (bin = val >> 6) + exact min/max + LSB zero ratios for MSB bit-alignment detection
+    uint32_t hist[1024] = {};
+    uint32_t rawMin = 65535u;
+    uint32_t rawMax = 0u;
+    int64_t low2ZeroCount = 0;
+    int64_t low4ZeroCount = 0;
+    int64_t histTotal = 0;
 
     for (int32_t y = margin; y < height - margin; y += step) {
         const int32_t yEven = y & ~1;
         const float ny = (static_cast<float>(yEven) - cy) * invRy;
         const float wy = std::exp(-0.9f * ny * ny);
         const uint16_t* rowC = rawBase + static_cast<size_t>(yEven) * stride;
+        const uint16_t* rowC1 = rawBase + static_cast<size_t>(yEven + 1) * stride;
         const uint16_t* rowU = rawBase + static_cast<size_t>(yEven - 2) * stride;
         const uint16_t* rowD = rawBase + static_cast<size_t>(yEven + 2) * stride;
 
         for (int32_t x = margin; x < width - margin; x += step) {
-            const int32_t gx = (x & ~1) + gOffEvenRow;
-            const float gC = static_cast<float>(rowC[gx]);
+            const int32_t xEven = x & ~1;
+            const int32_t gx = xEven + gOffEvenRow;
+
+            // Track full 2x2 Bayer cell distribution so R/G/B peaks are all captured
+            const uint16_t cell[4] = {
+                rowC[xEven], rowC[xEven + 1],
+                rowC1[xEven], rowC1[xEven + 1]
+            };
+            for (int k = 0; k < 4; ++k) {
+                uint32_t v = cell[k];
+                if (v < rawMin) rawMin = v;
+                if (v > rawMax) rawMax = v;
+                hist[v >> 6]++;
+                if ((v & 0x3u) == 0u) low2ZeroCount++;
+                if ((v & 0xFu) == 0u) low4ZeroCount++;
+            }
+            histTotal += 4;
+
             const float gL = static_cast<float>(rowC[gx - 2]);
             const float gR = static_cast<float>(rowC[gx + 2]);
             const float gU = static_cast<float>(rowU[gx]);
             const float gD = static_cast<float>(rowD[gx]);
 
-            const float normC = std::clamp((gC - bl) * invRange, 0.0f, 1.0f);
-            lumaSum += normC;
-            totalSamples++;
-            if (gC >= clipThresh) clippedSamples++;
-            if (gC <= shadowThresh) shadowSamples++;
-
-            const float dx = (gR - gL) * invRange;
-            const float dy = (gD - gU) * invRange;
+            const float dx = gR - gL;
+            const float dy = gD - gU;
             const float grad2 = dx * dx + dy * dy;
 
             const float nx = (static_cast<float>(gx) - cx) * invRx;
             const float w = wy * std::exp(-0.9f * nx * nx);
             weightedGradSum += static_cast<double>(grad2) * static_cast<double>(w);
             weightSum += static_cast<double>(w);
+            totalSamples++;
         }
     }
 
-    if (totalSamples > 0 && weightSum > 1e-9) {
-        // Scale to intuitive human-readable score (~0..1000)
-        outStats->sharpnessScore = static_cast<float>((weightedGradSum / weightSum) * 10000.0);
-        outStats->meanNormalizedLuma = static_cast<float>(lumaSum / static_cast<double>(totalSamples));
-        outStats->highlightClipRatio = static_cast<float>(static_cast<double>(clippedSamples) / static_cast<double>(totalSamples));
-        outStats->shadowRatio = static_cast<float>(static_cast<double>(shadowSamples) / static_cast<double>(totalSamples));
+    if (totalSamples > 0 && histTotal > 0 && weightSum > 1e-9) {
+        outStats->rawMin = rawMin;
+        outStats->rawMax = rawMax;
+        outStats->low2BitsZeroRatio = static_cast<float>(static_cast<double>(low2ZeroCount) / static_cast<double>(histTotal));
+        outStats->low4BitsZeroRatio = static_cast<float>(static_cast<double>(low4ZeroCount) / static_cast<double>(histTotal));
+
+        auto percentileFromHist = [&](double q) -> uint32_t {
+            int64_t target = std::max<int64_t>(1, static_cast<int64_t>(std::llround(q * static_cast<double>(histTotal))));
+            int64_t acc = 0;
+            for (uint32_t b = 0; b < 1024; ++b) {
+                acc += hist[b];
+                if (acc >= target) {
+                    uint32_t est = b * 64u + 32u;
+                    return std::clamp(est, rawMin, rawMax);
+                }
+            }
+            return rawMax;
+        };
+
+        outStats->rawP01 = percentileFromHist(0.01);
+        outStats->rawP50 = percentileFromHist(0.50);
+        outStats->rawP98 = percentileFromHist(0.98);
+
+        // Auto-align raw distribution before normalizing sharpness, luma, highlightClipRatio & shadowRatio
+        NBRRawBitAlignment align{};
+        nbr_detect_raw_bit_alignment(outStats, bl, wl, &align);
+        const float shiftScale = static_cast<float>(1u << static_cast<uint32_t>(std::clamp(align.rightShift, 0, 6)));
+        const float effRange = std::max(16.0f, align.effectiveWhiteLevel - bl);
+        const float rawRange = effRange * shiftScale;
+        const float invRawRange = 1.0f / std::max(16.0f, rawRange);
+
+        outStats->sharpnessScore = static_cast<float>(
+            (weightedGradSum / weightSum) * static_cast<double>(invRawRange * invRawRange) * 10000.0
+        );
+
+        // Compute calibrated luma / clip / shadow ratios cleanly from the 1024-bin histogram
+        double normSum = 0.0;
+        int64_t clipCnt = 0;
+        int64_t shadowCnt = 0;
+        const float clipThresh = align.effectiveWhiteLevel * 0.985f;
+        const float shadowThresh = bl + effRange * 0.03f;
+        const float invEffRange = 1.0f / effRange;
+        for (uint32_t b = 0; b < 1024; ++b) {
+            if (hist[b] == 0) continue;
+            float shiftedVal = static_cast<float>(b * 64u + 32u) / shiftScale;
+            float normV = std::clamp((shiftedVal - bl) * invEffRange, 0.0f, 1.0f);
+            normSum += static_cast<double>(normV) * static_cast<double>(hist[b]);
+            if (shiftedVal >= clipThresh) clipCnt += hist[b];
+            if (shiftedVal <= shadowThresh) shadowCnt += hist[b];
+        }
+        outStats->meanNormalizedLuma = static_cast<float>(normSum / static_cast<double>(histTotal));
+        outStats->highlightClipRatio = static_cast<float>(static_cast<double>(clipCnt) / static_cast<double>(histTotal));
+        outStats->shadowRatio = static_cast<float>(static_cast<double>(shadowCnt) / static_cast<double>(histTotal));
     }
+}
+
+extern "C" void nbr_detect_raw_bit_alignment(
+    const NBRBayerFrameStats* stats,
+    float blackLevelMean,
+    float dngWhiteLevel,
+    NBRRawBitAlignment* outAlignment
+) {
+    if (!outAlignment) return;
+    const float bl = std::max(0.0f, blackLevelMean);
+    const float wl = std::max(bl + 16.0f, dngWhiteLevel > 64.0f ? dngWhiteLevel : 16383.0f);
+
+    outAlignment->rightShift = 0;
+    outAlignment->effectiveWhiteLevel = wl;
+    outAlignment->linearP50 = 0.18f;
+    outAlignment->linearP98 = 0.75f;
+
+    if (!stats || stats->rawMax == 0) return;
+
+    int32_t shift = 0;
+    const float rawMaxF = static_cast<float>(stats->rawMax);
+
+    if (rawMaxF > wl * 1.08f) {
+        // Primary case: raw uint16 samples exceed DNG WhiteLevel (e.g. 14-bit MSB << 2 or 12-bit MSB << 4!)
+        // Pick the smallest even shift (2, 4, or 6) that maps rawMax into [0 .. wl * 1.08].
+        static constexpr int32_t kCandidateShifts[3] = { 2, 4, 6 };
+        for (int32_t cand : kCandidateShifts) {
+            float shiftedMax = static_cast<float>(stats->rawMax >> cand);
+            shift = cand;
+            if (shiftedMax <= wl * 1.08f) {
+                break;
+            }
+        }
+    } else if (bl >= 16.0f && stats->rawMax > 64u) {
+        // Dim-scene MSB check: rawMax didn't exceed WhiteLevel yet because scene is very dark,
+        // so verify BOTH near-100% zero low bits AND BlackLevel pedestal shifted upward by 16x or 4x.
+        const float p01F = static_cast<float>(stats->rawP01);
+        if (stats->low4BitsZeroRatio > 0.992f && p01F >= bl * 12.0f) {
+            shift = 4;
+        } else if (stats->low2BitsZeroRatio > 0.992f && p01F >= bl * 3.2f) {
+            shift = 2;
+        }
+    }
+
+    const float shiftedMax = static_cast<float>(stats->rawMax >> shift);
+    const float effWL = std::max(wl, shiftedMax);
+    const float denom = std::max(16.0f, effWL - bl);
+    const float p50Shifted = static_cast<float>(stats->rawP50 >> shift);
+    const float p98Shifted = static_cast<float>(stats->rawP98 >> shift);
+
+    outAlignment->rightShift = shift;
+    outAlignment->effectiveWhiteLevel = effWL;
+    outAlignment->linearP50 = std::clamp((p50Shifted - bl) / denom, 0.0f, 1.0f);
+    outAlignment->linearP98 = std::clamp((p98Shifted - bl) / denom, 0.0f, 1.0f);
 }
 
 extern "C" void nbr_compute_color_science(
@@ -475,7 +590,9 @@ extern "C" void nbr_compute_color_science(
     for (int i = 0; i < 9; ++i) outColor->camToDisplayP3[i] = static_cast<float>(finalP3[i]);
     outColor->estimatedCCT = static_cast<float>(solvedCCT);
     outColor->finalCCT = static_cast<float>(finalCCT);
-    outColor->exposureGain = static_cast<float>(std::pow(2.0, std::clamp(static_cast<double>(baseExpEV), -2.5, 2.5)));
+    // Conservative clamp on DNG BaselineExposure so aggressive Apple HDR metadata cannot double-blow highlights;
+    // DirectRAWMetalEngine further anchors total exposure gain against real frame linear p50/p98 percentiles.
+    outColor->exposureGain = static_cast<float>(std::pow(2.0, std::clamp(static_cast<double>(baseExpEV), -1.2, 2.0)));
 
     // 4. Calibrated Sensor Noise Model (Shot noise S + Read noise O in normalized [0..1] linear space)
     double shotS = 0.0;
