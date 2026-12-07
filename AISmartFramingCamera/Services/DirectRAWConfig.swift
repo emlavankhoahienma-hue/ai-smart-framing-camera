@@ -325,7 +325,7 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
         capture: DirectRAWCaptureConfig(
             frameCount: 8,
             exposureBiasEV: -0.65,
-            minHandheldShutterSeconds: 1.0 / 60.0,
+            minHandheldShutterSeconds: 0.016667,
             highlightRecoveryFrames: 1,
             saveMergedLinearDNG: false
         ),
@@ -383,7 +383,7 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
         capture: DirectRAWCaptureConfig(
             frameCount: 8,
             exposureBiasEV: -0.45,
-            minHandheldShutterSeconds: 1.0 / 45.0,
+            minHandheldShutterSeconds: 0.022222,
             highlightRecoveryFrames: 1,
             saveMergedLinearDNG: false
         ),
@@ -441,7 +441,7 @@ public struct DirectRAWConfig: Codable, Equatable, Identifiable, Sendable {
         capture: DirectRAWCaptureConfig(
             frameCount: 12,
             exposureBiasEV: -0.35,
-            minHandheldShutterSeconds: 1.0 / 12.0,
+            minHandheldShutterSeconds: 0.083333,
             highlightRecoveryFrames: 2,
             saveMergedLinearDNG: false
         ),

@@ -596,14 +596,14 @@ enum DirectRAWPipelineRegressionMain {
             var burst: [DirectRAWCapturedFrame] = []
             for i in 0..<8 {
                 let frame = try writeSyntheticBayerFrame(dir: workDir, index: 200 + i, width: w, height: h, phase: .bggr, iso: 400) { x, y in
-                    // Static textured frame border so alignment locks onto background cleanly
+                    // Static textured background so alignment locks onto background cleanly
                     var v: Float = ((x / 16 + y / 16) % 2 == 0) ? 0.14 : 0.10
                     if i == 0 {
-                        // Reference object at [40..88, 96..144]
-                        if x >= 40 && x < 88 && y >= 96 && y < 144 { v = 0.78 }
+                        // Reference object near center [88..136, 96..144] -> guaranteed sharpest reference frame!
+                        if x >= 88 && x < 136 && y >= 96 && y < 144 { v = 0.78 }
                     } else {
-                        // Moving object jumped to [160..208, 96..144] in all 7 alternate frames!
-                        if x >= 160 && x < 208 && y >= 96 && y < 144 { v = 0.78 }
+                        // Moving object jumped far right [176..224, 96..144] in all 7 alternate frames!
+                        if x >= 176 && x < 224 && y >= 96 && y < 144 { v = 0.78 }
                     }
                     return SIMD3<Float>(v, v, v)
                 }
@@ -621,10 +621,11 @@ enum DirectRAWPipelineRegressionMain {
                 customLibrary: library
             )
             let img = readCGImageRGB(res.outputImage)
-            let refObjLuma   = patchMeanRGB(img, x0: 48, y0: 104, x1: 80, y1: 136).y
-            let ghostSpotLuma = patchMeanRGB(img, x0: 168, y0: 104, x1: 200, y1: 136).y
-            check(refObjLuma > 0.70, String(format: "Reference moving object preserved cleanly (luma=%.3f)", refObjLuma))
-            check(ghostSpotLuma < 0.45, String(format: "Moving object position in alt frames rejected without ghosting (ghostSpot=%.3f)", ghostSpotLuma))
+            let refObjLuma    = patchMeanRGB(img, x0: 96, y0: 104, x1: 128, y1: 136).y
+            let ghostSpotLuma = patchMeanRGB(img, x0: 184, y0: 104, x1: 216, y1: 136).y
+            check(res.referenceFrameIndex == 0, "Sharpest centered frame 0 selected as reference (refIdx=\(res.referenceFrameIndex))")
+            check(refObjLuma > 0.78, String(format: "Reference moving object preserved cleanly (luma=%.3f)", refObjLuma))
+            check(ghostSpotLuma < 0.43, String(format: "Moving object position in alt frames rejected without ghosting (ghostSpot=%.3f vs bg ~0.38)", ghostSpotLuma))
         } catch {
             check(false, "Anti-ghosting test failed: \(error)")
         }
