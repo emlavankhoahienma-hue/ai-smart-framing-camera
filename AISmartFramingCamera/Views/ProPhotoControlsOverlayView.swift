@@ -1,7 +1,35 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Top Pro Photo Telemetry Strip (Real-Time Optical, Metering & Hardware Locks)
+// MARK: - Shared Clean Studio Surface (clean-ui-form-craft: flat obsidian + 0.5pt neutral hairline)
+private struct ProStudioSurface: View {
+    let cornerRadius: CGFloat
+    var fillOpacity: Double = 0.86
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Color(red: 0.08, green: 0.08, blue: 0.09).opacity(fillOpacity))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+            )
+    }
+}
+
+private struct ProStudioCapsuleSurface: View {
+    var fillOpacity: Double = 0.82
+
+    var body: some View {
+        Capsule()
+            .fill(Color(red: 0.08, green: 0.08, blue: 0.09).opacity(fillOpacity))
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+            )
+    }
+}
+
+// MARK: - Top Pro Photo Telemetry Strip (Single Unified Minimal Optical Bar)
 public struct ProPhotoTelemetryHUDView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var pro: ProPhotoManualControlsService
@@ -35,7 +63,7 @@ public struct ProPhotoTelemetryHUDView: View {
 
     private var liveShutterDisplay: String {
         let sec = pro.isAutoShutter ? pro.measuredLiveShutterSeconds : pro.currentShutterSeconds
-        return ProPhotoManualControlsService.formatShutter(sec, includeUnit: true)
+        return ProPhotoManualControlsService.formatShutter(sec, includeUnit: false)
     }
 
     private var liveISODisplay: String {
@@ -54,230 +82,125 @@ public struct ProPhotoTelemetryHUDView: View {
         return "\(Int((clampedK / 50.0).rounded() * 50))K"
     }
 
-    public var body: some View {
-        VStack(spacing: 4.5) {
-            // Hàng 1: Dải thông số quang học & phơi sáng trực tiếp (Tabular Monospace)
-            HStack(spacing: 6) {
-                // Huy hiệu chương trình phơi sáng (AUTO / S / ISO / M / AE-L)
-                Text(pro.exposureProgram.rawValue)
-                    .font(.system(size: 9.0, weight: .bold, design: .monospaced))
-                    .foregroundColor(pro.exposureProgram == .auto ? AlignTheme.studioInkPrimary : AlignTheme.studioActivePillInk)
-                    .padding(.horizontal, 5.5)
-                    .padding(.vertical, 2.0)
-                    .background(
-                        Capsule()
-                            .fill(pro.exposureProgram == .auto ? Color.white.opacity(0.14) : AlignTheme.studioActivePillFill)
-                    )
-
-                // Tiêu cự quy đổi & Khẩu độ thực
-                Text("\(pro.equivalentFocalLengthMM)mm")
-                    .font(.system(size: 10.0, weight: .semibold, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-
-                Text(apertureText)
-                    .font(.system(size: 10.0, weight: .medium, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-
-                telemetryDivider
-
-                // Tốc độ màn trập & ISO thực
-                Text(liveShutterDisplay)
-                    .font(.system(size: 10.0, weight: pro.isAutoShutter ? .medium : .bold, design: .monospaced))
-                    .foregroundColor(pro.isAutoShutter ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
-
-                Text("ISO \(liveISODisplay)")
-                    .font(.system(size: 10.0, weight: pro.isAutoISO ? .medium : .bold, design: .monospaced))
-                    .foregroundColor(pro.isAutoISO ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
-
-                telemetryDivider
-
-                // Nhiệt độ màu Kelvin thực
-                Text(liveKelvinDisplay)
-                    .font(.system(size: 10.0, weight: pro.isAutoWB ? .medium : .bold, design: .monospaced))
-                    .foregroundColor(pro.isAutoWB ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
+    private func focusTab(_ tab: ProPhotoParameterTab) {
+        HapticFeedbackService.shared.triggerSelectionChange()
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+            if viewModel.isProPhotoPanelExpanded && viewModel.selectedProPhotoTab == tab {
+                viewModel.isProPhotoPanelExpanded = false
+            } else {
+                viewModel.selectedProPhotoTab = tab
+                viewModel.isProPhotoPanelExpanded = true
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.76)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(StudioGlassCapsule(tintOpacity: 0.34))
+        }
+    }
 
-            // Hàng 2: Thanh thao tác nhanh Pro (Định dạng · AE-L · AF-L · Thước đo sáng M.M. · Cảnh báo · Reset)
-            HStack(spacing: 5) {
-                // Chuyển nhanh định dạng JPG / HEIF / RAW DNG
-                Button(action: {
-                    viewModel.attemptFeature(.photoFormat) {
-                        viewModel.togglePhotoFormat()
-                    }
-                }) {
-                    Text(formatBadgeText)
-                        .font(.system(size: 9.0, weight: .bold, design: .monospaced))
-                        .foregroundColor(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary.opacity(0.90))
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 3.0)
-                        .background(
-                            Capsule()
-                                .fill(viewModel.selectedPhotoFormat == .dng ? AlignTheme.studioActivePillFill : Color.black.opacity(0.44))
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Đổi định dạng ảnh Pro")
-
-                // Khóa AE-L
-                if pro.isExposureLockSupported {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        pro.toggleExposureLock()
-                    }) {
-                        Text("AE-L")
-                            .font(.system(size: 8.8, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isExposureLocked ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 6.0)
-                            .padding(.vertical, 3.0)
-                            .background(
-                                Capsule()
-                                    .fill(pro.isExposureLocked ? AlignTheme.studioActivePillFill : Color.black.opacity(0.44))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Khóa phơi sáng AE-L")
-                }
-
-                // Khóa AF-L
-                if pro.isFocusLockSupported {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        pro.toggleFocusLock()
-                    }) {
-                        Text("AF-L")
-                            .font(.system(size: 8.8, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isFocusLocked ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 6.0)
-                            .padding(.vertical, 3.0)
-                            .background(
-                                Capsule()
-                                    .fill(pro.isFocusLocked ? AlignTheme.studioActivePillFill : Color.black.opacity(0.44))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Khóa lấy nét AF-L")
-                }
-
-                // Thước đo sáng DSLR thực (`camera.exposureTargetOffset`)
-                HStack(spacing: 4) {
-                    Text("M.M")
-                        .font(.system(size: 8.0, weight: .semibold, design: .monospaced))
-                        .foregroundColor(AlignTheme.studioInkTertiary)
-
-                    ProLightMeterMiniBar(offsetEV: pro.measuredExposureTargetOffset)
-                        .frame(width: 44, height: 10)
-
-                    Text(ProPhotoManualControlsService.formatEV(pro.measuredExposureTargetOffset))
-                        .font(.system(size: 9.0, weight: .bold, design: .monospaced))
-                        .foregroundColor(meterColor)
-                        .frame(minWidth: 26, alignment: .trailing)
-                }
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 2.8)
+    public var body: some View {
+        HStack(spacing: 6) {
+            // 1. Exposure Program Tag (M / S / ISO / AUTO)
+            Text(pro.exposureProgram.rawValue)
+                .font(.system(size: 8.8, weight: .bold, design: .monospaced))
+                .foregroundColor(pro.exposureProgram == .auto ? AlignTheme.studioInkSecondary : .black)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2.2)
                 .background(
                     Capsule()
-                        .fill(Color.black.opacity(0.48))
+                        .fill(pro.exposureProgram == .auto ? Color.white.opacity(0.10) : Color.white)
                 )
 
-                // Cảnh báo phơi sáng/nhiễu/thiếu sáng gọn nhẹ
-                if viewModel.histogramTelemetry.isHighlightClipping {
-                    proAlertPill("CHÁY", color: AlignTheme.studioRecordRed)
-                } else if viewModel.histogramTelemetry.isHighNoise {
-                    proAlertPill("NHIỄU", color: AlignTheme.studioWarmNotice)
-                } else if pro.isHardwareLowLightBoostActive {
-                    proAlertPill("ĐÊM", color: AlignTheme.studioInkPrimary)
-                }
+            // 2. Optical Focal + Aperture
+            Text("\(pro.equivalentFocalLengthMM)mm \(apertureText)")
+                .font(.system(size: 9.8, weight: .medium, design: .monospaced))
+                .foregroundColor(AlignTheme.studioInkSecondary)
 
-                // Nút khôi phục AUTO 1 chạm khi đang có thông số thủ công
-                if pro.hasAnyManualOverride {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerLight()
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
-                            pro.resetToFullAuto()
-                        }
-                    }) {
-                        HStack(spacing: 2.5) {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 8.0, weight: .bold))
-                            Text("AUTO")
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                        }
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 6.0)
-                        .padding(.vertical, 3.0)
-                        .background(
-                            Capsule()
-                                .fill(Color.white.opacity(0.15))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Khôi phục toàn bộ thông số Pro về Tự động")
-                }
+            telemetryDivider
+
+            // 3. Quick-Jump Live Readouts (Tap any value to open its tactile wheel!)
+            Button(action: { focusTab(.shutter) }) {
+                Text(liveShutterDisplay)
+                    .font(.system(size: 10.0, weight: pro.isAutoShutter ? .medium : .bold, design: .monospaced))
+                    .foregroundColor(pro.isAutoShutter ? AlignTheme.studioInkSecondary : .white)
             }
-            .lineLimit(1)
+            .buttonStyle(.plain)
+
+            Button(action: { focusTab(.iso) }) {
+                Text("ISO \(liveISODisplay)")
+                    .font(.system(size: 10.0, weight: pro.isAutoISO ? .medium : .bold, design: .monospaced))
+                    .foregroundColor(pro.isAutoISO ? AlignTheme.studioInkSecondary : .white)
+            }
+            .buttonStyle(.plain)
+
+            Button(action: { focusTab(.wb) }) {
+                Text(liveKelvinDisplay)
+                    .font(.system(size: 10.0, weight: pro.isAutoWB ? .medium : .bold, design: .monospaced))
+                    .foregroundColor(pro.isAutoWB ? AlignTheme.studioInkSecondary : .white)
+            }
+            .buttonStyle(.plain)
+
+            telemetryDivider
+
+            // 4. Compact Live Light Meter (M.M)
+            HStack(spacing: 3) {
+                Circle()
+                    .fill(meterColor)
+                    .frame(width: 4.5, height: 4.5)
+                Text(ProPhotoManualControlsService.formatEV(pro.measuredExposureTargetOffset))
+                    .font(.system(size: 9.2, weight: .semibold, design: .monospaced))
+                    .foregroundColor(meterColor)
+            }
+
+            // 5. Inline Format Toggle (HEIF / RAW)
+            Button(action: {
+                viewModel.attemptFeature(.photoFormat) {
+                    viewModel.togglePhotoFormat()
+                }
+            }) {
+                Text(formatBadgeText)
+                    .font(.system(size: 8.8, weight: .bold, design: .monospaced))
+                    .foregroundColor(viewModel.selectedPhotoFormat == .dng ? .black : AlignTheme.studioInkPrimary)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 2.2)
+                    .background(
+                        Capsule()
+                            .fill(viewModel.selectedPhotoFormat == .dng ? Color.white : Color.white.opacity(0.10))
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Đổi định dạng ảnh Pro")
+
+            // 6. Compact One-Tap Reset (only visible when any manual parameter is active)
+            if pro.hasAnyManualOverride {
+                Button(action: {
+                    HapticFeedbackService.shared.triggerLight()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+                        pro.resetToFullAuto()
+                    }
+                }) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 9.0, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Khôi phục toàn bộ thông số Pro về Tự động")
+            }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(ProStudioCapsuleSurface(fillOpacity: 0.82))
         .padding(.horizontal, 8)
     }
 
     private var telemetryDivider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.16))
-            .frame(width: 0.6, height: 9)
-    }
-
-    private func proAlertPill(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 8.2, weight: .bold, design: .monospaced))
-            .foregroundColor(color)
-            .padding(.horizontal, 5.5)
-            .padding(.vertical, 2.5)
-            .background(
-                Capsule()
-                    .fill(Color.black.opacity(0.52))
-            )
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 0.5, height: 10)
     }
 }
 
-// MARK: - DSLR Light Meter Mini Scale (-2 .. 0 .. +2 EV)
-private struct ProLightMeterMiniBar: View {
-    let offsetEV: Float
-
-    var body: some View {
-        Canvas { context, size in
-            let ticks = 9 // -2, -1.5, -1, -0.5, 0, +0.5, +1, +1.5, +2
-            let cy = size.height * 0.5
-            for i in 0..<ticks {
-                let t = CGFloat(i) / CGFloat(ticks - 1)
-                let x = 2.0 + t * (size.width - 4.0)
-                let isCenter = (i == 4)
-                let isMajor = (i % 2 == 0)
-                let h: CGFloat = isCenter ? 7.5 : (isMajor ? 5.0 : 3.0)
-                let rect = CGRect(x: x - 0.5, y: cy - h * 0.5, width: 1.0, height: h)
-                context.fill(
-                    Path(rect),
-                    with: .color(isCenter ? Color.white.opacity(0.75) : Color.white.opacity(0.26))
-                )
-            }
-
-            let clamped = max(-2.0, min(2.0, Double(offsetEV.isFinite ? offsetEV : 0)))
-            let norm = CGFloat((clamped + 2.0) / 4.0)
-            let px = 2.0 + norm * (size.width - 4.0)
-            let dotColor: Color = abs(clamped) <= 0.35
-                ? AlignTheme.studioPositive
-                : (abs(clamped) >= 1.45 ? AlignTheme.studioRecordRed : AlignTheme.studioInkPrimary)
-            let pointer = CGRect(x: px - 2.0, y: cy - 3.5, width: 4.0, height: 7.0)
-            context.fill(Path(roundedRect: pointer, cornerRadius: 1.5), with: .color(dotColor))
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-// MARK: - Bottom Unified Pro Photo Manual Control Deck
+// MARK: - Bottom Unified Pro Photo Manual Control Deck (Minimalist Obsidian Studio)
 public struct ProPhotoManualDeckView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var pro: ProPhotoManualControlsService
@@ -288,7 +211,7 @@ public struct ProPhotoManualDeckView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             if viewModel.isProPhotoPanelExpanded {
                 ProPhotoAdjustmentDrawer(viewModel: viewModel, pro: pro)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -300,25 +223,32 @@ public struct ProPhotoManualDeckView: View {
             ProPhotoParameterBar(viewModel: viewModel, pro: pro)
         }
         .padding(.horizontal, 8)
-        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: viewModel.isProPhotoPanelExpanded)
-        .animation(.spring(response: 0.24, dampingFraction: 0.84), value: viewModel.selectedProPhotoTab)
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: viewModel.isProPhotoPanelExpanded)
+        .animation(.spring(response: 0.22, dampingFraction: 0.86), value: viewModel.selectedProPhotoTab)
     }
 }
 
-// MARK: - 7-Column Smoked Glass Pro Parameter Bar (EV · SS · ISO · WB · MF · MÀU · PRO)
+// MARK: - Clean 7-Column Obsidian Pro Photo Instrument Bar
 private struct ProPhotoParameterBar: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject var pro: ProPhotoManualControlsService
+    @Namespace private var activeBarNamespace
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(ProPhotoParameterTab.allCases) { tab in
+        HStack(spacing: 0) {
+            ForEach(Array(ProPhotoParameterTab.allCases.enumerated()), id: \.element.id) { idx, tab in
                 let isSelected = viewModel.isProPhotoPanelExpanded && viewModel.selectedProPhotoTab == tab
                 let isManual = isTabOverridden(tab)
 
+                if idx > 0 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.07))
+                        .frame(width: 0.5, height: 22)
+                }
+
                 Button(action: {
                     HapticFeedbackService.shared.triggerSelectionChange()
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                         if viewModel.isProPhotoPanelExpanded && viewModel.selectedProPhotoTab == tab {
                             viewModel.isProPhotoPanelExpanded = false
                         } else {
@@ -327,30 +257,45 @@ private struct ProPhotoParameterBar: View {
                         }
                     }
                 }) {
-                    VStack(spacing: 2.5) {
-                        HStack(spacing: 2) {
-                            Text(tab.rawValue)
-                                .font(.system(size: 8.2, weight: .bold, design: .monospaced))
-                                .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-
-                            if isManual {
-                                Circle()
-                                    .fill(AlignTheme.studioAccent)
-                                    .frame(width: 4.0, height: 4.0)
-                            }
+                    ZStack(alignment: .top) {
+                        if isSelected {
+                            Capsule()
+                                .fill(Color.white)
+                                .frame(width: 18, height: 2.0)
+                                .matchedGeometryEffect(id: "proPhotoTopIndicator", in: activeBarNamespace)
+                                .padding(.top, 2)
                         }
 
-                        Text(valueText(for: tab))
-                            .font(.system(size: 9.8, weight: isManual || isSelected ? .bold : .medium, design: .monospaced))
-                            .foregroundColor(isSelected ? AlignTheme.studioActivePillInk : (isManual ? AlignTheme.studioInkPrimary : AlignTheme.studioInkPrimary.opacity(0.76)))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.68)
+                        VStack(spacing: 2.5) {
+                            HStack(spacing: 2.5) {
+                                Text(tab.rawValue)
+                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                    .tracking(0.4)
+                                    .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
+
+                                if isManual {
+                                    Circle()
+                                        .fill(Color.white)
+                                        .frame(width: 3.5, height: 3.5)
+                                }
+                            }
+
+                            Text(valueText(for: tab))
+                                .font(.system(size: 10.6, weight: (isManual || isSelected) ? .bold : .medium, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundColor(isSelected ? .white : (isManual ? .white : AlignTheme.studioInkPrimary.opacity(0.76)))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.66)
+                        }
+                        .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                    .frame(height: 46)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(isSelected ? AlignTheme.studioActivePillFill : Color.clear)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(isSelected ? Color.white.opacity(0.09) : Color.clear)
+                            .padding(.vertical, 3)
+                            .padding(.horizontal, 2)
                     )
                     .contentShape(Rectangle())
                 }
@@ -359,8 +304,7 @@ private struct ProPhotoParameterBar: View {
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 3.5)
-        .background(StudioGlassRoundedSurface(cornerRadius: 14, tintOpacity: 0.36))
+        .background(ProStudioSurface(cornerRadius: 15, fillOpacity: 0.88))
     }
 
     private func isTabOverridden(_ tab: ProPhotoParameterTab) -> Bool {
@@ -531,6 +475,12 @@ private struct ProPhotoAdjustmentDrawer: View {
     @ObservedObject var pro: ProPhotoManualControlsService
     @State private var filmSubMode: FilmSubMode = .preset
     @State private var selectedTuningAxis: FilmTuningAxis = .contrast
+    @State private var wbAxis: WBAxis = .kelvin
+
+    private enum WBAxis: String, CaseIterable {
+        case kelvin = "Nhiệt độ"
+        case tint = "Sắc độ"
+    }
 
     private enum FilmSubMode: String, CaseIterable {
         case preset = "Preset"
@@ -551,22 +501,55 @@ private struct ProPhotoAdjustmentDrawer: View {
     ]
 
     var body: some View {
-        VStack(spacing: 8) {
-            // Header gọn của bảng chỉnh
+        VStack(spacing: 10) {
+            // Header gọn của bảng chỉnh (clean-ui-form-craft)
             HStack(spacing: 8) {
-                Image(systemName: viewModel.selectedProPhotoTab.iconName)
-                    .font(.system(size: 11.5, weight: .semibold))
+                Text(viewModel.selectedProPhotoTab.vietnameseTitle)
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(AlignTheme.studioInkSecondary)
 
-                Text(viewModel.selectedProPhotoTab.vietnameseTitle)
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-
                 Text(activeHeaderValue)
-                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .font(.system(size: 13.0, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundColor(.white)
 
-                Spacer()
+                Spacer(minLength: 4)
+
+                // Hardware AE-L / AF-L quick lock inside Exposure & Focus tabs
+                if (viewModel.selectedProPhotoTab == .ev || viewModel.selectedProPhotoTab == .shutter || viewModel.selectedProPhotoTab == .iso),
+                   pro.isExposureLockSupported {
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        pro.toggleExposureLock()
+                    }) {
+                        Text("AE-L")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(pro.isExposureLocked ? .black : AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(pro.isExposureLocked ? Color.white : Color.white.opacity(0.08))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                } else if viewModel.selectedProPhotoTab == .focus, pro.isFocusLockSupported {
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        pro.toggleFocusLock()
+                    }) {
+                        Text("AF-L")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(pro.isFocusLocked ? .black : AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(pro.isFocusLocked ? Color.white : Color.white.opacity(0.08))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 if let autoToggle = autoToggleConfig {
                     Button(action: {
@@ -575,12 +558,12 @@ private struct ProPhotoAdjustmentDrawer: View {
                     }) {
                         Text(autoToggle.label)
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(autoToggle.isAuto ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
+                            .foregroundColor(autoToggle.isAuto ? .black : .white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
                             .background(
                                 Capsule()
-                                    .fill(autoToggle.isAuto ? AlignTheme.studioActivePillFill : Color.white.opacity(0.11))
+                                    .fill(autoToggle.isAuto ? Color.white : Color.white.opacity(0.10))
                             )
                     }
                     .buttonStyle(.plain)
@@ -588,15 +571,16 @@ private struct ProPhotoAdjustmentDrawer: View {
 
                 Button(action: {
                     HapticFeedbackService.shared.triggerLight()
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                         viewModel.isProPhotoPanelExpanded = false
                     }
                 }) {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(AlignTheme.studioInkSecondary)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.white.opacity(0.08)))
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Color.white.opacity(0.07)))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Thu gọn bảng chỉnh Pro")
@@ -620,9 +604,9 @@ private struct ProPhotoAdjustmentDrawer: View {
                 hardwarePanel
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(StudioGlassRoundedSurface(cornerRadius: 16, tintOpacity: 0.44))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(ProStudioSurface(cornerRadius: 18, fillOpacity: 0.92))
     }
 
     private var activeHeaderValue: String {
@@ -810,67 +794,34 @@ private struct ProPhotoAdjustmentDrawer: View {
         }
     }
 
-    // MARK: - 4. White Balance (Kelvin + Tint + Khóa AWB / Gray World — an toàn 100% mọi dòng iPhone)
+    // MARK: - 4. White Balance (Full-Width Kelvin / Tint Toggle + Hardware Lock / Gray World)
     private var wbPanel: some View {
-        VStack(spacing: 7) {
-            let kSpan = Double(pro.maxKelvin - pro.minKelvin)
-            let activeK = Double(pro.isAutoWB ? (pro.isHardwareCustomWBSupported ? pro.measuredLiveKelvin : 5500) : pro.currentKelvin)
-            let kNorm = max(0, min(1, (activeK - Double(pro.minKelvin)) / max(1, kSpan)))
-
-            // Thước Kelvin chuẩn máy ảnh: Trái 2500K (Lạnh xanh) → Giữa 5500K → Phải 9500K (Ấm vàng)
-            ProPrecisionRulerDial(
-                normalizedValue: kNorm,
-                tickCount: 35,
-                majorEvery: 7,
-                centerHighlight: false,
-                accentHairline: LinearGradient(
-                    colors: [
-                        Color(red: 0.52, green: 0.74, blue: 0.98).opacity(0.72),
-                        Color.white.opacity(0.36),
-                        Color(red: 0.96, green: 0.68, blue: 0.34).opacity(0.72)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                ),
-                onChanged: { newNorm in
-                    let rawK = Double(pro.minKelvin) + newNorm * kSpan
-                    let stepped = (rawK / 50.0).rounded() * 50.0
-                    pro.setManualWhiteBalance(kelvin: Float(stepped))
-                }
-            )
-
-            // Thước Sắc độ Tint (-50 Xanh lá ↔ 0 ↔ +50 Hồng tím) thuần Canvas 60 FPS (tránh lỗi Slider)
-            HStack(spacing: 8) {
-                Text("Sắc độ")
-                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
-                    .frame(width: 38, alignment: .leading)
-
-                let activeTint = Double(pro.isAutoWB ? (pro.isHardwareCustomWBSupported ? pro.measuredLiveTint : 0) : pro.currentTint)
-                let tintSpan = max(1.0, Double(pro.maxTint - pro.minTint))
-                let tintNorm = max(0, min(1, (activeTint - Double(pro.minTint)) / tintSpan))
-
-                ProPrecisionRulerDial(
-                    normalizedValue: tintNorm,
-                    tickCount: 21,
-                    majorEvery: 5,
-                    centerHighlight: true,
-                    accentHairline: LinearGradient(
-                        colors: [
-                            Color(red: 0.38, green: 0.84, blue: 0.56).opacity(0.60),
-                            Color.white.opacity(0.28),
-                            Color(red: 0.90, green: 0.44, blue: 0.76).opacity(0.60)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
-                    onChanged: { newNorm in
-                        let rawT = Double(pro.minTint) + newNorm * tintSpan
-                        let rounded = rawT.rounded()
-                        pro.setManualTint(abs(rounded) <= 1 ? 0 : Float(rounded))
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                HStack(spacing: 2) {
+                    ForEach(WBAxis.allCases, id: \.self) { axis in
+                        let isSelected = (wbAxis == axis)
+                        Button(action: {
+                            HapticFeedbackService.shared.triggerSelectionChange()
+                            withAnimation(.easeInOut(duration: 0.16)) { wbAxis = axis }
+                        }) {
+                            Text(axis.rawValue)
+                                .font(.system(size: 9.8, weight: isSelected ? .bold : .medium))
+                                .foregroundColor(isSelected ? .black : AlignTheme.studioInkSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(isSelected ? Color.white : Color.clear)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
-                )
-                .frame(height: 24)
+                }
+                .padding(2)
+                .background(Capsule().fill(Color.white.opacity(0.07)))
+
+                Spacer(minLength: 4)
 
                 Button(action: {
                     HapticFeedbackService.shared.triggerLight()
@@ -881,44 +832,84 @@ private struct ProPhotoAdjustmentDrawer: View {
                     }
                 }) {
                     let isLockActive = !pro.isHardwareCustomWBSupported && pro.isWhiteBalanceLocked
-                    Text(pro.isHardwareCustomWBSupported ? "Xám" : (isLockActive ? "AWB-L" : "Khóa AWB"))
-                        .font(.system(size: 9.0, weight: .bold, design: .rounded))
-                        .foregroundColor(isLockActive ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 7.5)
-                        .padding(.vertical, 3.8)
+                    Text(pro.isHardwareCustomWBSupported ? "Chuẩn xám" : (isLockActive ? "AWB-L" : "Khóa AWB"))
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(isLockActive ? .black : AlignTheme.studioInkPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
                         .background(
                             Capsule()
-                                .fill(isLockActive ? AlignTheme.studioActivePillFill : Color.white.opacity(0.11))
+                                .fill(isLockActive ? Color.white : Color.white.opacity(0.09))
                         )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(pro.isHardwareCustomWBSupported ? "Cân bằng trắng chuẩn xám Gray World" : "Khóa cân bằng trắng AWB phần cứng")
             }
 
-            HStack(spacing: 5) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(ProPhotoManualControlsService.standardWBPresets) { preset in
-                            let isActive = !pro.isAutoWB && abs(pro.currentKelvin - preset.kelvin) < 150
-                            presetChip(
-                                label: preset.label,
-                                isActive: isActive,
-                                action: { pro.setManualWhiteBalance(kelvin: preset.kelvin, tint: 0) }
-                            )
-                        }
+            if wbAxis == .kelvin {
+                let kSpan = Double(pro.maxKelvin - pro.minKelvin)
+                let activeK = Double(pro.isAutoWB ? (pro.isHardwareCustomWBSupported ? pro.measuredLiveKelvin : 5500) : pro.currentKelvin)
+                let kNorm = max(0, min(1, (activeK - Double(pro.minKelvin)) / max(1, kSpan)))
+
+                ProPrecisionRulerDial(
+                    normalizedValue: kNorm,
+                    tickCount: 41,
+                    majorEvery: 5,
+                    centerHighlight: false,
+                    accentHairline: LinearGradient(
+                        colors: [
+                            Color(red: 0.52, green: 0.74, blue: 0.98).opacity(0.68),
+                            Color.white.opacity(0.28),
+                            Color(red: 0.96, green: 0.68, blue: 0.34).opacity(0.68)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    onDoubleTapReset: { pro.setAutoWB(true) },
+                    onChanged: { newNorm in
+                        let rawK = Double(pro.minKelvin) + newNorm * kSpan
+                        let stepped = (rawK / 50.0).rounded() * 50.0
+                        pro.setManualWhiteBalance(kelvin: Float(stepped))
+                    }
+                )
+            } else {
+                let activeTint = Double(pro.isAutoWB ? (pro.isHardwareCustomWBSupported ? pro.measuredLiveTint : 0) : pro.currentTint)
+                let tintSpan = max(1.0, Double(pro.maxTint - pro.minTint))
+                let tintNorm = max(0, min(1, (activeTint - Double(pro.minTint)) / tintSpan))
+
+                ProPrecisionRulerDial(
+                    normalizedValue: tintNorm,
+                    tickCount: 31,
+                    majorEvery: 5,
+                    centerHighlight: true,
+                    accentHairline: LinearGradient(
+                        colors: [
+                            Color(red: 0.38, green: 0.84, blue: 0.56).opacity(0.58),
+                            Color.white.opacity(0.25),
+                            Color(red: 0.90, green: 0.44, blue: 0.76).opacity(0.58)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    onDoubleTapReset: { pro.setManualTint(0) },
+                    onChanged: { newNorm in
+                        let rawT = Double(pro.minTint) + newNorm * tintSpan
+                        let rounded = rawT.rounded()
+                        pro.setManualTint(abs(rounded) <= 1 ? 0 : Float(rounded))
+                    }
+                )
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(ProPhotoManualControlsService.standardWBPresets) { preset in
+                        let isActive = !pro.isAutoWB && abs(pro.currentKelvin - preset.kelvin) < 150
+                        presetChip(
+                            label: preset.label,
+                            isActive: isActive,
+                            action: { pro.setManualWhiteBalance(kelvin: preset.kelvin, tint: 0) }
+                        )
                     }
                 }
-            }
-
-            if !pro.isHardwareCustomWBSupported {
-                Text(viewModel.selectedPhotoFormat == .dng
-                     ? "Ống kính đa tiêu cự: Khóa AWB phần cứng; Kelvin/Tint GPU áp dụng cho HEIF (RAW giữ cảm biến gốc)."
-                     : "Ống kính đa tiêu cự: Khóa AWB phần cứng · Chỉnh Kelvin/Tint GPU theo thời gian thực.")
-                    .font(.system(size: 8.8, weight: .regular))
-                    .foregroundColor(AlignTheme.studioInkTertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
             }
         }
     }
@@ -1301,82 +1292,990 @@ private struct ProPhotoAdjustmentDrawer: View {
     }
 }
 
-// MARK: - Precision Tactile Tick-Mark Ruler Dial (Leica / Halide Style)
+// MARK: - Silky Relative-Drag Mechanical Optical Tape Ruler (Leica / Blackmagic / Final Cut Camera Style)
+/// Touching anywhere NEVER jumps the value — dragging left/right glides smoothly 1:1 while the tick-mark tape
+/// rolls under a fixed centered white reticle needle with soft cylindrical edge fade & double-tap reset!
 struct ProPrecisionRulerDial: View {
     let normalizedValue: Double
     let tickCount: Int
     let majorEvery: Int
     var centerHighlight: Bool = false
     var accentHairline: LinearGradient? = nil
+    var onDoubleTapReset: (() -> Void)? = nil
     let onChanged: (Double) -> Void
 
+    @State private var dragStartNorm: Double? = nil
     @State private var lastHapticBucket: Int = -1
+    @State private var isActivelyDragging: Bool = false
 
     var body: some View {
         GeometryReader { geo in
             let width = max(1, geo.size.width)
-            let inset: CGFloat = 10
-            let usableWidth = max(1, width - inset * 2)
-            let clamped = max(0, min(1, normalizedValue))
-            let pointerX = inset + CGFloat(clamped) * usableWidth
+            let clamped = max(0.0, min(1.0, normalizedValue.isFinite ? normalizedValue : 0.5))
+            let count = max(5, tickCount)
+            // Generous virtual tape length (1.08x view width) gives silky sub-step precision without cramping ticks
+            let tapeSpan = max(width * 0.92, CGFloat(count - 1) * 7.5)
 
             ZStack {
-                // Vạch chia tỉ lệ bằng Canvas siêu nhẹ (60 FPS)
+                // Moving mechanical tick-mark tape centered on `clamped` under the fixed reticle needle
                 Canvas { context, size in
-                    let count = max(3, tickCount)
-                    let bottomY = size.height - 5
+                    let midX = size.width * 0.5
+                    let baseY = size.height - 6.0
+                    let offsetX = midX - CGFloat(clamped) * tapeSpan
+                    let majorStep = max(1, majorEvery)
+                    let centerIdx = count / 2
+
                     for i in 0..<count {
                         let t = CGFloat(i) / CGFloat(count - 1)
-                        let x = inset + t * usableWidth
-                        let isCenter = centerHighlight && (i == count / 2)
-                        let isMajor = (i % max(1, majorEvery) == 0) || i == count - 1
-                        let tickH: CGFloat = isCenter ? 15 : (isMajor ? 11.5 : 6.5)
-                        let tickW: CGFloat = isCenter ? 1.5 : (isMajor ? 1.1 : 0.8)
-                        let color: Color = isCenter
-                            ? Color.white.opacity(0.75)
-                            : (isMajor ? Color.white.opacity(0.45) : Color.white.opacity(0.20))
-                        let rect = CGRect(x: x - tickW * 0.5, y: bottomY - tickH, width: tickW, height: tickH)
-                        context.fill(Path(rect), with: .color(color))
+                        let x = offsetX + t * tapeSpan
+                        if x < -4 || x > size.width + 4 { continue }
+
+                        let distFromCenter = abs(x - midX) / max(1, size.width * 0.5)
+                        let edgeFade = max(0.0, 1.0 - distFromCenter * distFromCenter * 0.92)
+                        let isCenter = centerHighlight && (i == centerIdx)
+                        let isMajor = (i % majorStep == 0) || i == count - 1
+                        let tickH: CGFloat = isCenter ? 16.0 : (isMajor ? 12.0 : 6.8)
+                        let tickW: CGFloat = isCenter ? 1.6 : (isMajor ? 1.15 : 0.85)
+                        let baseAlpha: Double = isCenter ? 0.92 : (isMajor ? 0.58 : 0.28)
+                        let rect = CGRect(x: x - tickW * 0.5, y: baseY - tickH, width: tickW, height: tickH)
+                        context.fill(Path(rect), with: .color(Color.white.opacity(baseAlpha * Double(edgeFade))))
                     }
                 }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .black, location: 0.14),
+                            .init(color: .black, location: 0.86),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
 
-                // Đường màu chỉ dẫn nhiệt độ màu (nếu có)
+                // Subtle optional color guide hairline (Kelvin / Tint)
                 if let hairline = accentHairline {
                     Capsule()
                         .fill(hairline)
-                        .frame(width: usableWidth, height: 1.8)
-                        .position(x: width * 0.5, y: geo.size.height - 2.2)
+                        .frame(width: max(20, width - 24), height: 1.8)
+                        .position(x: width * 0.5, y: geo.size.height - 2.0)
                 }
 
-                // Kim chỉ định Titanium trượt mượt trên thước
-                VStack(spacing: 1) {
+                // Fixed Center Precision Reticle Needle
+                VStack(spacing: 1.5) {
                     Circle()
-                        .fill(AlignTheme.studioAccent)
-                        .frame(width: 5, height: 5)
+                        .fill(Color.white)
+                        .frame(width: isActivelyDragging ? 5.5 : 4.2, height: isActivelyDragging ? 5.5 : 4.2)
                     Capsule()
-                        .fill(AlignTheme.studioAccent)
-                        .frame(width: 2.2, height: 18)
+                        .fill(Color.white)
+                        .frame(width: isActivelyDragging ? 2.2 : 1.8, height: 18)
                 }
-                .position(x: pointerX, y: geo.size.height * 0.48)
+                .position(x: width * 0.5, y: geo.size.height * 0.44)
+                .animation(.easeOut(duration: 0.14), value: isActivelyDragging)
             }
             .contentShape(Rectangle())
+            .highPriorityGesture(
+                TapGesture(count: 2)
+                    .onEnded {
+                        if let reset = onDoubleTapReset {
+                            HapticFeedbackService.shared.triggerLight()
+                            reset()
+                        }
+                    }
+            )
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 1)
                     .onChanged { gesture in
-                        let localX = gesture.location.x - inset
-                        let nextNorm = max(0.0, min(1.0, Double(localX / usableWidth)))
-                        let bucket = Int((nextNorm * Double(max(1, tickCount - 1))).rounded())
+                        if dragStartNorm == nil {
+                            dragStartNorm = clamped
+                            isActivelyDragging = true
+                            lastHapticBucket = Int((clamped * Double(count - 1)).rounded())
+                        }
+                        let start = dragStartNorm ?? clamped
+                        // Dragging finger RIGHT moves tape RIGHT -> reveals lower values on the left (natural physical wheel!)
+                        // Wait: intuitive cinema convention matches slider direction: drag right = increase, drag left = decrease
+                        let deltaNorm = Double(gesture.translation.width) / Double(max(120, tapeSpan * 0.90))
+                        let nextNorm = max(0.0, min(1.0, start + deltaNorm))
+                        let bucket = Int((nextNorm * Double(count - 1)).rounded())
                         if bucket != lastHapticBucket {
                             lastHapticBucket = bucket
-                            HapticFeedbackService.shared.triggerSelectionChange()
+                            if centerHighlight && bucket == count / 2 {
+                                HapticFeedbackService.shared.triggerLight()
+                            } else {
+                                HapticFeedbackService.shared.triggerSelectionChange()
+                            }
                         }
                         onChanged(nextNorm)
                     }
                     .onEnded { _ in
+                        dragStartNorm = nil
                         lastHapticBucket = -1
+                        isActivelyDragging = false
                     }
             )
         }
+        .frame(height: 36)
+    }
+}
+
+// =========================================================================
+// MARK: - PRO VIDEO CINEMA STUDIO UI (Smooth, Optimized, Clean Obsidian Form)
+// =========================================================================
+
+// MARK: - 1-Tap Compact PRO Toggle Pill inside Video Viewfinder
+public struct ProVideoModeToggleButton: View {
+    @ObservedObject var viewModel: CameraViewModel
+
+    public init(viewModel: CameraViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        Button(action: {
+            HapticFeedbackService.shared.triggerSelectionChange()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                viewModel.isProVideoModeEnabled.toggle()
+            }
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("PRO")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .tracking(0.5)
+            }
+            .foregroundColor(viewModel.isProVideoModeEnabled ? .black : .white)
+            .padding(.horizontal, 11)
+            .frame(height: 34)
+            .background(
+                Capsule()
+                    .fill(viewModel.isProVideoModeEnabled ? Color.white : Color(red: 0.08, green: 0.08, blue: 0.09).opacity(0.82))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(viewModel.isProVideoModeEnabled ? 0.0 : 0.14), lineWidth: 0.5)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(viewModel.isProVideoModeEnabled ? "Tắt điều khiển quay Video Pro" : "Mở điều khiển quay Video Pro")
+    }
+}
+
+// MARK: - Top Single-Strip Cinema Video Telemetry HUD
+public struct ProVideoTelemetryHUDView: View {
+    @ObservedObject var viewModel: CameraViewModel
+    @ObservedObject private var pro: ProVideoManualControlsService
+
+    public init(viewModel: CameraViewModel) {
+        self.viewModel = viewModel
+        self._pro = ObservedObject(wrappedValue: viewModel.proVideoService)
+    }
+
+    private var formatTag: String {
+        let opt = viewModel.selectedVideoFormatOption
+        let res = opt.width >= 3840 ? "4K" : "1080"
+        let fps = Int(round(opt.fps))
+        let codec = viewModel.selectedVideoCodec == .hevc ? "HEVC" : "H264"
+        return "\(res)·\(fps) \(codec)"
+    }
+
+    private var shutterLabel: String {
+        let speed = pro.isAutoShutter ? pro.measuredLiveShutterSpeed : pro.currentShutterSpeed
+        let denom = max(1, Int(round(speed.isFinite ? speed : 60)))
+        return pro.isShutter180Locked ? "1/\(denom) 180°" : "1/\(denom)"
+    }
+
+    private var isoLabel: String {
+        let iso = pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO
+        let safe = iso.isFinite ? Int(round(max(0, min(1_000_000, iso)))) : 100
+        return "ISO \(safe)"
+    }
+
+    private var wbLabel: String {
+        if pro.isAutoWB && !pro.isHardwareCustomWBSupported {
+            return pro.isWhiteBalanceLocked ? "AWB-L" : "AWB"
+        }
+        let k = pro.isAutoWB ? pro.measuredLiveKelvin : pro.currentKelvin
+        let safeK = k.isFinite ? max(2000, min(10000, k)) : 5600
+        return "\(Int((safeK / 50.0).rounded() * 50))K"
+    }
+
+    private func openTab(_ tab: ProVideoParameterTab) {
+        HapticFeedbackService.shared.triggerSelectionChange()
+        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+            if viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab {
+                viewModel.isProVideoPanelExpanded = false
+            } else {
+                viewModel.selectedProTab = tab
+                viewModel.isProVideoPanelExpanded = true
+            }
+        }
+    }
+
+    public var body: some View {
+        HStack(spacing: 6) {
+            // Tappable Resolution / FPS / Codec badge (disabled while recording)
+            Button(action: {
+                guard !viewModel.isRecordingVideo else { return }
+                viewModel.attemptFeature(.videoQualityAndCodec) {
+                    viewModel.toggleVideoFormat()
+                }
+            }) {
+                Text(formatTag)
+                    .font(.system(size: 9.0, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.white.opacity(0.12)))
+            }
+            .buttonStyle(.plain)
+
+            divider
+
+            Button(action: { openTab(.shutter) }) {
+                Text(shutterLabel)
+                    .font(.system(size: 9.8, weight: pro.isAutoShutter ? .medium : .bold, design: .monospaced))
+                    .foregroundColor(pro.isAutoShutter ? AlignTheme.studioInkSecondary : .white)
+            }
+            .buttonStyle(.plain)
+
+            Button(action: { openTab(.iso) }) {
+                Text(isoLabel)
+                    .font(.system(size: 9.8, weight: pro.isAutoISO ? .medium : .bold, design: .monospaced))
+                    .foregroundColor(pro.isAutoISO ? AlignTheme.studioInkSecondary : .white)
+            }
+            .buttonStyle(.plain)
+
+            Button(action: { openTab(.wb) }) {
+                Text(wbLabel)
+                    .font(.system(size: 9.8, weight: pro.isAutoWB ? .medium : .bold, design: .monospaced))
+                    .foregroundColor(pro.isAutoWB ? AlignTheme.studioInkSecondary : .white)
+            }
+            .buttonStyle(.plain)
+
+            if pro.isExposureLocked {
+                statusTag("AE-L")
+            }
+            if pro.isFocusLocked {
+                statusTag("AF-L")
+            }
+
+            if pro.hasAnyManualOverride {
+                Button(action: {
+                    HapticFeedbackService.shared.triggerLight()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+                        pro.resetToFullAuto()
+                    }
+                }) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 9.0, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Đặt lại toàn bộ thông số Video Pro về Tự động")
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.76)
+        .padding(.horizontal, 10)
         .frame(height: 30)
+        .background(ProStudioCapsuleSurface(fillOpacity: 0.80))
+        .padding(.horizontal, 8)
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 0.5, height: 10)
+    }
+
+    private func statusTag(_ label: String) -> some View {
+        Text(label)
+            .font(.system(size: 8.2, weight: .bold, design: .monospaced))
+            .foregroundColor(.black)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.8)
+            .background(Capsule().fill(Color.white))
+    }
+}
+
+// MARK: - Bottom Unified Pro Video Cinema Control Deck
+public struct ProVideoManualDeckView: View {
+    @ObservedObject var viewModel: CameraViewModel
+    @ObservedObject private var pro: ProVideoManualControlsService
+    @Namespace private var activeVideoBarNS
+
+    public init(viewModel: CameraViewModel) {
+        self.viewModel = viewModel
+        self._pro = ObservedObject(wrappedValue: viewModel.proVideoService)
+    }
+
+    private static let orderedTabs: [ProVideoParameterTab] = [.aperture, .shutter, .iso, .wb, .focus]
+
+    public var body: some View {
+        VStack(spacing: 8) {
+            if viewModel.isProVideoPanelExpanded {
+                ProVideoAdjustmentDrawer(viewModel: viewModel, pro: pro)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                ViewfinderZoomSelectorPill(viewModel: viewModel)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
+            // 5-Column Breathable Cinema Instrument Bar + Compact Close Pill
+            HStack(spacing: 0) {
+                ForEach(Array(Self.orderedTabs.enumerated()), id: \.element.id) { idx, tab in
+                    let isSelected = viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab
+                    let isManual = isTabOverridden(tab)
+
+                    if idx > 0 {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.07))
+                            .frame(width: 0.5, height: 22)
+                    }
+
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                            if viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab {
+                                viewModel.isProVideoPanelExpanded = false
+                            } else {
+                                viewModel.selectedProTab = tab
+                                viewModel.isProVideoPanelExpanded = true
+                            }
+                        }
+                    }) {
+                        ZStack(alignment: .top) {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color.white)
+                                    .frame(width: 20, height: 2.0)
+                                    .matchedGeometryEffect(id: "proVideoTopIndicator", in: activeVideoBarNS)
+                                    .padding(.top, 2)
+                            }
+
+                            VStack(spacing: 2.5) {
+                                HStack(spacing: 3) {
+                                    Text(shortLabel(for: tab))
+                                        .font(.system(size: 8.8, weight: .semibold, design: .monospaced))
+                                        .tracking(0.5)
+                                        .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
+
+                                    if isManual {
+                                        Circle()
+                                            .fill(Color.white)
+                                            .frame(width: 3.5, height: 3.5)
+                                    }
+                                }
+
+                                Text(valueText(for: tab))
+                                    .font(.system(size: 11.0, weight: (isManual || isSelected) ? .bold : .medium, design: .monospaced))
+                                    .monospacedDigit()
+                                    .foregroundColor(isSelected ? .white : (isManual ? .white : AlignTheme.studioInkPrimary.opacity(0.76)))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.68)
+                            }
+                            .padding(.top, 4)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(isSelected ? Color.white.opacity(0.09) : Color.clear)
+                                .padding(.vertical, 3)
+                                .padding(.horizontal, 2)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 0.5, height: 22)
+
+                // Compact 1-tap exit back to standard clean Video viewfinder
+                Button(action: {
+                    HapticFeedbackService.shared.triggerLight()
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                        viewModel.isProVideoModeEnabled = false
+                    }
+                }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+                        .frame(width: 38, height: 46)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Đóng bảng quay Video Pro")
+            }
+            .padding(.horizontal, 4)
+            .background(ProStudioSurface(cornerRadius: 15, fillOpacity: 0.88))
+        }
+        .padding(.horizontal, 8)
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: viewModel.isProVideoPanelExpanded)
+        .animation(.spring(response: 0.22, dampingFraction: 0.86), value: viewModel.selectedProTab)
+    }
+
+    private func shortLabel(for tab: ProVideoParameterTab) -> String {
+        switch tab {
+        case .aperture: return "EV"
+        case .shutter: return "SS"
+        case .iso: return "ISO"
+        case .wb: return "WB"
+        case .focus: return "MF"
+        }
+    }
+
+    private func isTabOverridden(_ tab: ProVideoParameterTab) -> Bool {
+        switch tab {
+        case .aperture: return abs(pro.currentEVBias) >= 0.05
+        case .shutter: return !pro.isAutoShutter
+        case .iso: return !pro.isAutoISO
+        case .wb: return !pro.isAutoWB || pro.isWhiteBalanceLocked
+        case .focus: return !pro.isAutoFocus || pro.isFocusLocked
+        }
+    }
+
+    private func valueText(for tab: ProVideoParameterTab) -> String {
+        switch tab {
+        case .aperture:
+            return ProPhotoManualControlsService.formatEV(pro.currentEVBias)
+        case .shutter:
+            let speed = pro.isAutoShutter ? pro.measuredLiveShutterSpeed : pro.currentShutterSpeed
+            let denom = max(1, Int(round(speed.isFinite ? speed : 60)))
+            return "1/\(denom)"
+        case .iso:
+            let iso = pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO
+            guard iso.isFinite else { return "--" }
+            return "\(Int(round(max(0, min(1_000_000, iso)))))"
+        case .wb:
+            if pro.isAutoWB && !pro.isHardwareCustomWBSupported {
+                return pro.isWhiteBalanceLocked ? "AWB-L" : "AWB"
+            }
+            let k = pro.isAutoWB ? pro.measuredLiveKelvin : pro.currentKelvin
+            return ProPhotoManualControlsService.formatKelvinShort(k)
+        case .focus:
+            if pro.isFocusLocked { return "AF-L" }
+            if pro.isAutoFocus { return "AF" }
+            return pro.currentLensPosition >= 0.96 ? "∞" : String(format: "%.2f", pro.currentLensPosition)
+        }
+    }
+}
+
+// MARK: - Pro Video Cinema Parameter Adjustment Drawer
+private struct ProVideoAdjustmentDrawer: View {
+    @ObservedObject var viewModel: CameraViewModel
+    @ObservedObject var pro: ProVideoManualControlsService
+    @State private var wbAxis: VideoWBAxis = .kelvin
+
+    private enum VideoWBAxis: String, CaseIterable {
+        case kelvin = "Nhiệt độ"
+        case tint = "Sắc độ"
+    }
+
+    private var activeFPS: Double {
+        viewModel.selectedVideoFormatOption.fps
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            // Sleek Cinema Header Row
+            HStack(spacing: 8) {
+                Text(headerTitle)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(AlignTheme.studioInkSecondary)
+
+                Text(headerValue)
+                    .font(.system(size: 13.0, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundColor(.white)
+
+                Spacer(minLength: 4)
+
+                // Contextual Cinema Quick Controls
+                if viewModel.selectedProTab == .shutter && pro.isCustomExposureSupported {
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        if pro.isShutter180Locked {
+                            pro.setAutoShutter(true)
+                        } else {
+                            pro.apply180DegreeShutter(forFPS: activeFPS)
+                        }
+                    }) {
+                        Text("180°")
+                            .font(.system(size: 9.8, weight: .bold, design: .monospaced))
+                            .foregroundColor(pro.isShutter180Locked ? .black : .white)
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(pro.isShutter180Locked ? Color.white : Color.white.opacity(0.10))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if (viewModel.selectedProTab == .iso || viewModel.selectedProTab == .aperture) && pro.isExposureLockSupported {
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        pro.toggleExposureLock()
+                    }) {
+                        Text("AE-L")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(pro.isExposureLocked ? .black : AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(pro.isExposureLocked ? Color.white : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                } else if viewModel.selectedProTab == .focus && pro.isFocusLockSupported {
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        pro.toggleFocusLock()
+                    }) {
+                        Text("AF-L")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(pro.isFocusLocked ? .black : AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(pro.isFocusLocked ? Color.white : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Auto Toggle
+                Button(action: {
+                    HapticFeedbackService.shared.triggerSelectionChange()
+                    toggleAutoForActiveTab()
+                }) {
+                    Text(autoLabelForActiveTab)
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(isActiveTabAuto ? .black : .white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(isActiveTabAuto ? Color.white : Color.white.opacity(0.10)))
+                }
+                .buttonStyle(.plain)
+
+                Button(action: {
+                    HapticFeedbackService.shared.triggerLight()
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        viewModel.isProVideoPanelExpanded = false
+                    }
+                }) {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Color.white.opacity(0.07)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            switch viewModel.selectedProTab {
+            case .aperture:
+                videoEVPanel
+            case .shutter:
+                videoShutterPanel
+            case .iso:
+                videoISOPanel
+            case .wb:
+                videoWBPanel
+            case .focus:
+                videoFocusPullPanel
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(ProStudioSurface(cornerRadius: 18, fillOpacity: 0.92))
+    }
+
+    private var headerTitle: String {
+        switch viewModel.selectedProTab {
+        case .aperture: return "Bù sáng EV"
+        case .shutter: return "Tốc độ màn trập"
+        case .iso: return "Độ nhạy ISO"
+        case .wb: return "Cân bằng trắng"
+        case .focus: return "Lấy nét & Kéo nét"
+        }
+    }
+
+    private var headerValue: String {
+        switch viewModel.selectedProTab {
+        case .aperture:
+            return "\(ProPhotoManualControlsService.formatEV(pro.currentEVBias)) EV"
+        case .shutter:
+            let speed = pro.isAutoShutter ? pro.measuredLiveShutterSpeed : pro.currentShutterSpeed
+            let denom = max(1, Int(round(speed.isFinite ? speed : 60)))
+            return pro.isShutter180Locked ? "1/\(denom)s · 180°" : "1/\(denom)s"
+        case .iso:
+            let iso = pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO
+            let safe = iso.isFinite ? Int(round(max(0, min(1_000_000, iso)))) : 100
+            return "ISO \(safe)"
+        case .wb:
+            let k = pro.isAutoWB ? pro.measuredLiveKelvin : pro.currentKelvin
+            let t = pro.isAutoWB ? pro.measuredLiveTint : pro.currentTint
+            let safeK = k.isFinite ? max(2000, min(10000, k)) : 5600
+            let safeT = t.isFinite ? Int(round(max(-100, min(100, t)))) : 0
+            let tStr = safeT == 0 ? "0" : String(format: "%+d", safeT)
+            return "\(Int((safeK / 50.0).rounded() * 50))K · T\(tStr)"
+        case .focus:
+            if pro.isAutoFocus {
+                return pro.isFocusLocked ? "AF-L" : "AF"
+            }
+            return pro.currentLensPosition >= 0.96 ? "∞" : String(format: "%.2f", pro.currentLensPosition)
+        }
+    }
+
+    private var autoLabelForActiveTab: String {
+        switch viewModel.selectedProTab {
+        case .aperture: return "0 EV"
+        case .shutter, .iso: return "AUTO"
+        case .wb: return "AWB"
+        case .focus: return "AF"
+        }
+    }
+
+    private var isActiveTabAuto: Bool {
+        switch viewModel.selectedProTab {
+        case .aperture: return abs(pro.currentEVBias) < 0.05
+        case .shutter: return pro.isAutoShutter
+        case .iso: return pro.isAutoISO
+        case .wb: return pro.isAutoWB && !pro.isWhiteBalanceLocked
+        case .focus: return pro.isAutoFocus && !pro.isFocusLocked
+        }
+    }
+
+    private func toggleAutoForActiveTab() {
+        switch viewModel.selectedProTab {
+        case .aperture: pro.setAutoEV(true)
+        case .shutter: pro.setAutoShutter(!pro.isAutoShutter)
+        case .iso: pro.setAutoISO(!pro.isAutoISO)
+        case .wb: pro.setAutoWB(!isActiveTabAuto)
+        case .focus: pro.setAutoFocus(!isActiveTabAuto)
+        }
+    }
+
+    private var videoEVPanel: some View {
+        VStack(spacing: 8) {
+            let span = max(0.2, Double(pro.maxEVBias - pro.minEVBias))
+            let norm = max(0, min(1, Double(pro.currentEVBias - pro.minEVBias) / span))
+            ProPrecisionRulerDial(
+                normalizedValue: norm,
+                tickCount: 33,
+                majorEvery: 4,
+                centerHighlight: true,
+                onDoubleTapReset: { pro.setAutoEV(true) },
+                onChanged: { newNorm in
+                    let raw = Double(pro.minEVBias) + newNorm * span
+                    let stepped = (raw * 10.0).rounded() / 10.0
+                    pro.setManualEVBias(Float(stepped))
+                }
+            )
+            HStack(spacing: 6) {
+                ForEach([-2.0, -1.0, 0.0, 1.0, 2.0], id: \.self) { stop in
+                    let f = Float(stop)
+                    if f >= pro.minEVBias - 0.05 && f <= pro.maxEVBias + 0.05 {
+                        videoChip(label: stop == 0 ? "0" : String(format: "%+.0f", stop), isActive: abs(pro.currentEVBias - f) < 0.08) {
+                            pro.setManualEVBias(f)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var videoShutterPanel: some View {
+        VStack(spacing: 8) {
+            let lo = max(24.0, pro.minShutterSpeed)
+            let hi = max(lo * 1.1, pro.maxShutterSpeed)
+            let activeSpeed = pro.isAutoShutter ? pro.measuredLiveShutterSpeed : pro.currentShutterSpeed
+            let logSpan = log2(hi / lo)
+            let norm = logSpan > 0 ? max(0, min(1, log2(max(lo, min(hi, activeSpeed)) / lo) / logSpan)) : 0.25
+
+            ProPrecisionRulerDial(
+                normalizedValue: norm,
+                tickCount: 41,
+                majorEvery: 5,
+                centerHighlight: false,
+                onDoubleTapReset: { pro.apply180DegreeShutter(forFPS: activeFPS) },
+                onChanged: { newNorm in
+                    let speed = lo * pow(2.0, newNorm * logSpan)
+                    if speed.isFinite {
+                        pro.setManualShutterSpeed(speed.rounded())
+                    }
+                }
+            )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    let rec180 = pro.recommended180Shutter(forFPS: activeFPS)
+                    videoChip(label: "1/\(Int(rec180)) (180°)", isActive: pro.isShutter180Locked) {
+                        pro.apply180DegreeShutter(forFPS: activeFPS)
+                    }
+                    ForEach(pro.supportedCinemaShutters, id: \.self) { stop in
+                        let isAct = !pro.isAutoShutter && !pro.isShutter180Locked && abs(pro.currentShutterSpeed - stop) <= max(2, stop * 0.08)
+                        videoChip(label: "1/\(Int(stop))", isActive: isAct) {
+                            pro.setManualShutterSpeed(stop)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var videoISOPanel: some View {
+        VStack(spacing: 8) {
+            let lo = max(25.0, Double(pro.minISO))
+            let hi = max(lo * 1.1, Double(pro.maxISO))
+            let activeISO = Double(pro.isAutoISO ? pro.measuredLiveISO : pro.currentISO)
+            let logSpan = log2(hi / lo)
+            let norm = logSpan > 0 ? max(0, min(1, log2(max(lo, min(hi, activeISO)) / lo) / logSpan)) : 0.0
+
+            ProPrecisionRulerDial(
+                normalizedValue: norm,
+                tickCount: 37,
+                majorEvery: 4,
+                centerHighlight: false,
+                onDoubleTapReset: { pro.setAutoISO(true) },
+                onChanged: { newNorm in
+                    let target = lo * pow(2.0, newNorm * logSpan)
+                    if target.isFinite {
+                        pro.setManualISO(Float(target.rounded()))
+                    }
+                }
+            )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(pro.supportedCinemaISOs, id: \.self) { stop in
+                        let isAct = !pro.isAutoISO && abs(pro.currentISO - stop) <= max(8, stop * 0.12)
+                        videoChip(label: "\(Int(stop))", isActive: isAct) {
+                            pro.setManualISO(stop)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var videoWBPanel: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                HStack(spacing: 2) {
+                    ForEach(VideoWBAxis.allCases, id: \.self) { axis in
+                        let isSel = (wbAxis == axis)
+                        Button(action: {
+                            HapticFeedbackService.shared.triggerSelectionChange()
+                            withAnimation(.easeInOut(duration: 0.16)) { wbAxis = axis }
+                        }) {
+                            Text(axis.rawValue)
+                                .font(.system(size: 9.8, weight: isSel ? .bold : .medium))
+                                .foregroundColor(isSel ? .black : AlignTheme.studioInkSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(isSel ? Color.white : Color.clear))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(2)
+                .background(Capsule().fill(Color.white.opacity(0.07)))
+
+                Spacer(minLength: 4)
+
+                if pro.isWhiteBalanceLockSupported {
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerLight()
+                        pro.toggleWhiteBalanceLock()
+                    }) {
+                        Text(pro.isWhiteBalanceLocked ? "AWB-L" : "Khóa AWB")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(pro.isWhiteBalanceLocked ? .black : AlignTheme.studioInkPrimary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4.5)
+                            .background(Capsule().fill(pro.isWhiteBalanceLocked ? Color.white : Color.white.opacity(0.09)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if wbAxis == .kelvin {
+                let activeK = Double(pro.isAutoWB ? pro.measuredLiveKelvin : pro.currentKelvin)
+                let norm = max(0, min(1, (activeK - 2500.0) / 6500.0))
+                ProPrecisionRulerDial(
+                    normalizedValue: norm,
+                    tickCount: 41,
+                    majorEvery: 5,
+                    centerHighlight: false,
+                    accentHairline: LinearGradient(
+                        colors: [
+                            Color(red: 0.52, green: 0.74, blue: 0.98).opacity(0.68),
+                            Color.white.opacity(0.28),
+                            Color(red: 0.96, green: 0.68, blue: 0.34).opacity(0.68)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    onDoubleTapReset: { pro.setAutoWB(true) },
+                    onChanged: { newNorm in
+                        let k = ((2500.0 + newNorm * 6500.0) / 50.0).rounded() * 50.0
+                        pro.setManualWhiteBalance(kelvin: Float(k))
+                    }
+                )
+            } else {
+                let activeT = Double(pro.isAutoWB ? pro.measuredLiveTint : pro.currentTint)
+                let norm = max(0, min(1, (activeT + 50.0) / 100.0))
+                ProPrecisionRulerDial(
+                    normalizedValue: norm,
+                    tickCount: 31,
+                    majorEvery: 5,
+                    centerHighlight: true,
+                    accentHairline: LinearGradient(
+                        colors: [
+                            Color(red: 0.38, green: 0.84, blue: 0.56).opacity(0.58),
+                            Color.white.opacity(0.25),
+                            Color(red: 0.90, green: 0.44, blue: 0.76).opacity(0.58)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    onDoubleTapReset: { pro.setManualTint(0) },
+                    onChanged: { newNorm in
+                        let t = (-50.0 + newNorm * 100.0).rounded()
+                        pro.setManualTint(abs(t) <= 1 ? 0 : Float(t))
+                    }
+                )
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(ProVideoManualControlsService.standardWBPresets, id: \.kelvin) { preset in
+                        let isAct = !pro.isAutoWB && abs(pro.currentKelvin - preset.kelvin) < 150
+                        videoChip(label: preset.label, isActive: isAct) {
+                            pro.setManualWhiteBalance(kelvin: preset.kelvin, tint: 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var videoFocusPullPanel: some View {
+        VStack(spacing: 8) {
+            if pro.isManualFocusSupported {
+                let activePos = Double(pro.isAutoFocus ? pro.measuredLiveLensPosition : pro.currentLensPosition)
+                ProPrecisionRulerDial(
+                    normalizedValue: max(0, min(1, activePos)),
+                    tickCount: 41,
+                    majorEvery: 5,
+                    centerHighlight: false,
+                    onDoubleTapReset: { pro.setAutoFocus(true) },
+                    onChanged: { newNorm in
+                        pro.setManualFocus(Float(newNorm))
+                    }
+                )
+
+                // Cinema A / B Rack Focus Pull Bar (smooth cubic motor follow-focus during live recording!)
+                HStack(spacing: 6) {
+                    videoChip(
+                        label: pro.focusPointA == nil ? "Đặt A" : String(format: "A %.2f", pro.focusPointA ?? 0),
+                        isActive: pro.focusPointA != nil && abs(pro.currentLensPosition - (pro.focusPointA ?? -1)) < 0.03
+                    ) {
+                        if let ptA = pro.focusPointA, abs(pro.currentLensPosition - ptA) > 0.04 {
+                            pro.rackFocus(to: ptA)
+                        } else {
+                            pro.markFocusPointA()
+                        }
+                    }
+                    .onLongPressGesture(minimumDuration: 0.35) {
+                        HapticFeedbackService.shared.triggerMedium()
+                        pro.markFocusPointA()
+                    }
+
+                    videoChip(
+                        label: pro.focusPointB == nil ? "Đặt B" : String(format: "B %.2f", pro.focusPointB ?? 1),
+                        isActive: pro.focusPointB != nil && abs(pro.currentLensPosition - (pro.focusPointB ?? -1)) < 0.03
+                    ) {
+                        if let ptB = pro.focusPointB, abs(pro.currentLensPosition - ptB) > 0.04 {
+                            pro.rackFocus(to: ptB)
+                        } else {
+                            pro.markFocusPointB()
+                        }
+                    }
+                    .onLongPressGesture(minimumDuration: 0.35) {
+                        HapticFeedbackService.shared.triggerMedium()
+                        pro.markFocusPointB()
+                    }
+
+                    Spacer(minLength: 2)
+
+                    // Rack pull speed cycle (0.8s / 1.6s / 2.8s)
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        if pro.rackFocusDurationSeconds < 1.1 {
+                            pro.rackFocusDurationSeconds = 1.6
+                        } else if pro.rackFocusDurationSeconds < 2.2 {
+                            pro.rackFocusDurationSeconds = 2.8
+                        } else {
+                            pro.rackFocusDurationSeconds = 0.8
+                        }
+                    }) {
+                        Text(String(format: "%.1fs", pro.rackFocusDurationSeconds))
+                            .font(.system(size: 9.8, weight: .semibold, design: .monospaced))
+                            .foregroundColor(AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+
+                    if pro.focusPointA != nil || pro.focusPointB != nil {
+                        Button(action: {
+                            HapticFeedbackService.shared.triggerLight()
+                            pro.focusPointA = nil
+                            pro.focusPointB = nil
+                        }) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(AlignTheme.studioInkSecondary)
+                                .frame(width: 24, height: 24)
+                                .background(Circle().fill(Color.white.opacity(0.08)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                Text("Ống kính hiện tại không hỗ trợ kéo nét thủ công.")
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundColor(AlignTheme.studioInkSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func videoChip(label: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: {
+            HapticFeedbackService.shared.triggerSelectionChange()
+            action()
+        }) {
+            Text(label)
+                .font(.system(size: 10.2, weight: isActive ? .bold : .medium, design: .monospaced))
+                .foregroundColor(isActive ? .black : AlignTheme.studioInkPrimary.opacity(0.86))
+                .padding(.horizontal, 9.5)
+                .padding(.vertical, 5.0)
+                .background(
+                    Capsule()
+                        .fill(isActive ? Color.white : Color.white.opacity(0.08))
+                )
+        }
+        .buttonStyle(.plain)
     }
 }

@@ -2041,6 +2041,8 @@ public final class CameraViewModel: ObservableObject {
                 if isProPhotoModeEnabled { isProPhotoModeEnabled = false }
                 if isShowingPhotographicStylePad { isShowingPhotographicStylePad = false }
                 if isPhotoboothModeActive { exitPhotoboothMode() }
+            } else {
+                if isProVideoModeEnabled { isProVideoModeEnabled = false }
             }
             FilmFilterEngine.shared.activePhotographicStyle = effectivePhotographicStyle
             FilmFilterEngine.shared.activeLightLeak = effectiveVintageLightLeak
@@ -2187,6 +2189,9 @@ public final class CameraViewModel: ObservableObject {
         didSet {
             UserDefaults.standard.set(selectedVideoFormatOption.rawValue, forKey: "selectedVideoFormatOption")
             cameraService.setVideoFormatOption(selectedVideoFormatOption)
+            if isProVideoModeEnabled && proVideoService.isShutter180Locked {
+                proVideoService.apply180DegreeShutter(forFPS: selectedVideoFormatOption.fps)
+            }
         }
     }
 
@@ -2200,7 +2205,26 @@ public final class CameraViewModel: ObservableObject {
 
     // Pro Video Manual Controls Service & State
     public let proVideoService = ProVideoManualControlsService.shared
-    @Published public var selectedProTab: ProVideoParameterTab = .iso
+    @Published public var isProVideoModeEnabled: Bool = false {
+        didSet {
+            guard isProVideoModeEnabled != oldValue else { return }
+            if isProVideoModeEnabled {
+                isShowingFilmDrawer = false
+                proVideoService.onSoftwareWhiteBalanceChanged = { [weak self] grade in
+                    Task { @MainActor [weak self] in
+                        self?.activeProSoftwareWB = grade
+                    }
+                }
+                proVideoService.activate(activeFPS: selectedVideoFormatOption.fps)
+            } else {
+                isProVideoPanelExpanded = false
+                proVideoService.deactivateAndResetToAuto()
+                activeProSoftwareWB = .inactive
+            }
+        }
+    }
+    @Published public var selectedProTab: ProVideoParameterTab = .shutter
+    @Published public var isProVideoPanelExpanded: Bool = false
     @Published public var isShowingProControlsDrawer: Bool = true
 
     // Pro Photo Manual Controls Service & State (Apple AVFoundation Hardware-Safe)
@@ -9515,6 +9539,7 @@ public final class CameraViewModel: ObservableObject {
     private func handleSubjectAreaChanged() {
         let now = CACurrentMediaTime()
         guard now >= ignoreSubjectAreaChangeUntil else { return }
+        guard !(captureMode.isVideo && isProVideoModeEnabled && (!proVideoService.isAutoFocus || proVideoService.isFocusLocked)) else { return }
         guard captureMode != .proVideo || proVideoService.isAutoFocus else { return }
         guard now >= manualFocusLockUntil, !isAEAFLocked else { return }
         guard now - lastForcedResetTime >= 1.5 else {
@@ -9537,6 +9562,7 @@ public final class CameraViewModel: ObservableObject {
 
     private func handleSmartFocusCalculated(point: CGPoint, type: SmartFocusType) {
         let now = CACurrentMediaTime()
+        guard !(captureMode.isVideo && isProVideoModeEnabled && (!proVideoService.isAutoFocus || proVideoService.isFocusLocked)) else { return }
         guard captureMode != .proVideo || proVideoService.isAutoFocus else { return }
         guard now >= manualFocusLockUntil, !isAEAFLocked else { return }
 
@@ -9629,7 +9655,7 @@ public final class CameraViewModel: ObservableObject {
         // Che do Camera thuong: Cham vao man hinh CHI goi co che lay net/do sang native
         // Tuyet doi KHONG gan toa do, khong ve them hoac pin target tai day.
         haptics.triggerSelectionChange()
-        if captureMode == .proVideo && !proVideoService.isAutoFocus {
+        if (captureMode == .proVideo || (captureMode.isVideo && isProVideoModeEnabled)) && !proVideoService.isAutoFocus {
             proVideoService.setAutoFocus(true)
         }
         activeSunExposureBias = 0.0
@@ -9684,6 +9710,7 @@ public final class CameraViewModel: ObservableObject {
     }
 
     public func applyFocusAndExposure(to point: CGPoint, source: SmartFocusType, force: Bool = false, showUI: Bool = false) {
+        guard !(captureMode.isVideo && isProVideoModeEnabled && (!proVideoService.isAutoFocus || proVideoService.isFocusLocked)) else { return }
         guard captureMode != .proVideo || proVideoService.isAutoFocus else { return }
         guard point.x.isFinite, point.y.isFinite else { return }
         let dx = point.x - lastFocusPoint.x

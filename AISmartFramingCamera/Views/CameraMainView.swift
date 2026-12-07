@@ -305,7 +305,7 @@ public struct CameraMainView: View {
                         }
                         // Expanded Pro RGB + Luma Scope HUD (chỉ khi người dùng tự chạm mở thanh Histogram) & Photographic Styles 2D Quick Trigger (gọn thoáng ở góc trên phải)
                         .overlay(alignment: .topTrailing) {
-                            let proTopOffset: CGFloat = (viewModel.isProPhotoModeEnabled && !visualIsVideo) ? 64 : 0
+                            let proTopOffset: CGFloat = ((viewModel.isProPhotoModeEnabled && !visualIsVideo) || (viewModel.isProVideoModeEnabled && visualIsVideo)) ? 38 : 0
                             let horizonOffset: CGFloat = viewModel.isHorizonLockEnabled ? 34 : 0
 
                             if !isPhotoStylePadActive && !viewModel.isPhotoboothModeActive {
@@ -344,7 +344,7 @@ public struct CameraMainView: View {
                                 .transition(.opacity)
                             }
                         }
-                        // Top Viewfinder Overlays (Pro Photo Telemetry / Video Timer / AI Status)
+                        // Top Viewfinder Overlays (Pro Photo Telemetry / Video Timer / Pro Video Telemetry / AI Status)
                         .overlay(alignment: .top) {
                             VStack(spacing: 6) {
                                 if !isPhotoStylePadActive && viewModel.isProPhotoModeEnabled && !viewModel.captureMode.isVideo && !viewModel.isCameraHibernating {
@@ -355,6 +355,11 @@ public struct CameraMainView: View {
                                 if viewModel.isRecordingVideo {
                                     videoRecordingHUD
                                         .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                                }
+
+                                if visualIsVideo && viewModel.isProVideoModeEnabled && !viewModel.isCameraHibernating {
+                                    ProVideoTelemetryHUDView(viewModel: viewModel)
+                                        .transition(.move(edge: .top).combined(with: .opacity))
                                 }
 
                                 if !viewModel.isAIComposeV2SessionActive {
@@ -404,14 +409,23 @@ public struct CameraMainView: View {
                                     if viewModel.isProPhotoModeEnabled && !visualIsVideo && !viewModel.isCameraHibernating {
                                         ProPhotoManualDeckView(viewModel: viewModel)
                                             .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    } else if visualIsVideo && viewModel.isProVideoModeEnabled && !viewModel.isCameraHibernating {
+                                        ProVideoManualDeckView(viewModel: viewModel)
+                                            .transition(.move(edge: .bottom).combined(with: .opacity))
                                     } else {
                                         VStack(spacing: 10) {
                                             PuraLiveZoomFloatingLabel(zoomState: viewModel.liveZoomVisualState)
-                                            ViewfinderZoomSelectorPill(viewModel: viewModel)
+                                            HStack(spacing: 8) {
+                                                ViewfinderZoomSelectorPill(viewModel: viewModel)
+                                                if visualIsVideo && !viewModel.isCameraHibernating {
+                                                    ProVideoModeToggleButton(viewModel: viewModel)
+                                                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                                .padding(.bottom, (viewModel.isProPhotoModeEnabled && !visualIsVideo) ? max(6, layout.viewfinderBottomOverlayInset - 2) : layout.viewfinderBottomOverlayInset)
+                                .padding(.bottom, ((viewModel.isProPhotoModeEnabled && !visualIsVideo) || (visualIsVideo && viewModel.isProVideoModeEnabled)) ? max(6, layout.viewfinderBottomOverlayInset - 2) : layout.viewfinderBottomOverlayInset)
                                 .animation(.spring(response: 0.28, dampingFraction: 0.84), value: viewModel.detectedQRCode?.rawValue)
                             }
                         }
