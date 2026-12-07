@@ -114,11 +114,21 @@ public final class DirectRAWBurstController: NSObject, @unchecked Sendable {
         }
 
         // Strict <= 12MP clamp for Bayer RAW (prevents NSInvalidArgumentException on 48MP sensors!)
-        let supportedDims = device.activeFormat.supportedMaxPhotoDimensions
-        let clampedDim = RAWCaptureCapabilityEngine.selectBestBayerRAWMaxDimensions(
-            supportedDimensions: supportedDims,
-            outputCap: photoOutput.maxPhotoDimensions
-        ) ?? photoOutput.maxPhotoDimensions
+        let supportedDims = device.activeFormat.supportedMaxPhotoDimensions.map {
+            RAWPixelDimensions(width: $0.width, height: $0.height)
+        }
+        let outputCap = RAWPixelDimensions(
+            width: photoOutput.maxPhotoDimensions.width,
+            height: photoOutput.maxPhotoDimensions.height
+        )
+        let selectedDim = RAWCaptureCapabilityEngine.selectMaxDimensions(
+            supported: supportedDims,
+            outputCap: outputCap,
+            isDNG: true,
+            isProRAW: false,
+            wantsHighResolution: false
+        )
+        let clampedDim = CMVideoDimensions(width: selectedDim.width, height: selectedDim.height)
 
         self.sessionQueue = sessionQueue
         self.photoOutput = photoOutput

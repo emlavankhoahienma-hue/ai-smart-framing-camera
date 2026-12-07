@@ -26,6 +26,7 @@ SUITES=(
   "cpp-ai-edit-compositor"
   "cpp-liquid-glass"
   "metal-liquid-glass-lifecycle"
+  "direct-raw-metal-pipeline"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -172,6 +173,33 @@ run_suite() {
         NLG_TEST_METALLIB="${RUNNER_TEMP}/LiquidGlassShader_test.metallib" \
         NLG_ARTIFACT_DIR="benchmark-output/liquid-glass-v3" \
           "${RUNNER_TEMP}/metal-liquid-glass-lifecycle-regressions"
+        ;;
+
+      direct-raw-metal-pipeline)
+        xcrun -sdk macosx metal -c \
+          AISmartFramingCamera/Services/DirectRAWShaders.metal \
+          -o "${RUNNER_TEMP}/DirectRAWShaders_test.air"
+        xcrun -sdk macosx metallib \
+          "${RUNNER_TEMP}/DirectRAWShaders_test.air" \
+          -o "${RUNNER_TEMP}/DirectRAWShaders_test.metallib"
+        xcrun clang++ -std=gnu++20 -O3 -mmacosx-version-min=14.0 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeBayerDNGParser.cpp \
+          -o "${RUNNER_TEMP}/NativeBayerDNGParser_test.o"
+        xcrun clang++ -std=gnu++20 -O3 -mmacosx-version-min=14.0 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeBayerRawCore.cpp \
+          -o "${RUNNER_TEMP}/NativeBayerRawCore_test.o"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          "${RUNNER_TEMP}/NativeBayerDNGParser_test.o" \
+          "${RUNNER_TEMP}/NativeBayerRawCore_test.o" \
+          -lc++ -framework Metal -framework CoreGraphics -framework CoreVideo -framework ImageIO \
+          AISmartFramingCamera/Services/DirectRAWConfig.swift \
+          AISmartFramingCamera/Services/NativeBayerRawBridge.swift \
+          AISmartFramingCamera/Services/DirectRAWMetalEngine.swift \
+          tests/DirectRAWPipelineRegression.swift \
+          -o "${RUNNER_TEMP}/direct-raw-metal-pipeline-regressions"
+        DR_TEST_METALLIB="${RUNNER_TEMP}/DirectRAWShaders_test.metallib" \
+          "${RUNNER_TEMP}/direct-raw-metal-pipeline-regressions"
         ;;
 
       video-motion-tracking)

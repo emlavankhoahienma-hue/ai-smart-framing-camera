@@ -654,7 +654,6 @@ public enum DirectRAWConfigXMLCodec {
         var config = DirectRAWConfig.daylightCrisp
         var sawRoot = false
         var parseError: Error?
-        private var currentElement: String = ""
         private var currentText: String = ""
 
         override init() {
@@ -691,10 +690,10 @@ public enum DirectRAWConfigXMLCodec {
             qualifiedName qName: String?,
             attributes attributeDict: [String: String] = [:]
         ) {
-            currentElement = elementName.lowercased()
+            let elem = elementName.lowercased()
             currentText = ""
 
-            switch currentElement {
+            switch elem {
             case "direct_raw_config":
                 sawRoot = true
                 config.schemaVersion = parseInt(attributeDict, "version", DirectRAWConfig.currentSchemaVersion)
@@ -768,7 +767,6 @@ public enum DirectRAWConfigXMLCodec {
                 break
             }
             currentText = ""
-            currentElement = ""
         }
 
         func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {

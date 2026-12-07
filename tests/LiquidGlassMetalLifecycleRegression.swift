@@ -1110,6 +1110,43 @@ do {
             to: baseURL.appendingPathComponent("liquid_glass_tab_held_top_rim_4x.png")
         )
     }
+
+    // 6. Thermal & Power Environment Policy Regression (guards against iOS 18 4GB thermal_serious killing the lightweight tab droplet!)
+    print("\n[Phase D] Liquid Glass Thermal & Power Policy Audit...")
+    let seriousEnv = LiquidGlassRuntime.evaluateEnvironment(
+        isNativeIOS26: false, userEnabled: true, reduceTransparency: false,
+        isLowPowerMode: false, thermalState: .serious, isHighPerfHardware: false
+    )
+    check(seriousEnv.tier == .opticalBalanced && seriousEnv.reason == .none,
+          "iOS 18 4GB thermalState=.serious stays active in .opticalBalanced (NEVER kills tab droplet into fallback_minimal!)")
+
+    let lowPowerEnv = LiquidGlassRuntime.evaluateEnvironment(
+        isNativeIOS26: false, userEnabled: true, reduceTransparency: false,
+        isLowPowerMode: true, thermalState: .fair, isHighPerfHardware: false
+    )
+    check(lowPowerEnv.tier == .opticalBalanced && lowPowerEnv.reason == .none,
+          "Low Power Mode keeps zero-idle-cost tab droplet active in .opticalBalanced")
+
+    let criticalEnv = LiquidGlassRuntime.evaluateEnvironment(
+        isNativeIOS26: false, userEnabled: true, reduceTransparency: false,
+        isLowPowerMode: false, thermalState: .critical, isHighPerfHardware: true
+    )
+    check(criticalEnv.tier == .fallback && criticalEnv.reason == .thermalCritical,
+          "thermalState=.critical drops safely to .fallback(.thermalCritical)")
+
+    let userOffEnv = LiquidGlassRuntime.evaluateEnvironment(
+        isNativeIOS26: false, userEnabled: false, reduceTransparency: false,
+        isLowPowerMode: false, thermalState: .nominal, isHighPerfHardware: true
+    )
+    check(userOffEnv.tier == .fallback && userOffEnv.reason == .userDisabled,
+          "Explicit Settings toggle OFF drops cleanly to .fallback(.userDisabled)")
+
+    let reduceTransEnv = LiquidGlassRuntime.evaluateEnvironment(
+        isNativeIOS26: false, userEnabled: true, reduceTransparency: true,
+        isLowPowerMode: false, thermalState: .nominal, isHighPerfHardware: true
+    )
+    check(reduceTransEnv.tier == .fallback && reduceTransEnv.reason == .reduceTransparency,
+          "Accessibility Reduce Transparency drops cleanly to .fallback(.reduceTransparency)")
 }
 
 if gFailures > 0 {
