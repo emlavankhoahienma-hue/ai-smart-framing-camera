@@ -475,6 +475,7 @@ public final class LiquidGlassMetalEngine: @unchecked Sendable {
     public func refreshCameraBackdropIfNeeded(hasVisibleConsumers: Bool) {
         guard hasVisibleConsumers else { return }
         guard !LiquidGlassRuntime.usesNativeIOS26LiquidGlass else { return }
+        guard LiquidGlassRuntime.shouldRunHeavyLiveBackdrop else { return }
         let tier = currentQualityTier
         guard tier != .minimal else { return }
         ensureInitializedIfNeeded()

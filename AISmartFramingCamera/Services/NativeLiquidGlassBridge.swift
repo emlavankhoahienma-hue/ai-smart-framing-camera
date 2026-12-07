@@ -331,34 +331,87 @@ public enum LiquidGlassRuntime {
         }
     }
 
-    public static func evaluateEnvironment() -> (tier: LiquidGlassEffectiveTier, reason: LiquidGlassFallbackReason) {
-        if usesNativeIOS26LiquidGlass {
+    /// Pure, deterministic environment policy (unit-tested in CI across all thermal/power/accessibility states).
+    /// NOTE: Because Liquid Glass on iOS 17–18 is scoped to the lightweight zero-idle-cost SwiftUI `.layerEffect`
+    /// (`ẢNH | PRO | VIDEO` droplet, 0 IOSurface, 0 CAMetalLayer, 0% GPU at rest), `.serious` thermal state and
+    /// Low Power Mode step down to `.opticalBalanced` (pausing any heavy live-backdrop ingest) rather than killing
+    /// the glass droplet into `fallback_minimal`. Only `.critical` thermal, Reduce Transparency, or explicit user
+    /// disable drops to `.fallback`.
+    public static func evaluateEnvironment(
+        isNativeIOS26: Bool,
+        userEnabled: Bool,
+        reduceTransparency: Bool,
+        isLowPowerMode: Bool,
+        thermalState: ProcessInfo.ThermalState,
+        isHighPerfHardware: Bool
+    ) -> (tier: LiquidGlassEffectiveTier, reason: LiquidGlassFallbackReason) {
+        if isNativeIOS26 {
             return (.nativeIOS26, .none)
         }
-        if !isIOS17EmulationPreferenceEnabled {
+        if !userEnabled {
             return (.fallback, .userDisabled)
         }
-        #if canImport(UIKit)
-        if UIAccessibility.isReduceTransparencyEnabled {
+        if reduceTransparency {
             return (.fallback, .reduceTransparency)
         }
-        #endif
-        let proc = ProcessInfo.processInfo
-        if proc.isLowPowerModeEnabled {
-            return (.fallback, .lowPowerMode)
-        }
-        switch proc.thermalState {
-        case .critical:
+        if thermalState == .critical {
             return (.fallback, .thermalCritical)
-        case .serious:
-            return (.fallback, .thermalSerious)
-        case .fair:
-            return (.opticalBalanced, .none)
-        case .nominal:
-            return (isHighPerfHardware ? .opticalHigh : .opticalBalanced, .none)
-        @unknown default:
+        }
+        if isLowPowerMode || thermalState == .serious || thermalState == .fair {
             return (.opticalBalanced, .none)
         }
+        return (isHighPerfHardware ? .opticalHigh : .opticalBalanced, .none)
+    }
+
+    public static func evaluateEnvironment() -> (tier: LiquidGlassEffectiveTier, reason: LiquidGlassFallbackReason) {
+        let proc = ProcessInfo.processInfo
+        #if canImport(UIKit)
+        let reduceTrans = UIAccessibility.isReduceTransparencyEnabled
+        #else
+        let reduceTrans = false
+        #endif
+        return evaluateEnvironment(
+            isNativeIOS26: usesNativeIOS26LiquidGlass,
+            userEnabled: isIOS17EmulationPreferenceEnabled,
+            reduceTransparency: reduceTrans,
+            isLowPowerMode: proc.isLowPowerModeEnabled,
+            thermalState: proc.thermalState,
+            isHighPerfHardware: isHighPerfHardware
+        )
+    }
+
+    /// True only when heavy live-camera Kawase backdrop blur is permitted (paused under Low Power Mode or `.serious`/`.critical` thermals
+    /// while the lightweight zero-idle-cost `ẢNH | PRO | VIDEO` SwiftUI `.layerEffect` droplet stays active!).
+    public static var shouldRunHeavyLiveBackdrop: Bool {
+        let env = evaluateEnvironment()
+        guard env.tier.isOpticalActive else { return false }
+        let proc = ProcessInfo.processInfo
+        if proc.isLowPowerModeEnabled { return false }
+        switch proc.thermalState {
+        case .nominal, .fair:
+            return true
+        case .serious, .critical:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    /// Honest live thermal/power summary displayed in Liquid Glass Diagnostics.
+    public static var environmentThermalPowerSummaryVN: String {
+        let proc = ProcessInfo.processInfo
+        var parts: [String] = []
+        switch proc.thermalState {
+        case .nominal: parts.append("Nhiệt: Nominal")
+        case .fair: parts.append("Nhiệt: Fair")
+        case .serious: parts.append("Nhiệt: Serious (chế độ nhẹ)")
+        case .critical: parts.append("Nhiệt: Critical (tạm nghỉ)")
+        @unknown default: parts.append("Nhiệt: Khác")
+        }
+        if proc.isLowPowerModeEnabled {
+            parts.append("Nguồn thấp")
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// True when the C++20 + Metal Liquid Glass engine should run (strictly iOS 17–18 + power/thermal/accessibility OK).

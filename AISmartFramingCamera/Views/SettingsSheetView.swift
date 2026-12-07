@@ -2312,6 +2312,7 @@ private struct LiquidGlassDiagnosticsView: View {
 
                             diagRow("Chế độ đang chạy", envObserver.effectiveTier.rawValue)
                             diagRow("Lý do fallback", envObserver.fallbackReason.displayTextVN)
+                            diagRow("Nhiệt / Nguồn", LiquidGlassRuntime.environmentThermalPowerSummaryVN)
                             diagRow("Host Views sống", "\(snapshot.liveHostViews) (tạo \(snapshot.totalSurfacesCreated) / huỷ \(snapshot.totalSurfacesDestroyed))")
                             diagRow("IOSurface sống", "\(snapshot.liveIOSurfaces) (\(String(format: "%.2f", Double(snapshot.liveIOSurfaceBytes) / 1_048_576.0)) MB)")
                             diagRow("Backdrop textures", "\(snapshot.liveBackdropTextures) (\(String(format: "%.2f", Double(snapshot.liveBackdropBytes) / 1_048_576.0)) MB · \(snapshot.currentBackdropOwner))")
