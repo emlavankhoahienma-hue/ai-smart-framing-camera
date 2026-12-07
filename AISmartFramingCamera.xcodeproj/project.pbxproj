@@ -167,6 +167,16 @@
 		B20000000000000000000945 /* LiquidGlassShader.metal in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000945 /* LiquidGlassShader.metal */; };
 		B20000000000000000000946 /* LiquidGlassMetalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000946 /* LiquidGlassMetalEngine.swift */; };
 		B20000000000000000000947 /* LiquidGlassSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000947 /* LiquidGlassSurface.swift */; };
+		B20000000000000000000950 /* DirectRAWConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000950 /* DirectRAWConfig.swift */; };
+		B20000000000000000000951 /* DirectRAWConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000951 /* DirectRAWConfigStore.swift */; };
+		B20000000000000000000953 /* NativeBayerDNGParser.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000953 /* NativeBayerDNGParser.cpp */; };
+		B20000000000000000000955 /* NativeBayerRawCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000955 /* NativeBayerRawCore.cpp */; };
+		B20000000000000000000956 /* NativeBayerRawBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000956 /* NativeBayerRawBridge.swift */; };
+		B20000000000000000000957 /* DirectRAWShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000957 /* DirectRAWShaders.metal */; };
+		B20000000000000000000958 /* DirectRAWMetalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000958 /* DirectRAWMetalEngine.swift */; };
+		B20000000000000000000959 /* DirectRAWBurstController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000959 /* DirectRAWBurstController.swift */; };
+		B20000000000000000000960 /* DirectRAWService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000960 /* DirectRAWService.swift */; };
+		B20000000000000000000961 /* DirectRAWSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000961 /* DirectRAWSettingsView.swift */; };
 		B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000913 /* NativeMainSubjectBridge.swift */; };
 		B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */; };
 		B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */; };
@@ -347,6 +357,18 @@
 		B10000000000000000000945 /* LiquidGlassShader.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = LiquidGlassShader.metal; sourceTree = "<group>"; };
 		B10000000000000000000946 /* LiquidGlassMetalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassMetalEngine.swift; sourceTree = "<group>"; };
 		B10000000000000000000947 /* LiquidGlassSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassSurface.swift; sourceTree = "<group>"; };
+		B10000000000000000000950 /* DirectRAWConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWConfig.swift; sourceTree = "<group>"; };
+		B10000000000000000000951 /* DirectRAWConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWConfigStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000952 /* NativeBayerDNGParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeBayerDNGParser.h; sourceTree = "<group>"; };
+		B10000000000000000000953 /* NativeBayerDNGParser.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeBayerDNGParser.cpp; sourceTree = "<group>"; };
+		B10000000000000000000954 /* NativeBayerRawCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeBayerRawCore.h; sourceTree = "<group>"; };
+		B10000000000000000000955 /* NativeBayerRawCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeBayerRawCore.cpp; sourceTree = "<group>"; };
+		B10000000000000000000956 /* NativeBayerRawBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBayerRawBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000957 /* DirectRAWShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = DirectRAWShaders.metal; sourceTree = "<group>"; };
+		B10000000000000000000958 /* DirectRAWMetalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWMetalEngine.swift; sourceTree = "<group>"; };
+		B10000000000000000000959 /* DirectRAWBurstController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWBurstController.swift; sourceTree = "<group>"; };
+		B10000000000000000000960 /* DirectRAWService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWService.swift; sourceTree = "<group>"; };
+		B10000000000000000000961 /* DirectRAWSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWSettingsView.swift; sourceTree = "<group>"; };
 		B10000000000000000000913 /* NativeMainSubjectBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainSubjectBridge.swift; sourceTree = "<group>"; };
 		B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectDetectorEngine.swift; sourceTree = "<group>"; };
 		B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectBoxesOverlayView.swift; sourceTree = "<group>"; };
@@ -443,6 +465,17 @@
 				B10000000000000000000944 /* NativeLiquidGlassBridge.swift */,
 				B10000000000000000000945 /* LiquidGlassShader.metal */,
 				B10000000000000000000946 /* LiquidGlassMetalEngine.swift */,
+				B10000000000000000000950 /* DirectRAWConfig.swift */,
+				B10000000000000000000951 /* DirectRAWConfigStore.swift */,
+				B10000000000000000000952 /* NativeBayerDNGParser.h */,
+				B10000000000000000000953 /* NativeBayerDNGParser.cpp */,
+				B10000000000000000000954 /* NativeBayerRawCore.h */,
+				B10000000000000000000955 /* NativeBayerRawCore.cpp */,
+				B10000000000000000000956 /* NativeBayerRawBridge.swift */,
+				B10000000000000000000957 /* DirectRAWShaders.metal */,
+				B10000000000000000000958 /* DirectRAWMetalEngine.swift */,
+				B10000000000000000000959 /* DirectRAWBurstController.swift */,
+				B10000000000000000000960 /* DirectRAWService.swift */,
 				B10000000000000000000913 /* NativeMainSubjectBridge.swift */,
 				B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */,
 				B10000000000000000000916 /* NativeHorizonLockCore.h */,
@@ -593,6 +626,7 @@
 				B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */,
 				B10000000000000000000941 /* PhotoAIEditDeckView.swift */,
 				B10000000000000000000947 /* LiquidGlassSurface.swift */,
+				B10000000000000000000961 /* DirectRAWSettingsView.swift */,
 				C10000000000000000000093 /* StillPhotoTextOverlayView.swift */,
 				C10000000000000000000094 /* PhotoDarkroomIcons.swift */,
 				B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */,
@@ -723,6 +757,16 @@
 				B20000000000000000000945 /* LiquidGlassShader.metal in Sources */,
 				B20000000000000000000946 /* LiquidGlassMetalEngine.swift in Sources */,
 				B20000000000000000000947 /* LiquidGlassSurface.swift in Sources */,
+				B20000000000000000000950 /* DirectRAWConfig.swift in Sources */,
+				B20000000000000000000951 /* DirectRAWConfigStore.swift in Sources */,
+				B20000000000000000000953 /* NativeBayerDNGParser.cpp in Sources */,
+				B20000000000000000000955 /* NativeBayerRawCore.cpp in Sources */,
+				B20000000000000000000956 /* NativeBayerRawBridge.swift in Sources */,
+				B20000000000000000000957 /* DirectRAWShaders.metal in Sources */,
+				B20000000000000000000958 /* DirectRAWMetalEngine.swift in Sources */,
+				B20000000000000000000959 /* DirectRAWBurstController.swift in Sources */,
+				B20000000000000000000960 /* DirectRAWService.swift in Sources */,
+				B20000000000000000000961 /* DirectRAWSettingsView.swift in Sources */,
 				B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */,
 				B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */,
 				B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */,

@@ -24,6 +24,7 @@ public enum SettingsSheetTab: String, CaseIterable, Identifiable {
 public struct SettingsSheetView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var geminiService = GeminiService.shared
+    @ObservedObject private var directRAWStore = DirectRAWConfigStore.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var isMasterExpanded: Bool = false
@@ -92,6 +93,21 @@ public struct SettingsSheetView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             // MARK: Group 1 — Máy ảnh
                             sectionHeader("Máy ảnh")
+
+                            flatToggleRow(title: "Direct RAW", isOn: $viewModel.isDirectRAWEnabled) {
+                                AlignDirectRAWIcon(color: .white.opacity(0.88))
+                            }
+
+                            if viewModel.isDirectRAWEnabled {
+                                NavigationLink(destination: DirectRAWSettingsView(viewModel: viewModel)) {
+                                    flatNavRowContent(title: "Cấu hình Direct RAW", trailingValue: directRAWStore.activeConfig.name) {
+                                        Image(systemName: "slider.horizontal.3")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.84))
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
 
                             flatToggleRow(title: "Lưu kèm ảnh gốc", isOn: $viewModel.isSaveOriginalPhotoEnabled) {
                                 AlignSaveOriginalIcon(color: .white.opacity(0.88))
@@ -547,6 +563,7 @@ public struct SettingsSheetView: View {
 public struct AIEngineSettingsView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var geminiService = GeminiService.shared
+    @ObservedObject private var directRAWStore = DirectRAWConfigStore.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var geminiKeyInput: String = ""
