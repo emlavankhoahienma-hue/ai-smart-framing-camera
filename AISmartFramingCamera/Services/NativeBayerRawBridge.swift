@@ -17,46 +17,48 @@ public enum BayerCFAPhase: Int32, Sendable, Equatable, CaseIterable {
     case bggr = 3
 
     /// Cross-verify / derive Bayer phase directly from Apple CoreVideo Bayer pixel format OSType.
+    /// Supports official `kCVPixelFormatType_14Bayer_*` SDK constants plus forward-compatible FourCC prefix inspection.
     public static func from(pixelFormat: OSType) -> BayerCFAPhase? {
         switch pixelFormat {
-        case kCVPixelFormatType_14Bayer_RGGB,
-             kCVPixelFormatType_12Bayer_RGGB,
-             kCVPixelFormatType_10Bayer_RGGB,
-             kCVPixelFormatType_16Bayer_RGGB:
+        case kCVPixelFormatType_14Bayer_RGGB:
             return .rggb
-        case kCVPixelFormatType_14Bayer_GRBG,
-             kCVPixelFormatType_12Bayer_GRBG,
-             kCVPixelFormatType_10Bayer_GRBG,
-             kCVPixelFormatType_16Bayer_GRBG:
+        case kCVPixelFormatType_14Bayer_GRBG:
             return .grbg
-        case kCVPixelFormatType_14Bayer_GBRG,
-             kCVPixelFormatType_12Bayer_GBRG,
-             kCVPixelFormatType_10Bayer_GBRG,
-             kCVPixelFormatType_16Bayer_GBRG:
+        case kCVPixelFormatType_14Bayer_GBRG:
             return .gbrg
-        case kCVPixelFormatType_14Bayer_BGGR,
-             kCVPixelFormatType_12Bayer_BGGR,
-             kCVPixelFormatType_10Bayer_BGGR,
-             kCVPixelFormatType_16Bayer_BGGR:
+        case kCVPixelFormatType_14Bayer_BGGR:
             return .bggr
         default:
-            return nil
+            // Forward-compatible FourCC prefix check (e.g. 'rgg4', 'grb4', 'gbr4', 'bgg4', or future 10/12/16-bit variants)
+            let b0 = UInt8((pixelFormat >> 24) & 0xFF)
+            let b1 = UInt8((pixelFormat >> 16) & 0xFF)
+            let b2 = UInt8((pixelFormat >> 8) & 0xFF)
+            let prefix = String(bytes: [b0, b1, b2], encoding: .ascii)?.lowercased()
+            switch prefix {
+            case "rgg": return .rggb
+            case "grb": return .grbg
+            case "gbr": return .gbrg
+            case "bgg": return .bggr
+            default: return nil
+            }
         }
     }
 
     public static func defaultWhiteLevel(for pixelFormat: OSType) -> Float {
         switch pixelFormat {
-        case kCVPixelFormatType_10Bayer_RGGB, kCVPixelFormatType_10Bayer_GRBG,
-             kCVPixelFormatType_10Bayer_GBRG, kCVPixelFormatType_10Bayer_BGGR:
-            return 1023.0
-        case kCVPixelFormatType_12Bayer_RGGB, kCVPixelFormatType_12Bayer_GRBG,
-             kCVPixelFormatType_12Bayer_GBRG, kCVPixelFormatType_12Bayer_BGGR:
-            return 4095.0
-        case kCVPixelFormatType_16Bayer_RGGB, kCVPixelFormatType_16Bayer_GRBG,
-             kCVPixelFormatType_16Bayer_GBRG, kCVPixelFormatType_16Bayer_BGGR:
-            return 65535.0
+        case kCVPixelFormatType_14Bayer_RGGB,
+             kCVPixelFormatType_14Bayer_GRBG,
+             kCVPixelFormatType_14Bayer_GBRG,
+             kCVPixelFormatType_14Bayer_BGGR:
+            return 16383.0 // 14-bit Apple Bayer RAW
         default:
-            return 16383.0 // 14-bit Apple Bayer RAW default
+            let lastChar = UInt8(pixelFormat & 0xFF)
+            switch lastChar {
+            case UInt8(ascii: "0"): return 1023.0  // 10-bit
+            case UInt8(ascii: "2"): return 4095.0  // 12-bit
+            case UInt8(ascii: "6"): return 65535.0 // 16-bit
+            default: return 16383.0
+            }
         }
     }
 
