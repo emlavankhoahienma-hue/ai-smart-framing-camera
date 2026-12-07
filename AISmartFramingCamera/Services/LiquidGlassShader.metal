@@ -657,12 +657,12 @@ static inline LGOuterPanelSample lgEvalTabGlassPanel(
     float domeCurve = domeAlign * domeAlign;
     float vertShelf = 1.0f - 0.24f * (1.0f - normP.y * normP.y);
 
-    // Band-limited crystalline outer bevel lip (strictly 0 at dP=0, rises smoothly over ~5px at 3x to luminous ~155/255!)
-    float lipEnvelope = rimRampSmooth * exp(-pow(max(0.0f, edgePt - 1.18f) / 1.75f, 1.75f));
-    float specPanel = (lipEnvelope * (glareArc * 0.40f + 0.095f)
-                     + fresnelP * 0.22f
-                     + sharpGlint * 0.16f
-                     + softBleed * 0.075f) * causticCoupling;
+    // Band-limited crystalline outer bevel lip (strictly 0 at dP=0, rises smoothly over ~5px at 3x to luminous ~150/255!)
+    float lipEnvelope = rimRampSmooth * exp(-pow(max(0.0f, edgePt - 1.24f) / 1.85f, 1.75f));
+    float specPanel = (lipEnvelope * (glareArc * 0.62f + 0.145f)
+                     + fresnelP * 0.30f
+                     + sharpGlint * 0.22f
+                     + softBleed * 0.095f) * causticCoupling;
 
     // Subtle internal dark TIR thickness contour on shadow-facing outer wall
     float tirRamp = smoothstep(0.16f, 0.72f, edgePt);
