@@ -825,8 +825,11 @@ public final class DirectRAWMetalEngine: @unchecked Sendable {
         let rawDesiredGain = max(0.25, min(4.0, colorSci.exposureGain * evRestore))
         let governedExposureGain: Float = {
             guard rawDesiredGain > 1.0 else { return rawDesiredGain }
-            let midCap = 0.36 / max(0.015, bitAlignment.linearP50)
-            let hlCap  = 1.65 / max(0.050, bitAlignment.linearP98)
+            // Anchor boosted gain to photographic middle grey (0.24 linear ~= 0.53 P3)
+            // and diffuse white ceiling (0.95 linear) so aggressive Apple BaselineExposure (+2..+3 EV)
+            // recovers truly underexposed frames without blowing out properly exposed scenes!
+            let midCap = 0.24 / max(0.015, bitAlignment.linearP50)
+            let hlCap  = 0.95 / max(0.050, bitAlignment.linearP98)
             let safeBoostCeiling = max(1.0, min(midCap, hlCap))
             return min(rawDesiredGain, safeBoostCeiling)
         }()
