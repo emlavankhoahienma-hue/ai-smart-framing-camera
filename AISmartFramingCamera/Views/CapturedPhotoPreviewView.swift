@@ -802,8 +802,6 @@ public struct CapturedPhotoPreviewView: View {
     private var heroPhotoViewport: some View {
         GeometryReader { geo in
             ZStack {
-                Color.clear
-
                 if isActivelyCropping {
                     ZStack {
                         Image(uiImage: cachedDisplayUIImage)
@@ -1125,7 +1123,7 @@ public struct CapturedPhotoPreviewView: View {
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 5)
-                                    .background(Capsule().fill(Color.black.opacity(0.72)))
+                                    .background(StudioGlassCapsule(tintOpacity: 0.56))
                             }
                             .buttonStyle(.plain)
                             .padding(.top, 12)

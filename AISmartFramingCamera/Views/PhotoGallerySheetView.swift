@@ -250,7 +250,7 @@ public struct PhotoGallerySheetView: View {
                         }
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
-                        .background(StudioGlassCapsule(tintOpacity: 0.76, borderOpacity: 0))
+                        .background(StudioGlassCapsule(tintOpacity: 0.34, backdropMode: .systemMaterial, role: .sheetOverlay))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
@@ -270,7 +270,7 @@ public struct PhotoGallerySheetView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(StudioGlassCapsule(tintOpacity: 0.80, borderOpacity: 0))
+                    .background(StudioGlassCapsule(tintOpacity: 0.36, backdropMode: .systemMaterial, role: .sheetOverlay))
                     .padding(.bottom, 76)
                     .allowsHitTesting(false)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -455,7 +455,7 @@ public struct PhotoGallerySheetView: View {
             }
         }
         .padding(4)
-        .background(StudioGlassCapsule(tintOpacity: 0.74, borderOpacity: 0))
+        .background(StudioGlassCapsule(tintOpacity: 0.34, backdropMode: .systemMaterial, role: .sheetOverlay))
         .shadow(color: Color.black.opacity(0.50), radius: 16, y: 6)
     }
 
@@ -494,7 +494,7 @@ public struct PhotoGallerySheetView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .background(StudioGlassCapsule(tintOpacity: 0.78, borderOpacity: 0))
+        .background(StudioGlassCapsule(tintOpacity: 0.36, backdropMode: .systemMaterial, role: .sheetOverlay))
         .shadow(color: Color.black.opacity(0.50), radius: 16, y: 6)
     }
 

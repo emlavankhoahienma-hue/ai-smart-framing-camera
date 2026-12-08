@@ -79,6 +79,7 @@
 		C20000000000000000000040 /* TrackingGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000040 /* TrackingGeometry.swift */; };
 		C20000000000000000000041 /* NeuralTargetTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000041 /* NeuralTargetTracker.swift */; };
 		C20000000000000000000043 /* AppLogo.png in Resources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000043 /* AppLogo.png */; };
+		C2000000000000000000009B /* PhotoboothAssets in Resources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009B /* PhotoboothAssets */; };
 		C20000000000000000000044 /* WindowedZoomOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000044 /* WindowedZoomOverlayView.swift */; };
 		C20000000000000000000045 /* TargetPatchFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000045 /* TargetPatchFlow.swift */; };
 		C20000000000000000000046 /* SuperResolutionMetalShaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000046 /* SuperResolutionMetalShaders.swift */; };
@@ -123,6 +124,8 @@
 		C2000000000000000000008E /* PhotoboothEditorSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000008E /* PhotoboothEditorSheetView.swift */; };
 		C2000000000000000000008F /* PhotoboothSmartPlacementEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000008F /* PhotoboothSmartPlacementEngine.swift */; };
 		C20000000000000000000090 /* PhotoboothTimelapseEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000090 /* PhotoboothTimelapseEngine.swift */; };
+		C2000000000000000000009C /* PhotoboothBackdropShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009C /* PhotoboothBackdropShaders.metal */; };
+		C2000000000000000000009D /* PhotoboothLiveBackdropEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009D /* PhotoboothLiveBackdropEngine.swift */; };
 		C20000000000000000000076 /* NativeTrackingCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000076 /* NativeTrackingCore.cpp */; };
 		C20000000000000000000079 /* NativeOpticsCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000079 /* NativeOpticsCore.cpp */; };
 		C2000000000000000000007A /* NativeOpticsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000007A /* NativeOpticsBridge.swift */; };
@@ -162,6 +165,21 @@
 		B20000000000000000000939 /* AIImageEditGateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000939 /* AIImageEditGateway.swift */; };
 		B20000000000000000000940 /* PhotoAIBrushEditOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */; };
 		B20000000000000000000941 /* PhotoAIEditDeckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000941 /* PhotoAIEditDeckView.swift */; };
+		B20000000000000000000943 /* NativeLiquidGlassCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000943 /* NativeLiquidGlassCore.cpp */; };
+		B20000000000000000000944 /* NativeLiquidGlassBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000944 /* NativeLiquidGlassBridge.swift */; };
+		B20000000000000000000945 /* LiquidGlassShader.metal in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000945 /* LiquidGlassShader.metal */; };
+		B20000000000000000000946 /* LiquidGlassMetalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000946 /* LiquidGlassMetalEngine.swift */; };
+		B20000000000000000000947 /* LiquidGlassSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000947 /* LiquidGlassSurface.swift */; };
+		B20000000000000000000950 /* DirectRAWConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000950 /* DirectRAWConfig.swift */; };
+		B20000000000000000000951 /* DirectRAWConfigStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000951 /* DirectRAWConfigStore.swift */; };
+		B20000000000000000000953 /* NativeBayerDNGParser.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000953 /* NativeBayerDNGParser.cpp */; };
+		B20000000000000000000955 /* NativeBayerRawCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000955 /* NativeBayerRawCore.cpp */; };
+		B20000000000000000000956 /* NativeBayerRawBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000956 /* NativeBayerRawBridge.swift */; };
+		B20000000000000000000957 /* DirectRAWShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000957 /* DirectRAWShaders.metal */; };
+		B20000000000000000000958 /* DirectRAWMetalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000958 /* DirectRAWMetalEngine.swift */; };
+		B20000000000000000000959 /* DirectRAWBurstController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000959 /* DirectRAWBurstController.swift */; };
+		B20000000000000000000960 /* DirectRAWService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000960 /* DirectRAWService.swift */; };
+		B20000000000000000000961 /* DirectRAWSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000961 /* DirectRAWSettingsView.swift */; };
 		B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000913 /* NativeMainSubjectBridge.swift */; };
 		B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */; };
 		B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */; };
@@ -245,6 +263,7 @@
 		C10000000000000000000040 /* TrackingGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingGeometry.swift; sourceTree = "<group>"; };
 		C10000000000000000000041 /* NeuralTargetTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuralTargetTracker.swift; sourceTree = "<group>"; };
 		C10000000000000000000043 /* AppLogo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = AppLogo.png; sourceTree = "<group>"; };
+		C1000000000000000000009B /* PhotoboothAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = PhotoboothAssets; sourceTree = "<group>"; };
 		C10000000000000000000044 /* WindowedZoomOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowedZoomOverlayView.swift; sourceTree = "<group>"; };
 		C10000000000000000000045 /* TargetPatchFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TargetPatchFlow.swift; sourceTree = "<group>"; };
 		C10000000000000000000046 /* SuperResolutionMetalShaders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuperResolutionMetalShaders.swift; sourceTree = "<group>"; };
@@ -289,6 +308,8 @@
 		C1000000000000000000008E /* PhotoboothEditorSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothEditorSheetView.swift; sourceTree = "<group>"; };
 		C1000000000000000000008F /* PhotoboothSmartPlacementEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothSmartPlacementEngine.swift; sourceTree = "<group>"; };
 		C10000000000000000000090 /* PhotoboothTimelapseEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothTimelapseEngine.swift; sourceTree = "<group>"; };
+		C1000000000000000000009C /* PhotoboothBackdropShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = PhotoboothBackdropShaders.metal; sourceTree = "<group>"; };
+		C1000000000000000000009D /* PhotoboothLiveBackdropEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothLiveBackdropEngine.swift; sourceTree = "<group>"; };
 		C10000000000000000000075 /* NativeTrackingCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeTrackingCore.h; sourceTree = "<group>"; };
 		C10000000000000000000076 /* NativeTrackingCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeTrackingCore.cpp; sourceTree = "<group>"; };
 		C10000000000000000000078 /* NativeOpticsCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeOpticsCore.h; sourceTree = "<group>"; };
@@ -336,6 +357,24 @@
 		B10000000000000000000939 /* AIImageEditGateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIImageEditGateway.swift; sourceTree = "<group>"; };
 		B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoAIBrushEditOverlayView.swift; sourceTree = "<group>"; };
 		B10000000000000000000941 /* PhotoAIEditDeckView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoAIEditDeckView.swift; sourceTree = "<group>"; };
+		B10000000000000000000942 /* NativeLiquidGlassCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeLiquidGlassCore.h; sourceTree = "<group>"; };
+		B10000000000000000000943 /* NativeLiquidGlassCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeLiquidGlassCore.cpp; sourceTree = "<group>"; };
+		B10000000000000000000944 /* NativeLiquidGlassBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeLiquidGlassBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000945 /* LiquidGlassShader.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = LiquidGlassShader.metal; sourceTree = "<group>"; };
+		B10000000000000000000946 /* LiquidGlassMetalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassMetalEngine.swift; sourceTree = "<group>"; };
+		B10000000000000000000947 /* LiquidGlassSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlassSurface.swift; sourceTree = "<group>"; };
+		B10000000000000000000950 /* DirectRAWConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWConfig.swift; sourceTree = "<group>"; };
+		B10000000000000000000951 /* DirectRAWConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWConfigStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000952 /* NativeBayerDNGParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeBayerDNGParser.h; sourceTree = "<group>"; };
+		B10000000000000000000953 /* NativeBayerDNGParser.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeBayerDNGParser.cpp; sourceTree = "<group>"; };
+		B10000000000000000000954 /* NativeBayerRawCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeBayerRawCore.h; sourceTree = "<group>"; };
+		B10000000000000000000955 /* NativeBayerRawCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeBayerRawCore.cpp; sourceTree = "<group>"; };
+		B10000000000000000000956 /* NativeBayerRawBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBayerRawBridge.swift; sourceTree = "<group>"; };
+		B10000000000000000000957 /* DirectRAWShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = DirectRAWShaders.metal; sourceTree = "<group>"; };
+		B10000000000000000000958 /* DirectRAWMetalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWMetalEngine.swift; sourceTree = "<group>"; };
+		B10000000000000000000959 /* DirectRAWBurstController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWBurstController.swift; sourceTree = "<group>"; };
+		B10000000000000000000960 /* DirectRAWService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWService.swift; sourceTree = "<group>"; };
+		B10000000000000000000961 /* DirectRAWSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectRAWSettingsView.swift; sourceTree = "<group>"; };
 		B10000000000000000000913 /* NativeMainSubjectBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMainSubjectBridge.swift; sourceTree = "<group>"; };
 		B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectDetectorEngine.swift; sourceTree = "<group>"; };
 		B10000000000000000000915 /* LiveSubjectBoxesOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSubjectBoxesOverlayView.swift; sourceTree = "<group>"; };
@@ -427,6 +466,22 @@
 				B10000000000000000000937 /* NativeAIEditCompositor.cpp */,
 				B10000000000000000000938 /* NativeAIEditCompositorBridge.swift */,
 				B10000000000000000000939 /* AIImageEditGateway.swift */,
+				B10000000000000000000942 /* NativeLiquidGlassCore.h */,
+				B10000000000000000000943 /* NativeLiquidGlassCore.cpp */,
+				B10000000000000000000944 /* NativeLiquidGlassBridge.swift */,
+				B10000000000000000000945 /* LiquidGlassShader.metal */,
+				B10000000000000000000946 /* LiquidGlassMetalEngine.swift */,
+				B10000000000000000000950 /* DirectRAWConfig.swift */,
+				B10000000000000000000951 /* DirectRAWConfigStore.swift */,
+				B10000000000000000000952 /* NativeBayerDNGParser.h */,
+				B10000000000000000000953 /* NativeBayerDNGParser.cpp */,
+				B10000000000000000000954 /* NativeBayerRawCore.h */,
+				B10000000000000000000955 /* NativeBayerRawCore.cpp */,
+				B10000000000000000000956 /* NativeBayerRawBridge.swift */,
+				B10000000000000000000957 /* DirectRAWShaders.metal */,
+				B10000000000000000000958 /* DirectRAWMetalEngine.swift */,
+				B10000000000000000000959 /* DirectRAWBurstController.swift */,
+				B10000000000000000000960 /* DirectRAWService.swift */,
 				B10000000000000000000913 /* NativeMainSubjectBridge.swift */,
 				B10000000000000000000914 /* LiveSubjectDetectorEngine.swift */,
 				B10000000000000000000916 /* NativeHorizonLockCore.h */,
@@ -493,6 +548,8 @@
 				C1000000000000000000008C /* PhotoboothStripRenderer.swift */,
 				C1000000000000000000008F /* PhotoboothSmartPlacementEngine.swift */,
 				C10000000000000000000090 /* PhotoboothTimelapseEngine.swift */,
+				C1000000000000000000009C /* PhotoboothBackdropShaders.metal */,
+				C1000000000000000000009D /* PhotoboothLiveBackdropEngine.swift */,
 				C10000000000000000000062 /* CharmPhotographicModel.swift */,
 				C10000000000000000000063 /* PortraitFramingEvidence.swift */,
 				C10000000000000000000064 /* CompositionTuning.swift */,
@@ -545,6 +602,7 @@
 				B100000000000000000000036 /* nuticonbocucAI.png */,
 				B100000000000000000000039 /* nuticonbocuc.png */,
 				C10000000000000000000043 /* AppLogo.png */,
+				C1000000000000000000009B /* PhotoboothAssets */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -576,6 +634,8 @@
 				B10000000000000000000935 /* OpticalSharpenRevealView.swift */,
 				B10000000000000000000940 /* PhotoAIBrushEditOverlayView.swift */,
 				B10000000000000000000941 /* PhotoAIEditDeckView.swift */,
+				B10000000000000000000947 /* LiquidGlassSurface.swift */,
+				B10000000000000000000961 /* DirectRAWSettingsView.swift */,
 				C10000000000000000000093 /* StillPhotoTextOverlayView.swift */,
 				C10000000000000000000094 /* PhotoDarkroomIcons.swift */,
 				B100000000000000000000B5 /* PhotoDarkroomControlsView.swift */,
@@ -673,6 +733,7 @@
 				B20000000000000000000036 /* nuticonbocucAI.png in Resources */,
 				B20000000000000000000037 /* nuticonbocuc.png in Resources */,
 				C20000000000000000000043 /* AppLogo.png in Resources */,
+				C2000000000000000000009B /* PhotoboothAssets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -701,6 +762,21 @@
 				B20000000000000000000939 /* AIImageEditGateway.swift in Sources */,
 				B20000000000000000000940 /* PhotoAIBrushEditOverlayView.swift in Sources */,
 				B20000000000000000000941 /* PhotoAIEditDeckView.swift in Sources */,
+				B20000000000000000000943 /* NativeLiquidGlassCore.cpp in Sources */,
+				B20000000000000000000944 /* NativeLiquidGlassBridge.swift in Sources */,
+				B20000000000000000000945 /* LiquidGlassShader.metal in Sources */,
+				B20000000000000000000946 /* LiquidGlassMetalEngine.swift in Sources */,
+				B20000000000000000000947 /* LiquidGlassSurface.swift in Sources */,
+				B20000000000000000000950 /* DirectRAWConfig.swift in Sources */,
+				B20000000000000000000951 /* DirectRAWConfigStore.swift in Sources */,
+				B20000000000000000000953 /* NativeBayerDNGParser.cpp in Sources */,
+				B20000000000000000000955 /* NativeBayerRawCore.cpp in Sources */,
+				B20000000000000000000956 /* NativeBayerRawBridge.swift in Sources */,
+				B20000000000000000000957 /* DirectRAWShaders.metal in Sources */,
+				B20000000000000000000958 /* DirectRAWMetalEngine.swift in Sources */,
+				B20000000000000000000959 /* DirectRAWBurstController.swift in Sources */,
+				B20000000000000000000960 /* DirectRAWService.swift in Sources */,
+				B20000000000000000000961 /* DirectRAWSettingsView.swift in Sources */,
 				B20000000000000000000913 /* NativeMainSubjectBridge.swift in Sources */,
 				B20000000000000000000914 /* LiveSubjectDetectorEngine.swift in Sources */,
 				B20000000000000000000915 /* LiveSubjectBoxesOverlayView.swift in Sources */,
@@ -812,6 +888,8 @@
 				C2000000000000000000008E /* PhotoboothEditorSheetView.swift in Sources */,
 				C2000000000000000000008F /* PhotoboothSmartPlacementEngine.swift in Sources */,
 				C20000000000000000000090 /* PhotoboothTimelapseEngine.swift in Sources */,
+				C2000000000000000000009C /* PhotoboothBackdropShaders.metal in Sources */,
+				C2000000000000000000009D /* PhotoboothLiveBackdropEngine.swift in Sources */,
 				C20000000000000000000062 /* CharmPhotographicModel.swift in Sources */,
 				C20000000000000000000063 /* PortraitFramingEvidence.swift in Sources */,
 				C20000000000000000000064 /* CompositionTuning.swift in Sources */,

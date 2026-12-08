@@ -24,10 +24,12 @@ public enum SettingsSheetTab: String, CaseIterable, Identifiable {
 public struct SettingsSheetView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var geminiService = GeminiService.shared
+    @ObservedObject private var directRAWStore = DirectRAWConfigStore.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var isMasterExpanded: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var isIOS17LiquidGlassEnabled: Bool = LiquidGlassRuntime.isIOS17EmulationPreferenceEnabled
 
     private let canvasColor = Color.black
     private let surfaceColor = Color(white: 0.105)
@@ -92,6 +94,21 @@ public struct SettingsSheetView: View {
                             // MARK: Group 1 — Máy ảnh
                             sectionHeader("Máy ảnh")
 
+                            flatToggleRow(title: "Direct RAW", isOn: $viewModel.isDirectRAWEnabled) {
+                                AlignDirectRAWIcon(color: .white.opacity(0.88))
+                            }
+
+                            if viewModel.isDirectRAWEnabled {
+                                NavigationLink(destination: DirectRAWSettingsView(viewModel: viewModel)) {
+                                    flatNavRowContent(title: "Cấu hình Direct RAW", trailingValue: directRAWStore.activeConfig.name) {
+                                        Image(systemName: "slider.horizontal.3")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.84))
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+
                             flatToggleRow(title: "Lưu kèm ảnh gốc", isOn: $viewModel.isSaveOriginalPhotoEnabled) {
                                 AlignSaveOriginalIcon(color: .white.opacity(0.88))
                             }
@@ -119,6 +136,23 @@ public struct SettingsSheetView: View {
 
                             flatToggleRow(title: "Khung nhận diện chủ thể", isOn: $viewModel.showDetectionBoxes) {
                                 AlignSubjectBoxIcon(color: .white.opacity(0.88))
+                            }
+
+                            if !LiquidGlassRuntime.usesNativeIOS26LiquidGlass {
+                                flatToggleRow(
+                                    title: "Kính lỏng (Thanh chế độ)",
+                                    isOn: Binding(
+                                        get: { isIOS17LiquidGlassEnabled },
+                                        set: { next in
+                                            isIOS17LiquidGlassEnabled = next
+                                            LiquidGlassRuntime.isIOS17EmulationPreferenceEnabled = next
+                                        }
+                                    )
+                                ) {
+                                    Image(systemName: "drop")
+                                        .font(.system(size: 16, weight: .regular))
+                                        .foregroundColor(.white.opacity(0.88))
+                                }
                             }
 
                             masterFrameRowBlock
@@ -187,6 +221,18 @@ public struct SettingsSheetView: View {
                             NavigationLink(destination: AboutAlignView()) {
                                 flatNavRowContent(title: "About Align") {
                                     AlignAboutIcon(color: .white.opacity(0.88))
+                                }
+                            }
+                            .buttonStyle(.plain)
+
+                            NavigationLink(destination: LiquidGlassDiagnosticsView()) {
+                                flatNavRowContent(
+                                    title: "Chẩn đoán Liquid Glass",
+                                    trailingValue: LiquidGlassDiagnostics.shared.isEnabled ? "Đang ghi" : "Tắt"
+                                ) {
+                                    Image(systemName: "waveform.path.ecg")
+                                        .font(.system(size: 15, weight: .regular))
+                                        .foregroundColor(.white.opacity(0.84))
                                 }
                             }
                             .buttonStyle(.plain)
@@ -517,6 +563,7 @@ public struct SettingsSheetView: View {
 public struct AIEngineSettingsView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var geminiService = GeminiService.shared
+    @ObservedObject private var directRAWStore = DirectRAWConfigStore.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var geminiKeyInput: String = ""
@@ -2187,7 +2234,177 @@ public struct ToastBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(StudioGlassCapsule(tintOpacity: 0.78, borderOpacity: 0.14))
+        .background(StudioGlassCapsule(tintOpacity: 0.34))
         .shadow(color: Color.black.opacity(0.45), radius: 14, y: 6)
+    }
+}
+
+// MARK: - LIQUID GLASS LIFECYCLE DIAGNOSTICS & LOG EXPORT VIEW (Debug Default OFF)
+private struct LiquidGlassDiagnosticsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
+    @State private var isDiagEnabled: Bool = LiquidGlassDiagnostics.shared.isEnabled
+    @State private var selectedTab: Int = 0
+    @State private var snapshot: LiquidGlassResourceSnapshot = LiquidGlassDiagnostics.shared.currentSnapshot()
+    @State private var logText: String = ""
+    @State private var copiedToast: Bool = false
+
+    private func reloadData() {
+        snapshot = LiquidGlassDiagnostics.shared.currentSnapshot()
+        logText = (selectedTab == 0)
+            ? LiquidGlassDiagnostics.shared.loadCurrentSessionLog()
+            : LiquidGlassDiagnostics.shared.loadPreviousSessionLog()
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // Header
+                ZStack {
+                    Text("Chẩn đoán Liquid Glass")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+
+                    HStack {
+                        AlignCircularBackButton {
+                            dismiss()
+                        }
+                        Spacer()
+                        ShareLink(item: LiquidGlassDiagnostics.shared.exportCombinedReportText()) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(.white.opacity(0.90))
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(Color.white.opacity(0.10)))
+                        }
+                        .accessibilityLabel("Chia sẻ báo cáo chẩn đoán Liquid Glass")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+
+                Divider().background(Color.white.opacity(0.08))
+
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // Debug Telemetry Toggle (default OFF -> 0% overhead in normal use)
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Ghi log vòng đời (Debug)")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundColor(.white)
+                                Text("Mặc định tắt. Bật khi cần chẩn đoán vào/ra camera hoặc kiểm tra rơi về fallback.")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.white.opacity(0.48))
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { isDiagEnabled },
+                                set: { next in
+                                    isDiagEnabled = next
+                                    LiquidGlassDiagnostics.shared.isEnabled = next
+                                    reloadData()
+                                }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(AlignCleanToggleStyle())
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.10)))
+
+                        // Live Resource Counters
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("TRẠNG THÁI TÀI NGUYÊN SỐNG")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.45))
+                                Spacer()
+                                Button("Làm mới") { reloadData() }
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(AlignTheme.studioAccent)
+                            }
+
+                            diagRow("Chế độ đang chạy", envObserver.effectiveTier.rawValue)
+                            diagRow("Lý do fallback", envObserver.fallbackReason.displayTextVN)
+                            diagRow("Nhiệt / Nguồn", LiquidGlassRuntime.environmentThermalPowerSummaryVN)
+                            diagRow("Host Views sống", "\(snapshot.liveHostViews) (tạo \(snapshot.totalSurfacesCreated) / huỷ \(snapshot.totalSurfacesDestroyed))")
+                            diagRow("IOSurface sống", "\(snapshot.liveIOSurfaces) (\(String(format: "%.2f", Double(snapshot.liveIOSurfaceBytes) / 1_048_576.0)) MB)")
+                            diagRow("Backdrop textures", "\(snapshot.liveBackdropTextures) (\(String(format: "%.2f", Double(snapshot.liveBackdropBytes) / 1_048_576.0)) MB · \(snapshot.currentBackdropOwner))")
+                            diagRow("Vào lại / Nền", "cam=\(snapshot.cameraEnterCount) · bg=\(snapshot.backgroundCount) · fg=\(snapshot.foregroundCount)")
+                            diagRow("Lỗi CmdBuffer", "\(snapshot.failedCommandBuffers) · khung hình=\(snapshot.totalLiveFramesRendered)")
+                            diagRow("Thời gian GPU", "ingest=\(String(format: "%.2f", snapshot.lastBackdropIngestMs))ms · batch=\(String(format: "%.2f", snapshot.lastBatchRenderMs))ms")
+                            diagRow("RAM tiến trình", "\(String(format: "%.1f", snapshot.residentMemoryMB)) MB")
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.10)))
+
+                        // Session Log Selector
+                        HStack(spacing: 8) {
+                            sessionTabButton(title: "Phiên hiện tại", index: 0)
+                            sessionTabButton(title: "Phiên trước", index: 1)
+                            Spacer()
+                            Button(copiedToast ? "Đã chép" : "Sao chép") {
+                                UIPasteboard.general.string = LiquidGlassDiagnostics.shared.exportCombinedReportText()
+                                copiedToast = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedToast = false }
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.white.opacity(0.14)))
+
+                            Button("Xoá") {
+                                LiquidGlassDiagnostics.shared.clearLogs()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { reloadData() }
+                            }
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.white.opacity(0.60))
+                        }
+
+                        // Monospaced Log View
+                        Text(logText)
+                            .font(.system(size: 10.5, weight: .regular, design: .monospaced))
+                            .foregroundColor(.white.opacity(0.84))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.07)))
+                            .textSelection(.enabled)
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear { reloadData() }
+        .onChangeCompatible(of: selectedTab) { _ in reloadData() }
+    }
+
+    private func diagRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 12.5))
+                .foregroundColor(.white.opacity(0.56))
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundColor(.white.opacity(0.92))
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func sessionTabButton(title: String, index: Int) -> some View {
+        Button(action: { selectedTab = index }) {
+            Text(title)
+                .font(.system(size: 12.5, weight: selectedTab == index ? .semibold : .regular))
+                .foregroundColor(selectedTab == index ? .black : .white.opacity(0.72))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(selectedTab == index ? Color.white : Color.white.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
     }
 }

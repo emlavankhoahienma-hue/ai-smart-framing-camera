@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import QuartzCore
 
 /// Các nhóm thông số điều khiển thủ công trong chế độ Chụp ảnh Pro (chuẩn Apple AVFoundation).
 public enum ProPhotoParameterTab: String, CaseIterable, Identifiable, Sendable {
@@ -725,6 +726,13 @@ public final class ProPhotoManualControlsService: ObservableObject {
         applyCustomExposure()
     }
 
+    // Leading + Trailing 33 Hz Hardware Coalescing (eliminates drag-debounce freeze!)
+    private static let hardwareMinInterval: CFTimeInterval = 0.026
+    private var lastExposureDispatchAt: CFTimeInterval = 0
+    private var lastEVDispatchAt: CFTimeInterval = 0
+    private var lastWBDispatchAt: CFTimeInterval = 0
+    private var lastFocusDispatchAt: CFTimeInterval = 0
+
     private func applyCustomExposure() {
         pendingExposureWorkItem?.cancel()
         let autoISO = isAutoISO
@@ -732,7 +740,17 @@ public final class ProPhotoManualControlsService: ObservableObject {
         let reqISO = currentISO
         let reqDur = currentShutterSeconds
 
-        pendingExposureWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: 0.015) { camera in
+        let now = CACurrentMediaTime()
+        let elapsed = now - lastExposureDispatchAt
+        let delay: TimeInterval = (elapsed >= Self.hardwareMinInterval) ? 0.0 : (Self.hardwareMinInterval - elapsed)
+        if delay <= 0.0001 {
+            lastExposureDispatchAt = now
+        }
+
+        pendingExposureWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: delay) { [weak self] camera in
+            if delay > 0.0001 {
+                DispatchQueue.main.async { self?.lastExposureDispatchAt = CACurrentMediaTime() }
+            }
             do {
                 try camera.lockForConfiguration()
                 defer { camera.unlockForConfiguration() }
@@ -802,7 +820,16 @@ public final class ProPhotoManualControlsService: ObservableObject {
         }
 
         pendingEVWorkItem?.cancel()
-        pendingEVWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: 0.015) { camera in
+        let now = CACurrentMediaTime()
+        let elapsed = now - lastEVDispatchAt
+        let delay: TimeInterval = (elapsed >= Self.hardwareMinInterval) ? 0.0 : (Self.hardwareMinInterval - elapsed)
+        if delay <= 0.0001 {
+            lastEVDispatchAt = now
+        }
+        pendingEVWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: delay) { [weak self] camera in
+            if delay > 0.0001 {
+                DispatchQueue.main.async { self?.lastEVDispatchAt = CACurrentMediaTime() }
+            }
             do {
                 try camera.lockForConfiguration()
                 defer { camera.unlockForConfiguration() }
@@ -1030,7 +1057,16 @@ public final class ProPhotoManualControlsService: ObservableObject {
 
         // Đường phần cứng ISP (chỉ chạy trên ống kính vật lý đơn có `isLockingWhiteBalanceWithCustomDeviceGainsSupported == true`)
         publishSoftwareWB(.inactive)
-        pendingWBWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: 0.015) { [weak self] camera in
+        let nowWB = CACurrentMediaTime()
+        let elapsedWB = nowWB - lastWBDispatchAt
+        let delayWB: TimeInterval = (elapsedWB >= Self.hardwareMinInterval) ? 0.0 : (Self.hardwareMinInterval - elapsedWB)
+        if delayWB <= 0.0001 {
+            lastWBDispatchAt = nowWB
+        }
+        pendingWBWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: delayWB) { [weak self] camera in
+            if delayWB > 0.0001 {
+                DispatchQueue.main.async { self?.lastWBDispatchAt = CACurrentMediaTime() }
+            }
             guard Self.supportsSafeHardwareCustomWB(camera) else {
                 // Tự động hạ cánh an toàn sang GPU WB nếu ống kính chuyển sang Virtual Multi-Camera
                 if camera.isWhiteBalanceModeSupported(.locked), camera.whiteBalanceMode != .locked {
@@ -1103,8 +1139,17 @@ public final class ProPhotoManualControlsService: ObservableObject {
         isAutoFocus = false
         isFocusLocked = false
         pendingFocusWorkItem?.cancel()
+        let nowF = CACurrentMediaTime()
+        let elapsedF = nowF - lastFocusDispatchAt
+        let delayF: TimeInterval = (elapsedF >= Self.hardwareMinInterval) ? 0.0 : (Self.hardwareMinInterval - elapsedF)
+        if delayF <= 0.0001 {
+            lastFocusDispatchAt = nowF
+        }
 
-        pendingFocusWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: 0.012) { camera in
+        pendingFocusWorkItem = CameraService.shared.scheduleDeviceConfiguration(after: delayF) { [weak self] camera in
+            if delayF > 0.0001 {
+                DispatchQueue.main.async { self?.lastFocusDispatchAt = CACurrentMediaTime() }
+            }
             guard camera.isLockingFocusWithCustomLensPositionSupported else { return }
             do {
                 try camera.lockForConfiguration()

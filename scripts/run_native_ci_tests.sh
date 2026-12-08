@@ -24,6 +24,9 @@ SUITES=(
   "cpp-compose-v2-vision"
   "cpp-ai-sharpen"
   "cpp-ai-edit-compositor"
+  "cpp-liquid-glass"
+  "metal-liquid-glass-lifecycle"
+  "direct-raw-metal-pipeline"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -31,6 +34,7 @@ SUITES=(
   "raw-capability-format"
   "camera-freeze-lifecycle"
   "photo-darkroom"
+  "photobooth"
   "ai-compose-v2"
   "ai-compose-v2-benchmark-build"
   "real-photo-benchmark-build"
@@ -141,6 +145,64 @@ run_suite() {
         "${RUNNER_TEMP}/native-ai-edit-compositor-regressions"
         ;;
 
+      cpp-liquid-glass)
+        xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror \
+          AISmartFramingCamera/Services/NativeLiquidGlassCore.cpp \
+          tests/NativeLiquidGlassCoreRegression.cpp \
+          -o "${RUNNER_TEMP}/native-liquid-glass-core-regressions"
+        "${RUNNER_TEMP}/native-liquid-glass-core-regressions"
+        ;;
+
+      metal-liquid-glass-lifecycle)
+        xcrun -sdk macosx metal -DNLG_STANDALONE_METAL_TEST -c \
+          AISmartFramingCamera/Services/LiquidGlassShader.metal \
+          -o "${RUNNER_TEMP}/LiquidGlassShader_test.air"
+        xcrun -sdk macosx metallib \
+          "${RUNNER_TEMP}/LiquidGlassShader_test.air" \
+          -o "${RUNNER_TEMP}/LiquidGlassShader_test.metallib"
+        xcrun clang++ -std=gnu++20 -O3 -mmacosx-version-min=14.0 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeLiquidGlassCore.cpp \
+          -o "${RUNNER_TEMP}/NativeLiquidGlassCore_metal.o"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          "${RUNNER_TEMP}/NativeLiquidGlassCore_metal.o" \
+          -lc++ -framework Metal -framework IOSurface -framework CoreGraphics -framework CoreText -framework CoreVideo -framework ImageIO -framework QuartzCore \
+          AISmartFramingCamera/Services/NativeLiquidGlassBridge.swift \
+          tests/LiquidGlassMetalLifecycleRegression.swift \
+          -o "${RUNNER_TEMP}/metal-liquid-glass-lifecycle-regressions"
+        mkdir -p benchmark-output/liquid-glass-v3
+        NLG_TEST_METALLIB="${RUNNER_TEMP}/LiquidGlassShader_test.metallib" \
+        NLG_ARTIFACT_DIR="benchmark-output/liquid-glass-v3" \
+          "${RUNNER_TEMP}/metal-liquid-glass-lifecycle-regressions"
+        ;;
+
+      direct-raw-metal-pipeline)
+        xcrun -sdk macosx metal -c \
+          AISmartFramingCamera/Services/DirectRAWShaders.metal \
+          -o "${RUNNER_TEMP}/DirectRAWShaders_test.air"
+        xcrun -sdk macosx metallib \
+          "${RUNNER_TEMP}/DirectRAWShaders_test.air" \
+          -o "${RUNNER_TEMP}/DirectRAWShaders_test.metallib"
+        xcrun clang++ -std=gnu++20 -O3 -mmacosx-version-min=14.0 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeBayerDNGParser.cpp \
+          -o "${RUNNER_TEMP}/NativeBayerDNGParser_test.o"
+        xcrun clang++ -std=gnu++20 -O3 -mmacosx-version-min=14.0 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
+          AISmartFramingCamera/Services/NativeBayerRawCore.cpp \
+          -o "${RUNNER_TEMP}/NativeBayerRawCore_test.o"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          "${RUNNER_TEMP}/NativeBayerDNGParser_test.o" \
+          "${RUNNER_TEMP}/NativeBayerRawCore_test.o" \
+          -lc++ -framework Metal -framework CoreGraphics -framework CoreVideo -framework ImageIO \
+          AISmartFramingCamera/Services/DirectRAWConfig.swift \
+          AISmartFramingCamera/Services/NativeBayerRawBridge.swift \
+          AISmartFramingCamera/Services/DirectRAWMetalEngine.swift \
+          tests/DirectRAWPipelineRegression.swift \
+          -o "${RUNNER_TEMP}/direct-raw-metal-pipeline-regressions"
+        DR_TEST_METALLIB="${RUNNER_TEMP}/DirectRAWShaders_test.metallib" \
+          "${RUNNER_TEMP}/direct-raw-metal-pipeline-regressions"
+        ;;
+
       video-motion-tracking)
         xcrun clang++ -std=gnu++20 -O3 -Wall -Wextra -Wshorten-64-to-32 -Werror -c \
           AISmartFramingCamera/Services/NativeVideoMotionTracker.cpp \
@@ -228,6 +290,17 @@ run_suite() {
           tests/PhotoDarkroomEngineRegression.swift \
           -o "${RUNNER_TEMP}/photo-darkroom-regressions"
         "${RUNNER_TEMP}/photo-darkroom-regressions"
+        ;;
+
+      photobooth)
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          -framework SwiftUI -framework CoreGraphics -framework CoreImage -framework CoreText -framework CoreVideo -framework Metal -framework Vision -framework Accelerate -framework ImageIO \
+          AISmartFramingCamera/Models/PhotoboothModels.swift \
+          AISmartFramingCamera/Services/PhotoboothSmartPlacementEngine.swift \
+          tests/PhotoboothRegression.swift \
+          -o "${RUNNER_TEMP}/photobooth-regressions"
+        perl -e 'alarm 120; exec @ARGV' "${RUNNER_TEMP}/photobooth-regressions"
         ;;
 
       ai-compose-v2)

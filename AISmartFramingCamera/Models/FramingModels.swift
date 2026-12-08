@@ -2278,82 +2278,76 @@ public struct AlignTheme {
     public static let studioPositive = Color(red: 0.24, green: 0.78, blue: 0.44)          // Calm Optical Lock Green
 }
 
-// MARK: - Reusable Smoked Frosted Glass Surfaces (iOS 26 Native Liquid Glass + Clean Borderless Fallback)
+// MARK: - Reusable Clean Native Dark Studio Surfaces (Liquid Glass temporarily scoped strictly to ẢNH | PRO | VIDEO tab bar)
 public struct StudioGlassCapsule: View {
+    public var role: LiquidGlassRole
     public var tintOpacity: Double
     public var borderOpacity: Double
+    public var variant: LiquidGlassOpticalVariant
+    public var interactive: Bool
+    public var backdropMode: LiquidGlassBackdropMode
 
-    public init(tintOpacity: Double = 0.56, borderOpacity: Double = 0.0) {
+    public init(
+        tintOpacity: Double = 0.24,
+        borderOpacity: Double = 0.0,
+        variant: LiquidGlassOpticalVariant = .regular,
+        interactive: Bool = false,
+        backdropMode: LiquidGlassBackdropMode = .automatic,
+        role: LiquidGlassRole = .floatingHudCapsule
+    ) {
+        self.role = role
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
+        self.variant = variant
+        self.interactive = interactive
+        self.backdropMode = backdropMode
     }
 
-    @ViewBuilder
     public var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            // Native Liquid Glass already renders its own optical edge; avoid manual double-border overlay.
-            Capsule()
-                .fill(Color.clear)
-                .glassEffect(
-                    .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.72, tintOpacity))),
-                    in: Capsule()
-                )
-        } else {
-            legacyCapsuleSurface
-        }
-        #else
-        legacyCapsuleSurface
-        #endif
-    }
-
-    private var legacyCapsuleSurface: some View {
+        let smokeAlpha = max(0.32, min(0.76, tintOpacity * 0.85 + 0.14))
+        let hairlineAlpha = borderOpacity > 0.01 ? min(0.16, borderOpacity) : 0.10
         Capsule()
             .fill(.ultraThinMaterial)
-            .overlay(
-                Capsule()
-                    .fill(AlignTheme.studioGlassTint.opacity(tintOpacity))
-            )
+            .overlay(Capsule().fill(AlignTheme.studioGlassTint.opacity(smokeAlpha)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(hairlineAlpha), lineWidth: 0.55))
     }
 }
 
 public struct StudioGlassRoundedSurface: View {
+    public var role: LiquidGlassRole
     public var cornerRadius: CGFloat
     public var tintOpacity: Double
     public var borderOpacity: Double
+    public var variant: LiquidGlassOpticalVariant
+    public var interactive: Bool
+    public var backdropMode: LiquidGlassBackdropMode
 
-    public init(cornerRadius: CGFloat = 24, tintOpacity: Double = 0.76, borderOpacity: Double = 0.0) {
+    public init(
+        cornerRadius: CGFloat = 24,
+        tintOpacity: Double = 0.34,
+        borderOpacity: Double = 0.0,
+        variant: LiquidGlassOpticalVariant = .regular,
+        interactive: Bool = false,
+        backdropMode: LiquidGlassBackdropMode = .automatic,
+        role: LiquidGlassRole = .floatingHudCapsule
+    ) {
+        self.role = role
         self.cornerRadius = cornerRadius
         self.tintOpacity = tintOpacity
         self.borderOpacity = borderOpacity
+        self.variant = variant
+        self.interactive = interactive
+        self.backdropMode = backdropMode
     }
 
-    @ViewBuilder
     public var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            shape
-                .fill(Color.clear)
-                .glassEffect(
-                    .regular.tint(AlignTheme.studioGlassTint.opacity(min(0.78, tintOpacity))),
-                    in: shape
-                )
-        } else {
-            legacyRoundedSurface
-        }
-        #else
-        legacyRoundedSurface
-        #endif
-    }
-
-    private var legacyRoundedSurface: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let smokeAlpha = max(0.38, min(0.80, tintOpacity * 0.85 + 0.14))
+        let hairlineAlpha = borderOpacity > 0.01 ? min(0.16, borderOpacity) : 0.10
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
             .fill(.ultraThinMaterial)
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(AlignTheme.studioGlassTint.opacity(tintOpacity))
-            )
+            .overlay(shape.fill(AlignTheme.studioGlassTint.opacity(smokeAlpha)))
+            .overlay(shape.strokeBorder(Color.white.opacity(hairlineAlpha), lineWidth: 0.55))
     }
 }
 

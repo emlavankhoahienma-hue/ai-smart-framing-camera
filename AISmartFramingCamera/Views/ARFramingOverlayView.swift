@@ -24,8 +24,8 @@ public struct ARFramingOverlayView: View {
             ZStack {
                 Color.clear
 
-                // 1. Composition Grid Lines (AI Compose 2 tự vẽ khung ngắm được chọn; AI Compose 1 dùng lưới cũ; thủ công dùng 31 khung ngắm)
-                if viewModel.isAIComposeV2SessionActive {
+                // 1. Composition Grid Lines (ẩn hoàn toàn trong Photobooth để khung ngắm sạch tuyệt đối)
+                if viewModel.isPhotoboothModeActive || viewModel.isAIComposeV2SessionActive {
                     EmptyView()
                 } else if viewModel.isAISessionActive {
                     CompositionGridLines(rule: viewModel.displayedSessionCompositionRule, size: size)
@@ -51,6 +51,7 @@ public struct ARFramingOverlayView: View {
                     state: viewModel.liveSubjectBoxesState,
                     size: size,
                     isEnabled: viewModel.showDetectionBoxes
+                        && !viewModel.isPhotoboothModeActive
                         && !viewModel.hasActiveTargetPoint
                         && !viewModel.isAIComposeV2SessionActive
                         && !viewModel.mainSubjectOverlayState.isLocked
@@ -64,6 +65,7 @@ public struct ARFramingOverlayView: View {
                 // When multiple QRs appear in frame: active QR highlights in Warm Titanium;
                 // secondary QRs show subtle white tappable brackets so user can tap any QR to lock onto it.
                 if !viewModel.detectedQRCodes.isEmpty,
+                   !viewModel.isPhotoboothModeActive,
                    !viewModel.isAISessionActive,
                    !viewModel.hasActiveTargetPoint {
                     let activeRaw = viewModel.detectedQRCode?.rawValue
@@ -233,8 +235,8 @@ public struct ARFramingOverlayView: View {
                     .allowsHitTesting(false)
                 }
 
-                // 8c. Thước Đo Cân Bằng Chân Trời & Cân Phẳng 2 Trục (Virtual Horizon & Flatlay Leveler)
-                if viewModel.isHorizonLevelerEnabled && !viewModel.isAISessionActive && !viewModel.isCameraHibernating {
+                // 8c. Thước Đo Cân Bằng Chân Trời & Cân Phẳng 2 Trục (ẩn trong Photobooth để không cắt ngang mặt & không xoay khi nghiêng máy)
+                if viewModel.isHorizonLevelerEnabled && !viewModel.isPhotoboothModeActive && !viewModel.isAISessionActive && !viewModel.isCameraHibernating {
                     HorizonLevelerView(leveler: viewModel.horizonLevelerService)
                         .position(screenCenter)
                         .allowsHitTesting(false)

@@ -5,13 +5,45 @@ import CoreImage
 import CoreGraphics
 
 /// Quản lý toàn bộ kho tài nguyên Photobooth:
-/// 1) 24 Sticker PNG nền trong suốt đóng gói sẵn trong App Bundle (`PhotoboothAssets/*.png`)
-/// 2) 36+ Sticker PNG nền trong suốt tải trực tiếp từ CDN OpenMoji / FluentUI (cache đĩa tự động)
-/// 3) Studio Tạo Sticker AI / Tạo Nền Khung AI / Chuyển Đổi Chân Dung Booth (Google Gemini / Pollinations AI + Vision Subject Cutout)
+/// 1) 86 Sticker PNG nền trong suốt đóng gói sẵn trong App Bundle (16 Hàn Die-Cut `CraftStickers/*.png` + 36 `PhotoboothAssets/*.png` + 34 MIT Fluent 3D `FluentStickers/*.png`)
+/// 2) 48 Sticker PNG nền trong suốt tải trực tiếp từ CDN OpenMoji / FluentUI (cache đĩa tự động)
+/// 3) Bộ nhớ đệm thumbnail siêu nhẹ (`cachedTakeThumbnail`) cho màn hình Chọn ảnh 120 FPS không lag
 /// 4) Tách nền chủ thể trực tiếp từ ảnh vừa chụp bằng iOS 17 `VNGenerateForegroundInstanceMaskRequest`
 @MainActor
 public final class PhotoboothAssetManager: ObservableObject {
     public static let shared = PhotoboothAssetManager()
+
+    /// Bộ nhớ đệm ảnh an toàn đa luồng để `PhotoboothStripRenderer` kết xuất ngoài `@MainActor` không bị khựng UI.
+    private final class ThreadSafeImageCache: @unchecked Sendable {
+        private let cache: NSCache<NSString, UIImage> = {
+            let c = NSCache<NSString, UIImage>()
+            c.countLimit = 64
+            c.totalCostLimit = 40 * 1024 * 1024
+            return c
+        }()
+
+        func object(forKey key: String) -> UIImage? {
+            cache.object(forKey: key as NSString)
+        }
+
+        func setObject(_ img: UIImage, forKey key: String) {
+            let pixelCost: Int
+            if let cg = img.cgImage {
+                pixelCost = max(4096, cg.bytesPerRow * cg.height)
+            } else {
+                pixelCost = max(4096, Int(img.size.width * img.size.height * img.scale * img.scale * 4.0))
+            }
+            cache.setObject(img, forKey: key as NSString, cost: pixelCost)
+        }
+
+        func removeObject(forKey key: String) {
+            cache.removeObject(forKey: key as NSString)
+        }
+
+        func removeAllObjects() {
+            cache.removeAllObjects()
+        }
+    }
 
     @Published public private(set) var bundledStickers: [PhotoboothStickerAsset] = []
     @Published public private(set) var onlineStickers: [PhotoboothStickerAsset] = []
@@ -22,12 +54,7 @@ public final class PhotoboothAssetManager: ObservableObject {
     @Published public private(set) var isGeneratingAI: Bool = false
     @Published public var lastStatusMessage: String? = nil
 
-    private let imageCache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 48
-        cache.totalCostLimit = 32 * 1024 * 1024
-        return cache
-    }()
+    private nonisolated let imageCacheStore = ThreadSafeImageCache()
     private var hasCreatedCIContext = false
     private lazy var ciContext: CIContext = {
         hasCreatedCIContext = true
@@ -42,30 +69,25 @@ public final class PhotoboothAssetManager: ObservableObject {
         return CIContext(options: options)
     }()
 
-    private func cachedUIImage(forKey key: String) -> UIImage? {
-        imageCache.object(forKey: key as NSString)
+    private nonisolated func cachedUIImage(forKey key: String) -> UIImage? {
+        imageCacheStore.object(forKey: key)
     }
 
-    private func storeCachedUIImage(_ img: UIImage, forKey key: String) {
-        let pixelCost: Int
-        if let cg = img.cgImage {
-            pixelCost = max(4096, cg.bytesPerRow * cg.height)
-        } else {
-            pixelCost = max(4096, Int(img.size.width * img.size.height * img.scale * img.scale * 4.0))
-        }
-        imageCache.setObject(img, forKey: key as NSString, cost: pixelCost)
+    private nonisolated func storeCachedUIImage(_ img: UIImage, forKey key: String) {
+        imageCacheStore.setObject(img, forKey: key)
     }
 
     public func clearCaches() {
-        imageCache.removeAllObjects()
+        imageCacheStore.removeAllObjects()
         if hasCreatedCIContext {
             ciContext.clearCaches()
         }
+        PhotoboothColorGradingEngine.clearCaches()
     }
 
-    private let onlineCacheDir: URL
-    private let aiStickersDir: URL
-    private let aiFramesDir: URL
+    private nonisolated let onlineCacheDir: URL
+    private nonisolated let aiStickersDir: URL
+    private nonisolated let aiFramesDir: URL
     private let customIndexKey = "alignai.photobooth.customStickers.v1"
     private let customFramesIndexKey = "alignai.photobooth.customAIFrames.v1"
 
@@ -132,12 +154,84 @@ public final class PhotoboothAssetManager: ObservableObject {
             ("pb_pixel_heart", "Tim Pixel 8-bit", .cheekAccent),
         ]
 
+        let fluentCoquetteItems: [(String, String, PhotoboothStickerAnchorZone)] = [
+            ("pb_fluent_ribbon", "Nơ lụa 3D", .hairTemple),
+            ("pb_fluent_heart_ribbon", "Tim thắt nơ 3D", .cheekAccent),
+            ("pb_fluent_sparkling_heart", "Tim lấp lánh 3D", .cheekAccent),
+            ("pb_fluent_love_letter", "Thư tình 3D", .safeCorner),
+            ("pb_fluent_kiss_mark", "Dấu son 3D", .cheekAccent),
+            ("pb_fluent_magic_wand", "Đũa phép 3D", .safeCorner),
+            ("pb_fluent_butterfly", "Bướm 3D", .hairTemple),
+            ("pb_fluent_cherry_blossom", "Hoa anh đào 3D", .hairTemple),
+            ("pb_fluent_tulip", "Hoa Tulip 3D", .shoulderBack),
+            ("pb_fluent_clover", "Cỏ 4 lá 3D", .safeCorner),
+            ("pb_fluent_crescent_moon", "Trăng khuyết 3D", .safeCorner),
+            ("pb_fluent_wing", "Cánh trắng 3D", .shoulderBack),
+            ("pb_fluent_cat_face", "Mèo con 3D", .shoulderBack),
+            ("pb_fluent_rabbit_face", "Thỏ trắng 3D", .shoulderBack),
+            ("pb_fluent_teddy_bear", "Gấu bông 3D", .shoulderBack),
+            ("pb_fluent_cherries", "Cherry đôi 3D", .cheekAccent),
+            ("pb_fluent_shortcake", "Bánh dâu 3D", .safeCorner),
+            ("pb_fluent_heart_hands", "Tay thả tim 3D", .safeCorner),
+            ("pb_fluent_finger_heart", "Bắn tim 3D", .safeCorner),
+        ]
+        let fluentY2KItems: [(String, String, PhotoboothStickerAnchorZone)] = [
+            ("pb_fluent_sparkles", "Sao lấp lánh 3D", .safeCorner),
+            ("pb_fluent_glowing_star", "Ngôi sao sáng 3D", .safeCorner),
+            ("pb_fluent_shooting_star", "Sao băng 3D", .safeCorner),
+            ("pb_fluent_crown", "Vương miện 3D", .headCrown),
+            ("pb_fluent_gem_stone", "Kim cương 3D", .safeCorner),
+            ("pb_fluent_sunglasses", "Kính mát 3D", .eyeBridge),
+            ("pb_fluent_glasses", "Kính mắt 3D", .eyeBridge),
+            ("pb_fluent_headphone", "Tai nghe 3D", .headCrown),
+            ("pb_fluent_mirror_ball", "Cầu gương 3D", .safeCorner),
+            ("pb_fluent_optical_disk", "Đĩa CD 3D", .safeCorner),
+            ("pb_fluent_camera_flash", "Máy ảnh Flash 3D", .safeCorner),
+            ("pb_fluent_film_frames", "Dải phim 3D", .safeCorner),
+            ("pb_fluent_clapper_board", "Bảng quay 3D", .safeCorner),
+            ("pb_fluent_tickets", "Vé xem phim 3D", .safeCorner),
+            ("pb_fluent_victory_hand", "Tay chữ V 3D", .safeCorner),
+        ]
+
+        let craftCoquetteItems: [(String, String, PhotoboothStickerAnchorZone)] = [
+            ("pb_craft_satin_bow", "Nơ lụa kem", .hairTemple),
+            ("pb_craft_pearl_heart", "Tim ngọc trai", .cheekAccent),
+            ("pb_craft_cherry_ribbon", "Cherry nơ hồng", .cheekAccent),
+            ("pb_craft_lace_crown", "Vương miện ngọc", .headCrown),
+            ("pb_craft_doodle_cat", "Mèo nét bút", .shoulderBack),
+            ("pb_craft_doodle_puppy", "Cún Maltese", .shoulderBack),
+            ("pb_craft_doodle_bear", "Gấu kem nơ", .shoulderBack),
+            ("pb_craft_bunny_ears", "Bờm tai thỏ", .headCrown),
+            ("pb_craft_daisy_bloom", "Hoa cúc trắng", .hairTemple),
+            ("pb_craft_blush_hearts", "Tim màu nước", .cheekAccent),
+        ]
+        let craftY2KItems: [(String, String, PhotoboothStickerAnchorZone)] = [
+            ("pb_craft_silver_digicam", "Máy ảnh Digicam", .safeCorner),
+            ("pb_craft_star_sunglasses", "Kính hồng Y2K", .eyeBridge),
+            ("pb_craft_chrome_butterfly", "Kẹp bướm bạc", .hairTemple),
+            ("pb_craft_vinyl_stars", "Cụm sao bạc", .safeCorner),
+            ("pb_craft_film_roll", "Cuộn phim 35mm", .safeCorner),
+            ("pb_craft_cat_ears", "Bờm tai mèo đen", .headCrown),
+        ]
+
         var all: [PhotoboothStickerAsset] = []
+        for (id, title, zone) in craftCoquetteItems {
+            all.append(PhotoboothStickerAsset(id: id, title: title, category: .coquette, source: .bundled(filename: "CraftStickers/\(id).png"), anchorZone: zone))
+        }
         for (id, title, zone) in coquetteItems {
             all.append(PhotoboothStickerAsset(id: id, title: title, category: .coquette, source: .bundled(filename: "\(id).png"), anchorZone: zone))
         }
+        for (id, title, zone) in fluentCoquetteItems {
+            all.append(PhotoboothStickerAsset(id: id, title: title, category: .coquette, source: .bundled(filename: "FluentStickers/\(id).png"), anchorZone: zone))
+        }
+        for (id, title, zone) in craftY2KItems {
+            all.append(PhotoboothStickerAsset(id: id, title: title, category: .y2k, source: .bundled(filename: "CraftStickers/\(id).png"), anchorZone: zone))
+        }
         for (id, title, zone) in y2kItems {
             all.append(PhotoboothStickerAsset(id: id, title: title, category: .y2k, source: .bundled(filename: "\(id).png"), anchorZone: zone))
+        }
+        for (id, title, zone) in fluentY2KItems {
+            all.append(PhotoboothStickerAsset(id: id, title: title, category: .y2k, source: .bundled(filename: "FluentStickers/\(id).png"), anchorZone: zone))
         }
         self.bundledStickers = all
     }
@@ -249,24 +343,73 @@ public final class PhotoboothAssetManager: ObservableObject {
         downloadedOnlineIDs = found
     }
 
-    // MARK: - 2. Synchronous & Async Image Loading
+    // MARK: - 2. Synchronous & Thread-Safe Image Loading
 
-    public func cachedImage(for source: PhotoboothAssetSource, id: String) -> UIImage? {
+    /// Tìm đường dẫn thật của file đóng gói trong `PhotoboothAssets` (hỗ trợ cả thư mục gốc lẫn `FluentStickers/`, `StudioTextures/`).
+    public nonisolated static func resolveBundledAssetPath(filename: String) -> String? {
+        let normalized = filename.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !normalized.isEmpty else { return nil }
+
+        let nsPath = normalized as NSString
+        let subDir = nsPath.deletingLastPathComponent
+        let leaf = nsPath.lastPathComponent as NSString
+        let baseName = leaf.deletingPathExtension
+        let ext = leaf.pathExtension
+
+        var candidateDirs: [String] = []
+        if !subDir.isEmpty && subDir != "." {
+            candidateDirs.append("PhotoboothAssets/\(subDir)")
+            candidateDirs.append(subDir)
+        } else {
+            if baseName.hasPrefix("pb_fluent_") {
+                candidateDirs.append("PhotoboothAssets/FluentStickers")
+                candidateDirs.append("FluentStickers")
+            } else if baseName.hasPrefix("pb_craft_frame_") {
+                candidateDirs.append("PhotoboothAssets/CraftFrames")
+                candidateDirs.append("CraftFrames")
+            } else if baseName.hasPrefix("pb_craft_") {
+                candidateDirs.append("PhotoboothAssets/CraftStickers")
+                candidateDirs.append("CraftStickers")
+            } else if baseName.hasPrefix("pb_studio_tex_") {
+                candidateDirs.append("PhotoboothAssets/StudioTextures")
+                candidateDirs.append("StudioTextures")
+            } else if baseName.hasPrefix("pb_bg_") {
+                candidateDirs.append("PhotoboothAssets/StudioBackdrops")
+                candidateDirs.append("StudioBackdrops")
+            }
+        }
+        candidateDirs.append("PhotoboothAssets")
+
+        for dir in candidateDirs {
+            if let found = Bundle.main.path(forResource: baseName, ofType: ext, inDirectory: dir) {
+                return found
+            }
+        }
+        if let rootFound = Bundle.main.path(forResource: baseName, ofType: ext) {
+            return rootFound
+        }
+        if let resURL = Bundle.main.resourceURL {
+            let directURL = resURL.appendingPathComponent("PhotoboothAssets").appendingPathComponent(normalized)
+            if FileManager.default.fileExists(atPath: directURL.path) {
+                return directURL.path
+            }
+            let altURL = resURL.appendingPathComponent(normalized)
+            if FileManager.default.fileExists(atPath: altURL.path) {
+                return altURL.path
+            }
+        }
+        return nil
+    }
+
+    public nonisolated func cachedImage(for source: PhotoboothAssetSource, id: String) -> UIImage? {
         if let mem = cachedUIImage(forKey: id) { return mem }
 
         switch source {
         case .bundled(let filename):
-            let baseName = (filename as NSString).deletingPathExtension
-            let ext = (filename as NSString).pathExtension
-            let paths = [
-                Bundle.main.path(forResource: baseName, ofType: ext, inDirectory: "PhotoboothAssets"),
-                Bundle.main.path(forResource: baseName, ofType: ext)
-            ].compactMap { $0 }
-            for path in paths {
-                if let img = UIImage(contentsOfFile: path) {
-                    storeCachedUIImage(img, forKey: id)
-                    return img
-                }
+            if let path = Self.resolveBundledAssetPath(filename: filename),
+               let img = UIImage(contentsOfFile: path) {
+                storeCachedUIImage(img, forKey: id)
+                return img
             }
             return nil
 
@@ -293,7 +436,7 @@ public final class PhotoboothAssetManager: ObservableObject {
         }
     }
 
-    public func loadFrameTextureImage(filename: String) -> UIImage? {
+    public nonisolated func loadFrameTextureImage(filename: String) -> UIImage? {
         let key = "frame_\(filename)"
         if let mem = cachedUIImage(forKey: key) { return mem }
         let url = aiFramesDir.appendingPathComponent(filename)
@@ -304,22 +447,72 @@ public final class PhotoboothAssetManager: ObservableObject {
         return nil
     }
 
-    public func bundledFrameTextureImage(filename: String) -> UIImage? {
+    public nonisolated func bundledFrameTextureImage(filename: String) -> UIImage? {
         let key = "btex_\(filename)"
         if let mem = cachedUIImage(forKey: key) { return mem }
-        let baseName = (filename as NSString).deletingPathExtension
-        let ext = (filename as NSString).pathExtension
-        let paths = [
-            Bundle.main.path(forResource: baseName, ofType: ext, inDirectory: "PhotoboothAssets"),
-            Bundle.main.path(forResource: baseName, ofType: ext)
-        ].compactMap { $0 }
-        for path in paths {
-            if let img = UIImage(contentsOfFile: path) {
-                storeCachedUIImage(img, forKey: key)
-                return img
-            }
+        if let path = Self.resolveBundledAssetPath(filename: filename),
+           let img = UIImage(contentsOfFile: path) {
+            storeCachedUIImage(img, forKey: key)
+            return img
         }
         return nil
+    }
+
+    /// Ảnh thu nhỏ (180px) của phông nền Studio AI để thanh chọn phông nền trong Camera/Editor cuộn mượt 120 FPS.
+    public nonisolated func bundledBackdropThumbImage(for backdrop: PhotoboothStudioBackdrop) -> UIImage? {
+        guard let filename = backdrop.bundledImageFilename else { return nil }
+        let key = "bgthumb_\(backdrop.rawValue)"
+        if let mem = cachedUIImage(forKey: key) { return mem }
+        guard let path = Self.resolveBundledAssetPath(filename: filename),
+              let full = UIImage(contentsOfFile: path) else { return nil }
+        let maxSide: CGFloat = 180.0
+        let scale = min(1.0, maxSide / max(1.0, max(full.size.width, full.size.height)))
+        let sz = CGSize(width: max(1, round(full.size.width * scale)), height: max(1, round(full.size.height * scale)))
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1.0
+        fmt.opaque = true
+        let thumb = UIGraphicsImageRenderer(size: sz, format: fmt).image { _ in
+            full.draw(in: CGRect(origin: .zero, size: sz))
+        }
+        storeCachedUIImage(thumb, forKey: key)
+        return thumb
+    }
+
+    /// Thumbnail nhẹ (`<= 280px`) được cache theo `takeID + variant` để lưới Chọn ảnh không bao giờ giải mã lại ảnh 2048px trên Main Thread.
+    public nonisolated func cachedTakeThumbnail(
+        takeID: UUID,
+        cgImage: CGImage,
+        variantKey: String,
+        maxSide: CGFloat = 280.0
+    ) -> UIImage {
+        let key = "takethumb_\(takeID.uuidString)_\(variantKey)"
+        if let mem = cachedUIImage(forKey: key) { return mem }
+        let w = CGFloat(max(1, cgImage.width))
+        let h = CGFloat(max(1, cgImage.height))
+        let scale = min(1.0, maxSide / max(w, h))
+        let targetW = max(1, Int(round(w * scale)))
+        let targetH = max(1, Int(round(h * scale)))
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        if let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) {
+            ctx.interpolationQuality = .medium
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+            if let smallCG = ctx.makeImage() {
+                let thumb = UIImage(cgImage: smallCG)
+                storeCachedUIImage(thumb, forKey: key)
+                return thumb
+            }
+        }
+        let fallback = UIImage(cgImage: cgImage)
+        storeCachedUIImage(fallback, forKey: key)
+        return fallback
     }
 
     // MARK: - 3. Live Online CDN Download & Caching
@@ -419,7 +612,7 @@ public final class PhotoboothAssetManager: ObservableObject {
             if case .localFile(let name) = item.source {
                 try? FileManager.default.removeItem(at: aiStickersDir.appendingPathComponent(name))
             }
-            imageCache.removeObject(forKey: id as NSString)
+            imageCacheStore.removeObject(forKey: id)
             persistUserAssets()
         }
     }
@@ -558,67 +751,233 @@ public final class PhotoboothAssetManager: ObservableObject {
         return (filename, backendLabel)
     }
 
-    // MARK: - 7. AI Booth Portrait Stylization (Verified Gemini Photo Interactions Image-to-Image + System Prompt Guardrail)
+    // MARK: - 7. AI Booth Portrait Stylization (Gemini Photo Cloud + Authentic On-Device CoreImage Fallback)
 
     public func stylizeBoothPhotoWithAI(_ cgImage: CGImage, style: PhotoboothAIStylePreset) async -> (image: CGImage?, errorMessage: String?) {
-        guard NetworkMonitor.shared.checkConnection().isConnected else {
-            return (nil, "Cần kết nối mạng để chuyển phong cách chân dung AI.")
-        }
-        guard let geminiKey = activeGoogleGeminiKey() else {
-            return (nil, "Chức năng đổi ảnh thành \(style.displayName) cần Google AI Studio Key trong Cài đặt > Bố cục (Google Gemini).")
-        }
-
         isGeneratingAI = true
         defer { isGeneratingAI = false }
 
-        // Downscale neatly before upload (<= 1024px) for fast portrait stylization
-        let srcUI = UIImage(cgImage: cgImage)
-        guard let jpegData = Self.resizedJPEGData(srcUI, maxDim: 1024, quality: 0.86) else {
-            return (nil, "Không thể mã hóa ảnh đầu vào.")
-        }
-        let b64 = jpegData.base64EncodedString()
-        let systemPrompt = PhotoboothAISystemPromptEngine.composePortraitSystemPrompt(style: style)
+        let isOnline = NetworkMonitor.shared.checkConnection().isConnected
+        var cloudFailureReason: String? = nil
+        if isOnline, let geminiKey = activeGoogleGeminiKey() {
+            let srcUI = UIImage(cgImage: cgImage)
+            if let jpegData = Self.resizedJPEGData(srcUI, maxDim: 1024, quality: 0.86),
+               let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions") {
+                let b64 = jpegData.base64EncodedString()
+                let systemPrompt = PhotoboothAISystemPromptEngine.composePortraitSystemPrompt(style: style)
 
-        // Official Gemini Interactions Image-to-Image API (verified from Gemini API docs)
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/interactions") else {
-            return (nil, "URL Gemini không hợp lệ.")
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 35
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(geminiKey, forHTTPHeaderField: "x-goog-api-key")
-        req.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 35
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.setValue(geminiKey, forHTTPHeaderField: "x-goog-api-key")
+                req.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
 
-        let payload: [String: Any] = [
-            "model": "gemini-nano-banana-2.1",
-            "input": [
-                ["type": "text", "text": systemPrompt],
-                ["type": "image", "mime_type": "image/jpeg", "data": b64]
-            ]
-        ]
-
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
-            return (nil, "Lỗi đóng gói yêu cầu AI.")
-        }
-        req.httpBody = body
-
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse else {
-                return (nil, "Không nhận được phản hồi hợp lệ từ máy chủ Gemini.")
+                let payload: [String: Any] = [
+                    "model": "gemini-nano-banana-2.1",
+                    "input": [
+                        ["type": "text", "text": systemPrompt],
+                        ["type": "image", "mime_type": "image/jpeg", "data": b64]
+                    ]
+                ]
+                if let body = try? JSONSerialization.data(withJSONObject: payload) {
+                    req.httpBody = body
+                    if let (data, resp) = try? await URLSession.shared.data(for: req),
+                       let http = resp as? HTTPURLResponse {
+                        if http.statusCode == 200,
+                           let outCG = Self.decodeBase64ImageFromInteractionsJSON(data) {
+                            lastStatusMessage = "Đã xử lý chân dung '\(style.displayName)' qua Gemini Photo."
+                            return (outCG, nil)
+                        }
+                        cloudFailureReason = Self.extractAPIErrorMessage(from: data) ?? "HTTP \(http.statusCode)"
+                    }
+                }
             }
-            if http.statusCode != 200 {
-                let errText = Self.extractAPIErrorMessage(from: data) ?? "HTTP \(http.statusCode)"
-                return (nil, "Gemini Photo từ chối xử lý (\(errText)). Kiểm tra model hoặc quyền API Key.")
-            }
-            if let outCG = Self.decodeBase64ImageFromInteractionsJSON(data) {
-                return (outCG, nil)
-            }
-            return (nil, "Phản hồi từ Gemini không chứa dữ liệu ảnh đầu ra.")
-        } catch {
-            return (nil, "Lỗi kết nối Gemini Photo: \(error.localizedDescription)")
         }
+
+        // Fallback CoreImage nghệ thuật trên máy khi không có mạng, chưa cấu hình API key, hoặc cloud phản hồi lỗi.
+        let ctx = ciContext
+        let localCG: CGImage? = await Task.detached(priority: .userInitiated) {
+            Self.applyOnDevicePortraitStyle(cgImage, style: style, ciContext: ctx)
+        }.value
+
+        if let styled = localCG {
+            if !isOnline {
+                lastStatusMessage = "Đang áp bộ lọc trên máy (\(style.displayName)) do không có mạng."
+            } else if activeGoogleGeminiKey() == nil {
+                lastStatusMessage = "Đang áp bộ lọc Studio trên máy (\(style.displayName))."
+            } else if let reason = cloudFailureReason {
+                lastStatusMessage = "Cloud tạm lỗi (\(reason)), đã chuyển sang bộ lọc trên máy (\(style.displayName))."
+            } else {
+                lastStatusMessage = "Cloud tạm gián đoạn, đã chuyển sang bộ lọc trên máy (\(style.displayName))."
+            }
+            return (styled, nil)
+        }
+        return (nil, "Không thể áp phong cách chân dung lúc này.")
+    }
+
+    /// Bộ lọc chân dung nghệ thuật chạy hoàn toàn trên máy bằng CoreImage (không phụ thuộc mạng hay API key).
+    private nonisolated static func applyOnDevicePortraitStyle(
+        _ cgImage: CGImage,
+        style: PhotoboothAIStylePreset,
+        ciContext: CIContext
+    ) -> CGImage? {
+        let base = CIImage(cgImage: cgImage)
+        let extent = base.extent
+        guard extent.width > 8, extent.height > 8 else { return cgImage }
+
+        func colorControls(_ img: CIImage, sat: CGFloat = 1.0, bright: CGFloat = 0.0, contrast: CGFloat = 1.0) -> CIImage {
+            guard let f = CIFilter(name: "CIColorControls") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(sat, forKey: kCIInputSaturationKey)
+            f.setValue(bright, forKey: kCIInputBrightnessKey)
+            f.setValue(contrast, forKey: kCIInputContrastKey)
+            return f.outputImage ?? img
+        }
+
+        func tempTint(_ img: CIImage, temp: CGFloat, tint: CGFloat) -> CIImage {
+            guard let f = CIFilter(name: "CITemperatureAndTint") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
+            f.setValue(CIVector(x: temp, y: tint), forKey: "inputTargetNeutral")
+            return f.outputImage ?? img
+        }
+
+        func bloom(_ img: CIImage, radius: CGFloat, intensity: CGFloat) -> CIImage {
+            guard let f = CIFilter(name: "CIBloom") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(radius, forKey: kCIInputRadiusKey)
+            f.setValue(intensity, forKey: kCIInputIntensityKey)
+            return f.outputImage?.cropped(to: extent) ?? img
+        }
+
+        func blendOver(top: CIImage, bottom: CIImage, alpha: CGFloat) -> CIImage {
+            guard let mat = CIFilter(name: "CIColorMatrix"),
+                  let comp = CIFilter(name: "CISourceOverCompositing") else { return top }
+            mat.setValue(top, forKey: kCIInputImageKey)
+            mat.setValue(CIVector(x: 1, y: 0, z: 0, w: 0), forKey: "inputRVector")
+            mat.setValue(CIVector(x: 0, y: 1, z: 0, w: 0), forKey: "inputGVector")
+            mat.setValue(CIVector(x: 0, y: 0, z: 1, w: 0), forKey: "inputBVector")
+            mat.setValue(CIVector(x: 0, y: 0, z: 0, w: min(1.0, max(0.0, alpha))), forKey: "inputAVector")
+            guard let scaledTop = mat.outputImage else { return top }
+            comp.setValue(scaledTop, forKey: kCIInputImageKey)
+            comp.setValue(bottom, forKey: kCIInputBackgroundImageKey)
+            return comp.outputImage?.cropped(to: extent) ?? top
+        }
+
+        func vignette(_ img: CIImage, intensity: CGFloat, radius: CGFloat) -> CIImage {
+            guard let f = CIFilter(name: "CIVignette") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(intensity, forKey: kCIInputIntensityKey)
+            f.setValue(radius, forKey: kCIInputRadiusKey)
+            return f.outputImage ?? img
+        }
+
+        var out = base
+        switch style {
+        case .koreanStudio:
+            if let exp = CIFilter(name: "CIExposureAdjust") {
+                exp.setValue(out, forKey: kCIInputImageKey)
+                exp.setValue(0.18, forKey: kCIInputEVKey)
+                out = exp.outputImage ?? out
+            }
+            if let hs = CIFilter(name: "CIHighlightShadowAdjust") {
+                hs.setValue(out, forKey: kCIInputImageKey)
+                hs.setValue(0.32, forKey: "inputShadowAmount")
+                hs.setValue(0.92, forKey: "inputHighlightAmount")
+                out = hs.outputImage ?? out
+            }
+            out = tempTint(out, temp: 6350, tint: 4)
+            out = colorControls(out, sat: 0.96, bright: 0.01, contrast: 1.03)
+            out = bloom(out, radius: 6.0, intensity: 0.16)
+
+        case .fujifilmJapanese:
+            if let fade = CIFilter(name: "CIPhotoEffectFade") {
+                fade.setValue(out, forKey: kCIInputImageKey)
+                if let faded = fade.outputImage {
+                    out = blendOver(top: faded, bottom: out, alpha: 0.36)
+                }
+            }
+            out = tempTint(out, temp: 6150, tint: -8)
+            out = colorControls(out, sat: 1.04, bright: 0.025, contrast: 1.04)
+
+        case .y2kDirectFlash:
+            out = tempTint(out, temp: 6800, tint: 4)
+            out = colorControls(out, sat: 1.12, bright: 0.035, contrast: 1.15)
+            if let sharp = CIFilter(name: "CISharpenLuminance") {
+                sharp.setValue(out, forKey: kCIInputImageKey)
+                sharp.setValue(0.35, forKey: kCIInputSharpnessKey)
+                out = sharp.outputImage ?? out
+            }
+            out = vignette(out, intensity: 0.62, radius: 1.45)
+
+        case .anime90s:
+            var smooth = out
+            if let med = CIFilter(name: "CIMedianFilter") {
+                med.setValue(out, forKey: kCIInputImageKey)
+                if let mOut = med.outputImage {
+                    smooth = blendOver(top: mOut, bottom: out, alpha: 0.55)
+                }
+            }
+            if let chrome = CIFilter(name: "CIPhotoEffectChrome") {
+                chrome.setValue(smooth, forKey: kCIInputImageKey)
+                if let cOut = chrome.outputImage {
+                    smooth = blendOver(top: cOut, bottom: smooth, alpha: 0.32)
+                }
+            }
+            out = tempTint(smooth, temp: 6100, tint: 8)
+            out = colorControls(out, sat: 1.16, bright: 0.03, contrast: 1.08)
+            out = bloom(out, radius: 7.0, intensity: 0.22)
+
+        case .pastelPorcelain:
+            if let exp = CIFilter(name: "CIExposureAdjust") {
+                exp.setValue(out, forKey: kCIInputImageKey)
+                exp.setValue(0.22, forKey: kCIInputEVKey)
+                out = exp.outputImage ?? out
+            }
+            out = tempTint(out, temp: 6250, tint: 12)
+            out = colorControls(out, sat: 0.84, bright: 0.03, contrast: 0.94)
+            out = bloom(out, radius: 9.0, intensity: 0.24)
+
+        case .watercolorEditorial:
+            var soft = out
+            if let med = CIFilter(name: "CIMedianFilter") {
+                med.setValue(out, forKey: kCIInputImageKey)
+                if let mOut = med.outputImage {
+                    soft = blendOver(top: mOut, bottom: out, alpha: 0.72)
+                }
+            }
+            if let fade = CIFilter(name: "CIPhotoEffectFade") {
+                fade.setValue(soft, forKey: kCIInputImageKey)
+                if let fOut = fade.outputImage {
+                    soft = blendOver(top: fOut, bottom: soft, alpha: 0.42)
+                }
+            }
+            out = tempTint(soft, temp: 6000, tint: 6)
+            out = colorControls(out, sat: 0.90, bright: 0.03, contrast: 0.96)
+            out = bloom(out, radius: 8.0, intensity: 0.18)
+
+        case .magazineVogue:
+            if let noir = CIFilter(name: "CIPhotoEffectNoir") {
+                noir.setValue(out, forKey: kCIInputImageKey)
+                out = noir.outputImage ?? out
+            }
+            out = colorControls(out, sat: 0.0, bright: 0.02, contrast: 1.14)
+            if let sharp = CIFilter(name: "CISharpenLuminance") {
+                sharp.setValue(out, forKey: kCIInputImageKey)
+                sharp.setValue(0.25, forKey: kCIInputSharpnessKey)
+                out = sharp.outputImage ?? out
+            }
+            out = vignette(out, intensity: 0.55, radius: 1.50)
+
+        case .cyberNeonBooth:
+            out = tempTint(out, temp: 7400, tint: 18)
+            out = colorControls(out, sat: 1.24, bright: 0.01, contrast: 1.15)
+            out = bloom(out, radius: 8.0, intensity: 0.28)
+            out = vignette(out, intensity: 0.48, radius: 1.45)
+        }
+
+        return ciContext.createCGImage(out.cropped(to: extent), from: extent) ?? cgImage
     }
 
     // MARK: - 8. Private Network & Vision Cutout Helpers
@@ -694,7 +1053,9 @@ public final class PhotoboothAssetManager: ObservableObject {
     }
 
     private func fetchPollinationsImage(prompt: String, width: Int, height: Int) async -> CGImage? {
-        guard let encoded = prompt.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#%")
+        guard let encoded = prompt.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
         let seed = Int.random(in: 1000...999999)
         let urlStr = "https://image.pollinations.ai/prompt/\(encoded)?width=\(width)&height=\(height)&seed=\(seed)&nologo=true"
         guard let url = URL(string: urlStr) else { return nil }
@@ -968,30 +1329,50 @@ public final class PhotoboothAssetManager: ObservableObject {
     }
 
     public nonisolated static func extractHarmoniousColors(from images: [CGImage]) -> (uiColor: UIColor, pastelDesc: String) {
-        guard let first = images.first else {
+        guard !images.isEmpty else {
             return (UIColor(red: 0.96, green: 0.93, blue: 0.89, alpha: 1.0), "warm cream studio pastel")
         }
         let sampleSide = 24
-        var buf = [UInt8](repeating: 0, count: sampleSide * sampleSide * 4)
+        let pixelsPerImage = sampleSide * sampleSide
+        var buf = [UInt8](repeating: 0, count: pixelsPerImage * 4)
         let cs = CGColorSpaceCreateDeviceRGB()
         let bi = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        buf.withUnsafeMutableBytes { rawBuf in
-            guard let baseAddress = rawBuf.baseAddress,
-                  let ctx = CGContext(data: baseAddress, width: sampleSide, height: sampleSide, bitsPerComponent: 8, bytesPerRow: sampleSide * 4, space: cs, bitmapInfo: bi) else {
-                return
-            }
-            ctx.draw(first, in: CGRect(x: 0, y: 0, width: sampleSide, height: sampleSide))
-        }
+
         var rSum = 0.0, gSum = 0.0, bSum = 0.0
-        let count = Double(sampleSide * sampleSide)
-        for i in 0..<(sampleSide * sampleSide) {
-            rSum += Double(buf[i * 4]) / 255.0
-            gSum += Double(buf[i * 4 + 1]) / 255.0
-            bSum += Double(buf[i * 4 + 2]) / 255.0
+        var totalSamples = 0.0
+
+        for img in images.prefix(8) {
+            let drew: Bool = buf.withUnsafeMutableBytes { rawBuf in
+                guard let baseAddress = rawBuf.baseAddress,
+                      let ctx = CGContext(
+                        data: baseAddress,
+                        width: sampleSide,
+                        height: sampleSide,
+                        bitsPerComponent: 8,
+                        bytesPerRow: sampleSide * 4,
+                        space: cs,
+                        bitmapInfo: bi
+                      ) else {
+                    return false
+                }
+                ctx.draw(img, in: CGRect(x: 0, y: 0, width: sampleSide, height: sampleSide))
+                return true
+            }
+            guard drew else { continue }
+            for i in 0..<pixelsPerImage {
+                rSum += Double(buf[i * 4]) / 255.0
+                gSum += Double(buf[i * 4 + 1]) / 255.0
+                bSum += Double(buf[i * 4 + 2]) / 255.0
+            }
+            totalSamples += Double(pixelsPerImage)
         }
-        let rAvg = rSum / count
-        let gAvg = gSum / count
-        let bAvg = bSum / count
+
+        guard totalSamples > 0 else {
+            return (UIColor(red: 0.96, green: 0.93, blue: 0.89, alpha: 1.0), "warm cream studio pastel")
+        }
+        let rAvg = rSum / totalSamples
+        let gAvg = gSum / totalSamples
+        let bAvg = bSum / totalSamples
         // Pull towards clean soft studio pastel background
         let pr = 0.78 + rAvg * 0.20
         let pg = 0.78 + gAvg * 0.20
