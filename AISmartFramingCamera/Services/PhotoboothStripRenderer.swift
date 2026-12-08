@@ -1,11 +1,227 @@
 import Foundation
 import UIKit
 import CoreGraphics
+import CoreImage
 
-/// Bộ kết xuất dải ảnh Photobooth chuẩn in 300 DPI bằng CoreGraphics thuần (100% sắc nét, ô vuông sắc cạnh chuẩn máy in thật).
-/// Hỗ trợ toàn bộ 8 Bố cục (gồm 2×4 & 2×4 Đôi), 25 Khung in thật (với 8 chất liệu giấy/vải studio), Sticker & Date Stamp.
+// MARK: - On-Device CoreImage Color Grading, Film Grain & Scannable QR Engine
+
+/// Bộ xử lý màu phim on-device (`PhotoboothColorLook`), hạt phim GPU (`CIRandomGenerator`) và mã QR thật (`CIQRCodeGenerator`).
+/// An toàn đa luồng (`CIContext` thread-safe theo tài liệu Apple CoreImage).
+public enum PhotoboothColorGradingEngine {
+    private static let ciContext: CIContext = {
+        let options: [CIContextOption: Any] = [
+            .useSoftwareRenderer: false,
+            .cacheIntermediates: false,
+            .highQualityDownsample: true
+        ]
+        if let mtlDevice = UnifiedMetalColorEngine.shared.device {
+            return CIContext(mtlDevice: mtlDevice, options: options)
+        }
+        return CIContext(options: options)
+    }()
+
+    public static func clearCaches() {
+        ciContext.clearCaches()
+    }
+
+    /// Áp bộ màu `PhotoboothColorLook` bằng CoreImage với thanh cường độ mượt `0.0...1.0` (`CIColorMatrix` alpha + `CISourceOverCompositing`).
+    public static func apply(
+        look: PhotoboothColorLook,
+        intensity: Double,
+        to cgImage: CGImage
+    ) -> CGImage {
+        let alpha = CGFloat(min(1.0, max(0.0, intensity)))
+        guard look != .original, alpha > 0.005 else { return cgImage }
+
+        let base = CIImage(cgImage: cgImage)
+        let extent = base.extent
+        guard extent.width > 4, extent.height > 4 else { return cgImage }
+
+        func colorControls(_ img: CIImage, sat: CGFloat = 1.0, bright: CGFloat = 0.0, contrast: CGFloat = 1.0) -> CIImage {
+            guard let f = CIFilter(name: "CIColorControls") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(sat, forKey: kCIInputSaturationKey)
+            f.setValue(bright, forKey: kCIInputBrightnessKey)
+            f.setValue(contrast, forKey: kCIInputContrastKey)
+            return f.outputImage ?? img
+        }
+
+        func tempTint(_ img: CIImage, temp: CGFloat, tint: CGFloat) -> CIImage {
+            guard let f = CIFilter(name: "CITemperatureAndTint") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(CIVector(x: 6500, y: 0), forKey: "inputNeutral")
+            f.setValue(CIVector(x: temp, y: tint), forKey: "inputTargetNeutral")
+            return f.outputImage ?? img
+        }
+
+        func vignette(_ img: CIImage, intensity: CGFloat, radius: CGFloat) -> CIImage {
+            guard let f = CIFilter(name: "CIVignette") else { return img }
+            f.setValue(img, forKey: kCIInputImageKey)
+            f.setValue(intensity, forKey: kCIInputIntensityKey)
+            f.setValue(radius, forKey: kCIInputRadiusKey)
+            return f.outputImage ?? img
+        }
+
+        var graded = base
+        switch look {
+        case .original:
+            return cgImage
+
+        case .seoulClear:
+            if let exp = CIFilter(name: "CIExposureAdjust") {
+                exp.setValue(graded, forKey: kCIInputImageKey)
+                exp.setValue(0.14, forKey: kCIInputEVKey)
+                graded = exp.outputImage ?? graded
+            }
+            if let hs = CIFilter(name: "CIHighlightShadowAdjust") {
+                hs.setValue(graded, forKey: kCIInputImageKey)
+                hs.setValue(0.26, forKey: "inputShadowAmount")
+                hs.setValue(0.94, forKey: "inputHighlightAmount")
+                graded = hs.outputImage ?? graded
+            }
+            graded = tempTint(graded, temp: 6350, tint: 2)
+            graded = colorControls(graded, sat: 0.96, bright: 0.01, contrast: 1.03)
+
+        case .filmCream:
+            if let fade = CIFilter(name: "CIPhotoEffectFade") {
+                fade.setValue(graded, forKey: kCIInputImageKey)
+                if let faded = fade.outputImage {
+                    graded = blend(top: faded, over: graded, alpha: 0.32, extent: extent)
+                }
+            }
+            graded = tempTint(graded, temp: 5950, tint: 4)
+            graded = colorControls(graded, sat: 0.94, bright: 0.025, contrast: 1.04)
+
+        case .classicChrome:
+            if let chrome = CIFilter(name: "CIPhotoEffectChrome") {
+                chrome.setValue(graded, forKey: kCIInputImageKey)
+                if let ch = chrome.outputImage {
+                    graded = blend(top: ch, over: graded, alpha: 0.68, extent: extent)
+                }
+            }
+            graded = tempTint(graded, temp: 6600, tint: -4)
+            graded = colorControls(graded, sat: 0.86, bright: 0.0, contrast: 1.08)
+
+        case .coolTokyo:
+            graded = tempTint(graded, temp: 7150, tint: -10)
+            graded = colorControls(graded, sat: 0.95, bright: 0.015, contrast: 1.06)
+
+        case .warmSunset:
+            graded = tempTint(graded, temp: 5600, tint: 10)
+            graded = colorControls(graded, sat: 1.10, bright: 0.01, contrast: 1.04)
+            graded = vignette(graded, intensity: 0.28, radius: 1.60)
+
+        case .softPeach:
+            if let exp = CIFilter(name: "CIExposureAdjust") {
+                exp.setValue(graded, forKey: kCIInputImageKey)
+                exp.setValue(0.10, forKey: kCIInputEVKey)
+                graded = exp.outputImage ?? graded
+            }
+            graded = tempTint(graded, temp: 6050, tint: 16)
+            graded = colorControls(graded, sat: 0.93, bright: 0.015, contrast: 0.98)
+
+        case .bwEditorial:
+            if let tonal = CIFilter(name: "CIPhotoEffectTonal") {
+                tonal.setValue(graded, forKey: kCIInputImageKey)
+                graded = tonal.outputImage ?? graded
+            }
+            graded = colorControls(graded, sat: 0.0, bright: 0.01, contrast: 1.12)
+            graded = vignette(graded, intensity: 0.30, radius: 1.60)
+        }
+
+        let finalCI: CIImage
+        if alpha < 0.995 {
+            finalCI = blend(top: graded, over: base, alpha: alpha, extent: extent)
+        } else {
+            finalCI = graded.cropped(to: extent)
+        }
+
+        return ciContext.createCGImage(finalCI, from: extent) ?? cgImage
+    }
+
+    private static func blend(top: CIImage, over bottom: CIImage, alpha: CGFloat, extent: CGRect) -> CIImage {
+        guard let alphaMatrix = CIFilter(name: "CIColorMatrix"),
+              let composite = CIFilter(name: "CISourceOverCompositing") else {
+            return top.cropped(to: extent)
+        }
+        alphaMatrix.setValue(top.cropped(to: extent), forKey: kCIInputImageKey)
+        alphaMatrix.setValue(CIVector(x: 1, y: 0, z: 0, w: 0), forKey: "inputRVector")
+        alphaMatrix.setValue(CIVector(x: 0, y: 1, z: 0, w: 0), forKey: "inputGVector")
+        alphaMatrix.setValue(CIVector(x: 0, y: 0, z: 1, w: 0), forKey: "inputBVector")
+        alphaMatrix.setValue(CIVector(x: 0, y: 0, z: 0, w: alpha), forKey: "inputAVector")
+        guard let modulated = alphaMatrix.outputImage else { return top.cropped(to: extent) }
+        composite.setValue(modulated, forKey: kCIInputImageKey)
+        composite.setValue(bottom, forKey: kCIInputBackgroundImageKey)
+        return composite.outputImage?.cropped(to: extent) ?? top.cropped(to: extent)
+    }
+
+    /// Sinh kết cấu hạt phim đơn sắc bằng GPU/CoreImage (`CIRandomGenerator`) thay cho vòng lặp CPU vẽ từng ô vuông.
+    internal static func renderMonochromeFilmGrain(size: CGSize) -> CGImage? {
+        let w = max(16.0, round(size.width))
+        let h = max(16.0, round(size.height))
+        let extent = CGRect(x: 0, y: 0, width: w, height: h)
+        guard let random = CIFilter(name: "CIRandomGenerator")?.outputImage else { return nil }
+
+        let grainScale = max(1.0, min(2.0, max(w, h) / 1400.0))
+        let scaled = random
+            .transformed(by: CGAffineTransform(scaleX: grainScale, y: grainScale))
+            .cropped(to: extent)
+
+        guard let mono = CIFilter(name: "CIColorControls") else { return nil }
+        mono.setValue(scaled, forKey: kCIInputImageKey)
+        mono.setValue(0.0, forKey: kCIInputSaturationKey)
+        mono.setValue(1.24, forKey: kCIInputContrastKey)
+        guard let monoNoise = mono.outputImage else { return nil }
+
+        guard let alphaMat = CIFilter(name: "CIColorMatrix") else { return nil }
+        alphaMat.setValue(monoNoise, forKey: kCIInputImageKey)
+        alphaMat.setValue(CIVector(x: 1, y: 0, z: 0, w: 0), forKey: "inputRVector")
+        alphaMat.setValue(CIVector(x: 0, y: 1, z: 0, w: 0), forKey: "inputGVector")
+        alphaMat.setValue(CIVector(x: 0, y: 0, z: 1, w: 0), forKey: "inputBVector")
+        alphaMat.setValue(CIVector(x: 0, y: 0, z: 0, w: 0.14), forKey: "inputAVector")
+        guard let finalNoise = alphaMat.outputImage?.cropped(to: extent) else { return nil }
+
+        return ciContext.createCGImage(finalNoise, from: extent)
+    }
+
+    /// Sinh mã QR thật quét được 100% bằng `CIQRCodeGenerator` (`inputCorrectionLevel = "M"`).
+    internal static func generateScannableQRCode(
+        payload: String,
+        darkColor: UIColor,
+        lightColor: UIColor
+    ) -> CGImage? {
+        let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = trimmed.isEmpty ? "ALIGN STUDIO" : trimmed
+        guard let data = message.data(using: .utf8),
+              let qrFilter = CIFilter(name: "CIQRCodeGenerator") else {
+            return nil
+        }
+        qrFilter.setValue(data, forKey: "inputMessage")
+        qrFilter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let rawQR = qrFilter.outputImage else { return nil }
+
+        let coloredQR: CIImage
+        if let falseColor = CIFilter(name: "CIFalseColor") {
+            falseColor.setValue(rawQR, forKey: kCIInputImageKey)
+            falseColor.setValue(CIColor(color: darkColor), forKey: "inputColor0")
+            falseColor.setValue(CIColor(color: lightColor), forKey: "inputColor1")
+            coloredQR = falseColor.outputImage ?? rawQR
+        } else {
+            coloredQR = rawQR
+        }
+
+        let extent = coloredQR.extent.integral
+        guard extent.width > 0, extent.height > 0 else { return nil }
+        return ciContext.createCGImage(coloredQR, from: extent)
+    }
+}
+
+// MARK: - Photobooth 300 DPI Strip Renderer (Thread-Safe, 10 Layouts, 72 Frames, Color Look, Real QR)
+
+/// Bộ kết xuất dải ảnh Photobooth chuẩn in 300 DPI bằng CoreGraphics + CoreImage (an toàn đa luồng ngoài `@MainActor`).
+/// Hỗ trợ toàn bộ 10 Bố cục (gồm Polaroid 1 khung & Tạp chí 3 khung), 72 Khung in thật (20 chất liệu studio đóng gói sẵn),
+/// Bộ màu CoreImage (`PhotoboothColorLook`), căn khung từng ô (`cropOffsetX/Y`, `zoomScale`), Sticker & Mã QR quét được thật.
 public enum PhotoboothStripRenderer {
-    @MainActor
     public static func renderStrip(
         slots: [PhotoboothSlotPhoto?],
         config: PhotoboothStripConfig,
@@ -19,6 +235,20 @@ public enum PhotoboothStripRenderer {
             width: round(baseSize.width * renderScale),
             height: round(baseSize.height * renderScale)
         )
+
+        // Tiền áp bộ màu 1 lần cho mỗi ảnh chụp duy nhất (tránh xử lý lặp lại trên bản 2×4 Đôi)
+        var gradedCache: [Int: CGImage] = [:]
+        if config.colorLook != .original && config.colorLookIntensity > 0.005 {
+            for idx in 0..<min(slots.count, config.layout.slotCount) {
+                if let slot = slots[idx] {
+                    gradedCache[idx] = PhotoboothColorGradingEngine.apply(
+                        look: config.colorLook,
+                        intensity: config.colorLookIntensity,
+                        to: slot.displayImage
+                    )
+                }
+            }
+        }
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
@@ -38,7 +268,7 @@ public enum PhotoboothStripRenderer {
                 assetManager: assetManager
             )
 
-            // 2. Vẽ từng ô ảnh chuẩn tỷ lệ Aspect-Fill với góc vuông sắc cạnh 90° (không bo góc giả)
+            // 2. Vẽ từng ô ảnh chuẩn tỷ lệ Aspect-Fill với căn khung (cropOffsetX/Y, zoomScale) & góc vuông sắc cạnh
             let slotRects = config.layout.slotRects(in: canvasSize, marginScale: config.marginScale)
             let slotCorner = config.slotCornerRadiusRatio > 0.0005 ? (min(w, h) * config.slotCornerRadiusRatio) : 0.0
 
@@ -54,55 +284,29 @@ public enum PhotoboothStripRenderer {
                 }
 
                 if photoIdx < slots.count, let slot = slots[photoIdx] {
-                    drawAspectFillCGImage(slot.displayImage, in: rect, mirrored: slot.isMirrored, context: cg)
+                    let sourceCG = gradedCache[photoIdx] ?? slot.displayImage
+                    drawAspectFillCGImage(
+                        sourceCG,
+                        in: rect,
+                        mirrored: slot.isMirrored,
+                        cropOffsetX: slot.cropOffsetX,
+                        cropOffsetY: slot.cropOffsetY,
+                        zoomScale: slot.zoomScale,
+                        context: cg
+                    )
                 } else {
                     UIColor(white: config.frameStyle.usesLightInk ? 0.14 : 0.90, alpha: 1.0).setFill()
                     cg.fill(rect)
                 }
                 cg.restoreGState()
-
-                // Đường viền mảnh gọn (chỉ vẽ rõ trên nền màu/vải, không làm thô ảnh)
-                if config.frameStyle == .denimScrapbook || config.frameStyle == .coquettePinstripe || config.frameStyle == .pinkPlushRibbon {
-                    cg.saveGState()
-                    UIColor.white.withAlphaComponent(0.88).setStroke()
-                    let borderPath = UIBezierPath(rect: rect)
-                    borderPath.lineWidth = max(1.5, w * 0.0028)
-                    borderPath.stroke()
-                    cg.restoreGState()
-                } else if config.frameStyle == .boardingPass {
-                    drawBoardingPassSlotDivider(cg: cg, rect: rect, index: photoIdx, canvasWidth: w)
-                }
-
-                if config.frameStyle == .kodak35mmSprocket || config.frameStyle == .filmContactSheet {
-                    drawFilmFrameIndex(index: photoIdx + 1, slotRect: rect, canvasWidth: w)
-                }
-                if config.frameStyle == .filmContactSheet && photoIdx == 0 {
-                    cg.saveGState()
-                    UIColor(red: 0.90, green: 0.20, blue: 0.18, alpha: 0.88).setStroke()
-                    let proofBox = UIBezierPath(rect: rect.insetBy(dx: -w * 0.006, dy: -w * 0.006))
-                    proofBox.lineWidth = max(1.8, w * 0.0038)
-                    proofBox.stroke()
-                    cg.restoreGState()
-                }
             }
 
-            // Nếu là bản 2×4 Đôi (2 dải 4×1 song song): vẽ đường kẻ cắt đôi tinh tế ở chính giữa
-            if config.layout == .twin2x4 {
-                cg.saveGState()
-                let cutInk = config.frameStyle.usesLightInk ? UIColor.white.withAlphaComponent(0.28) : UIColor.black.withAlphaComponent(0.20)
-                cutInk.setStroke()
-                cg.setLineWidth(max(1.0, w * 0.0014))
-                cg.setLineDash(phase: 0, lengths: [max(5, h * 0.006), max(4, h * 0.005)])
-                cg.move(to: CGPoint(x: w * 0.5, y: h * 0.015))
-                cg.addLine(to: CGPoint(x: w * 0.5, y: h * 0.985))
-                cg.strokePath()
-                cg.restoreGState()
-            }
-
-            // Điểm nhấn đồ họa biên tập đặc trưng của từng khung (vòng chữ mờ Life4Cuts, hoa tiết ren, v.v.)
+            // Viền ô ảnh, số thứ tự khung phim, dấu contact sheet, đường cắt đôi & chi tiết biên tập đồng nhất
+            drawSlotDecorations(cg: cg, slotRects: slotRects, config: config, canvasWidth: w)
+            drawTwinCutLine(cg: cg, canvasSize: canvasSize, config: config)
             drawEditorialFrameOverDetails(cg: cg, rect: fullRect, slotRects: slotRects, config: config)
 
-            // 3. Chân trang biên tập (Logo Oldmoon / Mã QR Life4Cuts / Caption / Date Stamp / Mã vạch)
+            // 3. Chân trang biên tập (Logo / Mã QR quét được thật / Caption / Phụ đề / Date Stamp / Mã vạch)
             drawEditorialFooter(
                 cg: cg,
                 rect: fullRect,
@@ -111,38 +315,15 @@ public enum PhotoboothStripRenderer {
             )
 
             // 4. Sticker Trang Trí
-            for sticker in stickers {
-                guard let stUI = assetManager.cachedImage(for: sticker.assetSource, id: sticker.assetID),
-                      let stCG = stUI.cgImage else { continue }
+            drawStickersList(cg: cg, stickers: stickers, assetManager: assetManager, canvasSize: canvasSize)
 
-                let targetW = max(16.0, w * sticker.scale)
-                let aspect = CGFloat(stCG.height) / CGFloat(max(1, stCG.width))
-                let targetH = targetW * aspect
-                let cx = sticker.normalizedX * w
-                let cy = sticker.normalizedY * h
-
-                cg.saveGState()
-                cg.translateBy(x: cx, y: cy)
-                cg.rotate(by: CGFloat(sticker.rotationDegrees * .pi / 180.0))
-                cg.setAlpha(CGFloat(sticker.opacity))
-                cg.setShadow(
-                    offset: CGSize(width: 0, height: w * 0.003),
-                    blur: w * 0.010,
-                    color: UIColor.black.withAlphaComponent(0.22).cgColor
-                )
-                let drawBox = CGRect(x: -targetW * 0.5, y: -targetH * 0.5, width: targetW, height: targetH)
-                stUI.draw(in: drawBox)
-                cg.restoreGState()
-            }
-
-            // 5. Hiệu ứng bề mặt giấy in
+            // 5. Hiệu ứng bề mặt giấy in (Bóng kính / Hạt phim GPU CoreImage)
             drawPaperFinishOverlay(cg: cg, rect: fullRect, finish: config.paperFinish)
         }
         return uiImage.cgImage
     }
 
-    /// Kết xuất riêng nền khung + chân trang (dùng làm lớp tĩnh cho Video Tua Nhanh để xuất nhanh gấp 3 lần).
-    @MainActor
+    /// Kết xuất đồng nhất nền khung + toàn bộ viền/chỉ mục/họa tiết + chân trang + chất giấy (dùng chung cho Video Tua Nhanh để khớp 100% với bản in tĩnh).
     public static func renderFrameBackgroundAndFooter(
         config: PhotoboothStripConfig,
         assetManager: PhotoboothAssetManager,
@@ -157,32 +338,36 @@ public enum PhotoboothStripRenderer {
         let img = UIGraphicsImageRenderer(size: canvasSize, format: format).image { uikitCtx in
             let cg = uikitCtx.cgContext
             drawEditorialFrameBackground(cg: cg, rect: fullRect, config: config, assetManager: assetManager)
-            for (rectIdx, rect) in slotRects.enumerated() {
-                let photoIdx = config.layout.photoIndex(forRenderedRectIndex: rectIdx)
-                if config.frameStyle == .kodak35mmSprocket {
-                    drawFilmFrameIndex(index: photoIdx + 1, slotRect: rect, canvasWidth: canvasSize.width)
-                } else if config.frameStyle == .boardingPass {
-                    drawBoardingPassSlotDivider(cg: cg, rect: rect, index: photoIdx, canvasWidth: canvasSize.width)
-                }
-            }
-            if config.layout == .twin2x4 {
-                cg.saveGState()
-                let cutInk = config.frameStyle.usesLightInk ? UIColor.white.withAlphaComponent(0.28) : UIColor.black.withAlphaComponent(0.20)
-                cutInk.setStroke()
-                cg.setLineWidth(max(1.0, canvasSize.width * 0.0014))
-                cg.setLineDash(phase: 0, lengths: [max(5, canvasSize.height * 0.006), max(4, canvasSize.height * 0.005)])
-                cg.move(to: CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.015))
-                cg.addLine(to: CGPoint(x: canvasSize.width * 0.5, y: canvasSize.height * 0.985))
-                cg.strokePath()
-                cg.restoreGState()
-            }
+            drawSlotDecorations(cg: cg, slotRects: slotRects, config: config, canvasWidth: canvasSize.width)
+            drawTwinCutLine(cg: cg, canvasSize: canvasSize, config: config)
+            drawEditorialFrameOverDetails(cg: cg, rect: fullRect, slotRects: slotRects, config: config)
             drawEditorialFooter(cg: cg, rect: fullRect, slotRects: slotRects, config: config)
+            drawPaperFinishOverlay(cg: cg, rect: fullRect, finish: config.paperFinish)
+        }
+        return img.cgImage
+    }
+
+    /// Kết xuất lớp phủ trong suốt chứa viền ô, dấu proof, họa tiết nổi & bề mặt giấy để phủ lên trên video các ô đang chuyển động (giữ đồng nhất 100% giữa ảnh tĩnh và Timelapse).
+    public static func renderFrameOverDetailsOverlay(
+        config: PhotoboothStripConfig,
+        canvasSize: CGSize
+    ) -> CGImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = false
+        let fullRect = CGRect(origin: .zero, size: canvasSize)
+        let slotRects = config.layout.slotRects(in: canvasSize, marginScale: config.marginScale)
+
+        let img = UIGraphicsImageRenderer(size: canvasSize, format: format).image { uikitCtx in
+            let cg = uikitCtx.cgContext
+            drawSlotDecorations(cg: cg, slotRects: slotRects, config: config, canvasWidth: canvasSize.width)
+            drawEditorialFrameOverDetails(cg: cg, rect: fullRect, slotRects: slotRects, config: config)
+            drawPaperFinishOverlay(cg: cg, rect: fullRect, finish: config.paperFinish)
         }
         return img.cgImage
     }
 
     /// Kết xuất riêng lớp Sticker nền trong suốt (vẽ 1 lần rồi phủ lên mỗi khung hình Video Tua Nhanh).
-    @MainActor
     public static func renderStickersOverlay(
         stickers: [PlacedPhotoboothSticker],
         assetManager: PhotoboothAssetManager,
@@ -192,39 +377,115 @@ public enum PhotoboothStripRenderer {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
         format.opaque = false
-        let w = canvasSize.width
-        let h = canvasSize.height
 
         let img = UIGraphicsImageRenderer(size: canvasSize, format: format).image { uikitCtx in
-            let cg = uikitCtx.cgContext
-            for sticker in stickers {
-                guard let stUI = assetManager.cachedImage(for: sticker.assetSource, id: sticker.assetID),
-                      let stCG = stUI.cgImage else { continue }
-                let targetW = max(12.0, w * sticker.scale)
-                let aspect = CGFloat(stCG.height) / CGFloat(max(1, stCG.width))
-                let targetH = targetW * aspect
-                let cx = sticker.normalizedX * w
-                let cy = sticker.normalizedY * h
-
-                cg.saveGState()
-                cg.translateBy(x: cx, y: cy)
-                cg.rotate(by: CGFloat(sticker.rotationDegrees * .pi / 180.0))
-                cg.setAlpha(CGFloat(sticker.opacity))
-                cg.setShadow(
-                    offset: CGSize(width: 0, height: w * 0.003),
-                    blur: w * 0.010,
-                    color: UIColor.black.withAlphaComponent(0.22).cgColor
-                )
-                stUI.draw(in: CGRect(x: -targetW * 0.5, y: -targetH * 0.5, width: targetW, height: targetH))
-                cg.restoreGState()
-            }
+            drawStickersList(cg: uikitCtx.cgContext, stickers: stickers, assetManager: assetManager, canvasSize: canvasSize)
         }
         return img.cgImage
     }
 
-    // MARK: - Editorial Frame Background Painters
+    private static func drawStickersList(
+        cg: CGContext,
+        stickers: [PlacedPhotoboothSticker],
+        assetManager: PhotoboothAssetManager,
+        canvasSize: CGSize
+    ) {
+        let w = canvasSize.width
+        let h = canvasSize.height
+        for sticker in stickers {
+            guard let stUI = assetManager.cachedImage(for: sticker.assetSource, id: sticker.assetID),
+                  let stCG = stUI.cgImage else { continue }
+            let targetW = max(12.0, w * sticker.scale)
+            let aspect = CGFloat(stCG.height) / CGFloat(max(1, stCG.width))
+            let targetH = targetW * aspect
+            let cx = sticker.normalizedX * w
+            let cy = sticker.normalizedY * h
 
-    @MainActor
+            cg.saveGState()
+            cg.translateBy(x: cx, y: cy)
+            cg.rotate(by: CGFloat(sticker.rotationDegrees * .pi / 180.0))
+            cg.setAlpha(CGFloat(sticker.opacity))
+            cg.setShadow(
+                offset: CGSize(width: 0, height: w * 0.003),
+                blur: w * 0.010,
+                color: UIColor.black.withAlphaComponent(0.22).cgColor
+            )
+            stUI.draw(in: CGRect(x: -targetW * 0.5, y: -targetH * 0.5, width: targetW, height: targetH))
+            cg.restoreGState()
+        }
+    }
+
+    private static func drawSlotDecorations(
+        cg: CGContext,
+        slotRects: [CGRect],
+        config: PhotoboothStripConfig,
+        canvasWidth w: CGFloat
+    ) {
+        for (rectIdx, rect) in slotRects.enumerated() {
+            let photoIdx = config.layout.photoIndex(forRenderedRectIndex: rectIdx)
+
+            switch config.frameStyle {
+            case .denimScrapbook, .coquettePinstripe, .pinkPlushRibbon, .studioSilkRose:
+                cg.saveGState()
+                UIColor.white.withAlphaComponent(0.88).setStroke()
+                let borderPath = UIBezierPath(rect: rect)
+                borderPath.lineWidth = max(1.5, w * 0.0028)
+                borderPath.stroke()
+                cg.restoreGState()
+
+            case .galleryExhibition, .editorialMonograph, .studioMarbleWhite, .studioWashiCream, .studioLinenSand, .seoulMilk:
+                cg.saveGState()
+                UIColor.black.withAlphaComponent(0.10).setStroke()
+                let matPath = UIBezierPath(rect: rect)
+                matPath.lineWidth = max(0.8, w * 0.0012)
+                matPath.stroke()
+                cg.restoreGState()
+
+            case .boardingPass:
+                drawBoardingPassSlotDivider(cg: cg, rect: rect, index: photoIdx, canvasWidth: w)
+
+            default:
+                break
+            }
+
+            if config.frameStyle == .kodak35mmSprocket ||
+                config.frameStyle == .filmContactSheet ||
+                config.frameStyle == .studioFilmNegative ||
+                config.frameStyle == .cinemaAnamorphic {
+                drawFilmFrameIndex(index: photoIdx + 1, slotRect: rect, canvasWidth: w)
+            }
+            if config.frameStyle == .filmContactSheet && photoIdx == 0 {
+                cg.saveGState()
+                UIColor(red: 0.90, green: 0.20, blue: 0.18, alpha: 0.88).setStroke()
+                let proofBox = UIBezierPath(rect: rect.insetBy(dx: -w * 0.006, dy: -w * 0.006))
+                proofBox.lineWidth = max(1.8, w * 0.0038)
+                proofBox.stroke()
+                cg.restoreGState()
+            }
+        }
+    }
+
+    private static func drawTwinCutLine(
+        cg: CGContext,
+        canvasSize: CGSize,
+        config: PhotoboothStripConfig
+    ) {
+        guard config.layout == .twin2x4 else { return }
+        let w = canvasSize.width
+        let h = canvasSize.height
+        cg.saveGState()
+        let cutInk = config.frameStyle.usesLightInk ? UIColor.white.withAlphaComponent(0.28) : UIColor.black.withAlphaComponent(0.20)
+        cutInk.setStroke()
+        cg.setLineWidth(max(1.0, w * 0.0014))
+        cg.setLineDash(phase: 0, lengths: [max(5, h * 0.006), max(4, h * 0.005)])
+        cg.move(to: CGPoint(x: w * 0.5, y: h * 0.015))
+        cg.addLine(to: CGPoint(x: w * 0.5, y: h * 0.985))
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    // MARK: - Editorial Frame Background Painters (72 Curated Styles)
+
     private static func drawEditorialFrameBackground(
         cg: CGContext,
         rect: CGRect,
@@ -248,14 +509,12 @@ public enum PhotoboothStripRenderer {
             return
         }
 
-        // Chất liệu vải / giấy studio đóng gói sẵn (Denim, Pinstripe, Đêm Sao Velvet, Hồng Tim, Matcha Linen, Bạc Foil, Lavender, Kraft)
+        // Chất liệu giấy / vải studio đóng gói sẵn (8 nền gốc + 12 nền StudioTextures thật)
         if let bundledTexName = config.frameStyle.bundledTextureFilename,
            let texUI = assetManager.bundledFrameTextureImage(filename: bundledTexName),
            let texCG = texUI.cgImage {
             drawAspectFillCGImage(texCG, in: rect, mirrored: false, context: cg)
-            if config.frameStyle == .starryVelvet {
-                drawStarryHeaderText(w: w, h: h)
-            }
+            drawBundledTextureAccents(cg: cg, rect: rect, style: config.frameStyle)
             return
         }
 
@@ -275,7 +534,6 @@ public enum PhotoboothStripRenderer {
         case .boardingPass:
             UIColor(red: 0.105, green: 0.112, blue: 0.132, alpha: 1.0).setFill()
             cg.fill(rect)
-            // Thanh đầu vé máy bay chuẩn Photo Time Airline
             let hdrInk = UIColor(white: 0.92, alpha: 0.85)
             let hdrAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont.monospacedSystemFont(ofSize: max(7.0, w * 0.017), weight: .bold),
@@ -326,33 +584,12 @@ public enum PhotoboothStripRenderer {
         case .kodak35mmSprocket:
             UIColor(red: 0.06, green: 0.06, blue: 0.065, alpha: 1.0).setFill()
             cg.fill(rect)
-            let holeW = w * 0.036
-            let holeH = holeW * 1.42
-            let stepY = holeH * 1.95
-            let leftX = w * 0.015
-            let rightX = w - w * 0.015 - holeW
-            UIColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 1.0).setFill()
-            var y = h * 0.025
-            while y + holeH < h * 0.975 {
-                UIBezierPath(roundedRect: CGRect(x: leftX, y: y, width: holeW, height: holeH), cornerRadius: holeW * 0.22).fill()
-                UIBezierPath(roundedRect: CGRect(x: rightX, y: y, width: holeW, height: holeH), cornerRadius: holeW * 0.22).fill()
-                y += stepY
-            }
+            drawSprocketHoles(w: w, h: h)
 
         case .dailyNewspaper:
             UIColor(red: 0.925, green: 0.898, blue: 0.842, alpha: 1.0).setFill()
             cg.fill(rect)
-            let ink = UIColor(red: 0.16, green: 0.15, blue: 0.13, alpha: 1.0)
-            ink.setFill()
-            cg.fill(CGRect(x: w * 0.068, y: h * 0.023, width: w * 0.864, height: max(1.5, w * 0.0038)))
-            cg.fill(CGRect(x: w * 0.068, y: h * 0.027, width: w * 0.864, height: max(0.8, w * 0.0016)))
-            let mastAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont(name: "Georgia-Bold", size: max(9, w * 0.024)) ?? UIFont.boldSystemFont(ofSize: w * 0.024),
-                .foregroundColor: ink
-            ]
-            let title = NSString(string: "THE ALIGN DAILY")
-            let tSize = title.size(withAttributes: mastAttrs)
-            title.draw(at: CGPoint(x: (w - tSize.width) * 0.5, y: h * 0.005), withAttributes: mastAttrs)
+            drawNewspaperMasthead(cg: cg, w: w, h: h)
 
         case .vintageCinemaTicket:
             UIColor(red: 0.945, green: 0.885, blue: 0.765, alpha: 1.0).setFill()
@@ -372,17 +609,7 @@ public enum PhotoboothStripRenderer {
         case .thermalReceipt:
             UIColor(red: 0.975, green: 0.976, blue: 0.968, alpha: 1.0).setFill()
             cg.fill(rect)
-            let toothW = w / 28.0
-            let toothH = max(5.0, w * 0.014)
-            UIColor(red: 0.86, green: 0.86, blue: 0.84, alpha: 1.0).setFill()
-            let topPath = UIBezierPath()
-            topPath.move(to: CGPoint(x: 0, y: 0))
-            for i in 0..<28 {
-                topPath.addLine(to: CGPoint(x: (CGFloat(i) + 0.5) * toothW, y: toothH))
-                topPath.addLine(to: CGPoint(x: CGFloat(i + 1) * toothW, y: 0))
-            }
-            topPath.close()
-            topPath.fill()
+            drawThermalReceiptTeeth(w: w)
 
         case .cafeGingham:
             UIColor(red: 0.99, green: 0.96, blue: 0.95, alpha: 1.0).setFill()
@@ -575,20 +802,7 @@ public enum PhotoboothStripRenderer {
         case .vintagePostcard:
             UIColor(red: 0.96, green: 0.93, blue: 0.86, alpha: 1.0).setFill()
             cg.fill(rect)
-            let stripeStep = max(16.0, w * 0.06)
-            let edgeW = max(5.0, w * 0.016)
-            var pos: CGFloat = 0
-            var idx = 0
-            while pos < h {
-                let col = (idx % 2 == 0)
-                    ? UIColor(red: 0.76, green: 0.22, blue: 0.22, alpha: 0.82)
-                    : UIColor(red: 0.16, green: 0.30, blue: 0.56, alpha: 0.82)
-                col.setFill()
-                cg.fill(CGRect(x: 0, y: pos, width: edgeW, height: stripeStep * 0.65))
-                cg.fill(CGRect(x: w - edgeW, y: pos, width: edgeW, height: stripeStep * 0.65))
-                pos += stripeStep
-                idx += 1
-            }
+            drawAirmailSideStripes(cg: cg, w: w, h: h)
 
         case .cassetteMixtape:
             UIColor(red: 0.95, green: 0.92, blue: 0.85, alpha: 1.0).setFill()
@@ -606,7 +820,7 @@ public enum PhotoboothStripRenderer {
                 .font: UIFont(name: "Georgia-Bold", size: max(9.5, w * 0.025)) ?? UIFont.boldSystemFont(ofSize: w * 0.025),
                 .foregroundColor: magInk
             ]
-            NSString(string: "VOGUE · EDITION 09").draw(at: CGPoint(x: w * 0.068, y: h * 0.005), withAttributes: magAttrs)
+            NSString(string: "ATELIER · EDITION 09").draw(at: CGPoint(x: w * 0.068, y: h * 0.005), withAttributes: magAttrs)
 
         case .heartLaceRed:
             drawVerticalGradient(cg: cg, rect: rect,
@@ -683,7 +897,7 @@ public enum PhotoboothStripRenderer {
                 .font: UIFont.monospacedSystemFont(ofSize: max(6.5, w * 0.015), weight: .bold),
                 .foregroundColor: UIColor(red: 0.92, green: 0.66, blue: 0.24, alpha: 0.88)
             ]
-            NSString(string: "KODAK SAFETY FILM 5063 · PROOF").draw(at: CGPoint(x: w * 0.068, y: h * 0.008), withAttributes: csAttrs)
+            NSString(string: "ALIGN SAFETY FILM 400 · PROOF").draw(at: CGPoint(x: w * 0.068, y: h * 0.008), withAttributes: csAttrs)
 
         case .peachSodaPop:
             drawVerticalGradient(cg: cg, rect: rect,
@@ -706,23 +920,274 @@ public enum PhotoboothStripRenderer {
         case .minimalGridNotebook:
             UIColor(red: 0.982, green: 0.980, blue: 0.968, alpha: 1.0).setFill()
             cg.fill(rect)
-            let gridStep = max(12.0, w * 0.042)
-            UIColor(red: 0.56, green: 0.66, blue: 0.76, alpha: 0.20).setStroke()
-            cg.setLineWidth(max(0.6, w * 0.0011))
-            var gx: CGFloat = gridStep
-            while gx < w {
-                cg.move(to: CGPoint(x: gx, y: 0))
-                cg.addLine(to: CGPoint(x: gx, y: h))
-                gx += gridStep
+            drawFineDraftingGrid(cg: cg, w: w, h: h, lineColor: UIColor(red: 0.56, green: 0.66, blue: 0.76, alpha: 0.20))
+
+        // MARK: 6 Korean Studio Matte Frames
+        case .seoulMilk:
+            UIColor(red: 0.980, green: 0.973, blue: 0.957, alpha: 1.0).setFill()
+            cg.fill(rect)
+
+        case .seoulCloudBlue:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.875, green: 0.918, blue: 0.949, alpha: 1.0),
+                bottom: UIColor(red: 0.824, green: 0.878, blue: 0.922, alpha: 1.0))
+
+        case .seoulButterCream:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.973, green: 0.945, blue: 0.855, alpha: 1.0),
+                bottom: UIColor(red: 0.945, green: 0.902, blue: 0.784, alpha: 1.0))
+
+        case .seoulSageMatte:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.871, green: 0.898, blue: 0.847, alpha: 1.0),
+                bottom: UIColor(red: 0.812, green: 0.851, blue: 0.780, alpha: 1.0))
+
+        case .seoulCocoaMatte:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.251, green: 0.200, blue: 0.176, alpha: 1.0),
+                bottom: UIColor(red: 0.184, green: 0.145, blue: 0.125, alpha: 1.0))
+
+        case .seoulGraphite:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.145, green: 0.149, blue: 0.165, alpha: 1.0),
+                bottom: UIColor(red: 0.094, green: 0.098, blue: 0.110, alpha: 1.0))
+
+        // MARK: 12 Studio Texture Frames (Fallbacks when texture image not bundled)
+        case .studioMarbleWhite:
+            UIColor(red: 0.965, green: 0.961, blue: 0.949, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioMarbleWhite)
+
+        case .studioWashiCream:
+            UIColor(red: 0.957, green: 0.937, blue: 0.894, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioWashiCream)
+
+        case .studioThermalReceipt:
+            UIColor(red: 0.969, green: 0.965, blue: 0.945, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioThermalReceipt)
+
+        case .studioNewsprint:
+            UIColor(red: 0.937, green: 0.918, blue: 0.878, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioNewsprint)
+
+        case .studioBrushedChrome:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.820, green: 0.839, blue: 0.867, alpha: 1.0),
+                bottom: UIColor(red: 0.686, green: 0.714, blue: 0.749, alpha: 1.0))
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioBrushedChrome)
+
+        case .studioHologramPearl:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.918, green: 0.902, blue: 0.949, alpha: 1.0),
+                bottom: UIColor(red: 0.894, green: 0.937, blue: 0.957, alpha: 1.0))
+
+        case .studioVelvetNoir:
+            UIColor(red: 0.082, green: 0.082, blue: 0.094, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioVelvetNoir)
+
+        case .studioGridBlueprint:
+            UIColor(red: 0.953, green: 0.945, blue: 0.925, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawFineDraftingGrid(cg: cg, w: w, h: h, lineColor: UIColor(red: 0.42, green: 0.52, blue: 0.64, alpha: 0.16))
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioGridBlueprint)
+
+        case .studioTerracottaPaper:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.847, green: 0.612, blue: 0.518, alpha: 1.0),
+                bottom: UIColor(red: 0.776, green: 0.533, blue: 0.443, alpha: 1.0))
+
+        case .studioSilkRose:
+            drawVerticalGradient(cg: cg, rect: rect,
+                top: UIColor(red: 0.953, green: 0.875, blue: 0.894, alpha: 1.0),
+                bottom: UIColor(red: 0.918, green: 0.816, blue: 0.847, alpha: 1.0))
+
+        case .studioFilmNegative:
+            UIColor(red: 0.102, green: 0.090, blue: 0.082, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawBundledTextureAccents(cg: cg, rect: rect, style: .studioFilmNegative)
+
+        case .studioLinenSand:
+            UIColor(red: 0.906, green: 0.875, blue: 0.824, alpha: 1.0).setFill()
+            cg.fill(rect)
+
+        // MARK: 4 Editorial / Print Classics
+        case .editorialMonograph:
+            UIColor(red: 0.969, green: 0.961, blue: 0.941, alpha: 1.0).setFill()
+            cg.fill(rect)
+            let monoInk = UIColor(red: 0.12, green: 0.12, blue: 0.13, alpha: 0.92)
+            monoInk.withAlphaComponent(0.65).setFill()
+            cg.fill(CGRect(x: w * 0.055, y: h * 0.025, width: w * 0.890, height: max(1.0, w * 0.0020)))
+            let hdrAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont(name: "Georgia-Bold", size: max(8.5, w * 0.021)) ?? UIFont.boldSystemFont(ofSize: w * 0.021),
+                .foregroundColor: monoInk,
+                .kern: NSNumber(value: Double(w * 0.003))
+            ]
+            NSString(string: "MONOGRAPH · VOL. 01").draw(at: CGPoint(x: w * 0.055, y: h * 0.006), withAttributes: hdrAttrs)
+
+        case .cinemaAnamorphic:
+            UIColor(red: 0.067, green: 0.071, blue: 0.078, alpha: 1.0).setFill()
+            cg.fill(rect)
+            let amber = UIColor(red: 0.90, green: 0.70, blue: 0.34, alpha: 0.86)
+            let cineAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedSystemFont(ofSize: max(6.5, w * 0.015), weight: .bold),
+                .foregroundColor: amber
+            ]
+            NSString(string: "ALIGN 35MM · 2.39:1 ANAMORPHIC").draw(at: CGPoint(x: w * 0.068, y: h * 0.008), withAttributes: cineAttrs)
+            amber.withAlphaComponent(0.32).setFill()
+            for tickFrac in [0.18, 0.38, 0.58, 0.78] {
+                let ty = h * tickFrac
+                cg.fill(CGRect(x: w * 0.016, y: ty, width: w * 0.018, height: max(1.0, h * 0.001)))
+                cg.fill(CGRect(x: w - w * 0.034, y: ty, width: w * 0.018, height: max(1.0, h * 0.001)))
             }
-            var gy: CGFloat = gridStep
-            while gy < h {
-                cg.move(to: CGPoint(x: 0, y: gy))
-                cg.addLine(to: CGPoint(x: w, y: gy))
-                gy += gridStep
-            }
-            cg.strokePath()
+
+        case .postcardAirMail:
+            UIColor(red: 0.965, green: 0.945, blue: 0.902, alpha: 1.0).setFill()
+            cg.fill(rect)
+            drawAirmailSideStripes(cg: cg, w: w, h: h)
+            let airAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedSystemFont(ofSize: max(6.5, w * 0.015), weight: .bold),
+                .foregroundColor: UIColor(red: 0.20, green: 0.32, blue: 0.54, alpha: 0.86)
+            ]
+            NSString(string: "PAR AVION · AIR MAIL").draw(at: CGPoint(x: w * 0.068, y: h * 0.008), withAttributes: airAttrs)
+
+        case .galleryExhibition:
+            UIColor(red: 0.961, green: 0.961, blue: 0.953, alpha: 1.0).setFill()
+            cg.fill(rect)
+            UIColor(white: 0.15, alpha: 0.14).setStroke()
+            let galleryFrame = UIBezierPath(rect: rect.insetBy(dx: w * 0.024, dy: w * 0.024))
+            galleryFrame.lineWidth = max(0.8, w * 0.0014)
+            galleryFrame.stroke()
         }
+    }
+
+    private static func drawBundledTextureAccents(
+        cg: CGContext,
+        rect: CGRect,
+        style: PhotoboothFrameStyle
+    ) {
+        let w = rect.width
+        let h = rect.height
+        switch style {
+        case .starryVelvet:
+            drawStarryHeaderText(w: w, h: h)
+        case .studioThermalReceipt:
+            drawThermalReceiptTeeth(w: w)
+        case .studioNewsprint:
+            drawNewspaperMasthead(cg: cg, w: w, h: h)
+        case .studioFilmNegative:
+            drawSprocketHoles(w: w, h: h)
+            let edgeAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedSystemFont(ofSize: max(6.5, w * 0.014), weight: .bold),
+                .foregroundColor: UIColor(red: 0.92, green: 0.68, blue: 0.26, alpha: 0.86)
+            ]
+            NSString(string: "ALIGN SAFETY FILM 400").draw(at: CGPoint(x: w * 0.068, y: h * 0.008), withAttributes: edgeAttrs)
+        case .studioGridBlueprint:
+            let archAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedSystemFont(ofSize: max(6.0, w * 0.014), weight: .semibold),
+                .foregroundColor: UIColor(red: 0.22, green: 0.28, blue: 0.36, alpha: 0.72)
+            ]
+            NSString(string: "ARCH · 01  /  SCALE 1:1").draw(at: CGPoint(x: w * 0.068, y: h * 0.008), withAttributes: archAttrs)
+        case .studioVelvetNoir:
+            UIColor.white.withAlphaComponent(0.20).setStroke()
+            let p = UIBezierPath(rect: rect.insetBy(dx: w * 0.024, dy: w * 0.024))
+            p.lineWidth = max(0.8, w * 0.0016)
+            p.stroke()
+        case .studioBrushedChrome:
+            UIColor.black.withAlphaComponent(0.16).setStroke()
+            let p = UIBezierPath(rect: rect.insetBy(dx: w * 0.022, dy: w * 0.022))
+            p.lineWidth = max(0.8, w * 0.0015)
+            p.stroke()
+        case .studioMarbleWhite, .studioWashiCream:
+            UIColor.black.withAlphaComponent(0.09).setStroke()
+            let p = UIBezierPath(rect: rect.insetBy(dx: w * 0.024, dy: w * 0.024))
+            p.lineWidth = max(0.7, w * 0.0013)
+            p.stroke()
+        default:
+            break
+        }
+    }
+
+    private static func drawSprocketHoles(w: CGFloat, h: CGFloat) {
+        let holeW = w * 0.036
+        let holeH = holeW * 1.42
+        let stepY = holeH * 1.95
+        let leftX = w * 0.015
+        let rightX = w - w * 0.015 - holeW
+        UIColor(red: 0.92, green: 0.90, blue: 0.86, alpha: 0.96).setFill()
+        var y = h * 0.025
+        while y + holeH < h * 0.975 {
+            UIBezierPath(roundedRect: CGRect(x: leftX, y: y, width: holeW, height: holeH), cornerRadius: holeW * 0.22).fill()
+            UIBezierPath(roundedRect: CGRect(x: rightX, y: y, width: holeW, height: holeH), cornerRadius: holeW * 0.22).fill()
+            y += stepY
+        }
+    }
+
+    private static func drawNewspaperMasthead(cg: CGContext, w: CGFloat, h: CGFloat) {
+        let ink = UIColor(red: 0.16, green: 0.15, blue: 0.13, alpha: 1.0)
+        ink.setFill()
+        cg.fill(CGRect(x: w * 0.068, y: h * 0.023, width: w * 0.864, height: max(1.5, w * 0.0038)))
+        cg.fill(CGRect(x: w * 0.068, y: h * 0.027, width: w * 0.864, height: max(0.8, w * 0.0016)))
+        let mastAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont(name: "Georgia-Bold", size: max(9, w * 0.024)) ?? UIFont.boldSystemFont(ofSize: w * 0.024),
+            .foregroundColor: ink
+        ]
+        let title = NSString(string: "THE ALIGN DAILY")
+        let tSize = title.size(withAttributes: mastAttrs)
+        title.draw(at: CGPoint(x: (w - tSize.width) * 0.5, y: h * 0.005), withAttributes: mastAttrs)
+    }
+
+    private static func drawThermalReceiptTeeth(w: CGFloat) {
+        let toothW = w / 28.0
+        let toothH = max(5.0, w * 0.014)
+        UIColor(red: 0.86, green: 0.86, blue: 0.84, alpha: 1.0).setFill()
+        let topPath = UIBezierPath()
+        topPath.move(to: CGPoint(x: 0, y: 0))
+        for i in 0..<28 {
+            topPath.addLine(to: CGPoint(x: (CGFloat(i) + 0.5) * toothW, y: toothH))
+            topPath.addLine(to: CGPoint(x: CGFloat(i + 1) * toothW, y: 0))
+        }
+        topPath.close()
+        topPath.fill()
+    }
+
+    private static func drawAirmailSideStripes(cg: CGContext, w: CGFloat, h: CGFloat) {
+        let stripeStep = max(16.0, w * 0.06)
+        let edgeW = max(5.0, w * 0.016)
+        var pos: CGFloat = 0
+        var idx = 0
+        while pos < h {
+            let col = (idx % 2 == 0)
+                ? UIColor(red: 0.74, green: 0.24, blue: 0.24, alpha: 0.78)
+                : UIColor(red: 0.18, green: 0.32, blue: 0.56, alpha: 0.78)
+            col.setFill()
+            cg.fill(CGRect(x: 0, y: pos, width: edgeW, height: stripeStep * 0.65))
+            cg.fill(CGRect(x: w - edgeW, y: pos, width: edgeW, height: stripeStep * 0.65))
+            pos += stripeStep
+            idx += 1
+        }
+    }
+
+    private static func drawFineDraftingGrid(cg: CGContext, w: CGFloat, h: CGFloat, lineColor: UIColor) {
+        let gridStep = max(12.0, w * 0.042)
+        lineColor.setStroke()
+        cg.setLineWidth(max(0.6, w * 0.0011))
+        var gx: CGFloat = gridStep
+        while gx < w {
+            cg.move(to: CGPoint(x: gx, y: 0))
+            cg.addLine(to: CGPoint(x: gx, y: h))
+            gx += gridStep
+        }
+        var gy: CGFloat = gridStep
+        while gy < h {
+            cg.move(to: CGPoint(x: 0, y: gy))
+            cg.addLine(to: CGPoint(x: w, y: gy))
+            gy += gridStep
+        }
+        cg.strokePath()
     }
 
     private static func drawStarryHeaderText(w: CGFloat, h: CGFloat) {
@@ -760,7 +1225,7 @@ public enum PhotoboothStripRenderer {
         let w = rect.width
         let h = rect.height
 
-        // Vòng dấu tròn tinh tế trên nền Đen Life4Cuts (như dải đen trong ảnh mẫu)
+        // Vòng dấu tròn tinh tế trên nền Đen Life4Cuts
         if config.frameStyle == .photoismObsidian && slotRects.count >= 3 {
             let r = min(w, h) * 0.14
             let cx = w * 0.5
@@ -785,6 +1250,28 @@ public enum PhotoboothStripRenderer {
             p.stroke()
             cg.restoreGState()
         }
+
+        // Dấu căn góc kiến trúc tinh giản cho khung Blueprint & Monograph
+        if config.frameStyle == .studioGridBlueprint || config.frameStyle == .editorialMonograph {
+            cg.saveGState()
+            UIColor(white: 0.18, alpha: 0.34).setStroke()
+            cg.setLineWidth(max(0.8, w * 0.0014))
+            let m = w * 0.028
+            let arm = w * 0.024
+            let corners: [(CGPoint, CGFloat, CGFloat)] = [
+                (CGPoint(x: m, y: m), 1, 1),
+                (CGPoint(x: w - m, y: m), -1, 1),
+                (CGPoint(x: m, y: h - m), 1, -1),
+                (CGPoint(x: w - m, y: h - m), -1, -1)
+            ]
+            for (pt, dx, dy) in corners {
+                cg.move(to: CGPoint(x: pt.x, y: pt.y + dy * arm))
+                cg.addLine(to: pt)
+                cg.addLine(to: CGPoint(x: pt.x + dx * arm, y: pt.y))
+            }
+            cg.strokePath()
+            cg.restoreGState()
+        }
     }
 
     private static func drawFilmFrameIndex(index: Int, slotRect: CGRect, canvasWidth: CGFloat) {
@@ -795,6 +1282,8 @@ public enum PhotoboothStripRenderer {
         ]
         NSString(string: "\(index)A").draw(at: CGPoint(x: slotRect.minX + 4, y: slotRect.maxY + 2), withAttributes: attrs)
     }
+
+    // MARK: - Editorial Footer + Real Scannable CIQRCodeGenerator Stamp
 
     private static func drawEditorialFooter(
         cg: CGContext,
@@ -827,9 +1316,17 @@ public enum PhotoboothStripRenderer {
             case .frenchPatisserie: return "MAISON DE PARIS"
             case .matchaLatteMenu: return "MATCHA CLUB"
             case .cassetteMixtape: return "SIDE A · MIXTAPE 90S"
-            case .magazineCoverEditorial: return "EDITORIAL ISSUE"
+            case .magazineCoverEditorial: return "ATELIER ISSUE"
             case .oldBookPage: return "PAGE 104"
             case .filmContactSheet: return "CONTACT SHEET #01"
+            case .studioNewsprint: return "THE ALIGN DAILY"
+            case .studioThermalReceipt: return "RECEIPT #0409"
+            case .studioGridBlueprint: return "STUDIO ARCHIVE"
+            case .studioFilmNegative: return "ALIGN 400 FILM"
+            case .editorialMonograph: return "MONOGRAPH NO. 01"
+            case .cinemaAnamorphic: return "ANAMORPHIC 2.39:1"
+            case .postcardAirMail: return "PAR AVION"
+            case .galleryExhibition: return "GALLERY EDITION"
             default: return "ALIGN STUDIO"
             }
         }()
@@ -838,6 +1335,19 @@ public enum PhotoboothStripRenderer {
         let df = DateFormatter()
         df.dateFormat = "yyyy . MM . dd"
         let dateStr = df.string(from: Date())
+        let cleanSubtitle = config.footerSubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let shouldDrawQR = config.showQRStamp ||
+            config.frameStyle == .photoismObsidian ||
+            config.frameStyle.supportsIntrinsicQRStamp
+        let effectiveQRPayload: String = {
+            let custom = config.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !custom.isEmpty { return custom }
+            if !cleanSubtitle.isEmpty {
+                return "\(displayCaption) · \(cleanSubtitle) · \(dateStr)"
+            }
+            return "\(displayCaption) · \(dateStr)"
+        }()
 
         // Nếu là bản 2×4 Đôi: vẽ chân trang cân đối cho CẢ 2 dải trái & phải!
         let footerColumns: [CGRect] = (config.layout == .twin2x4)
@@ -848,16 +1358,21 @@ public enum PhotoboothStripRenderer {
             let cw = colRect.width
             let cx0 = colRect.minX
 
-            if config.frameStyle == .thermalReceipt || config.frameStyle == .magazineCoverEditorial {
-                let barW = cw * 0.44
-                let barX = cx0 + (cw - barW) * 0.5
-                let barY = footerTop + footerH * 0.44
-                let barH = footerH * 0.28
+            let isReceiptBarcodeStyle = (
+                config.frameStyle == .thermalReceipt ||
+                config.frameStyle == .studioThermalReceipt ||
+                config.frameStyle == .magazineCoverEditorial
+            )
+            if isReceiptBarcodeStyle {
+                let barW = cw * (shouldDrawQR ? 0.34 : 0.44)
+                let barX = cx0 + (shouldDrawQR ? cw * 0.08 : (cw - barW) * 0.5)
+                let barY = footerTop + footerH * 0.46
+                let barH = footerH * 0.24
                 ink.setFill()
                 var bx = barX
                 var k = 0
                 while bx < barX + barW {
-                    let lw = CGFloat(((k * 7 + 3) % 4) + 1) * max(1.0, cw * 0.003)
+                    let lw = CGFloat(((k * 7 + 3) % 4) + 1) * max(1.0, cw * 0.0028)
                     if k % 2 == 0 {
                         cg.fill(CGRect(x: bx, y: barY, width: lw, height: barH))
                     }
@@ -866,7 +1381,7 @@ public enum PhotoboothStripRenderer {
                 }
             }
 
-            // Thanh tiến trình bài hát cho khung Trình Phát Nhạc (Music Player Card)
+            // Thanh tiến trình bài hát cho khung Trình Phát Nhạc
             if config.frameStyle == .musicPlayerCard {
                 let trackW = cw * 0.68
                 let trackX = cx0 + (cw - trackW) * 0.5
@@ -880,8 +1395,8 @@ public enum PhotoboothStripRenderer {
                 cg.fillEllipse(in: CGRect(x: trackX + trackW * 0.42 - knobR, y: trackY + trackH * 0.5 - knobR, width: knobR * 2, height: knobR * 2))
             }
 
-            // Con dấu mộc tròn cho khung Hộ Chiếu Du Lịch & Bưu Thiếp Cổ
-            if config.frameStyle == .passportStamp || config.frameStyle == .vintagePostcard {
+            // Con dấu mộc tròn cho khung Hộ Chiếu / Bưu Thiếp
+            if (config.frameStyle == .passportStamp || config.frameStyle == .vintagePostcard || config.frameStyle == .postcardAirMail) && !shouldDrawQR {
                 let stampR = min(footerH * 0.34, cw * 0.075)
                 let sx = cx0 + cw - cw * 0.08 - stampR * 2
                 let sy = footerTop + (footerH - stampR * 2) * 0.5
@@ -896,8 +1411,8 @@ public enum PhotoboothStripRenderer {
                 cg.restoreGState()
             }
 
-            // Huy hiệu oval tối giản chuẩn Oldmoon (ảnh mẫu 3)
-            if config.frameStyle == .oldmoonWhite {
+            // Huy hiệu oval tối giản chuẩn Oldmoon
+            if config.frameStyle == .oldmoonWhite && !shouldDrawQR {
                 let ovalW = cw * 0.44
                 let ovalH = min(footerH * 0.52, cw * 0.13)
                 let ovalRect = CGRect(x: cx0 + (cw - ovalW) * 0.5, y: footerTop + footerH * 0.22, width: ovalW, height: ovalH)
@@ -908,25 +1423,35 @@ public enum PhotoboothStripRenderer {
                 cg.restoreGState()
             }
 
-            // Mã QR vuông sắc nét góc chân trang (chuẩn Life4Cuts & Photo Time Boarding Pass)
-            if config.frameStyle == .photoismObsidian || config.frameStyle == .boardingPass {
-                let qrSize = min(footerH * 0.56, cw * 0.13)
-                let qrX = (config.frameStyle == .boardingPass) ? (cx0 + cw * 0.068) : (cx0 + cw - cw * 0.068 - qrSize)
+            // Mã QR quét được thật (`CIQRCodeGenerator`) đặt trong vùng an toàn chân trang
+            var qrReservedLeft: CGFloat = 0
+            var qrReservedRight: CGFloat = 0
+            if shouldDrawQR {
+                let qrSize = min(footerH * 0.64, cw * 0.155)
+                let qrOnLeft = (config.frameStyle == .boardingPass)
+                let qrX = qrOnLeft ? (cx0 + cw * 0.068) : (cx0 + cw - cw * 0.068 - qrSize)
                 let qrY = footerTop + (footerH - qrSize) * 0.5
-                drawCrispStudioQR(cg: cg, rect: CGRect(x: qrX, y: qrY, width: qrSize, height: qrSize), fg: ink, bg: config.frameStyle.usesLightInk ? UIColor.black : UIColor.white)
+                let qrRect = CGRect(x: qrX, y: qrY, width: qrSize, height: qrSize)
+                drawCrispStudioQR(cg: cg, rect: qrRect, payload: effectiveQRPayload)
+                if qrOnLeft {
+                    qrReservedLeft = qrSize + cw * 0.035
+                } else {
+                    qrReservedRight = qrSize + cw * 0.035
+                }
             }
 
-            let titleFontSize = max(9.0, cw * (config.frameStyle == .denimScrapbook ? 0.036 : 0.028))
-            let dateFontSize = max(7.0, cw * 0.018)
+            let titleFontSize = max(9.0, cw * (config.frameStyle == .denimScrapbook ? 0.035 : 0.027))
+            let dateFontSize = max(7.0, cw * 0.017)
 
             let para = NSMutableParagraphStyle()
-            para.alignment = .center
+            para.alignment = (qrReservedLeft > 0 || qrReservedRight > 0) && isReceiptBarcodeStyle ? .left : .center
+            para.lineBreakMode = .byTruncatingTail
 
             let titleFont: UIFont = {
                 if config.frameStyle == .denimScrapbook {
                     return UIFont(name: "Georgia-BoldItalic", size: titleFontSize) ?? UIFont.italicSystemFont(ofSize: titleFontSize)
-                } else if config.frameStyle == .oldmoonWhite {
-                    return UIFont(name: "Georgia-Bold", size: titleFontSize * 0.92) ?? UIFont.boldSystemFont(ofSize: titleFontSize * 0.92)
+                } else if config.frameStyle == .oldmoonWhite || config.frameStyle == .editorialMonograph || config.frameStyle == .galleryExhibition {
+                    return UIFont(name: "Georgia-Bold", size: titleFontSize * 0.94) ?? UIFont.boldSystemFont(ofSize: titleFontSize * 0.94)
                 }
                 return UIFont.systemFont(ofSize: titleFontSize, weight: .bold)
             }()
@@ -934,70 +1459,110 @@ public enum PhotoboothStripRenderer {
             let titleAttrs: [NSAttributedString.Key: Any] = [
                 .font: titleFont,
                 .foregroundColor: ink,
-                .kern: NSNumber(value: Double(cw * (config.frameStyle == .denimScrapbook ? 0.001 : 0.004))),
+                .kern: NSNumber(value: Double(cw * (config.frameStyle == .denimScrapbook ? 0.001 : 0.0035))),
                 .paragraphStyle: para
             ]
             let textToDraw = (config.frameStyle == .denimScrapbook) ? displayCaption : displayCaption.uppercased()
+
+            // Giữ vùng chữ tách khỏi tem QR để không bao giờ đè lên mã QR
+            let baseInset = cw * 0.075
+            let textMinX = cx0 + baseInset + qrReservedLeft
+            let textMaxX = cx0 + cw - baseInset - qrReservedRight
+            let textW = max(cw * 0.36, textMaxX - textMinX)
+
             let titleY: CGFloat = {
-                if config.frameStyle == .thermalReceipt { return footerTop + footerH * 0.08 }
-                if config.frameStyle == .oldmoonWhite { return footerTop + footerH * 0.34 }
-                return footerTop + footerH * 0.24
+                if isReceiptBarcodeStyle { return footerTop + footerH * 0.10 }
+                if config.frameStyle == .oldmoonWhite && !shouldDrawQR { return footerTop + footerH * 0.34 }
+                if config.layout == .polaroidClassic { return footerTop + footerH * 0.28 }
+                return footerTop + footerH * 0.22
             }()
-            let titleRect = CGRect(x: cx0 + cw * 0.08, y: titleY, width: cw * 0.84, height: titleFontSize * 1.4)
+            let titleRect = CGRect(x: textMinX, y: titleY, width: textW, height: titleFontSize * 1.4)
             NSString(string: textToDraw).draw(in: titleRect, withAttributes: titleAttrs)
 
-            if config.showDateStamp && config.frameStyle != .oldmoonWhite {
+            let showSubLine = (config.showDateStamp && config.frameStyle != .oldmoonWhite) || !cleanSubtitle.isEmpty
+            if showSubLine {
+                let subLineText: String = {
+                    let showDate = config.showDateStamp && config.frameStyle != .oldmoonWhite
+                    if showDate && !cleanSubtitle.isEmpty {
+                        return "\(cleanSubtitle)  ·  \(dateStr)"
+                    } else if !cleanSubtitle.isEmpty {
+                        return cleanSubtitle
+                    } else {
+                        return dateStr
+                    }
+                }()
                 let dateAttrs: [NSAttributedString.Key: Any] = [
                     .font: UIFont.monospacedSystemFont(ofSize: dateFontSize, weight: .medium),
                     .foregroundColor: subInk,
                     .paragraphStyle: para
                 ]
-                let dateY = config.frameStyle == .thermalReceipt ? (footerTop + footerH * 0.76) : (titleRect.maxY + 2)
-                let dateRect = CGRect(x: cx0 + cw * 0.08, y: dateY, width: cw * 0.84, height: dateFontSize * 1.3)
-                NSString(string: dateStr).draw(in: dateRect, withAttributes: dateAttrs)
+                let dateY = isReceiptBarcodeStyle ? (footerTop + footerH * 0.75) : (titleRect.maxY + max(2.0, footerH * 0.04))
+                let dateRect = CGRect(x: textMinX, y: dateY, width: textW, height: dateFontSize * 1.35)
+                NSString(string: subLineText).draw(in: dateRect, withAttributes: dateAttrs)
             }
         }
     }
 
-    private static func drawCrispStudioQR(cg: CGContext, rect: CGRect, fg: UIColor, bg: UIColor) {
+    /// Vẽ mã QR thật quét được bằng `CIQRCodeGenerator`, phóng tỷ lệ nguyên nearest-neighbor không nhòe cạnh.
+    private static func drawCrispStudioQR(cg: CGContext, rect: CGRect, payload: String) {
         cg.saveGState()
-        bg.withAlphaComponent(0.92).setFill()
+        // Nền trắng tĩnh tương phản cao giúp camera mọi điện thoại quét mượt ngay cả trên khung tối
+        let quietBg = UIColor(white: 0.985, alpha: 1.0)
+        let moduleFg = UIColor(white: 0.06, alpha: 1.0)
+        quietBg.setFill()
         cg.fill(rect)
-        let pad = rect.width * 0.10
+
+        let pad = max(2.0, floor(rect.width * 0.09))
         let inner = rect.insetBy(dx: pad, dy: pad)
-        let grid = 9
-        let cell = inner.width / CGFloat(grid)
-        fg.setFill()
-        // 3 góc finder chuẩn QR + các điểm dữ liệu hình học sắc nét
-        let pattern: [[Int]] = [
-            [1,1,1,0,1,0,1,1,1],
-            [1,0,1,0,0,1,1,0,1],
-            [1,1,1,0,1,0,1,1,1],
-            [0,0,0,1,0,1,0,0,0],
-            [1,0,1,1,1,0,1,0,1],
-            [0,1,0,0,1,1,0,1,0],
-            [1,1,1,0,1,0,1,0,1],
-            [1,0,1,0,0,1,0,1,0],
-            [1,1,1,0,1,0,1,1,1],
-        ]
-        for r in 0..<grid {
-            for c in 0..<grid where pattern[r][c] == 1 {
-                cg.fill(CGRect(x: inner.minX + CGFloat(c) * cell, y: inner.minY + CGFloat(r) * cell, width: cell * 0.96, height: cell * 0.96))
-            }
+        if let qrCG = PhotoboothColorGradingEngine.generateScannableQRCode(
+            payload: payload,
+            darkColor: moduleFg,
+            lightColor: quietBg
+        ) {
+            let modules = max(1, qrCG.width)
+            let intScale = max(1, Int(floor(inner.width / CGFloat(modules))))
+            let drawSide = CGFloat(modules * intScale)
+            let drawRect = CGRect(
+                x: floor(inner.midX - drawSide * 0.5),
+                y: floor(inner.midY - drawSide * 0.5),
+                width: drawSide,
+                height: drawSide
+            )
+            cg.interpolationQuality = .none
+            cg.translateBy(x: drawRect.minX, y: drawRect.maxY)
+            cg.scaleBy(x: 1.0, y: -1.0)
+            cg.draw(qrCG, in: CGRect(x: 0, y: 0, width: drawRect.width, height: drawRect.height))
         }
         cg.restoreGState()
     }
 
-    private static func drawAspectFillCGImage(_ img: CGImage, in targetRect: CGRect, mirrored: Bool, context cg: CGContext) {
+    private static func drawAspectFillCGImage(
+        _ img: CGImage,
+        in targetRect: CGRect,
+        mirrored: Bool,
+        cropOffsetX: CGFloat = 0,
+        cropOffsetY: CGFloat = 0,
+        zoomScale: CGFloat = 1.0,
+        context cg: CGContext
+    ) {
         let srcW = CGFloat(img.width)
         let srcH = CGFloat(img.height)
         guard srcW > 0, srcH > 0, targetRect.width > 0, targetRect.height > 0 else { return }
 
-        let scale = max(targetRect.width / srcW, targetRect.height / srcH)
+        let clampedZoom = min(2.0, max(1.0, zoomScale))
+        let scale = max(targetRect.width / srcW, targetRect.height / srcH) * clampedZoom
         let drawW = srcW * scale
         let drawH = srcH * scale
-        let drawX = targetRect.midX - drawW * 0.5
-        let drawY = targetRect.midY - drawH * 0.5
+
+        let maxShiftX = max(0.0, (drawW - targetRect.width) * 0.5)
+        let maxShiftY = max(0.0, (drawH - targetRect.height) * 0.5)
+        let clampedX = min(1.0, max(-1.0, cropOffsetX))
+        let clampedY = min(1.0, max(-1.0, cropOffsetY))
+        // Đảo dấu offset X khi ảnh lật gương để thao tác kéo trái/phải luôn trùng hướng trên màn hình
+        let effectiveOffX = mirrored ? -clampedX : clampedX
+
+        let drawX = targetRect.midX - drawW * 0.5 + effectiveOffX * maxShiftX
+        let drawY = targetRect.midY - drawH * 0.5 + clampedY * maxShiftY
 
         cg.saveGState()
         cg.interpolationQuality = .high
@@ -1041,22 +1606,11 @@ public enum PhotoboothStripRenderer {
             }
             cg.restoreGState()
         case .filmGrain:
+            guard let grainCG = PhotoboothColorGradingEngine.renderMonochromeFilmGrain(size: rect.size) else { return }
             cg.saveGState()
-            UIColor(white: 0.5, alpha: 0.042).setFill()
-            let step = max(6.0, rect.width * 0.012)
-            var y: CGFloat = 0
-            var idx = 13
-            while y < rect.height {
-                var x: CGFloat = 0
-                while x < rect.width {
-                    idx = (idx &* 1103515245 &+ 12345) & 0x7FFFFFFF
-                    if (idx % 3) == 0 {
-                        cg.fill(CGRect(x: x, y: y, width: max(1.0, step * 0.35), height: max(1.0, step * 0.35)))
-                    }
-                    x += step
-                }
-                y += step
-            }
+            cg.setBlendMode(.softLight)
+            cg.setAlpha(0.52)
+            cg.draw(grainCG, in: rect)
             cg.restoreGState()
         }
     }

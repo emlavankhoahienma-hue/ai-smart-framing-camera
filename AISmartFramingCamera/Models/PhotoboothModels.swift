@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 import CoreGraphics
 
-// MARK: - Photobooth Print Layouts (Chuẩn in tiệm Hàn Quốc 300 DPI — Đủ 4×1, 2×4, 2×4 Đôi, 2×2, 3×1, 2×1, 6 Cut, 1×1)
+// MARK: - Photobooth Print Layouts (Chuẩn in tiệm Hàn Quốc 300 DPI — Đủ 4×1, 2×4, 2×4 Đôi, 2×2, 3×1, 2×1, 6 Cut, 1×1, Polaroid, Tạp chí)
 public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Sendable {
     case strip4x1 = "strip_4x1"
     case grid2x4 = "grid_2x4"
@@ -12,6 +12,8 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
     case couple2x1 = "couple_2x1"
     case mini6Cut = "mini_6cut"
     case polaroidSingle = "polaroid_1x1"
+    case polaroidClassic = "polaroid_classic"
+    case editorial3 = "editorial_3"
 
     public var id: String { rawValue }
 
@@ -25,6 +27,8 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
         case .couple2x1: return "Đôi 2 ảnh (2×1)"
         case .mini6Cut: return "Lưới 6 ảnh (3×2)"
         case .polaroidSingle: return "Đơn 1 ảnh (1×1)"
+        case .polaroidClassic: return "Polaroid 1 khung"
+        case .editorial3: return "Tạp chí 3 khung"
         }
     }
 
@@ -38,6 +42,8 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
         case .couple2x1: return "2×1"
         case .mini6Cut: return "3×2"
         case .polaroidSingle: return "1×1"
+        case .polaroidClassic: return "Polaroid"
+        case .editorial3: return "Tạp chí"
         }
     }
 
@@ -52,6 +58,8 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
         case .couple2x1: return 2
         case .mini6Cut: return 6
         case .polaroidSingle: return 1
+        case .polaroidClassic: return 1
+        case .editorial3: return 3
         }
     }
 
@@ -66,6 +74,8 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
         case .couple2x1: return CGSize(width: 1400, height: 1950)
         case .mini6Cut: return CGSize(width: 1600, height: 2400)
         case .polaroidSingle: return CGSize(width: 1400, height: 1700)
+        case .polaroidClassic: return CGSize(width: 1080, height: 1300) // Square 960×960 + 220px+ chin
+        case .editorial3: return CGSize(width: 1200, height: 1600)      // 3:4 editorial 1 hero + 2 balanced cells
         }
     }
 
@@ -216,11 +226,40 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
             let topPad = w * 0.068 * mScale
             let footerH = h * 0.215
             return [CGRect(x: padX, y: topPad, width: w - padX * 2.0, height: h - topPad - footerH)]
+
+        case .polaroidClassic:
+            // Chuẩn Polaroid vuông 960×960 trên khổ 1080×1300 kèm phần cằm ký tên >= 220px
+            let padX = w * (60.0 / 1080.0) * mScale
+            let topPad = w * (60.0 / 1080.0) * mScale
+            let minChinH = h * (220.0 / 1300.0)
+            let slotW = max(1.0, w - padX * 2.0)
+            let slotH = min(slotW, max(1.0, h - topPad - minChinH))
+            let centeredX = (w - slotH) * 0.5
+            let side = min(slotW, slotH)
+            return [CGRect(x: side < slotW ? centeredX : padX, y: topPad, width: side, height: side)]
+
+        case .editorial3:
+            // Bố cục tạp chí 3 khung (1200×1600): 1 ảnh chính ngang phía trên + 2 ảnh cân đối phía dưới + footer gọn
+            let padX = w * 0.055 * mScale
+            let topPad = h * 0.060
+            let footerH = h * 0.115
+            let gapX = w * 0.024
+            let gapY = h * 0.018
+            let contentW = max(1.0, w - padX * 2.0)
+            let availH = max(1.0, h - topPad - footerH - gapY)
+            let heroH = availH * 0.54
+            let subH = max(1.0, availH - heroH)
+            let subW = max(1.0, (contentW - gapX) * 0.5)
+            let heroRect = CGRect(x: padX, y: topPad, width: contentW, height: heroH)
+            let bottomY = topPad + heroH + gapY
+            let leftRect = CGRect(x: padX, y: bottomY, width: subW, height: subH)
+            let rightRect = CGRect(x: padX + subW + gapX, y: bottomY, width: subW, height: subH)
+            return [heroRect, leftRect, rightRect]
         }
     }
 }
 
-// MARK: - Photobooth Frame Categories & 50 Authentic Editorial / Studio Frames
+// MARK: - Photobooth Frame Categories & 72 Authentic Editorial / Studio Frames
 public enum PhotoboothFrameCategory: String, CaseIterable, Identifiable, Codable, Sendable {
     case all = "Tất cả"
     case koreanStudio = "Hàn & Studio"
@@ -284,6 +323,31 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
     case peachSodaPop = "peach_soda_pop"
     case royalVelvetGold = "royal_velvet_gold"
     case minimalGridNotebook = "grid_notebook"
+    // 6 khung Korean Studio Matte mới
+    case seoulMilk = "seoul_milk"
+    case seoulCloudBlue = "seoul_cloud_blue"
+    case seoulButterCream = "seoul_butter_cream"
+    case seoulSageMatte = "seoul_sage_matte"
+    case seoulCocoaMatte = "seoul_cocoa_matte"
+    case seoulGraphite = "seoul_graphite"
+    // 12 khung Studio Textures vật liệu thật (StudioTextures/pb_studio_tex_*.jpg)
+    case studioMarbleWhite = "studio_marble_white"
+    case studioWashiCream = "studio_washi_cream"
+    case studioThermalReceipt = "studio_thermal_receipt"
+    case studioNewsprint = "studio_newsprint"
+    case studioBrushedChrome = "studio_brushed_chrome"
+    case studioHologramPearl = "studio_hologram_pearl"
+    case studioVelvetNoir = "studio_velvet_noir"
+    case studioGridBlueprint = "studio_grid_blueprint"
+    case studioTerracottaPaper = "studio_terracotta_paper"
+    case studioSilkRose = "studio_silk_rose"
+    case studioFilmNegative = "studio_film_negative"
+    case studioLinenSand = "studio_linen_sand"
+    // 4 khung Editorial / Print Classics mới
+    case editorialMonograph = "editorial_monograph"
+    case cinemaAnamorphic = "cinema_anamorphic"
+    case postcardAirMail = "postcard_airmail"
+    case galleryExhibition = "gallery_exhibition"
     case customAITexture = "custom_ai"
 
     public var id: String { rawValue }
@@ -339,21 +403,49 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .peachSodaPop: return "Soda Đào"
         case .royalVelvetGold: return "Nhung Hoàng Gia"
         case .minimalGridNotebook: return "Sổ Ô Ly Muji"
+        case .seoulMilk: return "Sữa Seoul"
+        case .seoulCloudBlue: return "Mây Xanh Seoul"
+        case .seoulButterCream: return "Kem Bơ Seoul"
+        case .seoulSageMatte: return "Xô Thơm Lì"
+        case .seoulCocoaMatte: return "Cacao Lì"
+        case .seoulGraphite: return "Than Chì Seoul"
+        case .studioMarbleWhite: return "Đá Cẩm Thạch"
+        case .studioWashiCream: return "Giấy Washi"
+        case .studioThermalReceipt: return "Giấy In Nhiệt"
+        case .studioNewsprint: return "Giấy Báo In"
+        case .studioBrushedChrome: return "Nhôm Xước"
+        case .studioHologramPearl: return "Ngọc Trai Holo"
+        case .studioVelvetNoir: return "Nhung Đen"
+        case .studioGridBlueprint: return "Giấy Kiến Trúc"
+        case .studioTerracottaPaper: return "Giấy Đất Nung"
+        case .studioSilkRose: return "Lụa Hồng Phấn"
+        case .studioFilmNegative: return "Phim Âm Bản"
+        case .studioLinenSand: return "Vải Lanh Cát"
+        case .editorialMonograph: return "Tập Ảnh Studio"
+        case .cinemaAnamorphic: return "Điện Ảnh 35mm"
+        case .postcardAirMail: return "Thư Hàng Không"
+        case .galleryExhibition: return "Phòng Tranh"
         case .customAITexture: return "AI Thiết Kế"
         }
     }
 
     public var category: PhotoboothFrameCategory {
         switch self {
-        case .oldmoonWhite, .photoismObsidian, .life4CutsCream, .haruSkyBlue, .softPearl, .matchaGarden, .sunsetSilk, .seoulSubwaySign, .monochromeGallery, .minimalGridNotebook, .customAITexture:
+        case .oldmoonWhite, .photoismObsidian, .life4CutsCream, .haruSkyBlue, .softPearl, .matchaGarden, .sunsetSilk, .seoulSubwaySign, .monochromeGallery, .minimalGridNotebook,
+             .seoulMilk, .seoulCloudBlue, .seoulButterCream, .seoulSageMatte, .seoulCocoaMatte, .seoulGraphite,
+             .studioMarbleWhite, .studioWashiCream, .studioVelvetNoir, .studioLinenSand, .customAITexture:
             return .koreanStudio
-        case .coquettePinstripe, .pinkPlushRibbon, .lavenderWatercolor, .cafeGingham, .butterCream, .coquetteSilkRibbon, .strawberryMilkCarton, .cherryBlossomSpring, .heartLaceRed, .cloudsDaydream, .honeyButterBear, .pistachioGelato, .peachSodaPop:
+        case .coquettePinstripe, .pinkPlushRibbon, .lavenderWatercolor, .cafeGingham, .butterCream, .coquetteSilkRibbon, .strawberryMilkCarton, .cherryBlossomSpring, .heartLaceRed, .cloudsDaydream, .honeyButterBear, .pistachioGelato, .peachSodaPop,
+             .studioSilkRose:
             return .coquetteCute
-        case .denimScrapbook, .starryVelvet, .y2kBrushedChrome, .y2kFlipPhone, .musicPlayerCard, .checkerboardRetro, .cyberMatrixNeon, .cassetteMixtape, .midnightDisco:
+        case .denimScrapbook, .starryVelvet, .y2kBrushedChrome, .y2kFlipPhone, .musicPlayerCard, .checkerboardRetro, .cyberMatrixNeon, .cassetteMixtape, .midnightDisco,
+             .studioBrushedChrome, .studioHologramPearl:
             return .y2kCyber
-        case .kodak35mmSprocket, .vintageKraftPaper, .berryNightFlash, .cocoaVintage, .oldBookPage, .filmContactSheet, .royalVelvetGold, .frenchPatisserie:
+        case .kodak35mmSprocket, .vintageKraftPaper, .berryNightFlash, .cocoaVintage, .oldBookPage, .filmContactSheet, .royalVelvetGold, .frenchPatisserie,
+             .studioTerracottaPaper, .studioFilmNegative, .cinemaAnamorphic:
             return .retroFilm
-        case .boardingPass, .dailyNewspaper, .vintageCinemaTicket, .thermalReceipt, .polaroidGalleryNote, .passportStamp, .matchaLatteMenu, .vintagePostcard, .magazineCoverEditorial:
+        case .boardingPass, .dailyNewspaper, .vintageCinemaTicket, .thermalReceipt, .polaroidGalleryNote, .passportStamp, .matchaLatteMenu, .vintagePostcard, .magazineCoverEditorial,
+             .studioThermalReceipt, .studioNewsprint, .studioGridBlueprint, .editorialMonograph, .postcardAirMail, .galleryExhibition:
             return .editorialTicket
         }
     }
@@ -368,6 +460,18 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .y2kBrushedChrome: return "pb_tex_silver_foil.jpg"
         case .lavenderWatercolor: return "pb_tex_lavender_wash.jpg"
         case .vintageKraftPaper: return "pb_tex_kraft_cream.jpg"
+        case .studioMarbleWhite: return "StudioTextures/pb_studio_tex_marble_white.jpg"
+        case .studioWashiCream: return "StudioTextures/pb_studio_tex_washi_cream.jpg"
+        case .studioThermalReceipt: return "StudioTextures/pb_studio_tex_thermal_receipt.jpg"
+        case .studioNewsprint: return "StudioTextures/pb_studio_tex_newsprint.jpg"
+        case .studioBrushedChrome: return "StudioTextures/pb_studio_tex_brushed_chrome.jpg"
+        case .studioHologramPearl: return "StudioTextures/pb_studio_tex_hologram_pearl.jpg"
+        case .studioVelvetNoir: return "StudioTextures/pb_studio_tex_velvet_noir.jpg"
+        case .studioGridBlueprint: return "StudioTextures/pb_studio_tex_grid_blueprint.jpg"
+        case .studioTerracottaPaper: return "StudioTextures/pb_studio_tex_terracotta_paper.jpg"
+        case .studioSilkRose: return "StudioTextures/pb_studio_tex_silk_rose.jpg"
+        case .studioFilmNegative: return "StudioTextures/pb_studio_tex_film_negative.jpg"
+        case .studioLinenSand: return "StudioTextures/pb_studio_tex_linen_sand.jpg"
         default: return nil
         }
     }
@@ -375,7 +479,19 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
     public var usesLightInk: Bool {
         switch self {
         case .photoismObsidian, .boardingPass, .starryVelvet, .kodak35mmSprocket, .berryNightFlash, .cocoaVintage, .denimScrapbook,
-             .musicPlayerCard, .passportStamp, .cyberMatrixNeon, .heartLaceRed, .monochromeGallery, .midnightDisco, .filmContactSheet, .royalVelvetGold:
+             .musicPlayerCard, .passportStamp, .cyberMatrixNeon, .heartLaceRed, .monochromeGallery, .midnightDisco, .filmContactSheet, .royalVelvetGold,
+             .seoulCocoaMatte, .seoulGraphite, .studioVelvetNoir, .studioFilmNegative, .cinemaAnamorphic:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Các khung theo phong cách vé / hóa đơn / báo in có hỗ trợ tem QR tích hợp ở chân trang.
+    public var supportsIntrinsicQRStamp: Bool {
+        switch self {
+        case .boardingPass, .thermalReceipt, .studioThermalReceipt, .vintageCinemaTicket,
+             .dailyNewspaper, .studioNewsprint, .editorialMonograph, .galleryExhibition, .postcardAirMail:
             return true
         default:
             return false
@@ -433,6 +549,28 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .peachSodaPop: return [Color(red: 0.99, green: 0.88, blue: 0.82), Color(red: 0.97, green: 0.68, blue: 0.62)]
         case .royalVelvetGold: return [Color(red: 0.32, green: 0.06, blue: 0.11), Color(red: 0.82, green: 0.67, blue: 0.34)]
         case .minimalGridNotebook: return [Color(red: 0.98, green: 0.98, blue: 0.96), Color(red: 0.82, green: 0.85, blue: 0.88)]
+        case .seoulMilk: return [Color(red: 0.98, green: 0.97, blue: 0.95), Color(red: 0.94, green: 0.92, blue: 0.89)]
+        case .seoulCloudBlue: return [Color(red: 0.87, green: 0.91, blue: 0.94), Color(red: 0.80, green: 0.86, blue: 0.91)]
+        case .seoulButterCream: return [Color(red: 0.97, green: 0.94, blue: 0.84), Color(red: 0.93, green: 0.88, blue: 0.74)]
+        case .seoulSageMatte: return [Color(red: 0.86, green: 0.89, blue: 0.84), Color(red: 0.79, green: 0.83, blue: 0.76)]
+        case .seoulCocoaMatte: return [Color(red: 0.24, green: 0.19, blue: 0.17), Color(red: 0.18, green: 0.14, blue: 0.12)]
+        case .seoulGraphite: return [Color(red: 0.14, green: 0.14, blue: 0.16), Color(red: 0.09, green: 0.10, blue: 0.11)]
+        case .studioMarbleWhite: return [Color(red: 0.96, green: 0.96, blue: 0.95), Color(red: 0.87, green: 0.87, blue: 0.86)]
+        case .studioWashiCream: return [Color(red: 0.96, green: 0.94, blue: 0.89), Color(red: 0.90, green: 0.87, blue: 0.81)]
+        case .studioThermalReceipt: return [Color(red: 0.97, green: 0.96, blue: 0.95), Color(red: 0.22, green: 0.22, blue: 0.24)]
+        case .studioNewsprint: return [Color(red: 0.94, green: 0.92, blue: 0.88), Color(red: 0.24, green: 0.22, blue: 0.20)]
+        case .studioBrushedChrome: return [Color(red: 0.79, green: 0.81, blue: 0.84), Color(red: 0.62, green: 0.65, blue: 0.69)]
+        case .studioHologramPearl: return [Color(red: 0.92, green: 0.90, blue: 0.95), Color(red: 0.89, green: 0.94, blue: 0.96)]
+        case .studioVelvetNoir: return [Color(red: 0.08, green: 0.08, blue: 0.09), Color(red: 0.16, green: 0.16, blue: 0.18)]
+        case .studioGridBlueprint: return [Color(red: 0.95, green: 0.95, blue: 0.93), Color(red: 0.78, green: 0.82, blue: 0.86)]
+        case .studioTerracottaPaper: return [Color(red: 0.85, green: 0.61, blue: 0.52), Color(red: 0.74, green: 0.49, blue: 0.40)]
+        case .studioSilkRose: return [Color(red: 0.95, green: 0.87, blue: 0.89), Color(red: 0.90, green: 0.78, blue: 0.82)]
+        case .studioFilmNegative: return [Color(red: 0.10, green: 0.09, blue: 0.08), Color(red: 0.85, green: 0.63, blue: 0.26)]
+        case .studioLinenSand: return [Color(red: 0.91, green: 0.87, blue: 0.82), Color(red: 0.82, green: 0.78, blue: 0.72)]
+        case .editorialMonograph: return [Color(red: 0.97, green: 0.96, blue: 0.94), Color(red: 0.15, green: 0.15, blue: 0.16)]
+        case .cinemaAnamorphic: return [Color(red: 0.07, green: 0.07, blue: 0.08), Color(red: 0.84, green: 0.68, blue: 0.36)]
+        case .postcardAirMail: return [Color(red: 0.96, green: 0.94, blue: 0.90), Color(red: 0.25, green: 0.39, blue: 0.60)]
+        case .galleryExhibition: return [Color(red: 0.96, green: 0.96, blue: 0.95), Color(red: 0.82, green: 0.82, blue: 0.80)]
         case .customAITexture: return [Color(red: 0.90, green: 0.75, blue: 0.44), Color(red: 0.54, green: 0.42, blue: 0.88)]
         }
     }
@@ -805,6 +943,283 @@ public enum PhotoboothStickerAnchorZone: String, Codable, Equatable, Sendable {
     case safeCorner
 }
 
+/// Điểm neo chuẩn theo mốc khuôn mặt (Vision 2D landmarks) cho phụ kiện khóa chính xác không phá vỡ switch hiện có.
+public enum PhotoboothFacePropAnchor: String, CaseIterable, Codable, Equatable, Sendable {
+    case crownTop
+    case eyesCenter
+    case cheekLeft
+    case cheekRight
+    case hairTemple
+    case shoulderEdge
+    case safeCorner
+}
+
+// MARK: - Post-Capture Take Pool, Quality Scoring, Studio Backdrop & Color Look Models
+
+/// Chế độ chụp dư (over-capture) để chọn những tấm đẹp nhất sau phiên chụp.
+public enum PhotoboothCapturePoolMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case exact = "exact"
+    case plusTwo = "plus_two"
+    case doublePool = "double_pool"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .exact: return "Đúng khung"
+        case .plusTwo: return "+2 ảnh chọn"
+        case .doublePool: return "Gấp đôi"
+        }
+    }
+
+    public func targetTakeCount(for layout: PhotoboothLayout) -> Int {
+        switch self {
+        case .exact:
+            return layout.slotCount
+        case .plusTwo:
+            return layout.slotCount + 2
+        case .doublePool:
+            return min(10, max(layout.slotCount + 2, layout.slotCount * 2))
+        }
+    }
+}
+
+/// Điểm đánh giá chất lượng on-device (độ nét, mở mắt, chất lượng khuôn mặt) hỗ trợ gợi ý chọn ảnh.
+public struct PhotoboothTakeQualityScore: Sendable, Equatable, Codable {
+    public let overallScore: Float
+    public let faceQuality: Float
+    public let sharpnessScore: Float
+    public let eyeOpennessScore: Float
+    public let smileScore: Float
+    public let faceCount: Int
+    public let isBlinkSuspected: Bool
+    public let isBlurrySuspected: Bool
+    public let hintLabel: String?
+
+    public init(
+        overallScore: Float,
+        faceQuality: Float = 0.0,
+        sharpnessScore: Float = 0.0,
+        eyeOpennessScore: Float = 1.0,
+        smileScore: Float = 0.0,
+        faceCount: Int = 0,
+        isBlinkSuspected: Bool = false,
+        isBlurrySuspected: Bool = false,
+        hintLabel: String? = nil
+    ) {
+        self.overallScore = min(1.0, max(0.0, overallScore))
+        self.faceQuality = min(1.0, max(0.0, faceQuality))
+        self.sharpnessScore = min(1.0, max(0.0, sharpnessScore))
+        self.eyeOpennessScore = min(1.0, max(0.0, eyeOpennessScore))
+        self.smileScore = min(1.0, max(0.0, smileScore))
+        self.faceCount = max(0, faceCount)
+        self.isBlinkSuspected = isBlinkSuspected
+        self.isBlurrySuspected = isBlurrySuspected
+        self.hintLabel = hintLabel
+    }
+}
+
+/// Phông nền Studio Hàn tách chủ thể on-device (không phá hủy ảnh gốc).
+public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codable, Sendable {
+    case original = "original"
+    case studioPorcelain = "studio_porcelain"
+    case studioCream = "studio_cream"
+    case studioBlush = "studio_blush"
+    case studioSky = "studio_sky"
+    case studioCoolGray = "studio_cool_gray"
+    case studioMocha = "studio_mocha"
+    case studioCharcoal = "studio_charcoal"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .original: return "Nền gốc"
+        case .studioPorcelain: return "Trắng sứ"
+        case .studioCream: return "Kem ấm"
+        case .studioBlush: return "Hồng phấn"
+        case .studioSky: return "Xanh pastel"
+        case .studioCoolGray: return "Xám studio"
+        case .studioMocha: return "Nâu mocha"
+        case .studioCharcoal: return "Than chì"
+        }
+    }
+
+    public var swatchHex: String {
+        switch self {
+        case .original: return "#1C1C1E"
+        case .studioPorcelain: return "#F5F3EE"
+        case .studioCream: return "#F1E8D8"
+        case .studioBlush: return "#F3DFE4"
+        case .studioSky: return "#DCE8F2"
+        case .studioCoolGray: return "#D6D9DF"
+        case .studioMocha: return "#7A6256"
+        case .studioCharcoal: return "#25262A"
+        }
+    }
+
+    public var backdropRGB: (CGFloat, CGFloat, CGFloat)? {
+        switch self {
+        case .original: return nil
+        case .studioPorcelain: return (0.961, 0.953, 0.933)
+        case .studioCream: return (0.945, 0.910, 0.847)
+        case .studioBlush: return (0.953, 0.875, 0.894)
+        case .studioSky: return (0.863, 0.910, 0.949)
+        case .studioCoolGray: return (0.839, 0.851, 0.875)
+        case .studioMocha: return (0.478, 0.384, 0.337)
+        case .studioCharcoal: return (0.145, 0.149, 0.165)
+        }
+    }
+
+    public var keyLightIntensity: CGFloat {
+        switch self {
+        case .original: return 0.0
+        case .studioPorcelain: return 0.22
+        case .studioCream: return 0.24
+        case .studioBlush: return 0.20
+        case .studioSky: return 0.20
+        case .studioCoolGray: return 0.25
+        case .studioMocha: return 0.30
+        case .studioCharcoal: return 0.34
+        }
+    }
+
+    public var swatchColor: Color {
+        if let rgb = backdropRGB {
+            return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
+        }
+        return Color(red: 0.11, green: 0.11, blue: 0.12)
+    }
+}
+
+/// Bộ màu phim & studio on-device (CoreImage) áp mượt lên toàn bộ dải ảnh với thanh cường độ 0...1.
+public enum PhotoboothColorLook: String, CaseIterable, Identifiable, Codable, Sendable {
+    case original = "original"
+    case seoulClear = "seoul_clear"
+    case filmCream = "film_cream"
+    case classicChrome = "classic_chrome"
+    case coolTokyo = "cool_tokyo"
+    case warmSunset = "warm_sunset"
+    case softPeach = "soft_peach"
+    case bwEditorial = "bw_editorial"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .original: return "Gốc"
+        case .seoulClear: return "Sáng trong"
+        case .filmCream: return "Phim kem"
+        case .classicChrome: return "Cổ điển"
+        case .coolTokyo: return "Xanh lạnh"
+        case .warmSunset: return "Ấm chiều"
+        case .softPeach: return "Hồng đào"
+        case .bwEditorial: return "Đen trắng"
+        }
+    }
+
+    public var swatchHex: String {
+        switch self {
+        case .original: return "#8E8E93"
+        case .seoulClear: return "#F2EDE8"
+        case .filmCream: return "#E9DEC8"
+        case .classicChrome: return "#7C8B8A"
+        case .coolTokyo: return "#A7C4D4"
+        case .warmSunset: return "#E3A780"
+        case .softPeach: return "#EFC2BA"
+        case .bwEditorial: return "#3A3A3C"
+        }
+    }
+
+    public var swatchColor: Color {
+        switch self {
+        case .original: return Color(red: 0.56, green: 0.56, blue: 0.58)
+        case .seoulClear: return Color(red: 0.95, green: 0.93, blue: 0.91)
+        case .filmCream: return Color(red: 0.91, green: 0.87, blue: 0.78)
+        case .classicChrome: return Color(red: 0.49, green: 0.55, blue: 0.54)
+        case .coolTokyo: return Color(red: 0.65, green: 0.77, blue: 0.83)
+        case .warmSunset: return Color(red: 0.89, green: 0.65, blue: 0.50)
+        case .softPeach: return Color(red: 0.94, green: 0.76, blue: 0.73)
+        case .bwEditorial: return Color(red: 0.23, green: 0.23, blue: 0.24)
+        }
+    }
+}
+
+/// Một lượt ảnh chụp thô trong kho chọn (Take Pool), hỗ trợ chọn ảnh đẹp, đổi phông nền & căn khung không phá hủy.
+public struct PhotoboothCaptureTake: Identifiable, Sendable {
+    public let id: UUID
+    public var image: CGImage
+    public var originalImage: CGImage
+    public var aiStyledImage: CGImage?
+    public var isAIStyleActive: Bool
+    public var backdropImage: CGImage?
+    public var studioBackdrop: PhotoboothStudioBackdrop
+    public var isMirrored: Bool
+    public var capturedAt: Date
+    public var quality: PhotoboothTakeQualityScore?
+    public var cropOffsetX: CGFloat
+    public var cropOffsetY: CGFloat
+    public var zoomScale: CGFloat
+
+    public init(
+        id: UUID = UUID(),
+        image: CGImage,
+        originalImage: CGImage? = nil,
+        aiStyledImage: CGImage? = nil,
+        isAIStyleActive: Bool = false,
+        backdropImage: CGImage? = nil,
+        studioBackdrop: PhotoboothStudioBackdrop = .original,
+        isMirrored: Bool = false,
+        capturedAt: Date = Date(),
+        quality: PhotoboothTakeQualityScore? = nil,
+        cropOffsetX: CGFloat = 0,
+        cropOffsetY: CGFloat = 0,
+        zoomScale: CGFloat = 1.0
+    ) {
+        self.id = id
+        self.image = image
+        self.originalImage = originalImage ?? image
+        self.aiStyledImage = aiStyledImage
+        self.isAIStyleActive = isAIStyleActive
+        self.backdropImage = backdropImage
+        self.studioBackdrop = studioBackdrop
+        self.isMirrored = isMirrored
+        self.capturedAt = capturedAt
+        self.quality = quality
+        self.cropOffsetX = min(1.0, max(-1.0, cropOffsetX))
+        self.cropOffsetY = min(1.0, max(-1.0, cropOffsetY))
+        self.zoomScale = min(2.0, max(1.0, zoomScale))
+    }
+
+    public var displayImage: CGImage {
+        if isAIStyleActive, let aiStyledImage {
+            return aiStyledImage
+        }
+        if studioBackdrop != .original, let backdropImage {
+            return backdropImage
+        }
+        return image
+    }
+
+    public func toSlotPhoto() -> PhotoboothSlotPhoto {
+        PhotoboothSlotPhoto(
+            id: id,
+            takeID: id,
+            image: image,
+            originalImage: originalImage,
+            aiStyledImage: aiStyledImage,
+            isAIStyleActive: isAIStyleActive,
+            backdropImage: backdropImage,
+            studioBackdrop: studioBackdrop,
+            isMirrored: isMirrored,
+            cropOffsetX: cropOffsetX,
+            cropOffsetY: cropOffsetY,
+            zoomScale: zoomScale,
+            quality: quality
+        )
+    }
+}
+
 /// Chủ đề tự động dán sticker thông minh 1 chạm theo nhận diện khuôn mặt & không gian trống.
 public enum PhotoboothAutoDecorateStyle: String, CaseIterable, Identifiable, Sendable {
     case smartAdaptive = "Tự động theo mặt"
@@ -819,6 +1234,7 @@ public enum PhotoboothAutoDecorateStyle: String, CaseIterable, Identifiable, Sen
 public enum PhotoboothTimelapseStyle: String, CaseIterable, Identifiable, Sendable {
     case movingStrip = "Khung động (Life4Cuts)"
     case btsReelsReveal = "Hậu trường + Lật ảnh"
+    case boomerang = "Boomerang (Lặp mượt)"
 
     public var id: String { rawValue }
 }
@@ -843,11 +1259,13 @@ public enum PhotoboothTimelapseSpeed: Double, CaseIterable, Identifiable, Sendab
 /// Khung hình nén JPEG nhẹ ghi lại tự động trong quá trình tạo dáng chụp Photobooth.
 public struct PhotoboothTimelapseClipFrame: Sendable {
     public let slotIndex: Int
+    public let takeID: UUID?
     public let timestamp: TimeInterval
     public let jpegData: Data
 
-    public init(slotIndex: Int, timestamp: TimeInterval, jpegData: Data) {
+    public init(slotIndex: Int, timestamp: TimeInterval, jpegData: Data, takeID: UUID? = nil) {
         self.slotIndex = slotIndex
+        self.takeID = takeID
         self.timestamp = timestamp
         self.jpegData = jpegData
     }
@@ -929,27 +1347,57 @@ public struct PlacedPhotoboothSticker: Identifiable, Codable, Equatable, Sendabl
 
 public struct PhotoboothSlotPhoto: Identifiable, Sendable {
     public let id: UUID
+    public var takeID: UUID?
     public var image: CGImage
     public var originalImage: CGImage
     public var aiStyledImage: CGImage?
     public var isAIStyleActive: Bool
+    public var backdropImage: CGImage?
+    public var studioBackdrop: PhotoboothStudioBackdrop
     public var isMirrored: Bool
+    public var cropOffsetX: CGFloat
+    public var cropOffsetY: CGFloat
+    public var zoomScale: CGFloat
+    public var quality: PhotoboothTakeQualityScore?
 
     public init(
         id: UUID = UUID(),
+        takeID: UUID? = nil,
         image: CGImage,
-        isMirrored: Bool = false
+        originalImage: CGImage? = nil,
+        aiStyledImage: CGImage? = nil,
+        isAIStyleActive: Bool = false,
+        backdropImage: CGImage? = nil,
+        studioBackdrop: PhotoboothStudioBackdrop = .original,
+        isMirrored: Bool = false,
+        cropOffsetX: CGFloat = 0,
+        cropOffsetY: CGFloat = 0,
+        zoomScale: CGFloat = 1.0,
+        quality: PhotoboothTakeQualityScore? = nil
     ) {
         self.id = id
+        self.takeID = takeID
         self.image = image
-        self.originalImage = image
-        self.aiStyledImage = nil
-        self.isAIStyleActive = false
+        self.originalImage = originalImage ?? image
+        self.aiStyledImage = aiStyledImage
+        self.isAIStyleActive = isAIStyleActive
+        self.backdropImage = backdropImage
+        self.studioBackdrop = studioBackdrop
         self.isMirrored = isMirrored
+        self.cropOffsetX = min(1.0, max(-1.0, cropOffsetX))
+        self.cropOffsetY = min(1.0, max(-1.0, cropOffsetY))
+        self.zoomScale = min(2.0, max(1.0, zoomScale))
+        self.quality = quality
     }
 
     public var displayImage: CGImage {
-        (isAIStyleActive ? aiStyledImage : nil) ?? image
+        if isAIStyleActive, let aiStyledImage {
+            return aiStyledImage
+        }
+        if studioBackdrop != .original, let backdropImage {
+            return backdropImage
+        }
+        return image
     }
 }
 
@@ -964,6 +1412,11 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
     public var showDateStamp: Bool = true
     public var customCaption: String = "ALIGN STUDIO"
     public var paperFinish: PhotoboothPaperFinish = .mattePaper
+    public var colorLook: PhotoboothColorLook = .original
+    public var colorLookIntensity: Double = 0.85
+    public var showQRStamp: Bool = false
+    public var qrPayload: String = ""
+    public var footerSubtitle: String = ""
 
     public init(
         layout: PhotoboothLayout = .strip4x1,
@@ -974,7 +1427,12 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
         marginScale: CGFloat = 1.0,
         showDateStamp: Bool = true,
         customCaption: String = "ALIGN STUDIO",
-        paperFinish: PhotoboothPaperFinish = .mattePaper
+        paperFinish: PhotoboothPaperFinish = .mattePaper,
+        colorLook: PhotoboothColorLook = .original,
+        colorLookIntensity: Double = 0.85,
+        showQRStamp: Bool = false,
+        qrPayload: String = "",
+        footerSubtitle: String = ""
     ) {
         self.layout = layout
         self.frameStyle = frameStyle
@@ -985,5 +1443,35 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
         self.showDateStamp = showDateStamp
         self.customCaption = customCaption
         self.paperFinish = paperFinish
+        self.colorLook = colorLook
+        self.colorLookIntensity = min(1.0, max(0.0, colorLookIntensity))
+        self.showQRStamp = showQRStamp
+        self.qrPayload = qrPayload
+        self.footerSubtitle = footerSubtitle
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case layout, frameStyle, customAITextureFilename, customBackgroundHex
+        case slotCornerRadiusRatio, marginScale, showDateStamp, customCaption, paperFinish
+        case colorLook, colorLookIntensity, showQRStamp, qrPayload, footerSubtitle
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.layout = try c.decodeIfPresent(PhotoboothLayout.self, forKey: .layout) ?? .strip4x1
+        self.frameStyle = try c.decodeIfPresent(PhotoboothFrameStyle.self, forKey: .frameStyle) ?? .oldmoonWhite
+        self.customAITextureFilename = try c.decodeIfPresent(String.self, forKey: .customAITextureFilename)
+        self.customBackgroundHex = try c.decodeIfPresent(String.self, forKey: .customBackgroundHex)
+        self.slotCornerRadiusRatio = try c.decodeIfPresent(CGFloat.self, forKey: .slotCornerRadiusRatio) ?? 0.0
+        self.marginScale = try c.decodeIfPresent(CGFloat.self, forKey: .marginScale) ?? 1.0
+        self.showDateStamp = try c.decodeIfPresent(Bool.self, forKey: .showDateStamp) ?? true
+        self.customCaption = try c.decodeIfPresent(String.self, forKey: .customCaption) ?? "ALIGN STUDIO"
+        self.paperFinish = try c.decodeIfPresent(PhotoboothPaperFinish.self, forKey: .paperFinish) ?? .mattePaper
+        self.colorLook = try c.decodeIfPresent(PhotoboothColorLook.self, forKey: .colorLook) ?? .original
+        let rawIntensity = try c.decodeIfPresent(Double.self, forKey: .colorLookIntensity) ?? 0.85
+        self.colorLookIntensity = min(1.0, max(0.0, rawIntensity))
+        self.showQRStamp = try c.decodeIfPresent(Bool.self, forKey: .showQRStamp) ?? false
+        self.qrPayload = try c.decodeIfPresent(String.self, forKey: .qrPayload) ?? ""
+        self.footerSubtitle = try c.decodeIfPresent(String.self, forKey: .footerSubtitle) ?? ""
     }
 }

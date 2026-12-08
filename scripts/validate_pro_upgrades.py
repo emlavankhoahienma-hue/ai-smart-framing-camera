@@ -924,17 +924,29 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             self.assertIn(f"/* {fname} */", pbx)
             self.assertIn(f"/* {fname} in Sources */", pbx)
 
-        # 2. Verify all 36 bundled transparent PNG stickers + 8 studio paper/fabric JPEG textures exist + CI copies both
+        # 2. Verify all 36 root + 34 Fluent 3D bundled transparent PNG stickers (70 total)
+        #    and 8 root + 12 StudioTextures JPEG frame textures (20 total) exist + CI copies all
         pb_dir = ROOT / "Resources" / "PhotoboothAssets"
         pngs = list(pb_dir.glob("pb_*.png"))
-        self.assertEqual(len(pngs), 36, f"Expected 36 bundled stickers, found {len(pngs)}")
+        self.assertEqual(len(pngs), 36, f"Expected 36 root bundled stickers, found {len(pngs)}")
         for p in pngs:
             head = p.read_bytes()[:8]
             self.assertEqual(head, b"\x89PNG\r\n\x1a\n", f"Invalid PNG header in {p.name}")
 
+        fluent_pngs = list((pb_dir / "FluentStickers").glob("pb_fluent_*.png"))
+        self.assertEqual(len(fluent_pngs), 34, f"Expected 34 Fluent 3D stickers, found {len(fluent_pngs)}")
+        for p in fluent_pngs:
+            head = p.read_bytes()[:8]
+            self.assertEqual(head, b"\x89PNG\r\n\x1a\n", f"Invalid PNG header in {p.name}")
+
         jpgs = list(pb_dir.glob("pb_tex_*.jpg"))
-        self.assertEqual(len(jpgs), 8, f"Expected 8 bundled frame textures, found {len(jpgs)}")
+        self.assertEqual(len(jpgs), 8, f"Expected 8 root bundled frame textures, found {len(jpgs)}")
         for j in jpgs:
+            self.assertEqual(j.read_bytes()[:3], b"\xff\xd8\xff", f"Invalid JPEG header in {j.name}")
+
+        studio_jpgs = list((pb_dir / "StudioTextures").glob("pb_studio_tex_*.jpg"))
+        self.assertEqual(len(studio_jpgs), 12, f"Expected 12 StudioTextures frame textures, found {len(studio_jpgs)}")
+        for j in studio_jpgs:
             self.assertEqual(j.read_bytes()[:3], b"\xff\xd8\xff", f"Invalid JPEG header in {j.name}")
 
         yml = (ROOT.parent / ".github" / "workflows" / "ios-build.yml").read_text(encoding="utf-8")
@@ -1278,18 +1290,23 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         for live_buf in ("&bLeica,", "&bNikon,", "&bContax,", "&bHassel,", "&bPolaroid,"):
             self.assertNotIn(f"addTransient(into: {live_buf} t0: 0.000", shutter)
 
-        # 3. 50 Photobooth Frames + 6 Categories + Gemini Photo System Prompt Engine & 1-Tap Presets
+        # 3. 72 Photobooth Frames (50 original + 22 Korean Studio / StudioTextures / Editorial) + 6 Categories + Gemini Photo System Prompt Engine & 1-Tap Presets
         pb_models = source("Models/PhotoboothModels.swift")
         m_enum = re.search(r"public enum PhotoboothFrameStyle:[^{]+\{(.*?)\n\s*public var id:", pb_models, re.S)
         self.assertIsNotNone(m_enum)
         frame_cases = re.findall(r"case\s+(\w+)\s*=", m_enum.group(1))
-        self.assertEqual(len(frame_cases), 50, f"Expected 50 PhotoboothFrameStyle cases, got {len(frame_cases)}")
+        self.assertEqual(len(frame_cases), 72, f"Expected 72 PhotoboothFrameStyle cases, got {len(frame_cases)}")
 
         for tok in [
             "public enum PhotoboothFrameCategory",
             "public enum PhotoboothAIStickerPreset",
             "public enum PhotoboothAIFramePreset",
             "public enum PhotoboothAISystemPromptEngine",
+            "public enum PhotoboothCapturePoolMode",
+            "public struct PhotoboothTakeQualityScore",
+            "public enum PhotoboothStudioBackdrop",
+            "public enum PhotoboothColorLook",
+            "public struct PhotoboothCaptureTake",
             "composeStickerSystemPrompt(",
             "composeFrameSystemPrompt(",
             "composePortraitSystemPrompt(",
@@ -1297,8 +1314,33 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "case y2kFlipPhone",
             "case musicPlayerCard",
             "case minimalGridNotebook",
+            "case polaroidClassic",
+            "case editorial3",
+            "case seoulMilk",
+            "case studioMarbleWhite",
+            "case editorialMonograph",
+            "case galleryExhibition",
         ]:
             self.assertIn(tok, pb_models)
+
+        assets_mgr = source("Services/PhotoboothAssetManager.swift")
+        for tok in [
+            "fluentCoquetteItems",
+            "fluentY2KItems",
+            "resolveBundledAssetPath(",
+            "pb_fluent_ribbon",
+            "pb_fluent_sunglasses",
+        ]:
+            self.assertIn(tok, assets_mgr)
+
+        smart = source("Services/PhotoboothSmartPlacementEngine.swift")
+        for tok in [
+            "evaluateTakeQuality(",
+            "rankAndSelectBestTakes(",
+            "applyStudioBackdrop(",
+            "clearBackdropMaskCache(",
+        ]:
+            self.assertIn(tok, smart)
 
         renderer = source("Services/PhotoboothStripRenderer.swift")
         for new_frame in [
@@ -1327,18 +1369,40 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "case .peachSodaPop:",
             "case .royalVelvetGold:",
             "case .minimalGridNotebook:",
+            "case .seoulMilk:",
+            "case .studioMarbleWhite:",
+            "case .editorialMonograph:",
+            "case .galleryExhibition:",
+            "PhotoboothColorGradingEngine",
+            "CIQRCodeGenerator",
+            "CIRandomGenerator",
+            "renderFrameOverDetailsOverlay(",
         ]:
             self.assertIn(new_frame, renderer)
+        self.assertNotIn("VOGUE", renderer)
+        self.assertNotIn("KODAK", renderer)
 
         editor = source("Views/PhotoboothEditorSheetView.swift")
         for tok in [
-            "STUDIO AI · GEMINI PHOTO",
-            "System Prompt Tự Động",
+            "PhotoboothFocusedDrawer",
+            'case select = "Chọn ảnh"',
+            'case frames = "Khung"',
+            'case colorBackdrop = "Màu & Nền"',
+            'case stickers = "Sticker"',
+            'title: "Video"',
+            "photoboothCapturedTakes",
+            "takeContactSheetCell(",
+            "rankAndSelectBestTakes(",
+            "applyStudioBackdrop(",
+            "PhotoboothColorLook.allCases",
+            "PhotoboothStudioBackdrop.allCases",
             "PhotoboothAIStickerPreset.allCases",
             "PhotoboothAIFramePreset.allCases",
             "PhotoboothFrameCategory.allCases",
         ]:
             self.assertIn(tok, editor)
+        self.assertNotIn("STUDIO AI · GEMINI PHOTO", editor)
+        self.assertNotIn("System Prompt Tự Động", editor)
 
     def test_25_apple_photographic_styles_english_names_0x0054_casts_and_liquid_pad_wave(self):
         models = source("Models/PhotographicStyleModels.swift")
