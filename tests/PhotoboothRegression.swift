@@ -69,10 +69,10 @@ enum PhotoboothRegression {
         logStage("1/6 Layouts & geometry")
         testLayoutsAndGeometry()
 
-        logStage("2/6 72 frames, textures & brand hygiene")
+        logStage("2/6 80 frames, textures & brand hygiene")
         testFramesTexturesAndNoBrandText(repoRoot: repoRoot)
 
-        logStage("3/6 Bundled stickers, textures & MIT license")
+        logStage("3/6 Bundled stickers (86), textures (28), AI backdrops (9) & MIT license")
         testBundledAssetsAndLicense(repoRoot: repoRoot)
 
         logStage("4/6 Models & AI prompt engine")
@@ -158,16 +158,30 @@ enum PhotoboothRegression {
         logStage("probe-backdrop-seg: start")
         let sourceImage = loadPortraitOrSynthetic(repoRoot: repoRoot)
         let probeID = UUID()
-        let out = await PhotoboothSmartPlacementEngine.applyStudioBackdrop(
+        let outSolid = await PhotoboothSmartPlacementEngine.applyStudioBackdrop(
             to: sourceImage,
             takeID: probeID,
             backdrop: .studioPorcelain
         )
+        let cocoaURL = repoRoot.appendingPathComponent("AISmartFramingCamera/Resources/PhotoboothAssets/StudioBackdrops/pb_bg_cocoa_stars.jpg")
+        let outCocoa = await PhotoboothSmartPlacementEngine.applyStudioBackdrop(
+            to: sourceImage,
+            takeID: probeID,
+            backdrop: .boothCocoaStars,
+            backdropImageURL: cocoaURL
+        )
         PhotoboothSmartPlacementEngine.clearBackdropMaskCache()
-        if let out {
-            logStage("probe-backdrop-seg: produced \(out.width)x\(out.height)")
-            if out.width != sourceImage.width || out.height != sourceImage.height {
-                fputs("FAIL: backdrop segmentation dimensions mismatch \(out.width)x\(out.height)\n", stderr)
+        if let outSolid {
+            logStage("probe-backdrop-seg: solid produced \(outSolid.width)x\(outSolid.height)")
+            if outSolid.width != sourceImage.width || outSolid.height != sourceImage.height {
+                fputs("FAIL: solid backdrop dimensions mismatch \(outSolid.width)x\(outSolid.height)\n", stderr)
+                exit(1)
+            }
+        }
+        if let outCocoa {
+            logStage("probe-backdrop-seg: cocoaStars AI backdrop + CIGuidedFilter produced \(outCocoa.width)x\(outCocoa.height)")
+            if outCocoa.width != sourceImage.width || outCocoa.height != sourceImage.height {
+                fputs("FAIL: cocoaStars backdrop dimensions mismatch \(outCocoa.width)x\(outCocoa.height)\n", stderr)
                 exit(1)
             }
         } else {
@@ -178,7 +192,8 @@ enum PhotoboothRegression {
     // MARK: - 1. Layouts & Pixel Geometry
 
     private static func testLayoutsAndGeometry() {
-        expect(PhotoboothLayout.allCases.count == 10, "Expected 10 PhotoboothLayout cases, got \(PhotoboothLayout.allCases.count)")
+        expect(PhotoboothLayout.allCases.count == 11, "Expected 11 PhotoboothLayout cases, got \(PhotoboothLayout.allCases.count)")
+        expect(PhotoboothLayout.allCases.contains(.photoTime6Cut), "Missing .photoTime6Cut layout")
         expect(PhotoboothLayout.allCases.contains(.polaroidClassic), "Missing .polaroidClassic layout")
         expect(PhotoboothLayout.allCases.contains(.editorial3), "Missing .editorial3 layout")
 
@@ -233,12 +248,24 @@ enum PhotoboothRegression {
             expect(abs(eRects[1].minY - eRects[2].minY) <= 1.5, "editorial3 bottom 2 slots must align horizontally")
             expect(eRects[2].minX > eRects[1].maxX, "editorial3 bottom right slot must lie right of bottom left slot")
         }
+
+        let pt6Canvas = PhotoboothLayout.photoTime6Cut.canvasSize
+        expect(pt6Canvas.width == 1600 && pt6Canvas.height == 2400, "photoTime6Cut canvas should be 1600x2400, got \(pt6Canvas)")
+        expect(PhotoboothLayout.photoTime6Cut.slotCount == 6, "photoTime6Cut must require 6 distinct shots")
+        let pt6Rects = PhotoboothLayout.photoTime6Cut.slotRects(in: pt6Canvas, marginScale: 1.0)
+        expect(pt6Rects.count == 6, "photoTime6Cut must have 6 slot rects")
+        if pt6Rects.count == 6 {
+            expect(pt6Rects[0].minY >= pt6Canvas.height * 0.095, "photoTime6Cut must reserve top header band >= 9.5%")
+            expect(abs(pt6Rects[0].minY - pt6Rects[1].minY) <= 1.0, "photoTime6Cut row 0 must align horizontally")
+            expect(pt6Rects[1].minX > pt6Rects[0].maxX, "photoTime6Cut col 1 must lie right of col 0")
+            expect(pt6Rects[4].minY > pt6Rects[2].maxY, "photoTime6Cut row 2 must lie below row 1")
+        }
     }
 
-    // MARK: - 2. 72 Frames, Texture Resolution & Trademark Hygiene
+    // MARK: - 2. 80 Frames, Texture Resolution & Trademark Hygiene
 
     private static func testFramesTexturesAndNoBrandText(repoRoot: URL) {
-        expect(PhotoboothFrameStyle.allCases.count == 72, "Expected 72 PhotoboothFrameStyle cases, got \(PhotoboothFrameStyle.allCases.count)")
+        expect(PhotoboothFrameStyle.allCases.count == 80, "Expected 80 PhotoboothFrameStyle cases, got \(PhotoboothFrameStyle.allCases.count)")
         let assetsDir = repoRoot.appendingPathComponent("AISmartFramingCamera/Resources/PhotoboothAssets")
 
         var textureCount = 0
@@ -260,7 +287,7 @@ enum PhotoboothRegression {
                 }
             }
         }
-        expect(textureCount == 20, "Expected 20 textured frame styles (8 root + 12 StudioTextures), got \(textureCount)")
+        expect(textureCount == 28, "Expected 28 textured frame styles (8 root + 12 StudioTextures + 8 CraftFrames), got \(textureCount)")
 
         let rendererPath = repoRoot.appendingPathComponent("AISmartFramingCamera/Services/PhotoboothStripRenderer.swift")
         let editorPath = repoRoot.appendingPathComponent("AISmartFramingCamera/Views/PhotoboothEditorSheetView.swift")
@@ -285,30 +312,46 @@ enum PhotoboothRegression {
     private static func testBundledAssetsAndLicense(repoRoot: URL) {
         let assetsDir = repoRoot.appendingPathComponent("AISmartFramingCamera/Resources/PhotoboothAssets")
         let fluentDir = assetsDir.appendingPathComponent("FluentStickers")
+        let craftStickerDir = assetsDir.appendingPathComponent("CraftStickers")
         let studioTexDir = assetsDir.appendingPathComponent("StudioTextures")
+        let craftFrameDir = assetsDir.appendingPathComponent("CraftFrames")
+        let studioBackdropDir = assetsDir.appendingPathComponent("StudioBackdrops")
 
         let rootPNGs = listFiles(in: assetsDir, prefix: "pb_", ext: "png")
         let fluentPNGs = listFiles(in: fluentDir, prefix: "pb_fluent_", ext: "png")
+        let craftPNGs = listFiles(in: craftStickerDir, prefix: "pb_craft_", ext: "png")
         let rootJPGs = listFiles(in: assetsDir, prefix: "pb_tex_", ext: "jpg")
         let studioJPGs = listFiles(in: studioTexDir, prefix: "pb_studio_tex_", ext: "jpg")
+        let craftFrameJPGs = listFiles(in: craftFrameDir, prefix: "pb_craft_frame_", ext: "jpg")
+        let backdropJPGs = listFiles(in: studioBackdropDir, prefix: "pb_bg_", ext: "jpg")
 
         expect(rootPNGs.count >= 36, "Expected >= 36 root pb_*.png stickers, got \(rootPNGs.count)")
         expect(fluentPNGs.count >= 34, "Expected >= 34 FluentStickers/pb_fluent_*.png stickers, got \(fluentPNGs.count)")
+        expect(craftPNGs.count >= 16, "Expected >= 16 CraftStickers/pb_craft_*.png stickers, got \(craftPNGs.count)")
         expect(rootJPGs.count >= 8, "Expected >= 8 root pb_tex_*.jpg textures, got \(rootJPGs.count)")
         expect(studioJPGs.count >= 12, "Expected >= 12 StudioTextures/pb_studio_tex_*.jpg textures, got \(studioJPGs.count)")
+        expect(craftFrameJPGs.count >= 8, "Expected >= 8 CraftFrames/pb_craft_frame_*.jpg textures, got \(craftFrameJPGs.count)")
+        expect(backdropJPGs.count >= 9, "Expected >= 9 StudioBackdrops/pb_bg_*.jpg backdrops, got \(backdropJPGs.count)")
 
-        for url in rootPNGs + fluentPNGs {
+        for url in rootPNGs + fluentPNGs + craftPNGs {
             if let cg = decodeCGImage(at: url) {
                 expect(cg.width >= 32 && cg.height >= 32, "Sticker \(url.lastPathComponent) invalid dimensions \(cg.width)x\(cg.height)")
             } else {
                 expect(false, "Sticker \(url.lastPathComponent) failed ImageIO decode")
             }
         }
-        for url in rootJPGs + studioJPGs {
+        for url in rootJPGs + studioJPGs + craftFrameJPGs + backdropJPGs {
             if let cg = decodeCGImage(at: url) {
-                expect(cg.width >= 64 && cg.height >= 64, "Texture \(url.lastPathComponent) invalid dimensions \(cg.width)x\(cg.height)")
+                expect(cg.width >= 64 && cg.height >= 64, "Texture/Backdrop \(url.lastPathComponent) invalid dimensions \(cg.width)x\(cg.height)")
             } else {
-                expect(false, "Texture \(url.lastPathComponent) failed ImageIO decode")
+                expect(false, "Texture/Backdrop \(url.lastPathComponent) failed ImageIO decode")
+            }
+        }
+
+        for bg in PhotoboothStudioBackdrop.allCases {
+            if let fname = bg.bundledImageFilename {
+                let bgURL = assetsDir.appendingPathComponent(fname)
+                expect(FileManager.default.fileExists(atPath: bgURL.path), "Missing bundled backdrop \(fname) for \(bg.rawValue)")
             }
         }
 
@@ -325,9 +368,10 @@ enum PhotoboothRegression {
 
     private static func testModelsAndPromptEngine() {
         expect(PhotoboothColorLook.allCases.count == 8, "Expected 8 PhotoboothColorLook cases, got \(PhotoboothColorLook.allCases.count)")
-        expect(PhotoboothStudioBackdrop.allCases.count == 8, "Expected 8 PhotoboothStudioBackdrop cases, got \(PhotoboothStudioBackdrop.allCases.count)")
+        expect(PhotoboothStudioBackdrop.allCases.count == 17, "Expected 17 PhotoboothStudioBackdrop cases, got \(PhotoboothStudioBackdrop.allCases.count)")
         expect(PhotoboothCapturePoolMode.exact.targetTakeCount(for: .strip4x1) == 4, "exact 4x1 take count should be 4")
         expect(PhotoboothCapturePoolMode.plusTwo.targetTakeCount(for: .strip4x1) == 6, "plusTwo 4x1 take count should be 6")
+        expect(PhotoboothCapturePoolMode.plusTwo.targetTakeCount(for: .photoTime6Cut) == 8, "plusTwo photoTime6Cut take count should be 8")
         expect(PhotoboothCapturePoolMode.doublePool.targetTakeCount(for: .strip4x1) == 8, "doublePool 4x1 take count should be 8")
         expect(PhotoboothCapturePoolMode.doublePool.targetTakeCount(for: .grid2x4) == 10, "doublePool 2x4 take count should be capped at 10")
         expect(PhotoboothTimelapseStyle.allCases.contains(.boomerang), "PhotoboothTimelapseStyle must include .boomerang")

@@ -1290,15 +1290,16 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         for live_buf in ("&bLeica,", "&bNikon,", "&bContax,", "&bHassel,", "&bPolaroid,"):
             self.assertNotIn(f"addTransient(into: {live_buf} t0: 0.000", shutter)
 
-        # 3. 72 Photobooth Frames (50 original + 22 Korean Studio / StudioTextures / Editorial) + 6 Categories + Gemini Photo System Prompt Engine & 1-Tap Presets
+        # 3. 80 Photobooth Frames (50 original + 22 Korean Studio / StudioTextures / Editorial + 8 AI Craft Frames) + 11 Layouts (incl. photoTime6Cut) + 17 Studio Backdrops + Live Backdrop Engine
         pb_models = source("Models/PhotoboothModels.swift")
         m_enum = re.search(r"public enum PhotoboothFrameStyle:[^{]+\{(.*?)\n\s*public var id:", pb_models, re.S)
         self.assertIsNotNone(m_enum)
         frame_cases = re.findall(r"case\s+(\w+)\s*=", m_enum.group(1))
-        self.assertEqual(len(frame_cases), 72, f"Expected 72 PhotoboothFrameStyle cases, got {len(frame_cases)}")
+        self.assertEqual(len(frame_cases), 80, f"Expected 80 PhotoboothFrameStyle cases, got {len(frame_cases)}")
 
         for tok in [
             "public enum PhotoboothFrameCategory",
+            "public enum PhotoboothBackdropCategory",
             "public enum PhotoboothAIStickerPreset",
             "public enum PhotoboothAIFramePreset",
             "public enum PhotoboothAISystemPromptEngine",
@@ -1310,6 +1311,7 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "composeStickerSystemPrompt(",
             "composeFrameSystemPrompt(",
             "composePortraitSystemPrompt(",
+            "case photoTime6Cut",
             "case seoulSubwaySign",
             "case y2kFlipPhone",
             "case musicPlayerCard",
@@ -1320,18 +1322,41 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             "case studioMarbleWhite",
             "case editorialMonograph",
             "case galleryExhibition",
+            "case craftCocoaStars",
+            "case craftElevatorSteel",
+            "case boothCocoaStars",
+            "case boothBlushShimmer",
         ]:
             self.assertIn(tok, pb_models)
 
         assets_mgr = source("Services/PhotoboothAssetManager.swift")
         for tok in [
+            "craftCoquetteItems",
+            "craftY2KItems",
             "fluentCoquetteItems",
             "fluentY2KItems",
             "resolveBundledAssetPath(",
+            "cachedTakeThumbnail(",
+            "bundledBackdropThumbImage(",
+            "pb_craft_satin_bow",
             "pb_fluent_ribbon",
             "pb_fluent_sunglasses",
         ]:
             self.assertIn(tok, assets_mgr)
+
+        live_bg = source("Services/PhotoboothLiveBackdropEngine.swift")
+        for tok in [
+            "PhotoboothLiveBackdropEngine",
+            "PhotoboothLiveBackdropPreviewView",
+            "CIGuidedFilter",
+            "photobooth_temporal_matte_refine",
+            "photobooth_backdrop_composite_bgra",
+        ]:
+            self.assertIn(tok, live_bg)
+
+        live_metal = source("Services/PhotoboothBackdropShaders.metal")
+        self.assertIn("kernel void photobooth_temporal_matte_refine", live_metal)
+        self.assertIn("kernel void photobooth_backdrop_composite_bgra", live_metal)
 
         smart = source("Services/PhotoboothSmartPlacementEngine.swift")
         for tok in [
@@ -1391,6 +1416,8 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             'case stickers = "Sticker"',
             'title: "Video"',
             "photoboothCapturedTakes",
+            "dedicatedPostCaptureSelectionWorkspace",
+            "fastSelectionStripStage(",
             "takeContactSheetCell(",
             "rankAndSelectBestTakes(",
             "applyStudioBackdrop(",
@@ -1403,6 +1430,14 @@ class ProCameraUpgradesContracts(unittest.TestCase):
             self.assertIn(tok, editor)
         self.assertNotIn("STUDIO AI · GEMINI PHOTO", editor)
         self.assertNotIn("System Prompt Tự Động", editor)
+
+        overlay = source("Views/PhotoboothCameraOverlayView.swift")
+        for tok in [
+            "liveBackdropTriggerButton",
+            "liveStudioBackdropTray",
+            "Chọn khung trước khi chụp",
+        ]:
+            self.assertIn(tok, overlay)
 
     def test_25_apple_photographic_styles_english_names_0x0054_casts_and_liquid_pad_wave(self):
         models = source("Models/PhotographicStyleModels.swift")

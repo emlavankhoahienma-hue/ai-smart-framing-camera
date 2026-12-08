@@ -168,6 +168,17 @@ public struct CameraMainView: View {
                                 UISnapshotBackdropView(imagePath: Self.snapshotBackdropPath)
                             } else {
                                 CameraPreviewView(viewModel: viewModel)
+                                // Lớp tách nền buồng chụp Studio Photobooth thời gian thực (khớp 1:1 khung ngắm, Zero-Cost khi tắt)
+                                if viewModel.isPhotoboothModeActive
+                                    && viewModel.photoboothLiveBackdrop != .original
+                                    && !visualIsVideo
+                                    && !viewModel.isCameraHibernating {
+                                    PhotoboothLiveBackdropPreviewView(
+                                        backdrop: viewModel.photoboothLiveBackdrop,
+                                        isActive: true
+                                    )
+                                    .allowsHitTesting(false)
+                                }
                             }
 
                             // Realtime Film Atmosphere Overlay
