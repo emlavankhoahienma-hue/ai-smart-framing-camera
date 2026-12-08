@@ -295,7 +295,7 @@ run_suite() {
       photobooth)
         xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
           -target "$(uname -m)-apple-macos14.0" \
-          -framework SwiftUI -framework CoreGraphics -framework CoreImage -framework CoreVideo -framework Vision -framework Accelerate -framework ImageIO \
+          -framework SwiftUI -framework CoreGraphics -framework CoreImage -framework CoreText -framework CoreVideo -framework Metal -framework Vision -framework Accelerate -framework ImageIO \
           AISmartFramingCamera/Models/PhotoboothModels.swift \
           AISmartFramingCamera/Services/PhotoboothSmartPlacementEngine.swift \
           tests/PhotoboothRegression.swift \

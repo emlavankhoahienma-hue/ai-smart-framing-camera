@@ -299,7 +299,8 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
         let srcH = CVPixelBufferGetHeight(pixelBuffer)
         guard srcW >= 32, srcH >= 32 else { return }
 
-        // 1. Vision Neural Engine Person Segmentation (.balanced trên máy mạnh, tự hạ .fast khi máy nóng / RAM thấp)
+        // 1. Vision Neural Engine Person Segmentation: luôn ưu tiên .balanced (512×384 mịn biên tóc)
+        // trên mọi máy từ iPhone XS trở lên, chỉ hạ .fast khi nhiệt độ chạm ngưỡng .critical để tránh viền răng cưa khối.
         let request: VNGeneratePersonSegmentationRequest
         if let existing = self.segmentationRequest {
             request = existing
@@ -311,7 +312,7 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
         }
         let thermal = ProcessInfo.processInfo.thermalState
         let desiredQuality: VNGeneratePersonSegmentationRequest.QualityLevel =
-            (thermal == .serious || thermal == .critical || isLowMemoryDevice) ? .fast : .balanced
+            (thermal == .critical) ? .fast : .balanced
         if request.qualityLevel != desiredQuality {
             request.qualityLevel = desiredQuality
         }
@@ -322,16 +323,23 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
             return
         }
 
-        // 2. Nâng độ nét biên tóc & vai bám sát cạnh thật bằng Apple CIGuidedFilter (~540px cạnh dài -> mượt 30fps, 0 răng cưa)
-        let maxMatteSide: CGFloat = (thermal == .serious || thermal == .critical || isLowMemoryDevice) ? 420.0 : 576.0
-        let scale = min(1.0, maxMatteSide / CGFloat(max(srcW, srcH)))
-        let matteW = max(64, (Int(round(CGFloat(srcW) * scale)) / 2) * 2)
-        let matteH = max(64, (Int(round(CGFloat(srcH) * scale)) / 2) * 2)
-        let targetBounds = CGRect(x: 0, y: 0, width: matteW, height: matteH)
-
+        // 2. TRUE Edge-Guided Upsampling bằng Apple CIGuidedFilter:
+        // Đưa thẳng rawMaskCI độ phân giải thấp (384×512) vào inputImage và ảnh RGB camera phân giải cao 2× (~768×1024)
+        // vào inputGuideImage để CIGuidedFilter khóa chính xác từng sợi tóc & vai, không làm nhòe hay vỡ khối.
         let rawMaskCI = CIImage(cvPixelBuffer: rawMaskPB, options: [.colorSpace: NSNull()])
         let rawExt = rawMaskCI.extent
         guard rawExt.width > 1, rawExt.height > 1 else { return }
+
+        let normalizedRawMaskCI = rawMaskCI
+            .transformed(by: CGAffineTransform(translationX: -rawExt.minX, y: -rawExt.minY))
+            .cropped(to: CGRect(x: 0, y: 0, width: rawExt.width, height: rawExt.height))
+
+        let maxGuideSide: CGFloat = (thermal == .serious || thermal == .critical || isLowMemoryDevice) ? 640.0 : 864.0
+        let desiredLong = min(maxGuideSide, max(CGFloat(max(srcW, srcH)) * 0.75, max(rawExt.width, rawExt.height) * 1.5))
+        let scale = min(1.0, desiredLong / CGFloat(max(srcW, srcH)))
+        let matteW = max(Int(ceil(rawExt.width)), (Int(round(CGFloat(srcW) * scale)) / 2) * 2)
+        let matteH = max(Int(ceil(rawExt.height)), (Int(round(CGFloat(srcH) * scale)) / 2) * 2)
+        let targetBounds = CGRect(x: 0, y: 0, width: matteW, height: matteH)
 
         let guideCI = CIImage(cvPixelBuffer: pixelBuffer)
             .transformed(by: CGAffineTransform(scaleX: CGFloat(matteW) / CGFloat(srcW),
@@ -340,19 +348,16 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
 
         let guidedMaskCI: CIImage
         if let guided = CIFilter(name: "CIGuidedFilter") {
-            let scaledMaskForGuide = rawMaskCI
-                .transformed(by: CGAffineTransform(translationX: -rawExt.minX, y: -rawExt.minY))
+            guided.setValue(normalizedRawMaskCI, forKey: kCIInputImageKey)
+            guided.setValue(guideCI, forKey: "inputGuideImage")
+            guided.setValue(Float(5.0), forKey: "inputRadius")
+            guided.setValue(Float(0.008), forKey: "inputEpsilon")
+            guidedMaskCI = guided.outputImage?.cropped(to: targetBounds) ?? normalizedRawMaskCI
                 .transformed(by: CGAffineTransform(scaleX: CGFloat(matteW) / rawExt.width,
                                                    y: CGFloat(matteH) / rawExt.height))
                 .cropped(to: targetBounds)
-            guided.setValue(scaledMaskForGuide, forKey: kCIInputImageKey)
-            guided.setValue(guideCI, forKey: "inputGuideImage")
-            guided.setValue(Float(4.5), forKey: "inputRadius")
-            guided.setValue(Float(0.0045), forKey: "inputEpsilon")
-            guidedMaskCI = guided.outputImage?.cropped(to: targetBounds) ?? scaledMaskForGuide
         } else {
-            guidedMaskCI = rawMaskCI
-                .transformed(by: CGAffineTransform(translationX: -rawExt.minX, y: -rawExt.minY))
+            guidedMaskCI = normalizedRawMaskCI
                 .transformed(by: CGAffineTransform(scaleX: CGFloat(matteW) / rawExt.width,
                                                    y: CGFloat(matteH) / rawExt.height))
                 .cropped(to: targetBounds)
@@ -390,14 +395,12 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
 
         guard let cmd = queue.makeCommandBuffer() else { return }
 
-        // Render Guided Matte thẳng vào GPU rawTex (zero CPU copy)
-        ciContext.render(
-            guidedMaskCI,
-            to: rawTex,
-            commandBuffer: cmd,
-            bounds: targetBounds,
-            colorSpace: linearGrayColorSpace
-        )
+        // Render Guided Matte thẳng vào GPU rawTex theo hệ trục Top-Left (isFlipped = true)
+        // để khớp tuyệt đối 1:1 với CVMetalTextureCache của camTex (sửa hoàn toàn lỗi lộn ngược mask theo trục Y!)
+        let maskDest = CIRenderDestination(mtlTexture: rawTex, commandBuffer: cmd)
+        maskDest.isFlipped = true
+        maskDest.colorSpace = linearGrayColorSpace
+        _ = try? ciContext.startTask(toRender: guidedMaskCI, from: targetBounds, to: maskDest, at: .zero)
 
         // 4. Chạy kernel chống răng cưa 3×3 + lọc mượt thời gian thích ứng chuyển động
         if let enc = cmd.makeComputeCommandEncoder() {
@@ -407,8 +410,8 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
             enc.setTexture(nextTex, index: 2)
             var uniforms = PhotoboothMatteRefineUniforms(
                 hasHistory: hasHistory ? 1 : 0,
-                stillBlend: 0.32,
-                moveBlend: 0.88
+                stillBlend: 0.28,
+                moveBlend: 0.86
             )
             enc.setBytes(&uniforms, length: MemoryLayout<PhotoboothMatteRefineUniforms>.stride, index: 0)
             let tgW = min(16, refinePipeline.threadExecutionWidth)
@@ -505,7 +508,7 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
                 camAspectUV: camUV,
                 bgAspectUV: bgUV,
                 lightWrapParams: SIMD4<Float>(Float(wrapRGB.0), Float(wrapRGB.1), Float(wrapRGB.2), wrapStrength),
-                edgeParams: SIMD4<Float>(0.55, 0.07, 0.93, isVideoRangeYUV)
+                edgeParams: SIMD4<Float>(0.65, 0.03, 0.95, isVideoRangeYUV)
             )
 
             var retainedCVTextures: [CVMetalTexture] = []
@@ -662,7 +665,10 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
             return nil
         }
 
-        ciContext.render(sourceCI, to: tex, commandBuffer: cmd, bounds: targetRect, colorSpace: sRGBColorSpace)
+        let bgDest = CIRenderDestination(mtlTexture: tex, commandBuffer: cmd)
+        bgDest.isFlipped = true
+        bgDest.colorSpace = sRGBColorSpace
+        _ = try? ciContext.startTask(toRender: sourceCI, from: targetRect, to: bgDest, at: .zero)
         cmd.commit()
         cmd.waitUntilCompleted()
         return cmd.status == .completed ? tex : nil

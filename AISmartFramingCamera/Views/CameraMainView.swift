@@ -304,7 +304,7 @@ public struct CameraMainView: View {
                         }
                         .frame(width: layout.viewfinderSize.width,
                                height: layout.viewfinderSize.height)
-                        .clipShape(RoundedRectangle(cornerRadius: layout.viewfinderCornerRadius, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: viewModel.isPhotoboothModeActive ? 0 : layout.viewfinderCornerRadius, style: .continuous))
                         // In-Viewfinder Stereo Audio VU Level Meter (Top Leading)
                         .overlay(alignment: .topLeading) {
                             if viewModel.showAudioLevelMeter && !viewModel.isCameraHibernating && viewModel.captureMode.isVideo {

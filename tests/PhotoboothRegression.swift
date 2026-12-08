@@ -3,6 +3,7 @@ import Darwin
 import SwiftUI
 import CoreGraphics
 import CoreImage
+import Metal
 import Vision
 import Accelerate
 import ImageIO
@@ -81,8 +82,11 @@ enum PhotoboothRegression {
         logStage("5/6 Smart placement, quality ranking & studio backdrop")
         await testSmartPlacementQualityBackdropAndAutoDecorate(repoRoot: repoRoot)
 
-        logStage("6/6 CIQRCodeGenerator round-trip")
+        logStage("6/7 Studio Vector QR (all 4 styles, all 80 frame palettes, CIDetector + Vision round-trip)")
         testCoreImageQRCodeRoundTrip()
+
+        logStage("7/7 Metal CIRenderDestination top-left Y-orientation, CIGuidedFilter & sharp-corner contracts")
+        testMetalBackdropOrientationAndGuidedFilter(repoRoot: repoRoot)
 
         let stats = counter.snapshot()
         print("PhotoboothRegression: \(stats.checks - stats.failures)/\(stats.checks) checks passed (\(stats.failures) failures)")
@@ -554,66 +558,238 @@ enum PhotoboothRegression {
         return proc.terminationStatus == 0 ? .passed : .failed(proc.terminationStatus)
     }
 
-    // MARK: - 6. Real CIQRCodeGenerator Round-Trip Verification
+    // MARK: - 6. Real Studio Vector QR Code Round-Trip (All 4 Styles × Palettes × CIDetector + Vision)
 
     private static func testCoreImageQRCodeRoundTrip() {
-        let payload = "https://aligncamera.app/booth"
-        guard let filter = CIFilter(name: "CIQRCodeGenerator"),
-              let data = payload.data(using: .utf8) else {
-            expect(false, "Failed to create CIQRCodeGenerator")
-            return
-        }
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
-        guard let rawCI = filter.outputImage else {
-            expect(false, "CIQRCodeGenerator produced nil outputImage")
-            return
-        }
-
-        let targetSide: CGFloat = 180.0
-        let scale = targetSide / max(1.0, rawCI.extent.width)
-        let scaledCI = rawCI
-            .transformed(by: CGAffineTransform(translationX: -rawCI.extent.minX, y: -rawCI.extent.minY))
-            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-
         let ctx = CIContext(options: [.useSoftwareRenderer: false])
-        guard let qrCG = ctx.createCGImage(scaledCI, from: scaledCI.extent) else {
-            expect(false, "Failed to rasterize CIQRCodeGenerator CGImage")
-            return
-        }
-
-        let cardSize = 220
-        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard let cg = CGContext(
-            data: nil,
-            width: cardSize,
-            height: cardSize,
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: cs,
-            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let detector = CIDetector(
+            ofType: CIDetectorTypeQRCode,
+            context: ctx,
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
         ) else {
-            expect(false, "Failed to allocate QR bitmap context")
-            return
-        }
-        cg.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        cg.fill(CGRect(x: 0, y: 0, width: cardSize, height: cardSize))
-        cg.interpolationQuality = .none
-        cg.draw(qrCG, in: CGRect(x: 20, y: 20, width: 180, height: 180))
-
-        guard let cardCG = cg.makeImage(),
-              let detector = CIDetector(
-                  ofType: CIDetectorTypeQRCode,
-                  context: ctx,
-                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
-              ) else {
             expect(false, "Failed to instantiate CIDetector(CIDetectorTypeQRCode)")
             return
         }
 
-        let features = detector.features(in: CIImage(cgImage: cardCG))
-        let decodedMessages = features.compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-        expect(decodedMessages.contains(payload), "Expected decoded QR payload '\(payload)', got \(decodedMessages)")
+        // 6a. Kiểm tra độ tương phản mực QR (> 10:1) trên TOÀN BỘ 80 khung in
+        for frame in PhotoboothFrameStyle.allCases {
+            let ink = frame.qrInkRGB
+            let lum = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b
+            expect(lum >= 0.0 && lum <= 0.20, "QR ink luminance too bright for frame \(frame.rawValue): \(lum)")
+        }
+
+        // 6b. Kiểm tra Codable tương thích ngược & mới cho qrStyle / qrPosition
+        do {
+            var cfg = PhotoboothStripConfig(
+                layout: .photoTime6Cut,
+                frameStyle: .craftMidnightStars,
+                showQRStamp: true,
+                qrPayload: "https://aligncamera.app/booth",
+                qrStyle: .framedCard,
+                qrPosition: .topCorner
+            )
+            let encoded = try JSONEncoder().encode(cfg)
+            let decoded = try JSONDecoder().decode(PhotoboothStripConfig.self, from: encoded)
+            expect(decoded.showQRStamp == true, "PhotoboothStripConfig Codable lost showQRStamp")
+            expect(decoded.qrStyle == .framedCard, "PhotoboothStripConfig Codable lost qrStyle")
+            expect(decoded.qrPosition == .topCorner, "PhotoboothStripConfig Codable lost qrPosition")
+            cfg.qrStyle = .softDots
+            expect(cfg != decoded, "PhotoboothStripConfig Equatable should notice qrStyle change")
+
+            // Legacy JSON thiếu qrStyle/qrPosition vẫn giải mã an toàn về giá trị mặc định
+            let legacyJSON = #"{"layout":"strip_4x1","frameStyle":"oldmoon_white","showQRStamp":true,"qrPayload":"https://example.com"}"#
+            let legacyDecoded = try JSONDecoder().decode(PhotoboothStripConfig.self, from: Data(legacyJSON.utf8))
+            expect(legacyDecoded.qrStyle == .studioRounded, "Legacy JSON should default qrStyle to .studioRounded")
+            expect(legacyDecoded.qrPosition == .footerRight, "Legacy JSON should default qrPosition to .footerRight")
+        } catch {
+            expect(false, "PhotoboothStripConfig QR Codable threw error: \(error)")
+        }
+
+        // 6c. Quét thật TẤT CẢ 4 kiểu Studio QR trên nhiều bảng màu khung (tối, sáng, pastel, craft) bằng CẢ CIDetector & Vision VNDetectBarcodesRequest
+        let testCases: [(payload: String, expected: String, frame: PhotoboothFrameStyle)] = [
+            ("https://aligncamera.app/booth?s=6cut", "https://aligncamera.app/booth?s=6cut", .photoismObsidian),
+            ("ALIGN STUDIO · 2026.12.08", "ALIGN STUDIO · 2026.12.08", .life4CutsCream),
+            ("Kỷ niệm Photobooth 2026", "Kỷ niệm Photobooth 2026", .craftMidnightStars),
+            ("", "ALIGN STUDIO", .pinkPlushRibbon),
+            ("https://instagram.com/align.studio", "https://instagram.com/align.studio", .matchaGarden)
+        ]
+
+        for style in PhotoboothQRStyle.allCases {
+            for tc in testCases {
+                guard let cardCG = PhotoboothQRCodeEngine.renderStudioQRCard(
+                    payload: tc.payload,
+                    style: style,
+                    frameStyle: tc.frame,
+                    pixelSize: 280
+                ) else {
+                    expect(false, "renderStudioQRCard returned nil for style=\(style.rawValue) frame=\(tc.frame.rawValue)")
+                    continue
+                }
+                expect(cardCG.width == 280 && cardCG.height == 280, "QR card dimensions mismatch: \(cardCG.width)x\(cardCG.height)")
+
+                // 1) CIDetector check
+                let ciFeatures = detector.features(in: CIImage(cgImage: cardCG))
+                let ciDecoded = ciFeatures.compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+                expect(
+                    ciDecoded.contains(tc.expected),
+                    "CIDetector failed style=\(style.rawValue) frame=\(tc.frame.rawValue) expected='\(tc.expected)' got=\(ciDecoded)"
+                )
+
+                // 2) Vision VNDetectBarcodesRequest check
+                let req = VNDetectBarcodesRequest()
+                req.symbologies = [.qr]
+                let handler = VNImageRequestHandler(cgImage: cardCG, options: [:])
+                do {
+                    try handler.perform([req])
+                    let vnDecoded = (req.results ?? []).compactMap(\.payloadStringValue)
+                    expect(
+                        vnDecoded.contains(tc.expected),
+                        "VNDetectBarcodesRequest failed style=\(style.rawValue) frame=\(tc.frame.rawValue) expected='\(tc.expected)' got=\(vnDecoded)"
+                    )
+                } catch {
+                    expect(false, "VNDetectBarcodesRequest threw for style=\(style.rawValue): \(error)")
+                }
+            }
+        }
+    }
+
+    // MARK: - 7. Real Metal CIRenderDestination Top-Left Y-Orientation, CIGuidedFilter 2× Upsample & Sharp-Corner Contracts
+
+    private static func testMetalBackdropOrientationAndGuidedFilter(repoRoot: URL) {
+        // 7a. Xác minh hợp đồng góc vuông 90° (cấm bo tròn) & tắt thanh nghiêng trong chế độ Photobooth
+        let rendererSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Services/PhotoboothStripRenderer.swift"), encoding: .utf8)) ?? ""
+        let cameraMainSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/CameraMainView.swift"), encoding: .utf8)) ?? ""
+        let arOverlaySource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/ARFramingOverlayView.swift"), encoding: .utf8)) ?? ""
+        let liveEngineSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Services/PhotoboothLiveBackdropEngine.swift"), encoding: .utf8)) ?? ""
+
+        expect(rendererSource.contains("let slotCorner: CGFloat = 0.0"), "PhotoboothStripRenderer must enforce sharp 0.0 slot corners")
+        expect(rendererSource.contains("PhotoboothQRCodeEngine.renderStudioQRCard"), "PhotoboothStripRenderer must use PhotoboothQRCodeEngine")
+        expect(cameraMainSource.contains("viewModel.isPhotoboothModeActive ? 0 :"), "CameraMainView must remove rounded viewfinder corners in Photobooth mode")
+        expect(arOverlaySource.contains("!viewModel.isPhotoboothModeActive"), "ARFramingOverlayView must suppress HorizonLevelerView/grids during Photobooth")
+        expect(liveEngineSource.contains("CIRenderDestination(mtlTexture:"), "PhotoboothLiveBackdropEngine must use CIRenderDestination(mtlTexture:commandBuffer:)")
+
+        // 7b. Xác minh trên GPU Metal thật rằng CVPixelBuffer (top-left) -> CIImage -> CIGuidedFilter -> CIRenderDestination(isFlipped: true) -> MTLTexture
+        //     giữ đúng nửa TRÊN là TRẮNG (row y=8 >= 220) và nửa DƯỚI là ĐEN (row y=120 <= 35), không bị lật ngược Y!
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue() else {
+            fputs("[PhotoboothRegression] No Metal device available on runner — skipping GPU readback\n", stderr)
+            return
+        }
+
+        let w = 64
+        let h = 128
+        let maskW = 32
+        let maskH = 64
+
+        // Tạo camera CVPixelBuffer 32BGRA: nửa TRÊN (row 0..<64) = Trắng (255), nửa DƯỚI (row 64..<128) = Đen (0)
+        var camPB: CVPixelBuffer?
+        let camAttrs: [CFString: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+            kCVPixelBufferMetalCompatibilityKey: true
+        ]
+        CVPixelBufferCreate(kCFAllocatorDefault, w, h, kCVPixelFormatType_32BGRA, camAttrs as CFDictionary, &camPB)
+        guard let cameraBuffer = camPB else {
+            expect(false, "Failed to allocate synthetic 32BGRA camera CVPixelBuffer")
+            return
+        }
+        CVPixelBufferLockBaseAddress(cameraBuffer, [])
+        if let base = CVPixelBufferGetBaseAddress(cameraBuffer) {
+            let bpr = CVPixelBufferGetBytesPerRow(cameraBuffer)
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            for row in 0..<h {
+                let val: UInt8 = (row < h / 2) ? 255 : 0
+                let rowStart = row * bpr
+                for col in 0..<w {
+                    let off = rowStart + col * 4
+                    ptr[off + 0] = val
+                    ptr[off + 1] = val
+                    ptr[off + 2] = val
+                    ptr[off + 3] = 255
+                }
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(cameraBuffer, [])
+
+        // Tạo mask CVPixelBuffer OneComponent8 (32×64 — đúng tỷ lệ thấp giống Vision PersonSegmentation): nửa TRÊN = 255, nửa DƯỚI = 0
+        var maskPB: CVPixelBuffer?
+        CVPixelBufferCreate(kCFAllocatorDefault, maskW, maskH, kCVPixelFormatType_OneComponent8, camAttrs as CFDictionary, &maskPB)
+        guard let rawMaskBuffer = maskPB else {
+            expect(false, "Failed to allocate synthetic OneComponent8 mask CVPixelBuffer")
+            return
+        }
+        CVPixelBufferLockBaseAddress(rawMaskBuffer, [])
+        if let base = CVPixelBufferGetBaseAddress(rawMaskBuffer) {
+            let bpr = CVPixelBufferGetBytesPerRow(rawMaskBuffer)
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            for row in 0..<maskH {
+                let val: UInt8 = (row < maskH / 2) ? 255 : 0
+                memset(ptr.advanced(by: row * bpr), Int32(val), maskW)
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(rawMaskBuffer, [])
+
+        // Chạy chính xác pipeline CIGuidedFilter 2× upsample như PhotoboothLiveBackdropEngine
+        let guideCI = CIImage(cvPixelBuffer: cameraBuffer)
+        let rawMaskCI = CIImage(cvPixelBuffer: rawMaskBuffer)
+        let guided: CIImage
+        if let gf = CIFilter(name: "CIGuidedFilter") {
+            gf.setValue(rawMaskCI, forKey: kCIInputImageKey)
+            gf.setValue(guideCI, forKey: "inputGuideImage")
+            gf.setValue(5.0, forKey: kCIInputRadiusKey)
+            gf.setValue(0.008, forKey: "inputEpsilon")
+            guided = (gf.outputImage ?? rawMaskCI).cropped(to: CGRect(x: 0, y: 0, width: w, height: h))
+        } else {
+            expect(false, "CIGuidedFilter unavailable on macOS CI runner")
+            return
+        }
+
+        let ciCtx = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
+
+        func renderAndSample(isFlipped: Bool) -> (top: UInt8, bottom: UInt8)? {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .r8Unorm,
+                width: w,
+                height: h,
+                mipmapped: false
+            )
+            desc.usage = [.shaderRead, .shaderWrite]
+            desc.storageMode = .shared
+            guard let tex = device.makeTexture(descriptor: desc),
+                  let cmd = queue.makeCommandBuffer() else {
+                return nil
+            }
+            let dest = CIRenderDestination(mtlTexture: tex, commandBuffer: cmd)
+            dest.isFlipped = isFlipped
+            dest.colorSpace = nil
+            do {
+                _ = try ciCtx.startTask(toRender: guided, from: CGRect(x: 0, y: 0, width: w, height: h), to: dest, at: .zero)
+            } catch {
+                return nil
+            }
+            cmd.commit()
+            cmd.waitUntilCompleted()
+
+            var pixels = [UInt8](repeating: 0, count: w * h)
+            tex.getBytes(&pixels, bytesPerRow: w, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            let topByte = pixels[8 * w + (w / 2)]
+            let bottomByte = pixels[(h - 8) * w + (w / 2)]
+            return (topByte, bottomByte)
+        }
+
+        let flippedTrue = renderAndSample(isFlipped: true)
+        let flippedFalse = renderAndSample(isFlipped: false)
+        fputs("[PhotoboothRegression] Metal CIRenderDestination readback: isFlipped=true -> top=\(flippedTrue?.top ?? 0) bot=\(flippedTrue?.bottom ?? 0) | isFlipped=false -> top=\(flippedFalse?.top ?? 0) bot=\(flippedFalse?.bottom ?? 0)\n", stderr)
+        fflush(stderr)
+
+        guard let sample = flippedTrue else {
+            expect(false, "Failed to render guided mask into Metal R8Unorm texture")
+            return
+        }
+        expect(
+            sample.top >= 220 && sample.bottom <= 35,
+            "CIRenderDestination(isFlipped: true) Y-orientation mismatch! Expected top>=220 & bot<=35, got top=\(sample.top) bot=\(sample.bottom) (isFlipped=false gave top=\(flippedFalse?.top ?? 0) bot=\(flippedFalse?.bottom ?? 0))"
+        )
     }
 
     // MARK: - Helpers

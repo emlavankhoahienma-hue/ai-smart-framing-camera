@@ -96,6 +96,8 @@ public struct PhotoboothEditorSheetView: View {
     @State private var stripPreviewRenderTask: Task<Void, Never>? = nil
     @State private var lastVisionAnchorKey: String = ""
     @State private var lastRenderedCaption: String = ""
+    @State private var lastRenderedQRPayload: String = ""
+    @State private var lastRenderedFooterSubtitle: String = ""
     @State private var lastRenderedIntensity: Double = 0.85
 
     public init(viewModel: CameraViewModel) {
@@ -347,11 +349,15 @@ public struct PhotoboothEditorSheetView: View {
                 justSavedStrip = false
                 focusedSlotIndex = min(focusedSlotIndex, max(0, newConfig.layout.slotCount - 1))
                 let captionChanged = (newConfig.customCaption != lastRenderedCaption)
+                let qrTextChanged = (newConfig.qrPayload != lastRenderedQRPayload)
+                let subtitleChanged = (newConfig.footerSubtitle != lastRenderedFooterSubtitle)
                 let intensityChanged = abs(newConfig.colorLookIntensity - lastRenderedIntensity) > 0.001
                 lastRenderedCaption = newConfig.customCaption
+                lastRenderedQRPayload = newConfig.qrPayload
+                lastRenderedFooterSubtitle = newConfig.footerSubtitle
                 lastRenderedIntensity = newConfig.colorLookIntensity
                 if activeDrawer != .select {
-                    scheduleBaseStripPreviewRender(debounced: captionChanged || intensityChanged)
+                    scheduleBaseStripPreviewRender(debounced: captionChanged || qrTextChanged || subtitleChanged || intensityChanged)
                     refreshVisionSlotAnchors(force: false)
                 }
             }
@@ -578,7 +584,7 @@ public struct PhotoboothEditorSheetView: View {
                     }
                 }
                 .frame(width: stripSize.width, height: stripSize.height)
-                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                .clipShape(Rectangle())
                 .shadow(color: Color.black.opacity(0.60), radius: 20, y: 8)
                 .scaleEffect(stripZoomScale)
                 .offset(stripPanOffset)
@@ -1160,7 +1166,7 @@ public struct PhotoboothEditorSheetView: View {
                     }
                 }
                 .frame(width: stripSize.width, height: stripSize.height)
-                .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                .clipShape(Rectangle())
                 .shadow(color: Color.black.opacity(0.50), radius: 14, y: 5)
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -1439,6 +1445,27 @@ public struct PhotoboothEditorSheetView: View {
                     .foregroundColor(AlignTheme.studioInkPrimary)
 
                 Spacer()
+
+                let qrActive = viewModel.photoboothStripConfig.showQRStamp
+                Button(action: {
+                    HapticFeedbackService.shared.triggerSelectionChange()
+                    viewModel.photoboothStripConfig.showQRStamp.toggle()
+                }) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "qrcode")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("QR")
+                            .font(.system(size: 12, weight: qrActive ? .semibold : .medium, design: .rounded))
+                    }
+                    .foregroundColor(qrActive ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+                    .padding(.horizontal, 11)
+                    .frame(minHeight: 34)
+                    .background(Capsule().fill(qrActive ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(qrActive ? "Tắt mã QR trên khung" : "Thêm mã QR vào khung")
 
                 Button(action: {
                     showMoreOptionsSheet = true
@@ -2272,22 +2299,152 @@ public struct PhotoboothEditorSheetView: View {
                             Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
 
                             Toggle(isOn: $viewModel.photoboothStripConfig.showQRStamp) {
-                                Text("In tem mã QR ở chân trang")
-                                    .font(.system(size: 14, weight: .regular, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Thêm mã QR vào khung")
+                                        .font(.system(size: 14, weight: .regular, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
+                                    Text("Hỗ trợ mọi khung in & bố cục")
+                                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkSecondary)
+                                }
                             }
                             .tint(AlignTheme.studioPositive)
                             .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
+                            .padding(.vertical, 6)
+                            .frame(minHeight: 50)
 
                             if viewModel.photoboothStripConfig.showQRStamp {
                                 Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
 
-                                TextField("Nội dung mã QR (URL hoặc lời nhắn)", text: $viewModel.photoboothStripConfig.qrPayload)
-                                    .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .padding(.horizontal, 14)
-                                    .frame(minHeight: 46)
+                                HStack(alignment: .center, spacing: 12) {
+                                    // Xem trước đúng thẻ QR vector thật sẽ in ra ở 300 DPI
+                                    let previewPayload: String = {
+                                        let raw = viewModel.photoboothStripConfig.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        if !raw.isEmpty { return raw }
+                                        let cap = viewModel.photoboothStripConfig.customCaption.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        return cap.isEmpty ? "ALIGN STUDIO" : cap
+                                    }()
+                                    if let qrCG = PhotoboothQRCodeEngine.renderStudioQRCard(
+                                        payload: previewPayload,
+                                        style: viewModel.photoboothStripConfig.qrStyle,
+                                        frameStyle: viewModel.photoboothStripConfig.frameStyle,
+                                        pixelSize: 220
+                                    ) {
+                                        Image(uiImage: UIImage(cgImage: qrCG))
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .aspectRatio(1, contentMode: .fit)
+                                            .frame(width: 72, height: 72)
+                                            .overlay(
+                                                Rectangle()
+                                                    .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
+                                            )
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(spacing: 6) {
+                                            TextField("Nhập link hoặc lời nhắn QR", text: $viewModel.photoboothStripConfig.qrPayload)
+                                                .font(.system(size: 13.5, weight: .regular, design: .rounded))
+                                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                                .textInputAutocapitalization(.never)
+                                                .autocorrectionDisabled(true)
+
+                                            if !viewModel.photoboothStripConfig.qrPayload.isEmpty {
+                                                Button(action: {
+                                                    viewModel.photoboothStripConfig.qrPayload = ""
+                                                }) {
+                                                    Image(systemName: "xmark.circle.fill")
+                                                        .font(.system(size: 15))
+                                                        .foregroundColor(AlignTheme.studioInkTertiary)
+                                                        .frame(width: 28, height: 28)
+                                                        .contentShape(Rectangle())
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+                                        .padding(.horizontal, 10)
+                                        .frame(minHeight: 40)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(AlignTheme.studioElevated)
+                                        )
+
+                                        Text("Để trống sẽ tự tạo mã theo tên khung & ngày chụp.")
+                                            .font(.system(size: 11, weight: .regular, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkSecondary)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+
+                                Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
+
+                                // Kiểu mã QR (4 phong cách Studio sắc nét)
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Kiểu mã QR")
+                                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkSecondary)
+
+                                    HStack(spacing: 6) {
+                                        ForEach(PhotoboothQRStyle.allCases) { qrStyle in
+                                            let isSel = (viewModel.photoboothStripConfig.qrStyle == qrStyle)
+                                            Button(action: {
+                                                HapticFeedbackService.shared.triggerSelectionChange()
+                                                viewModel.photoboothStripConfig.qrStyle = qrStyle
+                                            }) {
+                                                Text(qrStyle.displayName)
+                                                    .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
+                                                    .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.85)
+                                                    .frame(maxWidth: .infinity)
+                                                    .frame(minHeight: 40)
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                            .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                                                    )
+                                                    .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+
+                                Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
+
+                                // Vị trí đặt mã QR trên khung
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Vị trí mã QR")
+                                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkSecondary)
+
+                                    HStack(spacing: 6) {
+                                        ForEach(PhotoboothQRPosition.allCases) { pos in
+                                            let isSel = (viewModel.photoboothStripConfig.qrPosition == pos)
+                                            Button(action: {
+                                                HapticFeedbackService.shared.triggerSelectionChange()
+                                                viewModel.photoboothStripConfig.qrPosition = pos
+                                            }) {
+                                                Text(pos.displayName)
+                                                    .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
+                                                    .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+                                                    .lineLimit(1)
+                                                    .frame(maxWidth: .infinity)
+                                                    .frame(minHeight: 40)
+                                                    .background(
+                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                            .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
+                                                    )
+                                                    .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
                             }
                         }
                         .background(

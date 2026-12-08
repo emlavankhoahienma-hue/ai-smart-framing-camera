@@ -76,12 +76,12 @@ static inline float3 compositeStudioPixel(
     // Semi-transparent transition band peaks at 1.0 when a == 0.5, 0.0 inside body & background
     float edgeBand = 4.0f * a * (1.0f - a);
 
-    // Pull translucent edge RGB gently toward clean interior foreground to erase room color bleed
-    float despillMix = saturate(edgeParams.x * edgeBand * (1.0f - a * 0.55f));
+    // Pull translucent hair/shoulder fringe RGB gently toward clean interior foreground to erase real-room color bleed
+    float despillMix = saturate(edgeParams.x * (1.0f - a) * smoothstep(0.02f, 0.35f, a) * 1.35f);
     float3 cleanFg = mix(fg, fgInner, despillMix);
 
     // Subtle studio strobe light wrap from the chosen backdrop onto the outermost silhouette edge
-    float3 ambientTint = mix(bgSoft, lightWrapParams.xyz, 0.35f);
+    float3 ambientTint = mix(bgSoft, lightWrapParams.xyz, 0.30f);
     float wrapAmt = saturate(edgeBand * lightWrapParams.w);
     float3 wrappedFg = mix(cleanFg, max(cleanFg, ambientTint * 1.03f), wrapAmt);
 
@@ -131,8 +131,10 @@ kernel void photobooth_backdrop_composite_bgra(
 
         float2 cTexel = float2(1.0f / float(max(camTex.get_width(), 1u)),
                                1.0f / float(max(camTex.get_height(), 1u)));
-        float2 innerUV = clamp(camUV + inwardDir * cTexel * 2.8f, float2(0.001f), float2(0.999f));
-        float3 fgInner = camTex.sample(linearClamp, innerUV).rgb;
+        float2 innerUV1 = clamp(camUV + inwardDir * cTexel * 3.0f, float2(0.001f), float2(0.999f));
+        float2 innerUV2 = clamp(camUV + inwardDir * cTexel * 6.0f, float2(0.001f), float2(0.999f));
+        float3 fgInner = mix(camTex.sample(linearClamp, innerUV1).rgb,
+                             camTex.sample(linearClamp, innerUV2).rgb, 0.45f);
 
         // Soft backdrop neighborhood sample for natural studio light wrap
         float2 bStep = float2(0.012f, 0.012f);
@@ -212,8 +214,10 @@ kernel void photobooth_backdrop_composite_yuv(
 
         float2 cTexel = float2(1.0f / float(max(yTex.get_width(), 1u)),
                                1.0f / float(max(yTex.get_height(), 1u)));
-        float2 innerUV = clamp(camUV + inwardDir * cTexel * 2.8f, float2(0.001f), float2(0.999f));
-        float3 fgInner = sampleYUVPixel(yTex, uvTex, linearClamp, innerUV, isVideoRange);
+        float2 innerUV1 = clamp(camUV + inwardDir * cTexel * 3.0f, float2(0.001f), float2(0.999f));
+        float2 innerUV2 = clamp(camUV + inwardDir * cTexel * 6.0f, float2(0.001f), float2(0.999f));
+        float3 fgInner = mix(sampleYUVPixel(yTex, uvTex, linearClamp, innerUV1, isVideoRange),
+                             sampleYUVPixel(yTex, uvTex, linearClamp, innerUV2, isVideoRange), 0.45f);
 
         float2 bStep = float2(0.012f, 0.012f);
         float3 bgSoft = (bg

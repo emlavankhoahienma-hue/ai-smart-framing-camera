@@ -1496,6 +1496,7 @@ public final class CameraViewModel: ObservableObject {
                 if isFunctionDrawerOpen { isFunctionDrawerOpen = false }
                 if isProPhotoModeEnabled { isProPhotoModeEnabled = false }
                 if isWindowedZoomActive { isWindowedZoomActive = false }
+                if isHorizonLockEnabled { isHorizonLockEnabled = false }
                 if aiSessionState.isSessionActive { cancelAISession() }
                 // Tạm tắt Live Photo khi vào Photobooth (giữ nguyên cài đặt UserDefaults của người dùng và khôi phục khi thoát)
                 if photoboothSavedLivePhotoEnabled == nil {

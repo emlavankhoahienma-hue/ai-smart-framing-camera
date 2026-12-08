@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import CoreImage
+import CoreText
 import CoreVideo
 import ImageIO
 import Vision
@@ -1126,7 +1127,28 @@ public enum PhotoboothSmartPlacementEngine {
         let ctx = sharedRenderContext.context
         let maskColorSpace = CGColorSpace(name: CGColorSpace.linearGray) ?? CGColorSpaceCreateDeviceGray()
 
-        // 1. iOS 17+ / macOS 14+: VNGenerateForegroundInstanceMaskRequest
+        // 1. Ưu tiên VNGeneratePersonSegmentationRequest (.accurate): mô hình tách người & sợi tóc chuyên dụng của Apple
+        // (không kéo nhầm rèm/ghế/đèn phòng ngủ vào tiền cảnh, giữ biên alpha tóc tự nhiên nhất cho Photobooth).
+        if #available(iOS 15.0, macOS 12.0, *) {
+            let handler = VNImageRequestHandler(ciImage: srcCI, orientation: .up, options: [.ciContext: ctx])
+            let request = VNGeneratePersonSegmentationRequest()
+            request.qualityLevel = .accurate
+            request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+            if (try? handler.perform([request])) != nil,
+               let maskBuffer = request.results?.first?.pixelBuffer {
+                let rawMaskCI = CIImage(cvPixelBuffer: maskBuffer, options: [.colorSpace: NSNull()])
+                if let validMask = renderValidatedMaskCGImage(
+                    from: rawMaskCI,
+                    targetExtent: rawMaskCI.extent,
+                    colorSpace: maskColorSpace,
+                    context: ctx
+                ) {
+                    return validMask
+                }
+            }
+        }
+
+        // 2. Fallback: iOS 17+ / macOS 14+ VNGenerateForegroundInstanceMaskRequest khi ảnh chụp thú cưng / đồ vật (không có người)
         if #available(iOS 17.0, macOS 14.0, *) {
             let handler = VNImageRequestHandler(ciImage: srcCI, orientation: .up, options: [.ciContext: ctx])
             let request = VNGenerateForegroundInstanceMaskRequest()
@@ -1138,26 +1160,6 @@ public enum PhotoboothSmartPlacementEngine {
                    from: handler
                ) {
                 let rawMaskCI = CIImage(cvPixelBuffer: scaledMaskBuffer, options: [.colorSpace: NSNull()])
-                if let validMask = renderValidatedMaskCGImage(
-                    from: rawMaskCI,
-                    targetExtent: srcExtent,
-                    colorSpace: maskColorSpace,
-                    context: ctx
-                ) {
-                    return validMask
-                }
-            }
-        }
-
-        // 2. Fallback: VNGeneratePersonSegmentationRequest (.accurate)
-        if #available(iOS 15.0, macOS 12.0, *) {
-            let handler = VNImageRequestHandler(ciImage: srcCI, orientation: .up, options: [.ciContext: ctx])
-            let request = VNGeneratePersonSegmentationRequest()
-            request.qualityLevel = .accurate
-            request.outputPixelFormat = kCVPixelFormatType_OneComponent8
-            if (try? handler.perform([request])) != nil,
-               let maskBuffer = request.results?.first?.pixelBuffer {
-                let rawMaskCI = CIImage(cvPixelBuffer: maskBuffer, options: [.colorSpace: NSNull()])
                 if let validMask = renderValidatedMaskCGImage(
                     from: rawMaskCI,
                     targetExtent: srcExtent,
@@ -1246,39 +1248,39 @@ public enum PhotoboothSmartPlacementEngine {
         let extent = srcCI.extent
         guard extent.width >= 8, extent.height >= 8 else { return nil }
 
-        // 1. Matte thẳng (straight alpha tuyến tính) + CIGuidedFilter bám chi tiết sợi tóc/vai chống răng cưa tuyệt đối
+        // 1. Matte thẳng (straight alpha tuyến tính) + TRUE CIGuidedFilter nâng phân giải theo ảnh gốc xóa răng cưa tuyệt đối
         let rawMaskCI = CIImage(cgImage: maskCG, options: [.colorSpace: NSNull()])
         let maskExtent = rawMaskCI.extent
-        let alignedMaskCI: CIImage
-        if abs(maskExtent.width - extent.width) > 0.5 || abs(maskExtent.height - extent.height) > 0.5 {
-            let sx = extent.width / max(1.0, maskExtent.width)
-            let sy = extent.height / max(1.0, maskExtent.height)
-            alignedMaskCI = rawMaskCI
-                .transformed(by: CGAffineTransform(translationX: -maskExtent.minX, y: -maskExtent.minY))
-                .transformed(by: CGAffineTransform(scaleX: sx, y: sy))
-                .cropped(to: extent)
-        } else {
-            alignedMaskCI = rawMaskCI.cropped(to: extent)
-        }
+        let normalizedRawMaskCI = rawMaskCI
+            .transformed(by: CGAffineTransform(translationX: -maskExtent.minX, y: -maskExtent.minY))
+            .cropped(to: CGRect(x: 0, y: 0, width: maskExtent.width, height: maskExtent.height))
 
         let sizeScale = min(1.8, max(0.35, min(extent.width, extent.height) / 640.0))
 
-        // Áp CIGuidedFilter bám đúng đường biên độ phân giải cao của ảnh gốc để xóa bậc thang răng cưa quanh tóc & vai
+        // Nếu mask gốc có độ phân giải nhỏ hơn hoặc bằng ảnh thật, đưa trực tiếp vào CIGuidedFilter
+        // để thuật toán guided upsampling bám chính xác từng sợi tóc và vai trên ảnh gốc!
         let guidedMaskCI: CIImage
-        if let guided = CIFilter(name: "CIGuidedFilter") {
-            let radius = Float(max(2.5, min(7.5, 5.2 * sizeScale)))
-            guided.setValue(alignedMaskCI, forKey: kCIInputImageKey)
+        let maskFitsForGuided = (maskExtent.width <= extent.width + 0.5 && maskExtent.height <= extent.height + 0.5)
+        if maskFitsForGuided, let guided = CIFilter(name: "CIGuidedFilter") {
+            let radius = Float(max(3.0, min(8.0, 5.5 * sizeScale)))
+            guided.setValue(normalizedRawMaskCI, forKey: kCIInputImageKey)
             guided.setValue(srcCI, forKey: "inputGuideImage")
             guided.setValue(radius, forKey: "inputRadius")
-            guided.setValue(Float(0.0028), forKey: "inputEpsilon")
-            guidedMaskCI = guided.outputImage?.cropped(to: extent) ?? alignedMaskCI
+            guided.setValue(Float(0.004), forKey: "inputEpsilon")
+            guidedMaskCI = guided.outputImage?.cropped(to: extent) ?? normalizedRawMaskCI
+                .transformed(by: CGAffineTransform(scaleX: extent.width / max(1.0, maskExtent.width),
+                                                   y: extent.height / max(1.0, maskExtent.height)))
+                .cropped(to: extent)
         } else {
-            guidedMaskCI = alignedMaskCI
+            guidedMaskCI = normalizedRawMaskCI
+                .transformed(by: CGAffineTransform(scaleX: extent.width / max(1.0, maskExtent.width),
+                                                   y: extent.height / max(1.0, maskExtent.height)))
+                .cropped(to: extent)
         }
 
-        // Gọt nhẹ viền ám nền phòng cũ (~0.6px) + làm mịn chuyển tiếp mượt (~0.9px)
-        let erodeRadius = 0.55 * Double(min(1.25, sizeScale))
-        let featherRadius = 0.90 * Double(min(1.25, sizeScale))
+        // Gọt viền rất nhẹ (0.35px) + làm mượt 0.75px để không ăn mất tóc tơ mà vẫn sạch biên
+        let erodeRadius = 0.35 * Double(min(1.2, sizeScale))
+        let featherRadius = 0.75 * Double(min(1.2, sizeScale))
 
         let erodedMask = guidedMaskCI
             .clampedToExtent()
@@ -2318,5 +2320,273 @@ public enum PhotoboothSmartPlacementEngine {
             return CGPoint(x: x, y: y)
         }
         return CGPoint(x: restrictToLeftHalf ? 0.25 : 0.5, y: 0.5)
+    }
+}
+
+// MARK: - Vector Studio QR Code Engine (Pure CoreGraphics + CoreImage + CoreText — Shared iOS & macOS CI)
+
+/// Bộ vẽ mã QR vector sắc nét chuẩn máy in Photobooth Hàn Quốc (300 DPI) hỗ trợ 4 kiểu hiển thị
+/// (`Chấm tròn`, `Hạt mịn`, `Tem Studio`, `Cổ điển`) với bảng mực hòa hợp từng khung in (tương phản > 14:1)
+/// và vùng tĩnh (quiet zone) đạt chuẩn ISO 18004 để mọi camera điện thoại quét tức thì trên 100% khung.
+public enum PhotoboothQRCodeEngine {
+    public struct Matrix: Sendable {
+        public let size: Int
+        public let modules: [Bool]
+    }
+
+    private static let sharedCIContext: CIContext = {
+        CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+    }()
+
+    /// Trích xuất ma trận bit QR thật từ `CIQRCodeGenerator` (`row = 0` là cạnh trên nhìn thấy).
+    public static func extractQRMatrix(payload: String) -> Matrix? {
+        let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = trimmed.isEmpty ? "ALIGN STUDIO" : trimmed
+        guard let data = message.data(using: .utf8),
+              let qrFilter = CIFilter(name: "CIQRCodeGenerator") else {
+            return nil
+        }
+        qrFilter.setValue(data, forKey: "inputMessage")
+        // Dùng mức sửa lỗi Q (25%) cho URL/lời nhắn ngắn-vừa để nét chấm tròn/hạt mịn quét siêu nhạy;
+        // tự chuyển M (15%) khi chuỗi dài > 80 byte để kích thước từng chấm không bị quá nhỏ.
+        qrFilter.setValue(data.count <= 80 ? "Q" : "M", forKey: "inputCorrectionLevel")
+        guard let rawCI = qrFilter.outputImage else { return nil }
+
+        let extent = rawCI.extent.integral
+        let size = Int(extent.width)
+        guard size >= 21, size == Int(extent.height),
+              let rawCG = sharedCIContext.createCGImage(rawCI, from: extent) else {
+            return nil
+        }
+
+        var bytes = [UInt8](repeating: 255, count: size * size)
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        let ok: Bool = bytes.withUnsafeMutableBytes { rawBuf in
+            guard let ptr = rawBuf.baseAddress,
+                  let ctx = CGContext(
+                      data: ptr,
+                      width: size,
+                      height: size,
+                      bitsPerComponent: 8,
+                      bytesPerRow: size,
+                      space: graySpace,
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .none
+            ctx.draw(rawCG, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        guard ok else { return nil }
+
+        let modules = bytes.map { $0 < 128 }
+        return Matrix(size: size, modules: modules)
+    }
+
+    /// Kết xuất thẻ mã QR vector sắc nét ở độ phân giải `pixelSize × pixelSize`, sẵn sàng vẽ lên mọi khung in 300 DPI & xem trước SwiftUI.
+    public static func renderStudioQRCard(
+        payload: String,
+        style: PhotoboothQRStyle,
+        frameStyle: PhotoboothFrameStyle,
+        pixelSize: Int = 256
+    ) -> CGImage? {
+        guard let matrix = extractQRMatrix(payload: payload) else { return nil }
+        let side = max(128, min(1024, pixelSize))
+        let fSide = CGFloat(side)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+        guard let cg = CGContext(
+            data: nil,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        cg.setAllowsAntialiasing(true)
+        cg.setShouldAntialias(true)
+
+        let ink = frameStyle.qrInkRGB
+        let fgColor = CGColor(colorSpace: cs, components: [ink.r, ink.g, ink.b, 1.0])
+            ?? CGColor(gray: 0.06, alpha: 1.0)
+        let bgColor = frameStyle.usesLightInk
+            ? (CGColor(colorSpace: cs, components: [0.992, 0.992, 0.988, 1.0]) ?? CGColor(gray: 0.99, alpha: 1.0))
+            : (CGColor(colorSpace: cs, components: [0.996, 0.994, 0.990, 1.0]) ?? CGColor(gray: 0.99, alpha: 1.0))
+        let borderColor = CGColor(colorSpace: cs, components: [ink.r, ink.g, ink.b, frameStyle.usesLightInk ? 0.16 : 0.22])
+            ?? CGColor(gray: 0.20, alpha: 0.20)
+        let accentLineColor = CGColor(colorSpace: cs, components: [ink.r, ink.g, ink.b, 0.30])
+            ?? CGColor(gray: 0.20, alpha: 0.30)
+
+        let fullRect = CGRect(x: 0, y: 0, width: fSide, height: fSide)
+
+        // 1. Nền giấy tĩnh tương phản cao chuẩn góc vuông 90° (không bo tròn thô) + viền mảnh đồng bộ tông khung
+        cg.setFillColor(bgColor)
+        cg.fill(fullRect)
+
+        let borderW = max(1.0, fSide * 0.0075)
+        cg.setStrokeColor(borderColor)
+        cg.setLineWidth(borderW)
+        cg.stroke(fullRect.insetBy(dx: borderW * 0.5, dy: borderW * 0.5))
+
+        // 2. Xác định vùng ma trận QR & dải chân "SCAN" (cho kiểu Tem Studio)
+        let labelBandH: CGFloat = (style == .framedCard) ? (fSide * 0.155) : 0.0
+        let qrBoxTopY = labelBandH
+        let qrBoxH = fSide - labelBandH
+        let quietRatio: CGFloat = (style == .framedCard) ? 0.095 : 0.105
+        let availSide = min(fSide, qrBoxH)
+        let quietPad = max(6.0, availSide * quietRatio)
+        let matrixSide = max(32.0, availSide - quietPad * 2.0)
+        let cell = matrixSide / CGFloat(matrix.size)
+        let originX = (fSide - matrixSide) * 0.5
+        let originY = qrBoxTopY + (qrBoxH - matrixSide) * 0.5
+
+        // Chi tiết khung tem Studio tối giản (4 dấu căn góc tinh tế + vạch mảnh + chữ SCAN sắc nét)
+        if style == .framedCard {
+            let tickInset = max(4.0, fSide * 0.032)
+            let tickLen = max(6.0, fSide * 0.048)
+            cg.saveGState()
+            cg.setStrokeColor(accentLineColor)
+            cg.setLineWidth(max(1.0, fSide * 0.0085))
+            // Trên-trái & Trên-phải
+            let topY = fSide - tickInset
+            let botY = labelBandH + tickInset * 0.5
+            let leftX = tickInset
+            let rightX = fSide - tickInset
+            let corners: [(CGPoint, CGPoint, CGPoint)] = [
+                (CGPoint(x: leftX, y: topY - tickLen), CGPoint(x: leftX, y: topY), CGPoint(x: leftX + tickLen, y: topY)),
+                (CGPoint(x: rightX - tickLen, y: topY), CGPoint(x: rightX, y: topY), CGPoint(x: rightX, y: topY - tickLen)),
+                (CGPoint(x: leftX, y: botY + tickLen), CGPoint(x: leftX, y: botY), CGPoint(x: leftX + tickLen, y: botY)),
+                (CGPoint(x: rightX - tickLen, y: botY), CGPoint(x: rightX, y: botY), CGPoint(x: rightX, y: botY + tickLen))
+            ]
+            for (p0, p1, p2) in corners {
+                cg.move(to: p0)
+                cg.addLine(to: p1)
+                cg.addLine(to: p2)
+            }
+            cg.strokePath()
+
+            // Đường phân cách mảnh trên chữ SCAN
+            cg.setStrokeColor(borderColor)
+            cg.setLineWidth(max(0.75, fSide * 0.005))
+            cg.move(to: CGPoint(x: fSide * 0.14, y: labelBandH))
+            cg.addLine(to: CGPoint(x: fSide * 0.86, y: labelBandH))
+            cg.strokePath()
+            cg.restoreGState()
+
+            drawCoreTextScanLabel(
+                in: cg,
+                text: "SCAN",
+                bandRect: CGRect(x: 0, y: 0, width: fSide, height: labelBandH),
+                inkColor: fgColor
+            )
+        }
+
+        // 3. Vẽ 3 mắt định vị (Finder Patterns 7×7) bằng đường vector sắc nét
+        let n = matrix.size
+        let finderOrigins: [(row: Int, col: Int)] = [
+            (0, 0),
+            (0, n - 7),
+            (n - 7, 0)
+        ]
+        for (fRow, fCol) in finderOrigins {
+            let fx = originX + CGFloat(fCol) * cell
+            // Row fRow..<(fRow+7) từ trên xuống -> trong tọa độ CG (y tăng lên), cạnh dưới nằm tại (n - fRow - 7)
+            let fy = originY + CGFloat(n - fRow - 7) * cell
+            let outerRect = CGRect(x: fx, y: fy, width: cell * 7.0, height: cell * 7.0)
+            let midRect = outerRect.insetBy(dx: cell, dy: cell)
+            let innerRect = outerRect.insetBy(dx: cell * 2.0, dy: cell * 2.0)
+
+            let outerR: CGFloat = (style == .classicSharp) ? 0.0 : cell * 1.65
+            let midR: CGFloat = (style == .classicSharp) ? 0.0 : cell * 1.05
+            let innerR: CGFloat = (style == .classicSharp) ? 0.0 : cell * 0.72
+
+            fillRoundedRect(cg: cg, rect: outerRect, radius: outerR, color: fgColor)
+            fillRoundedRect(cg: cg, rect: midRect, radius: midR, color: bgColor)
+            fillRoundedRect(cg: cg, rect: innerRect, radius: innerR, color: fgColor)
+        }
+
+        // 4. Vẽ các mô-đun dữ liệu QR theo phong cách đã chọn
+        cg.setFillColor(fgColor)
+        for row in 0..<n {
+            for col in 0..<n {
+                guard matrix.modules[row * n + col] else { continue }
+                if isInsideFinderPattern(row: row, col: col, size: n) { continue }
+
+                let cx = originX + CGFloat(col) * cell
+                let cy = originY + CGFloat(n - 1 - row) * cell
+                let cellRect = CGRect(x: cx, y: cy, width: cell, height: cell)
+
+                switch style {
+                case .classicSharp:
+                    let overlap = cell * 0.018
+                    cg.fill(cellRect.insetBy(dx: -overlap, dy: -overlap))
+                case .softDots:
+                    let inset = cell * 0.08
+                    cg.fillEllipse(in: cellRect.insetBy(dx: inset, dy: inset))
+                case .studioRounded, .framedCard:
+                    let inset = cell * 0.055
+                    let dotRect = cellRect.insetBy(dx: inset, dy: inset)
+                    let r = min(dotRect.width * 0.5, cell * 0.34)
+                    let path = CGPath(roundedRect: dotRect, cornerWidth: r, cornerHeight: r, transform: nil)
+                    cg.addPath(path)
+                    cg.fillPath()
+                }
+            }
+        }
+
+        return cg.makeImage()
+    }
+
+    private static func isInsideFinderPattern(row: Int, col: Int, size: Int) -> Bool {
+        if row < 7 && col < 7 { return true }
+        if row < 7 && col >= size - 7 { return true }
+        if row >= size - 7 && col < 7 { return true }
+        return false
+    }
+
+    private static func fillRoundedRect(cg: CGContext, rect: CGRect, radius: CGFloat, color: CGColor) {
+        cg.setFillColor(color)
+        let r = min(radius, min(rect.width, rect.height) * 0.5)
+        if r <= 0.1 {
+            cg.fill(rect)
+        } else {
+            let path = CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil)
+            cg.addPath(path)
+            cg.fillPath()
+        }
+    }
+
+    private static func drawCoreTextScanLabel(
+        in cg: CGContext,
+        text: String,
+        bandRect: CGRect,
+        inkColor: CGColor
+    ) {
+        let fontSize = max(7.0, bandRect.height * 0.54)
+        let font = CTFontCreateWithName("Menlo-Bold" as CFString, fontSize, nil)
+        let attrs: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): inkColor,
+            NSAttributedString.Key(kCTKernAttributeName as String): NSNumber(value: Double(fontSize * 0.28))
+        ]
+        let attrStr = NSAttributedString(string: text, attributes: attrs)
+        let line = CTLineCreateWithAttributedString(attrStr)
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        var leading: CGFloat = 0
+        let lineWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+
+        let tx = bandRect.midX - lineWidth * 0.5
+        let ty = bandRect.midY - (ascent - descent) * 0.5
+        cg.saveGState()
+        cg.textMatrix = .identity
+        cg.textPosition = CGPoint(x: tx, y: ty)
+        CTLineDraw(line, cg)
+        cg.restoreGState()
     }
 }

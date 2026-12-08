@@ -270,7 +270,8 @@ public enum PhotoboothStripRenderer {
 
             // 2. Vẽ từng ô ảnh chuẩn tỷ lệ Aspect-Fill với căn khung (cropOffsetX/Y, zoomScale) & góc vuông sắc cạnh
             let slotRects = config.layout.slotRects(in: canvasSize, marginScale: config.marginScale)
-            let slotCorner = config.slotCornerRadiusRatio > 0.0005 ? (min(w, h) * config.slotCornerRadiusRatio) : 0.0
+            // Cấm bo tròn: luôn xuất cạnh ảnh vuông sắc 90° chuẩn máy in Photobooth
+            let slotCorner: CGFloat = 0.0
 
             for (rectIdx, rect) in slotRects.enumerated() {
                 let photoIdx = config.layout.photoIndex(forRenderedRectIndex: rectIdx)
@@ -1353,12 +1354,42 @@ public enum PhotoboothStripRenderer {
                 .kern: NSNumber(value: Double(w * 0.0055)),
                 .paragraphStyle: headerPara
             ]
-            let headerRect = CGRect(
-                x: w * 0.08,
-                y: (topSlotY - headerFontSize * 1.25) * 0.54,
-                width: w * 0.84,
-                height: headerFontSize * 1.35
-            )
+            let headerRect: CGRect = {
+                let baseInset = w * 0.055
+                let qrSize = min(topSlotY * 0.74, w * 0.132)
+                if config.showQRStamp {
+                    let qrOnLeft = (config.qrPosition == .footerLeft)
+                    let qrX = qrOnLeft ? (w * 0.044) : (w - w * 0.044 - qrSize)
+                    let qrY = (topSlotY - qrSize) * 0.52
+                    let qrRect = CGRect(x: qrX, y: qrY, width: qrSize, height: qrSize)
+                    let payload = config.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "\(captionText) · \(dateStr)"
+                        : config.qrPayload
+                    drawCrispStudioQR(
+                        cg: cg,
+                        rect: qrRect,
+                        payload: payload,
+                        style: config.qrStyle,
+                        frameStyle: config.frameStyle,
+                        elevatedShadow: false
+                    )
+                    let reserved = qrSize + w * 0.030
+                    let minX = baseInset + (qrOnLeft ? reserved : 0)
+                    let maxX = w - baseInset - (qrOnLeft ? 0 : reserved)
+                    return CGRect(
+                        x: minX,
+                        y: (topSlotY - headerFontSize * 1.25) * 0.54,
+                        width: max(w * 0.36, maxX - minX),
+                        height: headerFontSize * 1.35
+                    )
+                }
+                return CGRect(
+                    x: w * 0.08,
+                    y: (topSlotY - headerFontSize * 1.25) * 0.54,
+                    width: w * 0.84,
+                    height: headerFontSize * 1.35
+                )
+            }()
             NSString(string: captionText).draw(in: headerRect, withAttributes: headerAttrs)
 
             // Vạch định vị phim tinh tế hai bên mép giấy chuẩn 6CUTS
@@ -1376,17 +1407,9 @@ public enum PhotoboothStripRenderer {
             }
             cg.restoreGState()
 
-            // Dòng ngày / phụ đề gọn ở viền đáy + QR thật (nếu bật)
+            // Dòng ngày / phụ đề gọn ở viền đáy (không bao giờ bị mã QR đè lên)
             let bottomSlotY = slotRects.map(\.maxY).max() ?? (h * 0.956)
             let bottomBandH = max(12.0, h - bottomSlotY)
-            if config.showQRStamp {
-                let qrSize = min(bottomBandH * 0.82, w * 0.085)
-                let qrRect = CGRect(x: w - w * 0.044 - qrSize, y: bottomSlotY + (bottomBandH - qrSize) * 0.5, width: qrSize, height: qrSize)
-                let payload = config.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "\(captionText) · \(dateStr)"
-                    : config.qrPayload
-                drawCrispStudioQR(cg: cg, rect: qrRect, payload: payload)
-            }
             if config.showDateStamp || !cleanSubtitle.isEmpty {
                 let subText = (!cleanSubtitle.isEmpty && config.showDateStamp)
                     ? "\(cleanSubtitle)  ·  \(dateStr)"
@@ -1448,9 +1471,8 @@ public enum PhotoboothStripRenderer {
         let dateStr = df.string(from: Date())
         let cleanSubtitle = config.footerSubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let shouldDrawQR = config.showQRStamp ||
-            config.frameStyle == .photoismObsidian ||
-            config.frameStyle.supportsIntrinsicQRStamp
+        // Mọi khung in (80 khung built-in + khung AI + màu tùy chỉnh) đều bật/tắt mã QR nhất quán qua `config.showQRStamp`.
+        let shouldDrawQR = config.showQRStamp
         let effectiveQRPayload: String = {
             let custom = config.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines)
             if !custom.isEmpty { return custom }
@@ -1468,6 +1490,8 @@ public enum PhotoboothStripRenderer {
         for colRect in footerColumns {
             let cw = colRect.width
             let cx0 = colRect.minX
+            let qrInFooter = shouldDrawQR && (config.qrPosition != .topCorner)
+            let qrOnLeft = (config.qrPosition == .footerLeft)
 
             let isReceiptBarcodeStyle = (
                 config.frameStyle == .thermalReceipt ||
@@ -1475,8 +1499,11 @@ public enum PhotoboothStripRenderer {
                 config.frameStyle == .magazineCoverEditorial
             )
             if isReceiptBarcodeStyle {
-                let barW = cw * (shouldDrawQR ? 0.34 : 0.44)
-                let barX = cx0 + (shouldDrawQR ? cw * 0.08 : (cw - barW) * 0.5)
+                let barW = cw * (qrInFooter ? 0.34 : 0.44)
+                let barX: CGFloat = {
+                    if !qrInFooter { return cx0 + (cw - barW) * 0.5 }
+                    return qrOnLeft ? (cx0 + cw - cw * 0.08 - barW) : (cx0 + cw * 0.08)
+                }()
                 let barY = footerTop + footerH * 0.46
                 let barH = footerH * 0.24
                 ink.setFill()
@@ -1507,7 +1534,7 @@ public enum PhotoboothStripRenderer {
             }
 
             // Con dấu mộc tròn cho khung Hộ Chiếu / Bưu Thiếp
-            if (config.frameStyle == .passportStamp || config.frameStyle == .vintagePostcard || config.frameStyle == .postcardAirMail) && !shouldDrawQR {
+            if (config.frameStyle == .passportStamp || config.frameStyle == .vintagePostcard || config.frameStyle == .postcardAirMail) && !qrInFooter {
                 let stampR = min(footerH * 0.34, cw * 0.075)
                 let sx = cx0 + cw - cw * 0.08 - stampR * 2
                 let sy = footerTop + (footerH - stampR * 2) * 0.5
@@ -1523,7 +1550,7 @@ public enum PhotoboothStripRenderer {
             }
 
             // Huy hiệu oval tối giản chuẩn Oldmoon
-            if config.frameStyle == .oldmoonWhite && !shouldDrawQR {
+            if config.frameStyle == .oldmoonWhite && !qrInFooter {
                 let ovalW = cw * 0.44
                 let ovalH = min(footerH * 0.52, cw * 0.13)
                 let ovalRect = CGRect(x: cx0 + (cw - ovalW) * 0.5, y: footerTop + footerH * 0.22, width: ovalW, height: ovalH)
@@ -1534,20 +1561,45 @@ public enum PhotoboothStripRenderer {
                 cg.restoreGState()
             }
 
-            // Mã QR quét được thật (`CIQRCodeGenerator`) đặt trong vùng an toàn chân trang
+            // Mã QR Studio vector quét được thật đặt ở chân trang (trái/phải) hoặc góc trên mọi khung
             var qrReservedLeft: CGFloat = 0
             var qrReservedRight: CGFloat = 0
             if shouldDrawQR {
-                let qrSize = min(footerH * 0.64, cw * 0.155)
-                let qrOnLeft = (config.frameStyle == .boardingPass)
-                let qrX = qrOnLeft ? (cx0 + cw * 0.068) : (cx0 + cw - cw * 0.068 - qrSize)
-                let qrY = footerTop + (footerH - qrSize) * 0.5
-                let qrRect = CGRect(x: qrX, y: qrY, width: qrSize, height: qrSize)
-                drawCrispStudioQR(cg: cg, rect: qrRect, payload: effectiveQRPayload)
-                if qrOnLeft {
-                    qrReservedLeft = qrSize + cw * 0.035
+                if config.qrPosition == .topCorner {
+                    let qrSize = min(cw * 0.178, h * 0.095)
+                    let margin = max(14.0, cw * 0.044)
+                    let qrRect = CGRect(
+                        x: cx0 + cw - margin - qrSize,
+                        y: margin,
+                        width: qrSize,
+                        height: qrSize
+                    )
+                    drawCrispStudioQR(
+                        cg: cg,
+                        rect: qrRect,
+                        payload: effectiveQRPayload,
+                        style: config.qrStyle,
+                        frameStyle: config.frameStyle,
+                        elevatedShadow: true
+                    )
                 } else {
-                    qrReservedRight = qrSize + cw * 0.035
+                    let qrSize = min(footerH * 0.72, cw * 0.190)
+                    let qrX = qrOnLeft ? (cx0 + cw * 0.062) : (cx0 + cw - cw * 0.062 - qrSize)
+                    let qrY = footerTop + (footerH - qrSize) * 0.5
+                    let qrRect = CGRect(x: qrX, y: qrY, width: qrSize, height: qrSize)
+                    drawCrispStudioQR(
+                        cg: cg,
+                        rect: qrRect,
+                        payload: effectiveQRPayload,
+                        style: config.qrStyle,
+                        frameStyle: config.frameStyle,
+                        elevatedShadow: false
+                    )
+                    if qrOnLeft {
+                        qrReservedLeft = qrSize + cw * 0.032
+                    } else {
+                        qrReservedRight = qrSize + cw * 0.032
+                    }
                 }
             }
 
@@ -1555,7 +1607,11 @@ public enum PhotoboothStripRenderer {
             let dateFontSize = max(7.0, cw * 0.017)
 
             let para = NSMutableParagraphStyle()
-            para.alignment = (qrReservedLeft > 0 || qrReservedRight > 0) && isReceiptBarcodeStyle ? .left : .center
+            if (qrReservedLeft > 0 || qrReservedRight > 0) && isReceiptBarcodeStyle {
+                para.alignment = qrOnLeft ? .right : .left
+            } else {
+                para.alignment = .center
+            }
             para.lineBreakMode = .byTruncatingTail
 
             let titleFont: UIFont = {
@@ -1583,7 +1639,7 @@ public enum PhotoboothStripRenderer {
 
             let titleY: CGFloat = {
                 if isReceiptBarcodeStyle { return footerTop + footerH * 0.10 }
-                if config.frameStyle == .oldmoonWhite && !shouldDrawQR { return footerTop + footerH * 0.34 }
+                if config.frameStyle == .oldmoonWhite && !qrInFooter { return footerTop + footerH * 0.34 }
                 if config.layout == .polaroidClassic { return footerTop + footerH * 0.28 }
                 return footerTop + footerH * 0.22
             }()
@@ -1614,36 +1670,35 @@ public enum PhotoboothStripRenderer {
         }
     }
 
-    /// Vẽ mã QR thật quét được bằng `CIQRCodeGenerator`, phóng tỷ lệ nguyên nearest-neighbor không nhòe cạnh.
-    private static func drawCrispStudioQR(cg: CGContext, rect: CGRect, payload: String) {
-        cg.saveGState()
-        // Nền trắng tĩnh tương phản cao giúp camera mọi điện thoại quét mượt ngay cả trên khung tối
-        let quietBg = UIColor(white: 0.985, alpha: 1.0)
-        let moduleFg = UIColor(white: 0.06, alpha: 1.0)
-        quietBg.setFill()
-        cg.fill(rect)
-
-        let pad = max(2.0, floor(rect.width * 0.09))
-        let inner = rect.insetBy(dx: pad, dy: pad)
-        if let qrCG = PhotoboothColorGradingEngine.generateScannableQRCode(
+    /// Vẽ thẻ mã QR Studio vector sắc nét bằng `PhotoboothQRCodeEngine` (4 kiểu đẹp mắt, tương phản > 14:1, dùng trên mọi khung).
+    private static func drawCrispStudioQR(
+        cg: CGContext,
+        rect: CGRect,
+        payload: String,
+        style: PhotoboothQRStyle,
+        frameStyle: PhotoboothFrameStyle,
+        elevatedShadow: Bool
+    ) {
+        let renderPx = max(180, min(640, Int(ceil(max(rect.width, rect.height) * 2.0))))
+        guard let cardCG = PhotoboothQRCodeEngine.renderStudioQRCard(
             payload: payload,
-            darkColor: moduleFg,
-            lightColor: quietBg
-        ) {
-            let modules = max(1, qrCG.width)
-            let intScale = max(1, Int(floor(inner.width / CGFloat(modules))))
-            let drawSide = CGFloat(modules * intScale)
-            let drawRect = CGRect(
-                x: floor(inner.midX - drawSide * 0.5),
-                y: floor(inner.midY - drawSide * 0.5),
-                width: drawSide,
-                height: drawSide
-            )
-            cg.interpolationQuality = .none
-            cg.translateBy(x: drawRect.minX, y: drawRect.maxY)
-            cg.scaleBy(x: 1.0, y: -1.0)
-            cg.draw(qrCG, in: CGRect(x: 0, y: 0, width: drawRect.width, height: drawRect.height))
+            style: style,
+            frameStyle: frameStyle,
+            pixelSize: renderPx
+        ) else {
+            return
         }
+
+        cg.saveGState()
+        if elevatedShadow {
+            cg.setShadow(
+                offset: CGSize(width: 0, height: max(2.0, rect.height * 0.03)),
+                blur: max(5.0, rect.height * 0.08),
+                color: UIColor.black.withAlphaComponent(0.24).cgColor
+            )
+        }
+        cg.interpolationQuality = .high
+        UIImage(cgImage: cardCG).draw(in: rect)
         cg.restoreGState()
     }
 

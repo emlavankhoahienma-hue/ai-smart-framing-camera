@@ -981,6 +981,21 @@ public struct PhotoboothViewfinderOverlay: View {
                     }
                 }
                 .padding(.horizontal, 16)
+
+                // Bật nhanh mã QR ngay khi chọn khung trước lúc chụp (dùng được trên mọi khung & bố cục)
+                Toggle(isOn: $viewModel.photoboothStripConfig.showQRStamp) {
+                    Text("Thêm mã QR vào khung")
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                }
+                .tint(AlignTheme.studioPositive)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 46)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(AlignTheme.studioSurface)
+                )
+                .padding(.horizontal, 16)
             }
 
             // 3. Lọc nhóm & 71 khung in thật với thumbnail đúng bố cục đang chọn
@@ -1100,9 +1115,9 @@ struct PhotoboothFrameThumbPreview: View {
                 }
             }
             .frame(width: fittedW, height: fittedH)
-            .clipShape(RoundedRectangle(cornerRadius: 1.5, style: .continuous))
+            .clipShape(Rectangle())
             .overlay(
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                Rectangle()
                     .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
             )
         }

@@ -541,7 +541,8 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         }
     }
 
-    /// Các khung theo phong cách vé / hóa đơn / báo in có hỗ trợ tem QR tích hợp ở chân trang.
+    /// Mọi khung in đều hỗ trợ thêm mã QR Studio ở chân trang hoặc góc trên.
+    /// Thuộc tính này giữ tương thích ngược cho nhóm khung phong cách vé / hóa đơn / báo in.
     public var supportsIntrinsicQRStamp: Bool {
         switch self {
         case .boardingPass, .thermalReceipt, .studioThermalReceipt, .vintageCinemaTicket,
@@ -549,6 +550,34 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
             return true
         default:
             return false
+        }
+    }
+
+    /// Tông mực đậm tối ưu tương phản (> 14:1 trên nền thẻ QR sáng) hòa hợp với bảng màu từng khung in.
+    public var qrInkRGB: (r: CGFloat, g: CGFloat, b: CGFloat) {
+        switch self {
+        case .denimScrapbook, .starryVelvet, .coquettePinstripe, .haruSkyBlue,
+             .seoulCloudBlue, .cloudsDaydream, .studioGridBlueprint, .craftGinghamBlue,
+             .craftMidnightStars, .seoulSubwaySign, .y2kBrushedChrome, .y2kFlipPhone,
+             .craftElevatorSteel, .studioBrushedChrome:
+            return (0.07, 0.11, 0.21) // Deep Studio Navy
+        case .pinkPlushRibbon, .cafeGingham, .coquetteSilkRibbon, .berryNightFlash,
+             .strawberryMilkCarton, .cherryBlossomSpring, .frenchPatisserie, .heartLaceRed,
+             .peachSodaPop, .studioSilkRose, .craftGinghamPink, .craftBlushSatin,
+             .craftCrimsonVelvet, .vintageCinemaTicket:
+            return (0.20, 0.08, 0.12) // Deep Berry Burgundy
+        case .matchaGarden, .matchaLatteMenu, .pistachioGelato, .seoulSageMatte:
+            return (0.08, 0.17, 0.12) // Deep Forest Ink
+        case .vintageKraftPaper, .life4CutsCream, .butterCream, .cocoaVintage,
+             .sunsetSilk, .honeyButterBear, .oldBookPage, .seoulButterCream,
+             .seoulCocoaMatte, .studioWashiCream, .studioTerracottaPaper, .studioLinenSand,
+             .royalVelvetGold, .craftCocoaStars, .craftGinghamButter,
+             .postcardAirMail, .vintagePostcard:
+            return (0.16, 0.11, 0.09) // Deep Espresso Ink
+        case .lavenderWatercolor, .midnightDisco, .studioHologramPearl:
+            return (0.14, 0.09, 0.22) // Deep Plum Indigo
+        default:
+            return (0.06, 0.06, 0.08) // Crisp Studio Obsidian
         }
     }
 
@@ -1560,6 +1589,41 @@ public struct PhotoboothSlotPhoto: Identifiable, Sendable {
     }
 }
 
+// MARK: - Studio QR Visual Style & Placement (Applies to All 80 Frames & All 11 Layouts)
+public enum PhotoboothQRStyle: String, CaseIterable, Identifiable, Codable, Sendable {
+    case studioRounded = "studio_rounded"
+    case softDots = "soft_dots"
+    case framedCard = "framed_card"
+    case classicSharp = "classic_sharp"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .studioRounded: return "Chấm tròn"
+        case .softDots: return "Hạt mịn"
+        case .framedCard: return "Tem Studio"
+        case .classicSharp: return "Cổ điển"
+        }
+    }
+}
+
+public enum PhotoboothQRPosition: String, CaseIterable, Identifiable, Codable, Sendable {
+    case footerRight = "footer_right"
+    case footerLeft = "footer_left"
+    case topCorner = "top_corner"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .footerRight: return "Chân phải"
+        case .footerLeft: return "Chân trái"
+        case .topCorner: return "Góc trên"
+        }
+    }
+}
+
 public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
     public var layout: PhotoboothLayout = .strip4x1
     public var frameStyle: PhotoboothFrameStyle = .oldmoonWhite
@@ -1575,6 +1639,8 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
     public var colorLookIntensity: Double = 0.85
     public var showQRStamp: Bool = false
     public var qrPayload: String = ""
+    public var qrStyle: PhotoboothQRStyle = .studioRounded
+    public var qrPosition: PhotoboothQRPosition = .footerRight
     public var footerSubtitle: String = ""
 
     public init(
@@ -1591,6 +1657,8 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
         colorLookIntensity: Double = 0.85,
         showQRStamp: Bool = false,
         qrPayload: String = "",
+        qrStyle: PhotoboothQRStyle = .studioRounded,
+        qrPosition: PhotoboothQRPosition = .footerRight,
         footerSubtitle: String = ""
     ) {
         self.layout = layout
@@ -1606,13 +1674,15 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
         self.colorLookIntensity = min(1.0, max(0.0, colorLookIntensity))
         self.showQRStamp = showQRStamp
         self.qrPayload = qrPayload
+        self.qrStyle = qrStyle
+        self.qrPosition = qrPosition
         self.footerSubtitle = footerSubtitle
     }
 
     private enum CodingKeys: String, CodingKey {
         case layout, frameStyle, customAITextureFilename, customBackgroundHex
         case slotCornerRadiusRatio, marginScale, showDateStamp, customCaption, paperFinish
-        case colorLook, colorLookIntensity, showQRStamp, qrPayload, footerSubtitle
+        case colorLook, colorLookIntensity, showQRStamp, qrPayload, qrStyle, qrPosition, footerSubtitle
     }
 
     public init(from decoder: Decoder) throws {
@@ -1631,6 +1701,8 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
         self.colorLookIntensity = min(1.0, max(0.0, rawIntensity))
         self.showQRStamp = try c.decodeIfPresent(Bool.self, forKey: .showQRStamp) ?? false
         self.qrPayload = try c.decodeIfPresent(String.self, forKey: .qrPayload) ?? ""
+        self.qrStyle = try c.decodeIfPresent(PhotoboothQRStyle.self, forKey: .qrStyle) ?? .studioRounded
+        self.qrPosition = try c.decodeIfPresent(PhotoboothQRPosition.self, forKey: .qrPosition) ?? .footerRight
         self.footerSubtitle = try c.decodeIfPresent(String.self, forKey: .footerSubtitle) ?? ""
     }
 }
