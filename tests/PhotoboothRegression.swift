@@ -571,7 +571,15 @@ enum PhotoboothRegression {
             return
         }
 
-        // 6a. Kiểm tra độ tương phản mực QR (> 10:1) trên TOÀN BỘ 80 khung in
+        // 6a. Kiểm tra độ tương phản mực QR (> 10:1) trên TOÀN BỘ 80 khung in & kích thước ma trận ISO 18004 (21 + 4k)
+        if let m = PhotoboothQRCodeEngine.extractQRMatrix(payload: "https://aligncamera.app/booth") {
+            expect(m.size >= 21 && (m.size - 21) % 4 == 0, "Trimmed QR matrix must follow ISO 21+4k size, got \(m.size)")
+            expect(m.modules[3 * m.size + 3], "Top-left finder eye center (3,3) must be dark")
+            expect(m.modules[3 * m.size + (m.size - 4)], "Top-right finder eye center must be dark")
+            expect(m.modules[(m.size - 4) * m.size + 3], "Bottom-left finder eye center must be dark")
+        } else {
+            expect(false, "extractQRMatrix returned nil")
+        }
         for frame in PhotoboothFrameStyle.allCases {
             let ink = frame.qrInkRGB
             let lum = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b

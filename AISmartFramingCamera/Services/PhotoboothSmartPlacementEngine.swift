@@ -2380,8 +2380,39 @@ public enum PhotoboothQRCodeEngine {
         }
         guard ok else { return nil }
 
-        let modules = bytes.map { $0 < 128 }
-        return Matrix(size: size, modules: modules)
+        let rawModules = bytes.map { $0 < 128 }
+
+        // Tự động cắt bỏ viền trắng quiet-zone có sẵn của CIQRCodeGenerator (mặc định Apple thêm 1 module trắng mỗi cạnh)
+        // để thu được đúng ma trận QR chuẩn ISO 18004 (21×21, 25×25, 29×29...) với 3 mắt finder nằm chính xác tại (0,0), (0,N-7), (N-7,0).
+        var minR = size
+        var maxR = -1
+        var minC = size
+        var maxC = -1
+        for r in 0..<size {
+            let rowBase = r * size
+            for c in 0..<size {
+                if rawModules[rowBase + c] {
+                    if r < minR { minR = r }
+                    if r > maxR { maxR = r }
+                    if c < minC { minC = c }
+                    if c > maxC { maxC = c }
+                }
+            }
+        }
+        guard maxR >= minR, maxC >= minC else { return nil }
+        let croppedH = maxR - minR + 1
+        let croppedW = maxC - minC + 1
+        guard croppedW == croppedH, croppedW >= 21 else { return nil }
+
+        var modules = [Bool](repeating: false, count: croppedW * croppedH)
+        for r in 0..<croppedH {
+            let srcBase = (minR + r) * size + minC
+            let dstBase = r * croppedW
+            for c in 0..<croppedW {
+                modules[dstBase + c] = rawModules[srcBase + c]
+            }
+        }
+        return Matrix(size: croppedW, modules: modules)
     }
 
     /// Kết xuất thẻ mã QR vector sắc nét ở độ phân giải `pixelSize × pixelSize`, sẵn sàng vẽ lên mọi khung in 300 DPI & xem trước SwiftUI.
@@ -2434,21 +2465,21 @@ public enum PhotoboothQRCodeEngine {
         cg.stroke(fullRect.insetBy(dx: borderW * 0.5, dy: borderW * 0.5))
 
         // 2. Xác định vùng ma trận QR & dải chân "SCAN" (cho kiểu Tem Studio)
-        let labelBandH: CGFloat = (style == .framedCard) ? (fSide * 0.155) : 0.0
+        let labelBandH: CGFloat = (style == .framedCard) ? (fSide * 0.145) : 0.0
         let qrBoxTopY = labelBandH
         let qrBoxH = fSide - labelBandH
-        let quietRatio: CGFloat = (style == .framedCard) ? 0.095 : 0.105
+        let quietRatio: CGFloat = (style == .framedCard) ? 0.115 : 0.112
         let availSide = min(fSide, qrBoxH)
-        let quietPad = max(6.0, availSide * quietRatio)
+        let quietPad = max(8.0, availSide * quietRatio)
         let matrixSide = max(32.0, availSide - quietPad * 2.0)
         let cell = matrixSide / CGFloat(matrix.size)
         let originX = (fSide - matrixSide) * 0.5
         let originY = qrBoxTopY + (qrBoxH - matrixSide) * 0.5
 
-        // Chi tiết khung tem Studio tối giản (4 dấu căn góc tinh tế + vạch mảnh + chữ SCAN sắc nét)
+        // Chi tiết khung tem Studio tối giản (4 dấu căn góc nằm ngoài vùng tĩnh quiet-zone + vạch mảnh + chữ SCAN sắc nét)
         if style == .framedCard {
-            let tickInset = max(4.0, fSide * 0.032)
-            let tickLen = max(6.0, fSide * 0.048)
+            let tickInset = max(3.0, fSide * 0.024)
+            let tickLen = max(5.0, fSide * 0.038)
             cg.saveGState()
             cg.setStrokeColor(accentLineColor)
             cg.setLineWidth(max(1.0, fSide * 0.0085))
