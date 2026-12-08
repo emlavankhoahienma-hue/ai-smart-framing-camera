@@ -124,6 +124,8 @@
 		C2000000000000000000008E /* PhotoboothEditorSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000008E /* PhotoboothEditorSheetView.swift */; };
 		C2000000000000000000008F /* PhotoboothSmartPlacementEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000008F /* PhotoboothSmartPlacementEngine.swift */; };
 		C20000000000000000000090 /* PhotoboothTimelapseEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000090 /* PhotoboothTimelapseEngine.swift */; };
+		C2000000000000000000009C /* PhotoboothBackdropShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009C /* PhotoboothBackdropShaders.metal */; };
+		C2000000000000000000009D /* PhotoboothLiveBackdropEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000009D /* PhotoboothLiveBackdropEngine.swift */; };
 		C20000000000000000000076 /* NativeTrackingCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000076 /* NativeTrackingCore.cpp */; };
 		C20000000000000000000079 /* NativeOpticsCore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C10000000000000000000079 /* NativeOpticsCore.cpp */; };
 		C2000000000000000000007A /* NativeOpticsBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1000000000000000000007A /* NativeOpticsBridge.swift */; };
@@ -306,6 +308,8 @@
 		C1000000000000000000008E /* PhotoboothEditorSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothEditorSheetView.swift; sourceTree = "<group>"; };
 		C1000000000000000000008F /* PhotoboothSmartPlacementEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothSmartPlacementEngine.swift; sourceTree = "<group>"; };
 		C10000000000000000000090 /* PhotoboothTimelapseEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothTimelapseEngine.swift; sourceTree = "<group>"; };
+		C1000000000000000000009C /* PhotoboothBackdropShaders.metal */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.metal; path = PhotoboothBackdropShaders.metal; sourceTree = "<group>"; };
+		C1000000000000000000009D /* PhotoboothLiveBackdropEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoboothLiveBackdropEngine.swift; sourceTree = "<group>"; };
 		C10000000000000000000075 /* NativeTrackingCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeTrackingCore.h; sourceTree = "<group>"; };
 		C10000000000000000000076 /* NativeTrackingCore.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = NativeTrackingCore.cpp; sourceTree = "<group>"; };
 		C10000000000000000000078 /* NativeOpticsCore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NativeOpticsCore.h; sourceTree = "<group>"; };
@@ -544,6 +548,8 @@
 				C1000000000000000000008C /* PhotoboothStripRenderer.swift */,
 				C1000000000000000000008F /* PhotoboothSmartPlacementEngine.swift */,
 				C10000000000000000000090 /* PhotoboothTimelapseEngine.swift */,
+				C1000000000000000000009C /* PhotoboothBackdropShaders.metal */,
+				C1000000000000000000009D /* PhotoboothLiveBackdropEngine.swift */,
 				C10000000000000000000062 /* CharmPhotographicModel.swift */,
 				C10000000000000000000063 /* PortraitFramingEvidence.swift */,
 				C10000000000000000000064 /* CompositionTuning.swift */,
@@ -882,6 +888,8 @@
 				C2000000000000000000008E /* PhotoboothEditorSheetView.swift in Sources */,
 				C2000000000000000000008F /* PhotoboothSmartPlacementEngine.swift in Sources */,
 				C20000000000000000000090 /* PhotoboothTimelapseEngine.swift in Sources */,
+				C2000000000000000000009C /* PhotoboothBackdropShaders.metal in Sources */,
+				C2000000000000000000009D /* PhotoboothLiveBackdropEngine.swift in Sources */,
 				C20000000000000000000062 /* CharmPhotographicModel.swift in Sources */,
 				C20000000000000000000063 /* PortraitFramingEvidence.swift in Sources */,
 				C20000000000000000000064 /* CompositionTuning.swift in Sources */,

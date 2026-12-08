@@ -5,9 +5,9 @@ import CoreImage
 import CoreGraphics
 
 /// Quản lý toàn bộ kho tài nguyên Photobooth:
-/// 1) 70 Sticker PNG nền trong suốt đóng gói sẵn trong App Bundle (36 `PhotoboothAssets/*.png` + 34 MIT Fluent 3D `FluentStickers/*.png`)
+/// 1) 86 Sticker PNG nền trong suốt đóng gói sẵn trong App Bundle (16 Hàn Die-Cut `CraftStickers/*.png` + 36 `PhotoboothAssets/*.png` + 34 MIT Fluent 3D `FluentStickers/*.png`)
 /// 2) 48 Sticker PNG nền trong suốt tải trực tiếp từ CDN OpenMoji / FluentUI (cache đĩa tự động)
-/// 3) Studio Tạo Sticker AI / Tạo Nền Khung AI / Chuyển Đổi Chân Dung Booth (Google Gemini / Pollinations AI + fallback CoreImage trên máy + Vision Subject Cutout)
+/// 3) Bộ nhớ đệm thumbnail siêu nhẹ (`cachedTakeThumbnail`) cho màn hình Chọn ảnh 120 FPS không lag
 /// 4) Tách nền chủ thể trực tiếp từ ảnh vừa chụp bằng iOS 17 `VNGenerateForegroundInstanceMaskRequest`
 @MainActor
 public final class PhotoboothAssetManager: ObservableObject {
@@ -193,12 +193,39 @@ public final class PhotoboothAssetManager: ObservableObject {
             ("pb_fluent_victory_hand", "Tay chữ V 3D", .safeCorner),
         ]
 
+        let craftCoquetteItems: [(String, String, PhotoboothStickerAnchorZone)] = [
+            ("pb_craft_satin_bow", "Nơ lụa kem", .hairTemple),
+            ("pb_craft_pearl_heart", "Tim ngọc trai", .cheekAccent),
+            ("pb_craft_cherry_ribbon", "Cherry nơ hồng", .cheekAccent),
+            ("pb_craft_lace_crown", "Vương miện ngọc", .headCrown),
+            ("pb_craft_doodle_cat", "Mèo nét bút", .shoulderBack),
+            ("pb_craft_doodle_puppy", "Cún Maltese", .shoulderBack),
+            ("pb_craft_doodle_bear", "Gấu kem nơ", .shoulderBack),
+            ("pb_craft_bunny_ears", "Bờm tai thỏ", .headCrown),
+            ("pb_craft_daisy_bloom", "Hoa cúc trắng", .hairTemple),
+            ("pb_craft_blush_hearts", "Tim màu nước", .cheekAccent),
+        ]
+        let craftY2KItems: [(String, String, PhotoboothStickerAnchorZone)] = [
+            ("pb_craft_silver_digicam", "Máy ảnh Digicam", .safeCorner),
+            ("pb_craft_star_sunglasses", "Kính hồng Y2K", .eyeBridge),
+            ("pb_craft_chrome_butterfly", "Kẹp bướm bạc", .hairTemple),
+            ("pb_craft_vinyl_stars", "Cụm sao bạc", .safeCorner),
+            ("pb_craft_film_roll", "Cuộn phim 35mm", .safeCorner),
+            ("pb_craft_cat_ears", "Bờm tai mèo đen", .headCrown),
+        ]
+
         var all: [PhotoboothStickerAsset] = []
+        for (id, title, zone) in craftCoquetteItems {
+            all.append(PhotoboothStickerAsset(id: id, title: title, category: .coquette, source: .bundled(filename: "CraftStickers/\(id).png"), anchorZone: zone))
+        }
         for (id, title, zone) in coquetteItems {
             all.append(PhotoboothStickerAsset(id: id, title: title, category: .coquette, source: .bundled(filename: "\(id).png"), anchorZone: zone))
         }
         for (id, title, zone) in fluentCoquetteItems {
             all.append(PhotoboothStickerAsset(id: id, title: title, category: .coquette, source: .bundled(filename: "FluentStickers/\(id).png"), anchorZone: zone))
+        }
+        for (id, title, zone) in craftY2KItems {
+            all.append(PhotoboothStickerAsset(id: id, title: title, category: .y2k, source: .bundled(filename: "CraftStickers/\(id).png"), anchorZone: zone))
         }
         for (id, title, zone) in y2kItems {
             all.append(PhotoboothStickerAsset(id: id, title: title, category: .y2k, source: .bundled(filename: "\(id).png"), anchorZone: zone))
@@ -337,9 +364,18 @@ public final class PhotoboothAssetManager: ObservableObject {
             if baseName.hasPrefix("pb_fluent_") {
                 candidateDirs.append("PhotoboothAssets/FluentStickers")
                 candidateDirs.append("FluentStickers")
+            } else if baseName.hasPrefix("pb_craft_frame_") {
+                candidateDirs.append("PhotoboothAssets/CraftFrames")
+                candidateDirs.append("CraftFrames")
+            } else if baseName.hasPrefix("pb_craft_") {
+                candidateDirs.append("PhotoboothAssets/CraftStickers")
+                candidateDirs.append("CraftStickers")
             } else if baseName.hasPrefix("pb_studio_tex_") {
                 candidateDirs.append("PhotoboothAssets/StudioTextures")
                 candidateDirs.append("StudioTextures")
+            } else if baseName.hasPrefix("pb_bg_") {
+                candidateDirs.append("PhotoboothAssets/StudioBackdrops")
+                candidateDirs.append("StudioBackdrops")
             }
         }
         candidateDirs.append("PhotoboothAssets")
@@ -420,6 +456,63 @@ public final class PhotoboothAssetManager: ObservableObject {
             return img
         }
         return nil
+    }
+
+    /// Ảnh thu nhỏ (180px) của phông nền Studio AI để thanh chọn phông nền trong Camera/Editor cuộn mượt 120 FPS.
+    public nonisolated func bundledBackdropThumbImage(for backdrop: PhotoboothStudioBackdrop) -> UIImage? {
+        guard let filename = backdrop.bundledImageFilename else { return nil }
+        let key = "bgthumb_\(backdrop.rawValue)"
+        if let mem = cachedUIImage(forKey: key) { return mem }
+        guard let path = Self.resolveBundledAssetPath(filename: filename),
+              let full = UIImage(contentsOfFile: path) else { return nil }
+        let maxSide: CGFloat = 180.0
+        let scale = min(1.0, maxSide / max(1.0, max(full.size.width, full.size.height)))
+        let sz = CGSize(width: max(1, round(full.size.width * scale)), height: max(1, round(full.size.height * scale)))
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1.0
+        fmt.opaque = true
+        let thumb = UIGraphicsImageRenderer(size: sz, format: fmt).image { _ in
+            full.draw(in: CGRect(origin: .zero, size: sz))
+        }
+        storeCachedUIImage(thumb, forKey: key)
+        return thumb
+    }
+
+    /// Thumbnail nhẹ (`<= 280px`) được cache theo `takeID + variant` để lưới Chọn ảnh không bao giờ giải mã lại ảnh 2048px trên Main Thread.
+    public nonisolated func cachedTakeThumbnail(
+        takeID: UUID,
+        cgImage: CGImage,
+        variantKey: String,
+        maxSide: CGFloat = 280.0
+    ) -> UIImage {
+        let key = "takethumb_\(takeID.uuidString)_\(variantKey)"
+        if let mem = cachedUIImage(forKey: key) { return mem }
+        let w = CGFloat(max(1, cgImage.width))
+        let h = CGFloat(max(1, cgImage.height))
+        let scale = min(1.0, maxSide / max(w, h))
+        let targetW = max(1, Int(round(w * scale)))
+        let targetH = max(1, Int(round(h * scale)))
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        if let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) {
+            ctx.interpolationQuality = .medium
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+            if let smallCG = ctx.makeImage() {
+                let thumb = UIImage(cgImage: smallCG)
+                storeCachedUIImage(thumb, forKey: key)
+                return thumb
+            }
+        }
+        let fallback = UIImage(cgImage: cgImage)
+        storeCachedUIImage(fallback, forKey: key)
+        return fallback
     }
 
     // MARK: - 3. Live Online CDN Download & Caching

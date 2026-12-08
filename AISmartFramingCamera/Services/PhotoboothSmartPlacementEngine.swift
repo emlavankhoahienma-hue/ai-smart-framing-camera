@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import CoreImage
 import CoreVideo
+import ImageIO
 import Vision
 import Accelerate
 
@@ -260,12 +261,13 @@ public enum PhotoboothSmartPlacementEngine {
         return (scoresByTakeID, chronologicalIDs)
     }
 
-    // MARK: - 2. Đổi phông nền Studio Hàn on-device (Vision Foreground Mask + Cache theo takeID)
+    // MARK: - 2. Đổi phông nền Studio Hàn on-device (Vision Foreground Mask + CIGuidedFilter + Buồng chụp AI + Cache theo takeID)
 
     public static func applyStudioBackdrop(
         to image: CGImage,
         takeID: UUID,
-        backdrop: PhotoboothStudioBackdrop
+        backdrop: PhotoboothStudioBackdrop,
+        backdropImageURL: URL? = nil
     ) async -> CGImage? {
         if backdrop == .original {
             return image
@@ -275,6 +277,9 @@ public enum PhotoboothSmartPlacementEngine {
         }
         let imgBox = SendableCGImage(cgImage: image)
         let keyLightIntensity = backdrop.keyLightIntensity
+        let lightWrapStrength = CGFloat(backdrop.lightWrapStrength)
+        let bundledFilename = backdrop.bundledImageFilename
+        let resolvedBackdropURL = backdropImageURL ?? resolveStudioBackdropFileURL(filename: bundledFilename)
 
         return await Task.detached(priority: .userInitiated) {
             let cg = imgBox.cgImage
@@ -293,13 +298,58 @@ public enum PhotoboothSmartPlacementEngine {
                 return nil
             }
 
+            let backdropPhotoCG: CGImage? = resolvedBackdropURL.flatMap { loadCGImageFromURL($0) }
+
             return compositeStudioBackdropSync(
                 sourceCG: cg,
                 maskCG: maskCG,
+                backdropPhotoCG: backdropPhotoCG,
                 backdropRGB: backdropRGB,
-                keyLightIntensity: keyLightIntensity
+                keyLightIntensity: keyLightIntensity,
+                lightWrapStrength: lightWrapStrength
             )
         }.value
+    }
+
+    private static func resolveStudioBackdropFileURL(filename: String?) -> URL? {
+        guard let filename, !filename.isEmpty else { return nil }
+        let normalized = filename.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let nsPath = normalized as NSString
+        let subDir = nsPath.deletingLastPathComponent
+        let leaf = nsPath.lastPathComponent as NSString
+        let baseName = leaf.deletingPathExtension
+        let ext = leaf.pathExtension
+
+        var dirs: [String] = []
+        if !subDir.isEmpty && subDir != "." {
+            dirs.append("PhotoboothAssets/\(subDir)")
+            dirs.append(subDir)
+        } else {
+            dirs.append("PhotoboothAssets/StudioBackdrops")
+            dirs.append("StudioBackdrops")
+        }
+        dirs.append("PhotoboothAssets")
+
+        for dir in dirs {
+            if let found = Bundle.main.url(forResource: baseName, withExtension: ext, subdirectory: dir) {
+                return found
+            }
+        }
+        if let rootFound = Bundle.main.url(forResource: baseName, withExtension: ext) {
+            return rootFound
+        }
+        if let resURL = Bundle.main.resourceURL {
+            let direct = resURL.appendingPathComponent("PhotoboothAssets").appendingPathComponent(normalized)
+            if FileManager.default.fileExists(atPath: direct.path) { return direct }
+            let alt = resURL.appendingPathComponent(normalized)
+            if FileManager.default.fileExists(atPath: alt.path) { return alt }
+        }
+        return nil
+    }
+
+    private static func loadCGImageFromURL(_ url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
     public static func clearBackdropMaskCache() {
@@ -1187,14 +1237,16 @@ public enum PhotoboothSmartPlacementEngine {
     private static func compositeStudioBackdropSync(
         sourceCG: CGImage,
         maskCG: CGImage,
+        backdropPhotoCG: CGImage?,
         backdropRGB: (CGFloat, CGFloat, CGFloat),
-        keyLightIntensity: CGFloat
+        keyLightIntensity: CGFloat,
+        lightWrapStrength: CGFloat
     ) -> CGImage? {
         let srcCI = CIImage(cgImage: sourceCG)
         let extent = srcCI.extent
         guard extent.width >= 8, extent.height >= 8 else { return nil }
 
-        // Matte thẳng (straight alpha tuyến tính) — gọt viền nhẹ 0.8px + làm mượt 1.2px để xóa viền sáng/tối
+        // 1. Matte thẳng (straight alpha tuyến tính) + CIGuidedFilter bám chi tiết sợi tóc/vai chống răng cưa tuyệt đối
         let rawMaskCI = CIImage(cgImage: maskCG, options: [.colorSpace: NSNull()])
         let maskExtent = rawMaskCI.extent
         let alignedMaskCI: CIImage
@@ -1209,11 +1261,26 @@ public enum PhotoboothSmartPlacementEngine {
             alignedMaskCI = rawMaskCI.cropped(to: extent)
         }
 
-        let sizeScale = min(1.0, max(0.35, min(extent.width, extent.height) / 640.0))
-        let erodeRadius = 0.8 * Double(sizeScale)
-        let featherRadius = 1.2 * Double(sizeScale)
+        let sizeScale = min(1.8, max(0.35, min(extent.width, extent.height) / 640.0))
 
-        let erodedMask = alignedMaskCI
+        // Áp CIGuidedFilter bám đúng đường biên độ phân giải cao của ảnh gốc để xóa bậc thang răng cưa quanh tóc & vai
+        let guidedMaskCI: CIImage
+        if let guided = CIFilter(name: "CIGuidedFilter") {
+            let radius = Float(max(2.5, min(7.5, 5.2 * sizeScale)))
+            guided.setValue(alignedMaskCI, forKey: kCIInputImageKey)
+            guided.setValue(srcCI, forKey: "inputGuideImage")
+            guided.setValue(radius, forKey: "inputRadius")
+            guided.setValue(Float(0.0028), forKey: "inputEpsilon")
+            guidedMaskCI = guided.outputImage?.cropped(to: extent) ?? alignedMaskCI
+        } else {
+            guidedMaskCI = alignedMaskCI
+        }
+
+        // Gọt nhẹ viền ám nền phòng cũ (~0.6px) + làm mịn chuyển tiếp mượt (~0.9px)
+        let erodeRadius = 0.55 * Double(min(1.25, sizeScale))
+        let featherRadius = 0.90 * Double(min(1.25, sizeScale))
+
+        let erodedMask = guidedMaskCI
             .clampedToExtent()
             .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: erodeRadius])
             .cropped(to: extent)
@@ -1222,39 +1289,104 @@ public enum PhotoboothSmartPlacementEngine {
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: featherRadius])
             .cropped(to: extent)
 
-        // Phông nền Studio Hàn với nguồn sáng chính mềm tâm (0.5, 0.38) top-left (= (0.5, 0.62) CoreImage) & vignette nhẹ ở viền
-        let baseR = max(0.0, min(1.0, backdropRGB.0))
-        let baseG = max(0.0, min(1.0, backdropRGB.1))
-        let baseB = max(0.0, min(1.0, backdropRGB.2))
-        let keyStrength = max(0.0, min(1.0, keyLightIntensity))
-
-        let lift = keyStrength * 0.42
-        let keyR = min(1.0, baseR + (1.0 - baseR) * lift)
-        let keyG = min(1.0, baseG + (1.0 - baseG) * lift)
-        let keyB = min(1.0, baseB + (1.0 - baseB) * lift)
-
-        let edgeFalloff = 1.0 - (0.09 + keyStrength * 0.18)
-        let edgeR = max(0.0, baseR * edgeFalloff)
-        let edgeG = max(0.0, baseG * edgeFalloff)
-        let edgeB = max(0.0, baseB * edgeFalloff)
-
+        // 2. Dựng phông nền Studio: ưu tiên ảnh buồng chụp AI thật (aspect-fill chuẩn tỷ lệ), fallback gradient softbox
         let backdropCI: CIImage
-        if let radial = CIFilter(name: "CIRadialGradient") {
-            let centerX = extent.minX + extent.width * 0.50
-            let centerY = extent.minY + extent.height * (1.0 - 0.38)
-            radial.setValue(CIVector(x: centerX, y: centerY), forKey: "inputCenter")
-            radial.setValue(min(extent.width, extent.height) * 0.08, forKey: "inputRadius0")
-            radial.setValue(hypot(extent.width * 0.62, extent.height * 0.68), forKey: "inputRadius1")
-            radial.setValue(CIColor(red: keyR, green: keyG, blue: keyB, alpha: 1.0), forKey: "inputColor0")
-            radial.setValue(CIColor(red: edgeR, green: edgeG, blue: edgeB, alpha: 1.0), forKey: "inputColor1")
-            backdropCI = radial.outputImage?.cropped(to: extent)
-                ?? CIImage(color: CIColor(red: baseR, green: baseG, blue: baseB, alpha: 1.0)).cropped(to: extent)
+        if let photoCG = backdropPhotoCG {
+            let rawBG = CIImage(cgImage: photoCG)
+            let bgExt = rawBG.extent
+            let sx = extent.width / max(1.0, bgExt.width)
+            let sy = extent.height / max(1.0, bgExt.height)
+            let fillScale = max(sx, sy)
+            let scaledW = bgExt.width * fillScale
+            let scaledH = bgExt.height * fillScale
+            let ox = extent.minX + (extent.width - scaledW) * 0.5
+            let oy = extent.minY + (extent.height - scaledH) * 0.5
+            backdropCI = rawBG
+                .transformed(by: CGAffineTransform(translationX: -bgExt.minX, y: -bgExt.minY))
+                .transformed(by: CGAffineTransform(scaleX: fillScale, y: fillScale))
+                .transformed(by: CGAffineTransform(translationX: ox, y: oy))
+                .cropped(to: extent)
         } else {
-            backdropCI = CIImage(color: CIColor(red: baseR, green: baseG, blue: baseB, alpha: 1.0)).cropped(to: extent)
+            let baseR = max(0.0, min(1.0, backdropRGB.0))
+            let baseG = max(0.0, min(1.0, backdropRGB.1))
+            let baseB = max(0.0, min(1.0, backdropRGB.2))
+            let keyStrength = max(0.0, min(1.0, keyLightIntensity))
+
+            let lift = keyStrength * 0.42
+            let keyR = min(1.0, baseR + (1.0 - baseR) * lift)
+            let keyG = min(1.0, baseG + (1.0 - baseG) * lift)
+            let keyB = min(1.0, baseB + (1.0 - baseB) * lift)
+
+            let edgeFalloff = 1.0 - (0.09 + keyStrength * 0.18)
+            let edgeR = max(0.0, baseR * edgeFalloff)
+            let edgeG = max(0.0, baseG * edgeFalloff)
+            let edgeB = max(0.0, baseB * edgeFalloff)
+
+            if let radial = CIFilter(name: "CIRadialGradient") {
+                let centerX = extent.minX + extent.width * 0.50
+                let centerY = extent.minY + extent.height * (1.0 - 0.38)
+                radial.setValue(CIVector(x: centerX, y: centerY), forKey: "inputCenter")
+                radial.setValue(min(extent.width, extent.height) * 0.08, forKey: "inputRadius0")
+                radial.setValue(hypot(extent.width * 0.62, extent.height * 0.68), forKey: "inputRadius1")
+                radial.setValue(CIColor(red: keyR, green: keyG, blue: keyB, alpha: 1.0), forKey: "inputColor0")
+                radial.setValue(CIColor(red: edgeR, green: edgeG, blue: edgeB, alpha: 1.0), forKey: "inputColor1")
+                backdropCI = radial.outputImage?.cropped(to: extent)
+                    ?? CIImage(color: CIColor(red: baseR, green: baseG, blue: baseB, alpha: 1.0)).cropped(to: extent)
+            } else {
+                backdropCI = CIImage(color: CIColor(red: baseR, green: baseG, blue: baseB, alpha: 1.0)).cropped(to: extent)
+            }
+        }
+
+        // 3. Hòa sáng viền Studio Light-Wrap nhẹ lên mép tóc/vai để chủ thể ăn khớp ánh đèn buồng chụp tự nhiên
+        let fgForComposite: CIImage
+        let wrapStrength = max(0.0, min(0.22, lightWrapStrength))
+        if wrapStrength > 0.01,
+           let wrapBlur = CIFilter(name: "CIGaussianBlur"),
+           let edgeInvert = CIFilter(name: "CIColorInvert"),
+           let edgeMult = CIFilter(name: "CIMultiplyCompositing"),
+           let edgeScale = CIFilter(name: "CIColorMatrix"),
+           let fgWrapBlend = CIFilter(name: "CIBlendWithMask") {
+            let wrapRadius = max(4.0, min(18.0, extent.width * 0.012))
+            wrapBlur.setValue(backdropCI.clampedToExtent(), forKey: kCIInputImageKey)
+            wrapBlur.setValue(wrapRadius, forKey: kCIInputRadiusKey)
+            let softBG = wrapBlur.outputImage?.cropped(to: extent) ?? backdropCI
+
+            // Tạo mặt nạ dải biên ngoài: (1 - erodedInnerMask) * refinedMask
+            let innerChoke = refinedMask
+                .clampedToExtent()
+                .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: max(2.0, 3.2 * Double(min(1.5, sizeScale)))])
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(1.5, 2.5 * Double(min(1.5, sizeScale)))])
+                .cropped(to: extent)
+            edgeInvert.setValue(innerChoke, forKey: kCIInputImageKey)
+            if let invertedInner = edgeInvert.outputImage?.cropped(to: extent) {
+                edgeMult.setValue(refinedMask, forKey: kCIInputImageKey)
+                edgeMult.setValue(invertedInner, forKey: kCIInputBackgroundImageKey)
+                if let rimMask = edgeMult.outputImage?.cropped(to: extent) {
+                    edgeScale.setValue(rimMask, forKey: kCIInputImageKey)
+                    edgeScale.setValue(CIVector(x: wrapStrength, y: 0, z: 0, w: 0), forKey: "inputRVector")
+                    edgeScale.setValue(CIVector(x: 0, y: wrapStrength, z: 0, w: 0), forKey: "inputGVector")
+                    edgeScale.setValue(CIVector(x: 0, y: 0, z: wrapStrength, w: 0), forKey: "inputBVector")
+                    edgeScale.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
+                    if let scaledRim = edgeScale.outputImage?.cropped(to: extent) {
+                        fgWrapBlend.setValue(softBG, forKey: kCIInputImageKey)
+                        fgWrapBlend.setValue(srcCI, forKey: kCIInputBackgroundImageKey)
+                        fgWrapBlend.setValue(scaledRim, forKey: kCIInputMaskImageKey)
+                        fgForComposite = fgWrapBlend.outputImage?.cropped(to: extent) ?? srcCI
+                    } else {
+                        fgForComposite = srcCI
+                    }
+                } else {
+                    fgForComposite = srcCI
+                }
+            } else {
+                fgForComposite = srcCI
+            }
+        } else {
+            fgForComposite = srcCI
         }
 
         guard let blend = CIFilter(name: "CIBlendWithMask") else { return nil }
-        blend.setValue(srcCI, forKey: kCIInputImageKey)
+        blend.setValue(fgForComposite, forKey: kCIInputImageKey)
         blend.setValue(backdropCI, forKey: kCIInputBackgroundImageKey)
         blend.setValue(refinedMask, forKey: kCIInputMaskImageKey)
         guard let composited = blend.outputImage?.cropped(to: extent) else { return nil }
@@ -1835,9 +1967,9 @@ public enum PhotoboothSmartPlacementEngine {
         switch assetID {
         case "pb_fluent_headphone", "pb_headphone_y2k":
             return 2.35
-        case "pb_bunny_ears", "pb_cat_ears":
+        case "pb_bunny_ears", "pb_cat_ears", "pb_craft_bunny_ears", "pb_craft_cat_ears":
             return 2.25
-        case "pb_fluent_crown", "pb_crown_silver":
+        case "pb_fluent_crown", "pb_crown_silver", "pb_craft_lace_crown":
             return 2.05
         default:
             return 2.15
@@ -1849,25 +1981,29 @@ public enum PhotoboothSmartPlacementEngine {
             return asset.anchorZone
         }
         switch asset.id {
-        case "pb_fluent_crown", "pb_fluent_headphone", "pb_crown_silver", "pb_bunny_ears", "pb_cat_ears", "pb_headphone_y2k":
+        case "pb_fluent_crown", "pb_fluent_headphone", "pb_crown_silver", "pb_bunny_ears", "pb_cat_ears", "pb_headphone_y2k",
+             "pb_craft_lace_crown", "pb_craft_bunny_ears", "pb_craft_cat_ears":
             return .headCrown
-        case "pb_fluent_sunglasses", "pb_fluent_glasses", "pb_retro_sunglasses":
+        case "pb_fluent_sunglasses", "pb_fluent_glasses", "pb_retro_sunglasses", "pb_craft_star_sunglasses":
             return .eyeBridge
         case "pb_fluent_ribbon", "pb_fluent_butterfly", "pb_fluent_cherry_blossom",
-             "pb_kitty_clip", "pb_ribbon_pink", "pb_ribbon_black", "pb_daisy_flower", "pb_butterfly_silver":
+             "pb_kitty_clip", "pb_ribbon_pink", "pb_ribbon_black", "pb_daisy_flower", "pb_butterfly_silver",
+             "pb_craft_satin_bow", "pb_craft_chrome_butterfly", "pb_craft_daisy_bloom":
             return .hairTemple
         case "pb_fluent_kiss_mark", "pb_fluent_sparkling_heart", "pb_fluent_heart_ribbon", "pb_fluent_cherries",
-             "pb_cherry_twin", "pb_heart_gem", "pb_heart_doodle", "pb_kiss_mark", "pb_pixel_heart":
+             "pb_cherry_twin", "pb_heart_gem", "pb_heart_doodle", "pb_kiss_mark", "pb_pixel_heart",
+             "pb_craft_pearl_heart", "pb_craft_cherry_ribbon", "pb_craft_blush_hearts":
             return .cheekAccent
         case "pb_fluent_wing", "pb_fluent_teddy_bear", "pb_fluent_cat_face", "pb_fluent_rabbit_face", "pb_fluent_tulip",
-             "pb_tulip_bouquet", "pb_teddy_head", "pb_bear_plush", "pb_angel_wings":
+             "pb_tulip_bouquet", "pb_teddy_head", "pb_bear_plush", "pb_angel_wings",
+             "pb_craft_doodle_cat", "pb_craft_doodle_puppy", "pb_craft_doodle_bear":
             return .shoulderBack
         default:
             return .safeCorner
         }
     }
 
-    /// Tuyển chọn bộ Sticker cân bằng giữa cả 36 sticker gốc `pb_*` và 34 sticker 3D MIT `pb_fluent_*`.
+    /// Tuyển chọn bộ Sticker cân bằng giữa 16 sticker Hàn die-cut `pb_craft_*`, 36 `pb_*` và 34 `pb_fluent_*`.
     private static func selectCuratedAssets(
         for style: PhotoboothAutoDecorateStyle,
         from availableAssets: [PhotoboothStickerAsset]
@@ -1879,46 +2015,46 @@ public enum PhotoboothSmartPlacementEngine {
         switch style {
         case .smartAdaptive:
             roleGroups = [
-                ["pb_bunny_ears", "pb_fluent_crown", "pb_cat_ears", "pb_crown_silver"],
-                ["pb_fluent_ribbon", "pb_kitty_clip", "pb_ribbon_pink", "pb_fluent_cherry_blossom"],
-                ["pb_fluent_sparkling_heart", "pb_heart_doodle", "pb_fluent_kiss_mark", "pb_fluent_cherries"],
-                ["pb_fluent_sparkles", "pb_star_scribble", "pb_fluent_glowing_star", "pb_sparkle_trio"],
-                ["pb_fluent_butterfly", "pb_daisy_flower", "pb_butterfly_silver", "pb_fluent_tulip"],
-                ["pb_fluent_finger_heart", "pb_fluent_heart_hands", "pb_pastel_cloud", "pb_fluent_victory_hand"],
-                ["pb_fluent_cat_face", "pb_fluent_rabbit_face", "pb_teddy_head", "pb_fluent_teddy_bear"],
+                ["pb_craft_bunny_ears", "pb_craft_lace_crown", "pb_craft_cat_ears", "pb_bunny_ears", "pb_fluent_crown"],
+                ["pb_craft_satin_bow", "pb_fluent_ribbon", "pb_kitty_clip", "pb_ribbon_pink"],
+                ["pb_craft_blush_hearts", "pb_craft_pearl_heart", "pb_fluent_sparkling_heart", "pb_craft_cherry_ribbon"],
+                ["pb_craft_vinyl_stars", "pb_fluent_sparkles", "pb_star_scribble", "pb_fluent_glowing_star"],
+                ["pb_craft_chrome_butterfly", "pb_craft_daisy_bloom", "pb_fluent_butterfly", "pb_daisy_flower"],
+                ["pb_craft_doodle_cat", "pb_craft_doodle_puppy", "pb_craft_doodle_bear", "pb_fluent_cat_face"],
+                ["pb_craft_silver_digicam", "pb_craft_film_roll", "pb_fluent_finger_heart", "pb_pastel_cloud"],
                 ["pb_fluent_shooting_star", "pb_fluent_crescent_moon", "pb_heart_gem", "pb_fluent_love_letter"]
             ]
         case .coquette:
             roleGroups = [
-                ["pb_fluent_crown", "pb_crown_silver", "pb_bunny_ears"],
-                ["pb_fluent_ribbon", "pb_kitty_clip", "pb_ribbon_pink"],
-                ["pb_fluent_heart_ribbon", "pb_fluent_sparkling_heart", "pb_cherry_twin", "pb_fluent_cherries"],
-                ["pb_fluent_cherry_blossom", "pb_fluent_tulip", "pb_tulip_bouquet", "pb_daisy_flower"],
-                ["pb_fluent_love_letter", "pb_fluent_shortcake", "pb_strawberry_cake", "pb_fluent_magic_wand"],
-                ["pb_angel_wings", "pb_fluent_wing", "pb_fluent_teddy_bear", "pb_teddy_head"],
+                ["pb_craft_lace_crown", "pb_craft_bunny_ears", "pb_fluent_crown", "pb_crown_silver"],
+                ["pb_craft_satin_bow", "pb_fluent_ribbon", "pb_kitty_clip", "pb_ribbon_pink"],
+                ["pb_craft_pearl_heart", "pb_craft_cherry_ribbon", "pb_craft_blush_hearts", "pb_fluent_heart_ribbon"],
+                ["pb_craft_daisy_bloom", "pb_fluent_cherry_blossom", "pb_fluent_tulip", "pb_tulip_bouquet"],
+                ["pb_craft_doodle_cat", "pb_craft_doodle_puppy", "pb_fluent_love_letter", "pb_fluent_shortcake"],
+                ["pb_craft_doodle_bear", "pb_angel_wings", "pb_fluent_wing", "pb_fluent_teddy_bear"],
                 ["pb_fluent_kiss_mark", "pb_kiss_mark", "pb_heart_gem"],
-                ["pb_fluent_sparkles", "pb_fluent_crescent_moon", "pb_pastel_cloud"]
+                ["pb_craft_vinyl_stars", "pb_fluent_sparkles", "pb_fluent_crescent_moon"]
             ]
         case .y2kRetro:
             roleGroups = [
-                ["pb_fluent_sunglasses", "pb_retro_sunglasses", "pb_fluent_glasses"],
-                ["pb_fluent_headphone", "pb_headphone_y2k", "pb_fluent_crown"],
-                ["pb_fluent_butterfly", "pb_butterfly_silver", "pb_fluent_gem_stone"],
-                ["pb_fluent_mirror_ball", "pb_chrome_star", "pb_disco_ball", "pb_fluent_glowing_star"],
+                ["pb_craft_star_sunglasses", "pb_fluent_sunglasses", "pb_retro_sunglasses", "pb_fluent_glasses"],
+                ["pb_craft_cat_ears", "pb_fluent_headphone", "pb_headphone_y2k", "pb_fluent_crown"],
+                ["pb_craft_chrome_butterfly", "pb_fluent_butterfly", "pb_butterfly_silver", "pb_fluent_gem_stone"],
+                ["pb_craft_vinyl_stars", "pb_fluent_mirror_ball", "pb_chrome_star", "pb_disco_ball"],
+                ["pb_craft_silver_digicam", "pb_fluent_camera_flash", "pb_camera_mini", "pb_craft_film_roll"],
                 ["pb_fluent_optical_disk", "pb_fluent_kiss_mark", "pb_kiss_mark", "pb_fluent_shooting_star"],
-                ["pb_fluent_camera_flash", "pb_camera_mini", "pb_fluent_film_frames", "pb_film_roll"],
                 ["pb_fluent_clapper_board", "pb_fluent_tickets", "pb_peace_hand", "pb_fluent_victory_hand"],
                 ["pb_fluent_sparkles", "pb_sparkle_trio", "pb_fluent_gem_stone"]
             ]
         case .minimalCafe:
             roleGroups = [
-                ["pb_ribbon_black", "pb_fluent_glasses", "pb_fluent_ribbon"],
-                ["pb_iced_latte", "pb_fluent_shortcake", "pb_strawberry_cake"],
-                ["pb_fluent_tulip", "pb_tulip_bouquet", "pb_fluent_clover", "pb_lucky_clover"],
-                ["pb_tape_washi", "pb_fluent_tickets", "pb_vintage_stamp", "pb_fluent_love_letter"],
-                ["pb_fluent_camera_flash", "pb_camera_mini", "pb_fluent_film_frames", "pb_film_roll"],
-                ["pb_fluent_crescent_moon", "pb_fluent_sparkles", "pb_wax_seal"],
-                ["pb_fluent_teddy_bear", "pb_fluent_cat_face", "pb_bear_plush"]
+                ["pb_craft_satin_bow", "pb_ribbon_black", "pb_fluent_glasses", "pb_fluent_ribbon"],
+                ["pb_craft_doodle_bear", "pb_iced_latte", "pb_fluent_shortcake", "pb_strawberry_cake"],
+                ["pb_craft_daisy_bloom", "pb_fluent_tulip", "pb_tulip_bouquet", "pb_fluent_clover"],
+                ["pb_craft_film_roll", "pb_tape_washi", "pb_fluent_tickets", "pb_vintage_stamp"],
+                ["pb_craft_silver_digicam", "pb_fluent_camera_flash", "pb_camera_mini", "pb_fluent_film_frames"],
+                ["pb_craft_doodle_puppy", "pb_craft_doodle_cat", "pb_fluent_teddy_bear", "pb_fluent_cat_face"],
+                ["pb_craft_vinyl_stars", "pb_fluent_crescent_moon", "pb_fluent_sparkles", "pb_wax_seal"]
             ]
         }
 

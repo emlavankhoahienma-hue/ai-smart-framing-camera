@@ -425,7 +425,7 @@ public enum PhotoboothStripRenderer {
             let photoIdx = config.layout.photoIndex(forRenderedRectIndex: rectIdx)
 
             switch config.frameStyle {
-            case .denimScrapbook, .coquettePinstripe, .pinkPlushRibbon, .studioSilkRose:
+            case .denimScrapbook, .coquettePinstripe, .pinkPlushRibbon, .studioSilkRose, .craftBlushSatin:
                 cg.saveGState()
                 UIColor.white.withAlphaComponent(0.88).setStroke()
                 let borderPath = UIBezierPath(rect: rect)
@@ -433,12 +433,21 @@ public enum PhotoboothStripRenderer {
                 borderPath.stroke()
                 cg.restoreGState()
 
-            case .galleryExhibition, .editorialMonograph, .studioMarbleWhite, .studioWashiCream, .studioLinenSand, .seoulMilk:
+            case .galleryExhibition, .editorialMonograph, .studioMarbleWhite, .studioWashiCream, .studioLinenSand, .seoulMilk,
+                 .craftGinghamBlue, .craftGinghamPink, .craftGinghamButter, .craftElevatorSteel:
                 cg.saveGState()
                 UIColor.black.withAlphaComponent(0.10).setStroke()
                 let matPath = UIBezierPath(rect: rect)
                 matPath.lineWidth = max(0.8, w * 0.0012)
                 matPath.stroke()
+                cg.restoreGState()
+
+            case .craftCocoaStars, .craftMidnightStars, .craftCrimsonVelvet:
+                cg.saveGState()
+                UIColor.white.withAlphaComponent(0.22).setStroke()
+                let darkMatPath = UIBezierPath(rect: rect)
+                darkMatPath.lineWidth = max(0.9, w * 0.0014)
+                darkMatPath.stroke()
                 cg.restoreGState()
 
             case .boardingPass:
@@ -1061,6 +1070,31 @@ public enum PhotoboothStripRenderer {
             let galleryFrame = UIBezierPath(rect: rect.insetBy(dx: w * 0.024, dy: w * 0.024))
             galleryFrame.lineWidth = max(0.8, w * 0.0014)
             galleryFrame.stroke()
+
+        case .craftCocoaStars:
+            UIColor(red: 0.36, green: 0.27, blue: 0.22, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftGinghamBlue:
+            UIColor(red: 0.84, green: 0.91, blue: 0.96, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftGinghamPink:
+            UIColor(red: 0.95, green: 0.83, blue: 0.87, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftGinghamButter:
+            UIColor(red: 0.96, green: 0.92, blue: 0.77, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftBlushSatin:
+            UIColor(red: 0.95, green: 0.84, blue: 0.87, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftElevatorSteel:
+            UIColor(red: 0.74, green: 0.76, blue: 0.79, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftMidnightStars:
+            UIColor(red: 0.08, green: 0.10, blue: 0.13, alpha: 1.0).setFill()
+            cg.fill(rect)
+        case .craftCrimsonVelvet:
+            UIColor(red: 0.34, green: 0.05, blue: 0.08, alpha: 1.0).setFill()
+            cg.fill(rect)
         }
     }
 
@@ -1293,13 +1327,90 @@ public enum PhotoboothStripRenderer {
     ) {
         let w = rect.width
         let h = rect.height
-        let bottomSlotY = slotRects.map(\.maxY).max() ?? (h * 0.85)
-        let footerTop = bottomSlotY + h * 0.012
-        let footerH = max(14.0, h - footerTop)
         let ink = config.frameStyle.usesLightInk
             ? UIColor(white: 0.95, alpha: 0.92)
             : UIColor(white: 0.12, alpha: 0.90)
         let subInk = ink.withAlphaComponent(0.58)
+
+        // Bố cục 6 Cut Studio (Photo Time 6CUTS): thanh tiêu đề đậm nằm phía trên cùng + vạch phim tinh giản 2 bên
+        if config.layout == .photoTime6Cut {
+            let topSlotY = slotRects.map(\.minY).min() ?? (h * 0.104)
+            let rawCaption = config.customCaption.trimmingCharacters(in: .whitespacesAndNewlines)
+            let captionText = (rawCaption.isEmpty ? "ALIGN STUDIO" : rawCaption).uppercased()
+            let cleanSubtitle = config.footerSubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let df = DateFormatter()
+            df.dateFormat = "yyyy . MM . dd"
+            let dateStr = df.string(from: Date())
+
+            let headerPara = NSMutableParagraphStyle()
+            headerPara.alignment = .center
+            headerPara.lineBreakMode = .byTruncatingTail
+
+            let headerFontSize = max(14.0, w * 0.036)
+            let headerAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: headerFontSize, weight: .heavy),
+                .foregroundColor: ink,
+                .kern: NSNumber(value: Double(w * 0.0055)),
+                .paragraphStyle: headerPara
+            ]
+            let headerRect = CGRect(
+                x: w * 0.08,
+                y: (topSlotY - headerFontSize * 1.25) * 0.54,
+                width: w * 0.84,
+                height: headerFontSize * 1.35
+            )
+            NSString(string: captionText).draw(in: headerRect, withAttributes: headerAttrs)
+
+            // Vạch định vị phim tinh tế hai bên mép giấy chuẩn 6CUTS
+            cg.saveGState()
+            ink.withAlphaComponent(0.30).setFill()
+            let notchW = max(2.0, w * 0.0055)
+            let notchH = max(10.0, h * 0.012)
+            for row in 0..<3 {
+                let rowSlotIdx = row * 2
+                if rowSlotIdx < slotRects.count {
+                    let midY = slotRects[rowSlotIdx].midY - notchH * 0.5
+                    cg.fill(CGRect(x: w * 0.014, y: midY, width: notchW, height: notchH))
+                    cg.fill(CGRect(x: w - w * 0.014 - notchW, y: midY, width: notchW, height: notchH))
+                }
+            }
+            cg.restoreGState()
+
+            // Dòng ngày / phụ đề gọn ở viền đáy + QR thật (nếu bật)
+            let bottomSlotY = slotRects.map(\.maxY).max() ?? (h * 0.956)
+            let bottomBandH = max(12.0, h - bottomSlotY)
+            if config.showQRStamp {
+                let qrSize = min(bottomBandH * 0.82, w * 0.085)
+                let qrRect = CGRect(x: w - w * 0.044 - qrSize, y: bottomSlotY + (bottomBandH - qrSize) * 0.5, width: qrSize, height: qrSize)
+                let payload = config.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "\(captionText) · \(dateStr)"
+                    : config.qrPayload
+                drawCrispStudioQR(cg: cg, rect: qrRect, payload: payload)
+            }
+            if config.showDateStamp || !cleanSubtitle.isEmpty {
+                let subText = (!cleanSubtitle.isEmpty && config.showDateStamp)
+                    ? "\(cleanSubtitle)  ·  \(dateStr)"
+                    : (!cleanSubtitle.isEmpty ? cleanSubtitle : dateStr)
+                let subFontSize = max(7.0, w * 0.0145)
+                let subAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.monospacedSystemFont(ofSize: subFontSize, weight: .medium),
+                    .foregroundColor: subInk,
+                    .paragraphStyle: headerPara
+                ]
+                let subRect = CGRect(
+                    x: w * 0.08,
+                    y: bottomSlotY + (bottomBandH - subFontSize * 1.25) * 0.5,
+                    width: w * 0.84,
+                    height: subFontSize * 1.35
+                )
+                NSString(string: subText).draw(in: subRect, withAttributes: subAttrs)
+            }
+            return
+        }
+
+        let bottomSlotY = slotRects.map(\.maxY).max() ?? (h * 0.85)
+        let footerTop = bottomSlotY + h * 0.012
+        let footerH = max(14.0, h - footerTop)
 
         let rawCaption = config.customCaption.trimmingCharacters(in: .whitespacesAndNewlines)
         let defaultCaption: String = {

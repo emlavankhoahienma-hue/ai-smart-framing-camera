@@ -2,12 +2,13 @@ import Foundation
 import SwiftUI
 import CoreGraphics
 
-// MARK: - Photobooth Print Layouts (Chuẩn in tiệm Hàn Quốc 300 DPI — Đủ 4×1, 2×4, 2×4 Đôi, 2×2, 3×1, 2×1, 6 Cut, 1×1, Polaroid, Tạp chí)
+// MARK: - Photobooth Print Layouts (Chuẩn in tiệm Hàn Quốc 300 DPI — Đủ 4×1, 6 Cut Studio, 2×4, 2×4 Đôi, 2×2, 3×1, 2×1, 3×2, 1×1, Polaroid, Tạp chí)
 public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Sendable {
     case strip4x1 = "strip_4x1"
+    case photoTime6Cut = "phototime_6cut"
+    case grid2x2 = "grid_2x2"
     case grid2x4 = "grid_2x4"
     case twin2x4 = "twin_2x4"
-    case grid2x2 = "grid_2x2"
     case strip3x1 = "strip_3x1"
     case couple2x1 = "couple_2x1"
     case mini6Cut = "mini_6cut"
@@ -20,6 +21,7 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
     public var displayName: String {
         switch self {
         case .strip4x1: return "Dải 4 ảnh (4×1)"
+        case .photoTime6Cut: return "6 Cut Studio (2×3)"
         case .grid2x4: return "Lưới 8 ảnh (2×4)"
         case .twin2x4: return "Đôi 2 dải (2×4 Cắt đôi)"
         case .grid2x2: return "Lưới 4 ảnh (2×2)"
@@ -35,6 +37,7 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
     public var shortBadge: String {
         switch self {
         case .strip4x1: return "4×1"
+        case .photoTime6Cut: return "6 Cut"
         case .grid2x4: return "2×4"
         case .twin2x4: return "2×4 Đôi"
         case .grid2x2: return "2×2"
@@ -51,6 +54,7 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
     public var slotCount: Int {
         switch self {
         case .strip4x1: return 4
+        case .photoTime6Cut: return 6
         case .grid2x4: return 8
         case .twin2x4: return 4
         case .grid2x2: return 4
@@ -67,6 +71,7 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
     public var canvasSize: CGSize {
         switch self {
         case .strip4x1: return CGSize(width: 900, height: 2700)      // 1:3 classic strip
+        case .photoTime6Cut: return CGSize(width: 1600, height: 2400) // 2:3 6-cut studio header print (2 cols × 3 rows)
         case .grid2x4: return CGSize(width: 1600, height: 2400)      // 2:3 8-cut sheet (Photo Story 2×4)
         case .twin2x4: return CGSize(width: 1800, height: 2700)      // 2:3 twin 4×1 cut strips side-by-side
         case .grid2x2: return CGSize(width: 1600, height: 2400)      // 2:3 4R booth postcard
@@ -221,6 +226,28 @@ public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Senda
             }
             return result
 
+        case .photoTime6Cut:
+            // Chuẩn Photo Time 6CUTS Hàn Quốc: thanh tiêu đề đậm phía trên + 2 cột × 3 hàng sát mảnh hiện đại
+            let padX = w * 0.044 * mScale
+            let topHeaderH = h * 0.104
+            let bottomPad = h * 0.044
+            let gapX = w * 0.013
+            let gapY = h * 0.009
+            let slotW = (w - padX * 2.0 - gapX) * 0.5
+            let slotH = (h - topHeaderH - bottomPad - gapY * 2.0) / 3.0
+            var result: [CGRect] = []
+            for r in 0..<3 {
+                for c in 0..<2 {
+                    result.append(CGRect(
+                        x: padX + CGFloat(c) * (slotW + gapX),
+                        y: topHeaderH + CGFloat(r) * (slotH + gapY),
+                        width: slotW,
+                        height: slotH
+                    ))
+                }
+            }
+            return result
+
         case .polaroidSingle:
             let padX = w * 0.068 * mScale
             let topPad = w * 0.068 * mScale
@@ -348,6 +375,15 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
     case cinemaAnamorphic = "cinema_anamorphic"
     case postcardAirMail = "postcard_airmail"
     case galleryExhibition = "gallery_exhibition"
+    // 8 khung AI Studio Craft mới (CraftFrames/pb_craft_frame_*.jpg — chất liệu tinh tế, thân thiện, không AI hóa)
+    case craftCocoaStars = "craft_cocoa_stars"
+    case craftGinghamBlue = "craft_gingham_blue"
+    case craftGinghamPink = "craft_gingham_pink"
+    case craftGinghamButter = "craft_gingham_butter"
+    case craftBlushSatin = "craft_blush_satin"
+    case craftElevatorSteel = "craft_elevator_steel"
+    case craftMidnightStars = "craft_midnight_stars"
+    case craftCrimsonVelvet = "craft_crimson_velvet"
     case customAITexture = "custom_ai"
 
     public var id: String { rawValue }
@@ -425,6 +461,14 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .cinemaAnamorphic: return "Điện Ảnh 35mm"
         case .postcardAirMail: return "Thư Hàng Không"
         case .galleryExhibition: return "Phòng Tranh"
+        case .craftCocoaStars: return "Sao Cacao"
+        case .craftGinghamBlue: return "Caro Xanh Haru"
+        case .craftGinghamPink: return "Caro Hồng Dâu"
+        case .craftGinghamButter: return "Caro Kem Bơ"
+        case .craftBlushSatin: return "Rèm Hồng Nhũ"
+        case .craftElevatorSteel: return "Thang Máy Inox"
+        case .craftMidnightStars: return "Đêm Sao Studio"
+        case .craftCrimsonVelvet: return "Nhung Đỏ Rạp"
         case .customAITexture: return "AI Thiết Kế"
         }
     }
@@ -433,16 +477,17 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         switch self {
         case .oldmoonWhite, .photoismObsidian, .life4CutsCream, .haruSkyBlue, .softPearl, .matchaGarden, .sunsetSilk, .seoulSubwaySign, .monochromeGallery, .minimalGridNotebook,
              .seoulMilk, .seoulCloudBlue, .seoulButterCream, .seoulSageMatte, .seoulCocoaMatte, .seoulGraphite,
-             .studioMarbleWhite, .studioWashiCream, .studioVelvetNoir, .studioLinenSand, .customAITexture:
+             .studioMarbleWhite, .studioWashiCream, .studioVelvetNoir, .studioLinenSand,
+             .craftCocoaStars, .craftGinghamBlue, .craftGinghamButter, .craftElevatorSteel, .craftMidnightStars, .customAITexture:
             return .koreanStudio
         case .coquettePinstripe, .pinkPlushRibbon, .lavenderWatercolor, .cafeGingham, .butterCream, .coquetteSilkRibbon, .strawberryMilkCarton, .cherryBlossomSpring, .heartLaceRed, .cloudsDaydream, .honeyButterBear, .pistachioGelato, .peachSodaPop,
-             .studioSilkRose:
+             .studioSilkRose, .craftGinghamPink, .craftBlushSatin:
             return .coquetteCute
         case .denimScrapbook, .starryVelvet, .y2kBrushedChrome, .y2kFlipPhone, .musicPlayerCard, .checkerboardRetro, .cyberMatrixNeon, .cassetteMixtape, .midnightDisco,
              .studioBrushedChrome, .studioHologramPearl:
             return .y2kCyber
         case .kodak35mmSprocket, .vintageKraftPaper, .berryNightFlash, .cocoaVintage, .oldBookPage, .filmContactSheet, .royalVelvetGold, .frenchPatisserie,
-             .studioTerracottaPaper, .studioFilmNegative, .cinemaAnamorphic:
+             .studioTerracottaPaper, .studioFilmNegative, .cinemaAnamorphic, .craftCrimsonVelvet:
             return .retroFilm
         case .boardingPass, .dailyNewspaper, .vintageCinemaTicket, .thermalReceipt, .polaroidGalleryNote, .passportStamp, .matchaLatteMenu, .vintagePostcard, .magazineCoverEditorial,
              .studioThermalReceipt, .studioNewsprint, .studioGridBlueprint, .editorialMonograph, .postcardAirMail, .galleryExhibition:
@@ -472,6 +517,14 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .studioSilkRose: return "StudioTextures/pb_studio_tex_silk_rose.jpg"
         case .studioFilmNegative: return "StudioTextures/pb_studio_tex_film_negative.jpg"
         case .studioLinenSand: return "StudioTextures/pb_studio_tex_linen_sand.jpg"
+        case .craftCocoaStars: return "CraftFrames/pb_craft_frame_cocoa_stars.jpg"
+        case .craftGinghamBlue: return "CraftFrames/pb_craft_frame_gingham_blue.jpg"
+        case .craftGinghamPink: return "CraftFrames/pb_craft_frame_gingham_pink.jpg"
+        case .craftGinghamButter: return "CraftFrames/pb_craft_frame_gingham_butter.jpg"
+        case .craftBlushSatin: return "CraftFrames/pb_craft_frame_blush_satin.jpg"
+        case .craftElevatorSteel: return "CraftFrames/pb_craft_frame_elevator_steel.jpg"
+        case .craftMidnightStars: return "CraftFrames/pb_craft_frame_midnight_stars.jpg"
+        case .craftCrimsonVelvet: return "CraftFrames/pb_craft_frame_crimson_velvet.jpg"
         default: return nil
         }
     }
@@ -480,7 +533,8 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         switch self {
         case .photoismObsidian, .boardingPass, .starryVelvet, .kodak35mmSprocket, .berryNightFlash, .cocoaVintage, .denimScrapbook,
              .musicPlayerCard, .passportStamp, .cyberMatrixNeon, .heartLaceRed, .monochromeGallery, .midnightDisco, .filmContactSheet, .royalVelvetGold,
-             .seoulCocoaMatte, .seoulGraphite, .studioVelvetNoir, .studioFilmNegative, .cinemaAnamorphic:
+             .seoulCocoaMatte, .seoulGraphite, .studioVelvetNoir, .studioFilmNegative, .cinemaAnamorphic,
+             .craftCocoaStars, .craftMidnightStars, .craftCrimsonVelvet:
             return true
         default:
             return false
@@ -571,6 +625,14 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .cinemaAnamorphic: return [Color(red: 0.07, green: 0.07, blue: 0.08), Color(red: 0.84, green: 0.68, blue: 0.36)]
         case .postcardAirMail: return [Color(red: 0.96, green: 0.94, blue: 0.90), Color(red: 0.25, green: 0.39, blue: 0.60)]
         case .galleryExhibition: return [Color(red: 0.96, green: 0.96, blue: 0.95), Color(red: 0.82, green: 0.82, blue: 0.80)]
+        case .craftCocoaStars: return [Color(red: 0.45, green: 0.35, blue: 0.29), Color(red: 0.29, green: 0.21, blue: 0.17)]
+        case .craftGinghamBlue: return [Color(red: 0.72, green: 0.85, blue: 0.95), Color(red: 0.96, green: 0.95, blue: 0.91)]
+        case .craftGinghamPink: return [Color(red: 0.94, green: 0.72, blue: 0.79), Color(red: 0.97, green: 0.95, blue: 0.92)]
+        case .craftGinghamButter: return [Color(red: 0.95, green: 0.86, blue: 0.58), Color(red: 0.97, green: 0.96, blue: 0.91)]
+        case .craftBlushSatin: return [Color(red: 0.96, green: 0.84, blue: 0.87), Color(red: 0.90, green: 0.74, blue: 0.78)]
+        case .craftElevatorSteel: return [Color(red: 0.77, green: 0.79, blue: 0.82), Color(red: 0.52, green: 0.55, blue: 0.59)]
+        case .craftMidnightStars: return [Color(red: 0.08, green: 0.10, blue: 0.13), Color(red: 0.18, green: 0.20, blue: 0.24)]
+        case .craftCrimsonVelvet: return [Color(red: 0.38, green: 0.06, blue: 0.10), Color(red: 0.18, green: 0.02, blue: 0.04)]
         case .customAITexture: return [Color(red: 0.90, green: 0.75, blue: 0.44), Color(red: 0.54, green: 0.42, blue: 0.88)]
         }
     }
@@ -1019,9 +1081,29 @@ public struct PhotoboothTakeQualityScore: Sendable, Equatable, Codable {
     }
 }
 
-/// Phông nền Studio Hàn tách chủ thể on-device (không phá hủy ảnh gốc).
+/// Phân nhóm phông nền Studio (Buồng chụp có chất liệu thật vs Phông trơn studio).
+public enum PhotoboothBackdropCategory: String, CaseIterable, Identifiable, Sendable {
+    case all = "Tất cả"
+    case studioScene = "Buồng chụp"
+    case seamlessTone = "Phông trơn"
+
+    public var id: String { rawValue }
+}
+
+/// Phông nền Studio Hàn tách chủ thể realtime & ảnh tĩnh độ phân giải cao (không phá hủy ảnh gốc).
 public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codable, Sendable {
     case original = "original"
+    // 9 buồng chụp Photobooth thật (AI Studio Backdrops: StudioBackdrops/pb_bg_*.jpg)
+    case boothCocoaStars = "booth_cocoa_stars"
+    case boothMidnightStars = "booth_midnight_stars"
+    case boothBlushShimmer = "booth_blush_shimmer"
+    case boothElevatorSteel = "booth_elevator_steel"
+    case boothCrimsonVelvet = "booth_crimson_velvet"
+    case boothHaruSky = "booth_haru_sky"
+    case boothNavyVelvet = "booth_navy_velvet"
+    case boothCreamLinen = "booth_cream_linen"
+    case boothCobaltStudio = "booth_cobalt_studio"
+    // 7 phông trơn Studio mịn ánh đèn softbox
     case studioPorcelain = "studio_porcelain"
     case studioCream = "studio_cream"
     case studioBlush = "studio_blush"
@@ -1035,6 +1117,15 @@ public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codabl
     public var displayName: String {
         switch self {
         case .original: return "Nền gốc"
+        case .boothCocoaStars: return "Sao Cacao"
+        case .boothMidnightStars: return "Đêm Sao"
+        case .boothBlushShimmer: return "Rèm Hồng Nhũ"
+        case .boothElevatorSteel: return "Thang Máy Inox"
+        case .boothCrimsonVelvet: return "Nhung Đỏ"
+        case .boothHaruSky: return "Xanh Haru"
+        case .boothNavyVelvet: return "Nhung Xanh"
+        case .boothCreamLinen: return "Rèm Linen"
+        case .boothCobaltStudio: return "Xanh Cobalt"
         case .studioPorcelain: return "Trắng sứ"
         case .studioCream: return "Kem ấm"
         case .studioBlush: return "Hồng phấn"
@@ -1045,9 +1136,46 @@ public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codabl
         }
     }
 
+    public var category: PhotoboothBackdropCategory {
+        switch self {
+        case .original:
+            return .all
+        case .boothCocoaStars, .boothMidnightStars, .boothBlushShimmer, .boothElevatorSteel,
+             .boothCrimsonVelvet, .boothHaruSky, .boothNavyVelvet, .boothCreamLinen, .boothCobaltStudio:
+            return .studioScene
+        case .studioPorcelain, .studioCream, .studioBlush, .studioSky, .studioCoolGray, .studioMocha, .studioCharcoal:
+            return .seamlessTone
+        }
+    }
+
+    /// Tệp phông nền buồng chụp độ phân giải cao trong `PhotoboothAssets/StudioBackdrops/`.
+    public var bundledImageFilename: String? {
+        switch self {
+        case .boothCocoaStars: return "StudioBackdrops/pb_bg_cocoa_stars.jpg"
+        case .boothMidnightStars: return "StudioBackdrops/pb_bg_midnight_stars.jpg"
+        case .boothBlushShimmer: return "StudioBackdrops/pb_bg_blush_shimmer.jpg"
+        case .boothElevatorSteel: return "StudioBackdrops/pb_bg_elevator_steel.jpg"
+        case .boothCrimsonVelvet: return "StudioBackdrops/pb_bg_crimson_curtain.jpg"
+        case .boothHaruSky: return "StudioBackdrops/pb_bg_haru_sky.jpg"
+        case .boothNavyVelvet: return "StudioBackdrops/pb_bg_navy_velvet.jpg"
+        case .boothCreamLinen: return "StudioBackdrops/pb_bg_cream_linen.jpg"
+        case .boothCobaltStudio: return "StudioBackdrops/pb_bg_cobalt_studio.jpg"
+        default: return nil
+        }
+    }
+
     public var swatchHex: String {
         switch self {
         case .original: return "#1C1C1E"
+        case .boothCocoaStars: return "#5E4538"
+        case .boothMidnightStars: return "#15191F"
+        case .boothBlushShimmer: return "#F1CFD5"
+        case .boothElevatorSteel: return "#AEB3B9"
+        case .boothCrimsonVelvet: return "#5B0E17"
+        case .boothHaruSky: return "#BEDCE8"
+        case .boothNavyVelvet: return "#0F1E33"
+        case .boothCreamLinen: return "#E3DAC8"
+        case .boothCobaltStudio: return "#1C479E"
         case .studioPorcelain: return "#F5F3EE"
         case .studioCream: return "#F1E8D8"
         case .studioBlush: return "#F3DFE4"
@@ -1061,6 +1189,15 @@ public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codabl
     public var backdropRGB: (CGFloat, CGFloat, CGFloat)? {
         switch self {
         case .original: return nil
+        case .boothCocoaStars: return (0.369, 0.271, 0.220)
+        case .boothMidnightStars: return (0.082, 0.098, 0.122)
+        case .boothBlushShimmer: return (0.945, 0.812, 0.835)
+        case .boothElevatorSteel: return (0.682, 0.702, 0.725)
+        case .boothCrimsonVelvet: return (0.357, 0.055, 0.090)
+        case .boothHaruSky: return (0.745, 0.863, 0.910)
+        case .boothNavyVelvet: return (0.059, 0.118, 0.200)
+        case .boothCreamLinen: return (0.890, 0.855, 0.784)
+        case .boothCobaltStudio: return (0.110, 0.278, 0.620)
         case .studioPorcelain: return (0.961, 0.953, 0.933)
         case .studioCream: return (0.945, 0.910, 0.847)
         case .studioBlush: return (0.953, 0.875, 0.894)
@@ -1074,6 +1211,15 @@ public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codabl
     public var keyLightIntensity: CGFloat {
         switch self {
         case .original: return 0.0
+        case .boothCocoaStars: return 0.14
+        case .boothMidnightStars: return 0.12
+        case .boothBlushShimmer: return 0.10
+        case .boothElevatorSteel: return 0.10
+        case .boothCrimsonVelvet: return 0.14
+        case .boothHaruSky: return 0.12
+        case .boothNavyVelvet: return 0.14
+        case .boothCreamLinen: return 0.10
+        case .boothCobaltStudio: return 0.14
         case .studioPorcelain: return 0.22
         case .studioCream: return 0.24
         case .studioBlush: return 0.20
@@ -1081,6 +1227,19 @@ public enum PhotoboothStudioBackdrop: String, CaseIterable, Identifiable, Codabl
         case .studioCoolGray: return 0.25
         case .studioMocha: return 0.30
         case .studioCharcoal: return 0.34
+        }
+    }
+
+    /// Cường độ hòa sáng viền nhẹ (Studio Light Wrap) giúp tóc & vai hòa tự nhiên vào ánh đèn buồng chụp.
+    public var lightWrapStrength: Float {
+        switch self {
+        case .original: return 0.0
+        case .boothMidnightStars, .boothCrimsonVelvet, .boothNavyVelvet, .studioCharcoal:
+            return 0.08
+        case .boothCocoaStars, .boothCobaltStudio, .studioMocha:
+            return 0.11
+        default:
+            return 0.14
         }
     }
 
