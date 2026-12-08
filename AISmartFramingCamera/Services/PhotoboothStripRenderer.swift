@@ -341,7 +341,7 @@ public enum PhotoboothStripRenderer {
     public static func renderFrameOverDetailsOverlay(
         config: PhotoboothStripConfig,
         canvasSize: CGSize,
-        assetManager: PhotoboothAssetManager = .shared
+        assetManager: PhotoboothAssetManager
     ) -> CGImage? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0

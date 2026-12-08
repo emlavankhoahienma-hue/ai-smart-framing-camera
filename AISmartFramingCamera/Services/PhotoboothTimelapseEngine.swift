@@ -405,7 +405,8 @@ public enum PhotoboothTimelapseExporter {
 
         let frameOverDetailsCG = PhotoboothStripRenderer.renderFrameOverDetailsOverlay(
             config: config,
-            canvasSize: stripRenderSize
+            canvasSize: stripRenderSize,
+            assetManager: assetManager
         )
 
         let stickersCG = PhotoboothStripRenderer.renderStickersOverlay(
