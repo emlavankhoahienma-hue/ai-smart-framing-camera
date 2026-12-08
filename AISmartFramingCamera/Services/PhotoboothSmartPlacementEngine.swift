@@ -170,7 +170,9 @@ public enum PhotoboothSmartPlacementEngine {
     public static func evaluateTakeQuality(image: CGImage) async -> PhotoboothTakeQualityScore {
         let box = SendableCGImage(cgImage: image)
         return await Task.detached(priority: .userInitiated) {
-            evaluateTakeQualitySync(cgImage: box.cgImage)
+            autoreleasepool {
+                evaluateTakeQualitySync(cgImage: box.cgImage)
+            }
         }.value
     }
 
@@ -195,32 +197,24 @@ public enum PhotoboothSmartPlacementEngine {
             }
         }
 
-        // Chạy đánh giá song song giới hạn 3 luồng để tránh tăng đột biến RAM trên iPhone cũ
+        // Chạy tuần tự trong một Task nền + autoreleasepool để tránh contention trên Vision/CoreML thread pool và giữ ổn định RAM
         let pendingTakes = missingTakes
         if !pendingTakes.isEmpty {
-            let maxConcurrent = 3
-            await withTaskGroup(of: (UUID, PhotoboothTakeQualityScore).self) { group in
-                var nextIndex = 0
-                let initialBatch = min(maxConcurrent, pendingTakes.count)
-                while nextIndex < initialBatch {
-                    let item = pendingTakes[nextIndex]
-                    nextIndex += 1
-                    group.addTask(priority: .userInitiated) {
-                        let score = evaluateTakeQualitySync(cgImage: item.image.cgImage)
-                        return (item.id, score)
+            let computedScores: [(UUID, PhotoboothTakeQualityScore)] = await Task.detached(priority: .userInitiated) {
+                var results: [(UUID, PhotoboothTakeQualityScore)] = []
+                results.reserveCapacity(pendingTakes.count)
+                for item in pendingTakes {
+                    if Task.isCancelled { break }
+                    let score = autoreleasepool {
+                        evaluateTakeQualitySync(cgImage: item.image.cgImage)
                     }
+                    results.append((item.id, score))
                 }
-                for await (takeID, score) in group {
-                    scoresByTakeID[takeID] = score
-                    if nextIndex < pendingTakes.count {
-                        let item = pendingTakes[nextIndex]
-                        nextIndex += 1
-                        group.addTask(priority: .userInitiated) {
-                            let score = evaluateTakeQualitySync(cgImage: item.image.cgImage)
-                            return (item.id, score)
-                        }
-                    }
-                }
+                return results
+            }.value
+
+            for (takeID, score) in computedScores {
+                scoresByTakeID[takeID] = score
             }
         }
 
@@ -363,6 +357,7 @@ public enum PhotoboothSmartPlacementEngine {
             var twinLeftCacheByPhotoIndex: [Int: PhotoboothSlotSemanticMap] = [:]
 
             for item in capturedInputs {
+                if Task.isCancelled { break }
                 if layout == .twin2x4,
                    item.rect.midX >= canvasSize.width * 0.5,
                    let leftMap = twinLeftCacheByPhotoIndex[item.photoIndex] {
@@ -370,17 +365,19 @@ public enum PhotoboothSmartPlacementEngine {
                     continue
                 }
 
-                let map = analyzeSingleSlotSync(
-                    slotIndex: item.rectIndex,
-                    cgImage: item.image,
-                    isMirrored: item.isMirrored,
-                    cropOffsetX: item.cropOffsetX,
-                    cropOffsetY: item.cropOffsetY,
-                    zoomScale: item.zoomScale,
-                    slotRect: item.rect,
-                    canvasSize: canvasSize,
-                    isTwinLayout: layout == .twin2x4
-                )
+                let map = autoreleasepool {
+                    analyzeSingleSlotSync(
+                        slotIndex: item.rectIndex,
+                        cgImage: item.image,
+                        isMirrored: item.isMirrored,
+                        cropOffsetX: item.cropOffsetX,
+                        cropOffsetY: item.cropOffsetY,
+                        zoomScale: item.zoomScale,
+                        slotRect: item.rect,
+                        canvasSize: canvasSize,
+                        isTwinLayout: layout == .twin2x4
+                    )
+                }
                 maps.append(map)
 
                 if layout == .twin2x4, item.rect.midX < canvasSize.width * 0.5 {
