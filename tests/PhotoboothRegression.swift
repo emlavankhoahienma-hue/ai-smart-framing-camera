@@ -670,7 +670,7 @@ enum PhotoboothRegression {
         let arOverlaySource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/ARFramingOverlayView.swift"), encoding: .utf8)) ?? ""
         let liveEngineSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Services/PhotoboothLiveBackdropEngine.swift"), encoding: .utf8)) ?? ""
 
-        expect(rendererSource.contains("let slotCorner: CGFloat = 0.0"), "PhotoboothStripRenderer must enforce sharp 0.0 slot corners")
+        expect(rendererSource.contains("cg.clip(to: rect)") && !rendererSource.contains("cornerRadius: slotCorner"), "PhotoboothStripRenderer must strictly clip slots to sharp 90deg rect without corner rounding")
         expect(rendererSource.contains("PhotoboothQRCodeEngine.renderStudioQRCard"), "PhotoboothStripRenderer must use PhotoboothQRCodeEngine")
         expect(cameraMainSource.contains("viewModel.isPhotoboothModeActive ? 0 :"), "CameraMainView must remove rounded viewfinder corners in Photobooth mode")
         expect(arOverlaySource.contains("!viewModel.isPhotoboothModeActive"), "ARFramingOverlayView must suppress HorizonLevelerView/grids during Photobooth")

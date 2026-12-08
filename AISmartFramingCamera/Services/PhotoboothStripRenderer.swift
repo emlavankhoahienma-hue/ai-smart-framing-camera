@@ -267,21 +267,13 @@ public enum PhotoboothStripRenderer {
                 assetManager: assetManager
             )
 
-            // 2. Vẽ từng ô ảnh chuẩn tỷ lệ Aspect-Fill với căn khung (cropOffsetX/Y, zoomScale) & góc vuông sắc cạnh
+            // 2. Vẽ từng ô ảnh chuẩn tỷ lệ Aspect-Fill với căn khung (cropOffsetX/Y, zoomScale) & góc vuông sắc cạnh 90° (cấm bo tròn)
             let slotRects = config.layout.slotRects(in: canvasSize, marginScale: config.marginScale)
-            // Cấm bo tròn: luôn xuất cạnh ảnh vuông sắc 90° chuẩn máy in Photobooth
-            let slotCorner: CGFloat = 0.0
 
             for (rectIdx, rect) in slotRects.enumerated() {
                 let photoIdx = config.layout.photoIndex(forRenderedRectIndex: rectIdx)
                 cg.saveGState()
-                if slotCorner > 0.5 {
-                    let clipPath = UIBezierPath(roundedRect: rect, cornerRadius: slotCorner)
-                    cg.addPath(clipPath.cgPath)
-                    cg.clip()
-                } else {
-                    cg.clip(to: rect)
-                }
+                cg.clip(to: rect)
 
                 if photoIdx < slots.count, let slot = slots[photoIdx] {
                     let sourceCG = gradedCache[photoIdx] ?? slot.displayImage
