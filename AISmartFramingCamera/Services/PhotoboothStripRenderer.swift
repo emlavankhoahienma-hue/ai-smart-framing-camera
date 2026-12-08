@@ -257,7 +257,6 @@ public enum PhotoboothStripRenderer {
         let uiImage = UIGraphicsImageRenderer(size: canvasSize, format: format).image { uikitCtx in
             let cg = uikitCtx.cgContext
             let w = canvasSize.width
-            let h = canvasSize.height
             let fullRect = CGRect(origin: .zero, size: canvasSize)
 
             // 1. Nền Khung & Chất liệu giấy/vải studio thật
