@@ -29,9 +29,11 @@ private final class CheckCounter: @unchecked Sendable {
 @main
 enum PhotoboothRegression {
     private static let counter = CheckCounter()
+    private static let startClock = Date()
 
     private static func logStage(_ message: String) {
-        fputs("[PhotoboothRegression] \(message)\n", stderr)
+        let elapsed = String(format: "%.2fs", Date().timeIntervalSince(startClock))
+        fputs("[PhotoboothRegression +\(elapsed)] \(message)\n", stderr)
         fflush(stderr)
     }
 
@@ -47,6 +49,18 @@ enum PhotoboothRegression {
     static func main() async throws {
         let repoRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 
+        if CommandLine.arguments.contains("--probe-quality-seq") {
+            await runSequentialPortraitQualityProbe(repoRoot: repoRoot)
+            return
+        }
+        if CommandLine.arguments.contains("--probe-rank-synthetic") {
+            await runSyntheticRankProbe()
+            return
+        }
+        if CommandLine.arguments.contains("--probe-rank-portrait") {
+            await runPortraitRankProbe(repoRoot: repoRoot)
+            return
+        }
         if CommandLine.arguments.contains("--probe-backdrop-seg") {
             await runBackdropSegmentationProbe(repoRoot: repoRoot)
             return
@@ -78,20 +92,71 @@ enum PhotoboothRegression {
         }
     }
 
-    private static func runBackdropSegmentationProbe(repoRoot: URL) async {
-        logStage("probe-backdrop-seg: start")
+    private static func loadPortraitOrSynthetic(repoRoot: URL) -> CGImage {
         let portraitURL = repoRoot.appendingPathComponent("test-images/09_closeup_portrait_3x4_152214.jpg")
-        let sourceImage: CGImage
         if let decoded = decodeCGImage(at: portraitURL),
            let scaled = downscaleCGImage(decoded, maxDimension: 512) {
-            sourceImage = scaled
-        } else if let synth = makeSyntheticPatternCGImage(width: 480, height: 640) {
-            sourceImage = synth
-        } else {
-            fputs("FAIL: probe-backdrop-seg could not prepare input image\n", stderr)
+            return scaled
+        }
+        return makeSyntheticPatternCGImage(width: 480, height: 640)!
+    }
+
+    private static func runSequentialPortraitQualityProbe(repoRoot: URL) async {
+        logStage("probe-quality-seq: decoding portrait")
+        let sharp = loadPortraitOrSynthetic(repoRoot: repoRoot)
+        let blur = makeGaussianBlurredCGImage(sharp, radius: 18.0) ?? sharp
+        logStage("probe-quality-seq: calling evaluateTakeQuality(sharp)")
+        let sScore = await PhotoboothSmartPlacementEngine.evaluateTakeQuality(image: sharp)
+        logStage("probe-quality-seq: sharp done faces=\(sScore.faceCount) sharp=\(sScore.sharpnessScore) fq=\(sScore.faceQuality) overall=\(sScore.overallScore)")
+        let bScore = await PhotoboothSmartPlacementEngine.evaluateTakeQuality(image: blur)
+        logStage("probe-quality-seq: blur done sharp=\(bScore.sharpnessScore) overall=\(bScore.overallScore)")
+        guard sScore.sharpnessScore > bScore.sharpnessScore + 0.05 else {
+            fputs("FAIL: probe-quality-seq sharpness ordering invalid (\(sScore.sharpnessScore) vs \(bScore.sharpnessScore))\n", stderr)
             exit(1)
         }
+    }
 
+    private static func runSyntheticRankProbe() async {
+        logStage("probe-rank-synthetic: start")
+        guard let sharp = makeSyntheticPatternCGImage(width: 480, height: 640),
+              let blur = makeGaussianBlurredCGImage(sharp, radius: 18.0) else {
+            exit(1)
+        }
+        let t1 = PhotoboothCaptureTake(image: blur, capturedAt: Date(timeIntervalSince1970: 100))
+        let t2 = PhotoboothCaptureTake(image: sharp, capturedAt: Date(timeIntervalSince1970: 102))
+        let t3 = PhotoboothCaptureTake(image: blur, capturedAt: Date(timeIntervalSince1970: 104))
+        let t4 = PhotoboothCaptureTake(image: sharp, capturedAt: Date(timeIntervalSince1970: 106))
+        let res = await PhotoboothSmartPlacementEngine.rankAndSelectBestTakes([t1, t2, t3, t4], count: 2)
+        logStage("probe-rank-synthetic: done count=\(res.recommendedIDs.count)")
+        guard res.scoresByTakeID.count == 4, res.recommendedIDs == [t2.id, t4.id] else {
+            fputs("FAIL: probe-rank-synthetic mismatch\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func runPortraitRankProbe(repoRoot: URL) async {
+        logStage("probe-rank-portrait: start")
+        let pSharp = loadPortraitOrSynthetic(repoRoot: repoRoot)
+        let pBlur = makeGaussianBlurredCGImage(pSharp, radius: 20.0) ?? pSharp
+        guard let sSharp = makeSyntheticPatternCGImage(width: 480, height: 640),
+              let sBlur = makeGaussianBlurredCGImage(sSharp, radius: 18.0) else {
+            exit(1)
+        }
+        let t1 = PhotoboothCaptureTake(image: pBlur, capturedAt: Date(timeIntervalSince1970: 100))
+        let t2 = PhotoboothCaptureTake(image: pSharp, capturedAt: Date(timeIntervalSince1970: 102))
+        let t3 = PhotoboothCaptureTake(image: sBlur, capturedAt: Date(timeIntervalSince1970: 104))
+        let t4 = PhotoboothCaptureTake(image: sSharp, capturedAt: Date(timeIntervalSince1970: 106))
+        let res = await PhotoboothSmartPlacementEngine.rankAndSelectBestTakes([t1, t2, t3, t4], count: 2)
+        logStage("probe-rank-portrait: done count=\(res.recommendedIDs.count)")
+        guard res.scoresByTakeID.count == 4, res.recommendedIDs == [t2.id, t4.id] else {
+            fputs("FAIL: probe-rank-portrait mismatch\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func runBackdropSegmentationProbe(repoRoot: URL) async {
+        logStage("probe-backdrop-seg: start")
+        let sourceImage = loadPortraitOrSynthetic(repoRoot: repoRoot)
         let probeID = UUID()
         let out = await PhotoboothSmartPlacementEngine.applyStudioBackdrop(
             to: sourceImage,
@@ -283,57 +348,42 @@ enum PhotoboothRegression {
             return
         }
 
-        logStage("5a evaluateTakeQuality")
+        logStage("5a evaluateTakeQuality (synthetic)")
         let sharpQuality = await PhotoboothSmartPlacementEngine.evaluateTakeQuality(image: syntheticSharp)
         let blurQuality = await PhotoboothSmartPlacementEngine.evaluateTakeQuality(image: syntheticBlur)
-
         expect((0.0...1.0).contains(sharpQuality.overallScore) && sharpQuality.overallScore.isFinite, "Sharp overallScore out of range")
         expect((0.0...1.0).contains(sharpQuality.sharpnessScore) && (0.0...1.0).contains(blurQuality.sharpnessScore), "Sharpness scores out of range")
         expect(sharpQuality.sharpnessScore > blurQuality.sharpnessScore + 0.05,
                "Sharpness ranker failed: sharp=\(sharpQuality.sharpnessScore) blur=\(blurQuality.sharpnessScore)")
 
-        let portraitURL = repoRoot.appendingPathComponent("test-images/09_closeup_portrait_3x4_152214.jpg")
-        let primarySharp: CGImage
-        if let decoded = decodeCGImage(at: portraitURL),
-           let scaled = downscaleCGImage(decoded, maxDimension: 512) {
-            primarySharp = scaled
-        } else {
-            primarySharp = syntheticSharp
-        }
-        let primaryBlur: CGImage = makeGaussianBlurredCGImage(primarySharp, radius: 20.0) ?? syntheticBlur
+        logStage("5b-1 probe-quality-seq (20s timeout)")
+        let qSeq = await runIsolatedProbe(flag: "--probe-quality-seq", timeoutSeconds: 20)
+        expect(qSeq == .passed, "Sequential portrait evaluateTakeQuality probe result: \(qSeq)")
 
-        logStage("5b rankAndSelectBestTakes")
-        let takeBlurA = PhotoboothCaptureTake(image: primaryBlur, capturedAt: Date(timeIntervalSince1970: 100))
-        let takeSharpA = PhotoboothCaptureTake(image: primarySharp, capturedAt: Date(timeIntervalSince1970: 102))
-        let takeBlurB = PhotoboothCaptureTake(image: syntheticBlur, capturedAt: Date(timeIntervalSince1970: 104))
-        let takeSharpB = PhotoboothCaptureTake(image: syntheticSharp, capturedAt: Date(timeIntervalSince1970: 106))
+        logStage("5b-2 probe-rank-synthetic (20s timeout)")
+        let rSyn = await runIsolatedProbe(flag: "--probe-rank-synthetic", timeoutSeconds: 20)
+        expect(rSyn == .passed, "Synthetic rankAndSelectBestTakes probe result: \(rSyn)")
 
-        let ranking = await PhotoboothSmartPlacementEngine.rankAndSelectBestTakes([takeBlurA, takeSharpA, takeBlurB, takeSharpB], count: 2)
-        expect(ranking.scoresByTakeID.count == 4, "Expected 4 quality scores, got \(ranking.scoresByTakeID.count)")
-        expect(ranking.recommendedIDs.count == 2, "Expected 2 recommended IDs, got \(ranking.recommendedIDs.count)")
-        expect(ranking.recommendedIDs == [takeSharpA.id, takeSharpB.id],
-               "Expected sharp takes in chronological order [sharpA, sharpB], got \(ranking.recommendedIDs)")
+        logStage("5b-3 probe-rank-portrait (20s timeout)")
+        let rPor = await runIsolatedProbe(flag: "--probe-rank-portrait", timeoutSeconds: 20)
+        expect(rPor == .passed, "Portrait rankAndSelectBestTakes probe result: \(rPor)")
 
+        let primarySharp = loadPortraitOrSynthetic(repoRoot: repoRoot)
         logStage("5c applyStudioBackdrop (.original)")
         let origBackdropOut = await PhotoboothSmartPlacementEngine.applyStudioBackdrop(
             to: primarySharp,
-            takeID: takeSharpA.id,
+            takeID: UUID(),
             backdrop: .original
         )
         expect(origBackdropOut?.width == primarySharp.width && origBackdropOut?.height == primarySharp.height,
                ".original backdrop must preserve dimensions")
 
-        // Run Vision foreground segmentation in an isolated child process with a 25s watchdog so
-        // headless macOS VMs without Neural Engine cannot stall the entire CI job.
-        logStage("5d applyStudioBackdrop (.studioPorcelain child probe)")
-        let probeStatus = await runIsolatedBackdropSegmentationProbe(timeoutSeconds: 25)
-        switch probeStatus {
-        case .passed:
-            logStage("5d probe passed cleanly")
-        case .timedOut:
-            logStage("5d NOTE: Vision segmentation stalled >25s on headless macOS VM; terminated probe cleanly")
-        case .failed(let code):
-            expect(false, "Backdrop segmentation child probe exited with code \(code)")
+        logStage("5d probe-backdrop-seg (20s timeout)")
+        let bSeg = await runIsolatedProbe(flag: "--probe-backdrop-seg", timeoutSeconds: 20)
+        if case .failed(let code) = bSeg {
+            expect(false, "Backdrop segmentation probe failed with exit \(code)")
+        } else {
+            logStage("5d probe-backdrop-seg status=\(bSeg)")
         }
         PhotoboothSmartPlacementEngine.clearBackdropMaskCache()
 
@@ -414,19 +464,27 @@ enum PhotoboothRegression {
         }
     }
 
-    private enum ProbeResult {
+    private enum ProbeResult: Equatable, CustomStringConvertible {
         case passed
         case timedOut
         case failed(Int32)
+
+        var description: String {
+            switch self {
+            case .passed: return "passed"
+            case .timedOut: return "timedOut"
+            case .failed(let code): return "failed(\(code))"
+            }
+        }
     }
 
-    private static func runIsolatedBackdropSegmentationProbe(timeoutSeconds: TimeInterval) async -> ProbeResult {
+    private static func runIsolatedProbe(flag: String, timeoutSeconds: TimeInterval) async -> ProbeResult {
         guard let exeURL = Bundle.main.executableURL ?? CommandLine.arguments.first.map({ URL(fileURLWithPath: $0) }) else {
             return .failed(-1)
         }
         let proc = Process()
         proc.executableURL = exeURL
-        proc.arguments = ["--probe-backdrop-seg"]
+        proc.arguments = [flag]
         proc.currentDirectoryURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         do {
             try proc.run()

@@ -300,7 +300,7 @@ run_suite() {
           AISmartFramingCamera/Services/PhotoboothSmartPlacementEngine.swift \
           tests/PhotoboothRegression.swift \
           -o "${RUNNER_TEMP}/photobooth-regressions"
-        perl -e 'alarm 150; exec @ARGV' "${RUNNER_TEMP}/photobooth-regressions"
+        perl -e 'alarm 120; exec @ARGV' "${RUNNER_TEMP}/photobooth-regressions"
         ;;
 
       ai-compose-v2)
