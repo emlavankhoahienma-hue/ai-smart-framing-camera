@@ -260,23 +260,25 @@ public struct PhotoboothViewfinderOverlay: View {
                 }
                 return layout.slotAspectRatio
             }()
-            // Khung ngắm luôn căn chính xác tâm 0.5*h khớp 100% center-crop của PhotoboothStripRenderer,
-            // chừa khoảng thoáng đối xứng cho chỉ báo trên & hàng ảnh dưới
+            let physOrientation = viewModel.photoboothPhysicalOrientation
+            let isLandscape = physOrientation.isLandscape
+            let uiRot = physOrientation.uiRotationDegrees
+            let effectiveScreenAspect = isLandscape ? (1.0 / max(0.3, slotAspect)) : slotAspect
             let topClearance = topInset + 48
             let bottomClearance = bottomInset + 56
             let usableH = max(120, h - 2.0 * max(topClearance, bottomClearance))
-            let guideW = min(w * 0.88, usableH * slotAspect)
-            let guideH = guideW / max(0.3, slotAspect)
+            let guideW = min(w * (isLandscape ? 0.94 : 0.88), usableH * effectiveScreenAspect)
+            let guideH = guideW / max(0.3, effectiveScreenAspect)
             let windowCenterY = h * 0.5
 
             ZStack {
-                // 1. Lớp khung cắt vuông 90° chính tâm khớp 100% bản in thật
                 boothCropMatteLayer(
                     canvasSize: CGSize(width: w, height: h),
                     windowSize: CGSize(width: guideW, height: guideH),
                     windowCenterY: windowCenterY,
                     frameStyle: activeFrame
                 )
+                .animation(.easeInOut(duration: 0.22), value: isLandscape)
                 .allowsHitTesting(false)
 
                 VStack(spacing: 0) {
@@ -367,12 +369,13 @@ public struct PhotoboothViewfinderOverlay: View {
                     }
                 }
 
-                // 4. Số đếm ngược sắc nét ngay chính giữa cửa sổ khung ảnh
                 if viewModel.photoboothCountdownRemaining > 0 {
                     Text("\(viewModel.photoboothCountdownRemaining)")
                         .font(.system(size: 88, weight: .bold, design: .rounded))
                         .foregroundColor(AlignTheme.studioInkPrimary)
                         .shadow(color: Color.black.opacity(0.58), radius: 12, y: 3)
+                        .rotationEffect(.degrees(uiRot))
+                        .animation(.easeInOut(duration: 0.2), value: uiRot)
                         .position(x: w * 0.5, y: windowCenterY)
                         .id(viewModel.photoboothCountdownRemaining)
                         .transition(.scale(scale: 1.2).combined(with: .opacity))
@@ -1103,12 +1106,19 @@ struct PhotoboothFrameThumbPreview: View {
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(AlignTheme.studioInkPrimary)
                 } else {
-                    Canvas { ctx, _ in
+                    Canvas { ctx, size in
                         let cellFill = frame.usesLightInk
                             ? Color.white.opacity(0.22)
                             : Color.black.opacity(0.22)
                         for rect in slotRects {
                             ctx.fill(Path(rect), with: .color(cellFill))
+                        }
+                        if frame == .christmasCrimsonDoodle, let first = slotRects.first {
+                            ctx.stroke(Path(first), with: .color(Color.white.opacity(0.88)), lineWidth: 1.2)
+                        } else if frame == .vietnamSeptember2 {
+                            let r = min(size.width, size.height) * 0.11
+                            let dot = CGRect(x: size.width * 0.08, y: size.height * 0.04, width: r * 2, height: r * 2)
+                            ctx.fill(Path(ellipseIn: dot), with: .color(Color(red: 0.80, green: 0.13, blue: 0.16)))
                         }
                     }
                     .frame(width: fittedW, height: fittedH)

@@ -1295,7 +1295,7 @@ class ProCameraUpgradesContracts(unittest.TestCase):
         m_enum = re.search(r"public enum PhotoboothFrameStyle:[^{]+\{(.*?)\n\s*public var id:", pb_models, re.S)
         self.assertIsNotNone(m_enum)
         frame_cases = re.findall(r"case\s+(\w+)\s*=", m_enum.group(1))
-        self.assertEqual(len(frame_cases), 80, f"Expected 80 PhotoboothFrameStyle cases, got {len(frame_cases)}")
+        self.assertEqual(len(frame_cases), 82, f"Expected 82 PhotoboothFrameStyle cases, got {len(frame_cases)}")
 
         for tok in [
             "public enum PhotoboothFrameCategory",

@@ -154,7 +154,8 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
         filmIntensity: Float,
         isFilmActive: Bool,
         takeID: UUID? = nil,
-        photographicStyle: PhotographicStyleState? = nil
+        photographicStyle: PhotographicStyleState? = nil,
+        orientation: PhotoboothPhysicalOrientation = .portrait
     ) {
         let now = CACurrentMediaTime()
         let shouldProceed: Bool = lock.withLock {
@@ -189,10 +190,12 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
 
             autoreleasepool {
                 var ci = CIImage(cvPixelBuffer: box.buffer)
+                if orientation != .portrait {
+                    ci = ci.oriented(orientation.visionOrientationFromPortraitBuffer)
+                }
                 let extent = ci.extent
                 guard extent.width > 32, extent.height > 32 else { return }
 
-                // Giữ độ nét 460px cạnh ngang cho từng ô ảnh để video xuất ra sắc nét, không vỡ hạt
                 let targetMaxW: CGFloat = 460.0
                 if extent.width > targetMaxW {
                     let s = targetMaxW / extent.width

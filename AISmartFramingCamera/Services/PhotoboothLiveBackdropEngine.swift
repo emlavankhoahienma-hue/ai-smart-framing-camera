@@ -68,9 +68,9 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
     private let linearGrayColorSpace = CGColorSpace(name: CGColorSpace.linearGray) ?? CGColorSpaceCreateDeviceGray()
     private let isLowMemoryDevice: Bool = ProcessInfo.processInfo.physicalMemory < 3_600_000_000
 
-    // State guarded by stateLock
     private var isActive: Bool = false
     private var activeBackdrop: PhotoboothStudioBackdrop = .original
+    private var physicalOrientation: PhotoboothPhysicalOrientation = .portrait
     private var latestCameraBuffer: CVPixelBuffer? = nil
     private var pendingVisionBuffer: CVPixelBuffer? = nil
     private var isVisionBusy: Bool = false
@@ -79,12 +79,11 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
     private var lastMatteSize: (Int, Int) = (0, 0)
     private var lastSubmittedVisionTime: CFTimeInterval = 0
 
-    // GPU textures (guarded by stateLock when read/swapped)
     private var rawGuidedMatteTexture: MTLTexture? = nil
     private var mattePingPongTextures: [MTLTexture?] = [nil, nil]
     private var currentBackdropTexture: MTLTexture? = nil
-    private var currentBackdropCachedKey: PhotoboothStudioBackdrop = .original
-    private var backdropTextureCache: [PhotoboothStudioBackdrop: MTLTexture] = [:]
+    private var currentBackdropCachedKey: String = ""
+    private var backdropTextureCache: [String: MTLTexture] = [:]
 
     // Reusable Vision request (accessed strictly on visionQueue)
     private var segmentationRequest: VNGeneratePersonSegmentationRequest? = nil
@@ -133,14 +132,45 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
 
     // MARK: - Public Control API
 
+    private static func backdropCacheKey(_ backdrop: PhotoboothStudioBackdrop, _ orientation: PhotoboothPhysicalOrientation) -> String {
+        "\(backdrop.rawValue)_\(orientation.rawValue)"
+    }
+
+    public func setPhysicalOrientation(_ orientation: PhotoboothPhysicalOrientation) {
+        var reloadBackdrop: PhotoboothStudioBackdrop? = nil
+        stateLock.lock()
+        guard physicalOrientation != orientation else {
+            stateLock.unlock()
+            return
+        }
+        physicalOrientation = orientation
+        hasValidTemporalMatte = false
+        if isActive && activeBackdrop != .original {
+            let key = Self.backdropCacheKey(activeBackdrop, orientation)
+            if let cached = backdropTextureCache[key] {
+                currentBackdropTexture = cached
+                currentBackdropCachedKey = key
+            } else {
+                reloadBackdrop = activeBackdrop
+            }
+        }
+        stateLock.unlock()
+
+        if let target = reloadBackdrop {
+            loadBackdropTextureAsync(backdrop: target, orientation: orientation)
+        }
+    }
+
     public func configure(isActive: Bool, backdrop: PhotoboothStudioBackdrop) {
         let effectiveActive = isActive && backdrop != .original
         var needsBackdropLoad = false
         var needsReset = false
+        var targetOrientation: PhotoboothPhysicalOrientation = .portrait
 
         stateLock.lock()
         let wasActive = self.isActive
         let oldBackdrop = self.activeBackdrop
+        targetOrientation = self.physicalOrientation
         self.isActive = effectiveActive
         self.activeBackdrop = effectiveActive ? backdrop : .original
 
@@ -150,10 +180,11 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
             self.hasValidTemporalMatte = false
             needsReset = wasActive
         } else {
-            if oldBackdrop != backdrop || currentBackdropCachedKey != backdrop || currentBackdropTexture == nil {
-                if let cached = backdropTextureCache[backdrop] {
+            let key = Self.backdropCacheKey(backdrop, targetOrientation)
+            if oldBackdrop != backdrop || currentBackdropCachedKey != key || currentBackdropTexture == nil {
+                if let cached = backdropTextureCache[key] {
                     currentBackdropTexture = cached
-                    currentBackdropCachedKey = backdrop
+                    currentBackdropCachedKey = key
                 } else {
                     needsBackdropLoad = true
                 }
@@ -164,21 +195,25 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
         if needsReset {
             flushGPUCachesAsync(releaseTextures: false)
         } else if needsBackdropLoad {
-            let targetBackdrop = backdrop
-            renderQueue.async { [weak self] in
-                guard let self else { return }
-                guard let tex = self.buildBackdropTexture(for: targetBackdrop) else { return }
-                self.stateLock.lock()
-                if self.backdropTextureCache.count >= 6 {
-                    self.backdropTextureCache.removeAll(keepingCapacity: true)
-                }
-                self.backdropTextureCache[targetBackdrop] = tex
-                if self.activeBackdrop == targetBackdrop {
-                    self.currentBackdropTexture = tex
-                    self.currentBackdropCachedKey = targetBackdrop
-                }
-                self.stateLock.unlock()
+            loadBackdropTextureAsync(backdrop: backdrop, orientation: targetOrientation)
+        }
+    }
+
+    private func loadBackdropTextureAsync(backdrop: PhotoboothStudioBackdrop, orientation: PhotoboothPhysicalOrientation) {
+        let key = Self.backdropCacheKey(backdrop, orientation)
+        renderQueue.async { [weak self] in
+            guard let self else { return }
+            guard let tex = self.buildBackdropTexture(for: backdrop, orientation: orientation) else { return }
+            self.stateLock.lock()
+            if self.backdropTextureCache.count >= 8 {
+                self.backdropTextureCache.removeAll(keepingCapacity: true)
             }
+            self.backdropTextureCache[key] = tex
+            if self.activeBackdrop == backdrop && self.physicalOrientation == orientation {
+                self.currentBackdropTexture = tex
+                self.currentBackdropCachedKey = key
+            }
+            self.stateLock.unlock()
         }
     }
 
@@ -199,7 +234,8 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
         pendingVisionBuffer = nil
         hasValidTemporalMatte = false
         currentBackdropTexture = nil
-        currentBackdropCachedKey = .original
+        currentBackdropCachedKey = ""
+        physicalOrientation = .portrait
         backdropTextureCache.removeAll()
         rawGuidedMatteTexture = nil
         mattePingPongTextures = [nil, nil]
@@ -317,16 +353,24 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
             request.qualityLevel = desiredQuality
         }
 
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        stateLock.lock()
+        let currentOrientation = self.physicalOrientation
+        stateLock.unlock()
+
+        let handler = VNImageRequestHandler(
+            cvPixelBuffer: pixelBuffer,
+            orientation: currentOrientation.visionOrientationFromPortraitBuffer,
+            options: [:]
+        )
         guard (try? handler.perform([request])) != nil,
               let rawMaskPB = request.results?.first?.pixelBuffer else {
             return
         }
 
-        // 2. TRUE Edge-Guided Upsampling bằng Apple CIGuidedFilter:
-        // Đưa thẳng rawMaskCI độ phân giải thấp (384×512) vào inputImage và ảnh RGB camera phân giải cao 2× (~768×1024)
-        // vào inputGuideImage để CIGuidedFilter khóa chính xác từng sợi tóc & vai, không làm nhòe hay vỡ khối.
-        let rawMaskCI = CIImage(cvPixelBuffer: rawMaskPB, options: [.colorSpace: NSNull()])
+        var rawMaskCI = CIImage(cvPixelBuffer: rawMaskPB, options: [.colorSpace: NSNull()])
+        if currentOrientation != .portrait {
+            rawMaskCI = rawMaskCI.oriented(currentOrientation.inverseToPortraitBuffer)
+        }
         let rawExt = rawMaskCI.extent
         guard rawExt.width > 1, rawExt.height > 1 else { return }
 
@@ -598,7 +642,10 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
 
     // MARK: - Backdrop GPU Texture Builder (Bundled AI Backdrops + Softbox Seamless Paper)
 
-    private func buildBackdropTexture(for backdrop: PhotoboothStudioBackdrop) -> MTLTexture? {
+    private func buildBackdropTexture(
+        for backdrop: PhotoboothStudioBackdrop,
+        orientation: PhotoboothPhysicalOrientation = .portrait
+    ) -> MTLTexture? {
         guard let device = self.device,
               let queue = self.commandQueue,
               backdrop != .original else { return nil }
@@ -612,7 +659,10 @@ public final class PhotoboothLiveBackdropEngine: @unchecked Sendable {
            let path = PhotoboothAssetManager.resolveBundledAssetPath(filename: filename),
            let uiImg = UIImage(contentsOfFile: path),
            let cgImg = uiImg.cgImage {
-            let rawCI = CIImage(cgImage: cgImg)
+            var rawCI = CIImage(cgImage: cgImg)
+            if orientation != .portrait {
+                rawCI = rawCI.oriented(orientation.inverseToPortraitBuffer)
+            }
             let ext = rawCI.extent
             let sx = CGFloat(targetW) / max(1.0, ext.width)
             let sy = CGFloat(targetH) / max(1.0, ext.height)

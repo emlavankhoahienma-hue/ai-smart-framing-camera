@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import CoreGraphics
+import ImageIO
 
 // MARK: - Photobooth Print Layouts (Chuẩn in tiệm Hàn Quốc 300 DPI — Đủ 4×1, 6 Cut Studio, 2×4, 2×4 Đôi, 2×2, 3×1, 2×1, 3×2, 1×1, Polaroid, Tạp chí)
 public enum PhotoboothLayout: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -302,6 +303,8 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
     // 25 khung gốc
     case oldmoonWhite = "oldmoon_white"
     case photoismObsidian = "photoism_obsidian"
+    case christmasCrimsonDoodle = "christmas_crimson_doodle"
+    case vietnamSeptember2 = "vietnam_september_2"
     case boardingPass = "boarding_pass"
     case denimScrapbook = "denim_scrapbook"
     case starryVelvet = "starry_velvet"
@@ -392,6 +395,8 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         switch self {
         case .oldmoonWhite: return "Trắng Oldmoon"
         case .photoismObsidian: return "Đen Life4Cuts"
+        case .christmasCrimsonDoodle: return "Giáng Sinh Đỏ"
+        case .vietnamSeptember2: return "Việt Nam 2/9"
         case .boardingPass: return "Vé Máy Bay"
         case .denimScrapbook: return "Denim Story"
         case .starryVelvet: return "Đêm Sao Velvet"
@@ -481,7 +486,7 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
              .craftCocoaStars, .craftGinghamBlue, .craftGinghamButter, .craftElevatorSteel, .craftMidnightStars, .customAITexture:
             return .koreanStudio
         case .coquettePinstripe, .pinkPlushRibbon, .lavenderWatercolor, .cafeGingham, .butterCream, .coquetteSilkRibbon, .strawberryMilkCarton, .cherryBlossomSpring, .heartLaceRed, .cloudsDaydream, .honeyButterBear, .pistachioGelato, .peachSodaPop,
-             .studioSilkRose, .craftGinghamPink, .craftBlushSatin:
+             .studioSilkRose, .craftGinghamPink, .craftBlushSatin, .christmasCrimsonDoodle:
             return .coquetteCute
         case .denimScrapbook, .starryVelvet, .y2kBrushedChrome, .y2kFlipPhone, .musicPlayerCard, .checkerboardRetro, .cyberMatrixNeon, .cassetteMixtape, .midnightDisco,
              .studioBrushedChrome, .studioHologramPearl:
@@ -490,7 +495,7 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
              .studioTerracottaPaper, .studioFilmNegative, .cinemaAnamorphic, .craftCrimsonVelvet:
             return .retroFilm
         case .boardingPass, .dailyNewspaper, .vintageCinemaTicket, .thermalReceipt, .polaroidGalleryNote, .passportStamp, .matchaLatteMenu, .vintagePostcard, .magazineCoverEditorial,
-             .studioThermalReceipt, .studioNewsprint, .studioGridBlueprint, .editorialMonograph, .postcardAirMail, .galleryExhibition:
+             .studioThermalReceipt, .studioNewsprint, .studioGridBlueprint, .editorialMonograph, .postcardAirMail, .galleryExhibition, .vietnamSeptember2:
             return .editorialTicket
         }
     }
@@ -531,7 +536,7 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
 
     public var usesLightInk: Bool {
         switch self {
-        case .photoismObsidian, .boardingPass, .starryVelvet, .kodak35mmSprocket, .berryNightFlash, .cocoaVintage, .denimScrapbook,
+        case .photoismObsidian, .christmasCrimsonDoodle, .boardingPass, .starryVelvet, .kodak35mmSprocket, .berryNightFlash, .cocoaVintage, .denimScrapbook,
              .musicPlayerCard, .passportStamp, .cyberMatrixNeon, .heartLaceRed, .monochromeGallery, .midnightDisco, .filmContactSheet, .royalVelvetGold,
              .seoulCocoaMatte, .seoulGraphite, .studioVelvetNoir, .studioFilmNegative, .cinemaAnamorphic,
              .craftCocoaStars, .craftMidnightStars, .craftCrimsonVelvet:
@@ -564,7 +569,7 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .pinkPlushRibbon, .cafeGingham, .coquetteSilkRibbon, .berryNightFlash,
              .strawberryMilkCarton, .cherryBlossomSpring, .frenchPatisserie, .heartLaceRed,
              .peachSodaPop, .studioSilkRose, .craftGinghamPink, .craftBlushSatin,
-             .craftCrimsonVelvet, .vintageCinemaTicket:
+             .craftCrimsonVelvet, .christmasCrimsonDoodle, .vintageCinemaTicket:
             return (0.20, 0.08, 0.12) // Deep Berry Burgundy
         case .matchaGarden, .matchaLatteMenu, .pistachioGelato, .seoulSageMatte:
             return (0.08, 0.17, 0.12) // Deep Forest Ink
@@ -572,7 +577,7 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
              .sunsetSilk, .honeyButterBear, .oldBookPage, .seoulButterCream,
              .seoulCocoaMatte, .studioWashiCream, .studioTerracottaPaper, .studioLinenSand,
              .royalVelvetGold, .craftCocoaStars, .craftGinghamButter,
-             .postcardAirMail, .vintagePostcard:
+             .postcardAirMail, .vintagePostcard, .vietnamSeptember2:
             return (0.16, 0.11, 0.09) // Deep Espresso Ink
         case .lavenderWatercolor, .midnightDisco, .studioHologramPearl:
             return (0.14, 0.09, 0.22) // Deep Plum Indigo
@@ -585,6 +590,8 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         switch self {
         case .oldmoonWhite: return [Color(red: 0.99, green: 0.99, blue: 0.99), Color(red: 0.94, green: 0.94, blue: 0.94)]
         case .photoismObsidian: return [Color(red: 0.06, green: 0.06, blue: 0.07), Color(red: 0.14, green: 0.14, blue: 0.16)]
+        case .christmasCrimsonDoodle: return [Color(red: 0.67, green: 0.11, blue: 0.14), Color(red: 0.54, green: 0.08, blue: 0.10)]
+        case .vietnamSeptember2: return [Color(red: 0.91, green: 0.86, blue: 0.76), Color(red: 0.78, green: 0.14, blue: 0.17)]
         case .boardingPass: return [Color(red: 0.14, green: 0.15, blue: 0.18), Color(red: 0.24, green: 0.26, blue: 0.30)]
         case .denimScrapbook: return [Color(red: 0.45, green: 0.58, blue: 0.72), Color(red: 0.28, green: 0.40, blue: 0.54)]
         case .starryVelvet: return [Color(red: 0.06, green: 0.09, blue: 0.20), Color(red: 0.14, green: 0.19, blue: 0.35)]
@@ -1589,9 +1596,90 @@ public struct PhotoboothSlotPhoto: Identifiable, Sendable {
     }
 }
 
-// MARK: - Studio QR Visual Style & Placement (Applies to All 80 Frames & All 11 Layouts)
+// MARK: - Photobooth Physical Device Orientation (Landscape Capture Only in Photobooth)
+public enum PhotoboothPhysicalOrientation: String, Equatable, Codable, Sendable {
+    case portrait
+    case landscapeLeft
+    case landscapeRight
+    case portraitUpsideDown
+
+    public var isLandscape: Bool {
+        self == .landscapeLeft || self == .landscapeRight
+    }
+
+    public var uiRotationDegrees: Double {
+        switch self {
+        case .portrait: return 0
+        case .landscapeLeft: return 90
+        case .landscapeRight: return -90
+        case .portraitUpsideDown: return 180
+        }
+    }
+
+    public func captureVideoRotationAngle(isFrontCamera: Bool) -> CGFloat {
+        switch self {
+        case .portrait: return 90
+        case .portraitUpsideDown: return 270
+        case .landscapeLeft: return isFrontCamera ? 180 : 0
+        case .landscapeRight: return isFrontCamera ? 0 : 180
+        }
+    }
+
+    public var visionOrientationFromPortraitBuffer: CGImagePropertyOrientation {
+        switch self {
+        case .portrait: return .up
+        case .landscapeLeft: return .left
+        case .landscapeRight: return .right
+        case .portraitUpsideDown: return .down
+        }
+    }
+
+    public var inverseToPortraitBuffer: CGImagePropertyOrientation {
+        switch self {
+        case .portrait: return .up
+        case .landscapeLeft: return .right
+        case .landscapeRight: return .left
+        case .portraitUpsideDown: return .down
+        }
+    }
+
+    public static func resolveFromGravity(
+        gx: Double,
+        gy: Double,
+        gz: Double,
+        previous: PhotoboothPhysicalOrientation
+    ) -> PhotoboothPhysicalOrientation {
+        if abs(gz) > 0.84 { return previous }
+        let planar = hypot(gx, gy)
+        guard planar > 0.25 else { return previous }
+        let absX = abs(gx) / planar
+        let absY = abs(gy) / planar
+        let enterThreshold = 0.78
+        let stayThreshold = 0.52
+        if previous.isLandscape {
+            if absY > enterThreshold {
+                return gy > 0 ? .portraitUpsideDown : .portrait
+            }
+            if absX > stayThreshold {
+                return gx < 0 ? .landscapeLeft : .landscapeRight
+            }
+            return previous
+        } else {
+            if absX > enterThreshold {
+                return gx < 0 ? .landscapeLeft : .landscapeRight
+            }
+            if absY > stayThreshold {
+                return gy > 0 ? .portraitUpsideDown : .portrait
+            }
+            return previous
+        }
+    }
+}
+
+// MARK: - Studio QR Visual Style & Placement (Applies to All Frames & All 11 Layouts)
 public enum PhotoboothQRStyle: String, CaseIterable, Identifiable, Codable, Sendable {
     case studioRounded = "studio_rounded"
+    case liquidPill = "liquid_pill"
     case softDots = "soft_dots"
     case framedCard = "framed_card"
     case classicSharp = "classic_sharp"
@@ -1601,6 +1689,7 @@ public enum PhotoboothQRStyle: String, CaseIterable, Identifiable, Codable, Send
     public var displayName: String {
         switch self {
         case .studioRounded: return "Chấm tròn"
+        case .liquidPill: return "Mạch mượt"
         case .softDots: return "Hạt mịn"
         case .framedCard: return "Tem Studio"
         case .classicSharp: return "Cổ điển"

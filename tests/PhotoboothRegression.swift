@@ -269,7 +269,10 @@ enum PhotoboothRegression {
     // MARK: - 2. 80 Frames, Texture Resolution & Trademark Hygiene
 
     private static func testFramesTexturesAndNoBrandText(repoRoot: URL) {
-        expect(PhotoboothFrameStyle.allCases.count == 80, "Expected 80 PhotoboothFrameStyle cases, got \(PhotoboothFrameStyle.allCases.count)")
+        expect(PhotoboothFrameStyle.allCases.count == 82, "Expected 82 PhotoboothFrameStyle cases, got \(PhotoboothFrameStyle.allCases.count)")
+        expect(PhotoboothFrameStyle.allCases.contains(.christmasCrimsonDoodle), "Missing christmasCrimsonDoodle frame")
+        expect(PhotoboothFrameStyle.allCases.contains(.vietnamSeptember2), "Missing vietnamSeptember2 frame")
+        expect(PhotoboothQRStyle.allCases.count == 5, "Expected 5 PhotoboothQRStyle cases, got \(PhotoboothQRStyle.allCases.count)")
         let assetsDir = repoRoot.appendingPathComponent("AISmartFramingCamera/Resources/PhotoboothAssets")
 
         var textureCount = 0
@@ -672,9 +675,24 @@ enum PhotoboothRegression {
 
         expect(rendererSource.contains("cg.clip(to: rect)") && !rendererSource.contains("cornerRadius: slotCorner"), "PhotoboothStripRenderer must strictly clip slots to sharp 90deg rect without corner rounding")
         expect(rendererSource.contains("PhotoboothQRCodeEngine.renderStudioQRCard"), "PhotoboothStripRenderer must use PhotoboothQRCodeEngine")
+        expect(rendererSource.contains("drawChristmasCrimsonOverDetails") && rendererSource.contains("drawVietnamSeptember2OverDetails"), "PhotoboothStripRenderer must implement both new frames")
         expect(cameraMainSource.contains("viewModel.isPhotoboothModeActive ? 0 :"), "CameraMainView must remove rounded viewfinder corners in Photobooth mode")
         expect(arOverlaySource.contains("!viewModel.isPhotoboothModeActive"), "ARFramingOverlayView must suppress HorizonLevelerView/grids during Photobooth")
         expect(liveEngineSource.contains("CIRenderDestination(mtlTexture:"), "PhotoboothLiveBackdropEngine must use CIRenderDestination(mtlTexture:commandBuffer:)")
+
+        // 7a2. Photobooth-only physical orientation gravity resolution & hysteresis
+        let oLeft = PhotoboothPhysicalOrientation.resolveFromGravity(gx: -0.98, gy: -0.10, gz: 0.0, previous: .portrait)
+        let oRight = PhotoboothPhysicalOrientation.resolveFromGravity(gx: 0.98, gy: -0.10, gz: 0.0, previous: .portrait)
+        let oPort = PhotoboothPhysicalOrientation.resolveFromGravity(gx: 0.05, gy: -0.99, gz: 0.0, previous: .landscapeLeft)
+        let oFlat = PhotoboothPhysicalOrientation.resolveFromGravity(gx: 0.1, gy: -0.1, gz: -0.96, previous: .landscapeLeft)
+        expect(oLeft == .landscapeLeft && oLeft.isLandscape, "Gravity gx=-0.98 should resolve landscapeLeft")
+        expect(oRight == .landscapeRight && oRight.isLandscape, "Gravity gx=+0.98 should resolve landscapeRight")
+        expect(oPort == .portrait && !oPort.isLandscape, "Gravity gy=-0.99 should return to portrait")
+        expect(oFlat == .landscapeLeft, "Flat-lay gravity must preserve previous orientation")
+        expect(oLeft.captureVideoRotationAngle(isFrontCamera: false) == 0, "Back landscapeLeft angle must be 0")
+        expect(oRight.captureVideoRotationAngle(isFrontCamera: false) == 180, "Back landscapeRight angle must be 180")
+        expect(oLeft.visionOrientationFromPortraitBuffer == .left && oLeft.inverseToPortraitBuffer == .right, "landscapeLeft Vision orientation pair mismatch")
+        expect(oRight.visionOrientationFromPortraitBuffer == .right && oRight.inverseToPortraitBuffer == .left, "landscapeRight Vision orientation pair mismatch")
 
         // 7b. Xác minh trên GPU Metal thật rằng CVPixelBuffer (top-left) -> CIImage -> CIGuidedFilter -> CIRenderDestination(isFlipped: true) -> MTLTexture
         //     giữ đúng nửa TRÊN là TRẮNG (row y=8 >= 220) và nửa DƯỚI là ĐEN (row y=120 <= 35), không bị lật ngược Y!

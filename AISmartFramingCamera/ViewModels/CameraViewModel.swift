@@ -392,6 +392,7 @@ private struct CameraFrameProcessingConfiguration: Sendable {
     var isPhotoboothLiveBackdropActive = false
     var photoboothActiveSlotIndex = 0
     var photoboothActiveTakeID: UUID? = nil
+    var photoboothPhysicalOrientation: PhotoboothPhysicalOrientation = .portrait
     var activeFilmPreset: FilmPreset = .standard
     var activeFilmIntensity: Float = 1.0
     var isFilmSimulationActive = false
@@ -503,7 +504,8 @@ private final class CameraFrameProcessor: @unchecked Sendable {
                     filmIntensity: snapshot.activeFilmIntensity,
                     isFilmActive: snapshot.isFilmSimulationActive,
                     takeID: snapshot.photoboothActiveTakeID,
-                    photographicStyle: snapshot.activePhotographicStyle
+                    photographicStyle: snapshot.activePhotographicStyle,
+                    orientation: snapshot.photoboothPhysicalOrientation
                 )
                 return
             }
@@ -1503,6 +1505,11 @@ public final class CameraViewModel: ObservableObject {
                     photoboothSavedLivePhotoEnabled = isLivePhotoEnabled
                 }
                 cameraService.setLivePhotoCaptureEnabled(false)
+                cameraService.setPhotoboothHorizonRotation(
+                    enabled: true,
+                    fallbackAngle: photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: cameraPosition == .front)
+                )
+                startPhotoboothOrientationObserver()
                 ensurePhotoboothSlotArraySize()
                 if photoboothCapturedTakes.isEmpty && photoboothFilledCount == 0 {
                     PhotoboothTimelapseRecorder.shared.resetAll()
@@ -1583,6 +1590,23 @@ public final class CameraViewModel: ObservableObject {
     @Published public var photoboothEditorShouldStartOnSelection: Bool = false
     @Published public var photoboothHasAutoRankedCurrentPool: Bool = false
     @Published public var photoboothSlotsRevision: Int = 0
+    @Published public var photoboothPhysicalOrientation: PhotoboothPhysicalOrientation = .portrait {
+        didSet {
+            guard photoboothPhysicalOrientation != oldValue else { return }
+            PhotoboothLiveBackdropEngine.shared.setPhysicalOrientation(photoboothPhysicalOrientation)
+            if isPhotoboothModeActive {
+                cameraService.setPhotoboothHorizonRotation(
+                    enabled: true,
+                    fallbackAngle: photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: cameraPosition == .front)
+                )
+            }
+            updateFrameProcessingConfiguration()
+        }
+    }
+    private var photoboothOrientationMotionToken: UUID? = nil
+    private let photoboothOrientationLock = NSLock()
+    private var photoboothLastGravityOrientation: PhotoboothPhysicalOrientation = .portrait
+    private var photoboothLastOrientationCheckTime: CFTimeInterval = 0
 
     private var photoboothSavedLivePhotoEnabled: Bool? = nil
     private var isAwaitingPhotoboothShot: Bool = false {
@@ -1697,7 +1721,59 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    private func startPhotoboothOrientationObserver() {
+        stopPhotoboothOrientationObserver()
+        photoboothOrientationLock.lock()
+        photoboothLastGravityOrientation = photoboothPhysicalOrientation
+        photoboothLastOrientationCheckTime = 0
+        photoboothOrientationLock.unlock()
+
+        photoboothOrientationMotionToken = DeviceMotionService.shared.subscribe { [weak self] sample in
+            guard let self else { return }
+            let now = CACurrentMediaTime()
+            self.photoboothOrientationLock.lock()
+            if now - self.photoboothLastOrientationCheckTime < 0.08 {
+                self.photoboothOrientationLock.unlock()
+                return
+            }
+            self.photoboothLastOrientationCheckTime = now
+            let prev = self.photoboothLastGravityOrientation
+            self.photoboothOrientationLock.unlock()
+
+            let q = sample.deviceToWorld
+            let g = q.inverse.act(SIMD3<Double>(0.0, 0.0, -1.0))
+            guard g.x.isFinite, g.y.isFinite, g.z.isFinite else { return }
+            let resolved = PhotoboothPhysicalOrientation.resolveFromGravity(
+                gx: g.x, gy: g.y, gz: g.z, previous: prev
+            )
+            guard resolved != prev else { return }
+
+            self.photoboothOrientationLock.lock()
+            self.photoboothLastGravityOrientation = resolved
+            self.photoboothOrientationLock.unlock()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isPhotoboothModeActive else { return }
+                self.photoboothPhysicalOrientation = resolved
+            }
+        }
+    }
+
+    private func stopPhotoboothOrientationObserver() {
+        if let token = photoboothOrientationMotionToken {
+            DeviceMotionService.shared.unsubscribe(token)
+            photoboothOrientationMotionToken = nil
+        }
+        photoboothOrientationLock.lock()
+        photoboothLastGravityOrientation = .portrait
+        photoboothOrientationLock.unlock()
+        if photoboothPhysicalOrientation != .portrait {
+            photoboothPhysicalOrientation = .portrait
+        }
+    }
+
     private func cleanupPhotoboothStateOnExit() {
+        stopPhotoboothOrientationObserver()
+        cameraService.setPhotoboothHorizonRotation(enabled: false, fallbackAngle: 90)
         cancelPhotoboothSequence()
         photoboothRetakeResumeTask?.cancel()
         photoboothRetakeResumeTask = nil
@@ -6249,6 +6325,7 @@ public final class CameraViewModel: ObservableObject {
                     && !captureMode.isVideo,
                 photoboothActiveSlotIndex: photoboothActiveSlotIndex,
                 photoboothActiveTakeID: photoboothActiveRecordingTakeID,
+                photoboothPhysicalOrientation: photoboothPhysicalOrientation,
                 activeFilmPreset: selectedFilmPreset,
                 activeFilmIntensity: Float(filmSimulationIntensity),
                 isFilmSimulationActive: isFilmSimulationActive,
@@ -10848,6 +10925,12 @@ public final class CameraViewModel: ObservableObject {
         photoCapturePhase = .preparing
         hasTriggeredInstantShutterForCurrentCapture = false
         _ = enqueuePhotoCaptureSettings()
+        cameraService.setPhotoboothHorizonRotation(
+            enabled: isPhotoboothModeActive,
+            fallbackAngle: isPhotoboothModeActive
+                ? photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: cameraPosition == .front)
+                : 90
+        )
         cameraService.capturePhoto(
             isDNG: selectedPhotoFormat == .dng && !isPhotoboothModeActive,
             isHEIF: true,

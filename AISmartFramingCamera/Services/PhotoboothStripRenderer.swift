@@ -1087,6 +1087,12 @@ public enum PhotoboothStripRenderer {
         case .craftCrimsonVelvet:
             UIColor(red: 0.34, green: 0.05, blue: 0.08, alpha: 1.0).setFill()
             cg.fill(rect)
+
+        case .christmasCrimsonDoodle:
+            drawChristmasCrimsonBackground(cg: cg, rect: rect)
+
+        case .vietnamSeptember2:
+            drawVietnamSeptember2Background(cg: cg, rect: rect, assetManager: assetManager)
         }
     }
 
@@ -1277,7 +1283,6 @@ public enum PhotoboothStripRenderer {
             cg.restoreGState()
         }
 
-        // Dấu căn góc kiến trúc tinh giản cho khung Blueprint & Monograph
         if config.frameStyle == .studioGridBlueprint || config.frameStyle == .editorialMonograph {
             cg.saveGState()
             UIColor(white: 0.18, alpha: 0.34).setStroke()
@@ -1298,6 +1303,726 @@ public enum PhotoboothStripRenderer {
             cg.strokePath()
             cg.restoreGState()
         }
+
+        if config.frameStyle == .christmasCrimsonDoodle {
+            drawChristmasCrimsonOverDetails(cg: cg, rect: rect, slotRects: slotRects)
+        }
+
+        if config.frameStyle == .vietnamSeptember2 {
+            drawVietnamSeptember2OverDetails(cg: cg, rect: rect, slotRects: slotRects)
+        }
+    }
+
+    // MARK: - Frame 1: Giáng Sinh Đỏ (300 DPI Vector Crimson Knit + White Gel-Pen Doodles)
+
+    private static func drawChristmasCrimsonBackground(cg: CGContext, rect: CGRect) {
+        let w = rect.width
+        let h = rect.height
+        UIColor(red: 0.655, green: 0.114, blue: 0.137, alpha: 1.0).setFill()
+        cg.fill(rect)
+
+        // Subtle horizontal knit ribbing lines matching matte festive paper texture
+        cg.saveGState()
+        let step = max(3.0, h * 0.0032)
+        var y: CGFloat = 0
+        var idx = 0
+        while y < h {
+            let color = (idx % 2 == 0)
+                ? UIColor(red: 0.56, green: 0.08, blue: 0.10, alpha: 0.24)
+                : UIColor(red: 0.78, green: 0.22, blue: 0.24, alpha: 0.10)
+            color.setFill()
+            cg.fill(CGRect(x: 0, y: y, width: w, height: step * 0.48))
+            y += step
+            idx += 1
+        }
+        cg.restoreGState()
+    }
+
+    private static func drawChristmasCrimsonOverDetails(
+        cg: CGContext,
+        rect: CGRect,
+        slotRects: [CGRect]
+    ) {
+        guard !slotRects.isEmpty else { return }
+        let w = rect.width
+        let chalk = UIColor(red: 0.99, green: 0.97, blue: 0.94, alpha: 0.94)
+        let fineStroke = max(1.4, w * 0.0028)
+        let waveStroke = max(2.8, w * 0.0056)
+
+        // Featured scalloped wave frames (top-left & bottom-right diagonal symmetry)
+        var featuredIndices: Set<Int> = [0]
+        if slotRects.count >= 2 {
+            featuredIndices.insert(slotRects.count - 1)
+        }
+        for idx in featuredIndices where idx < slotRects.count {
+            drawScallopedWaveBorder(
+                cg: cg,
+                slotRect: slotRects[idx],
+                color: chalk,
+                lineWidth: waveStroke
+            )
+        }
+
+        // White gel-pen holiday doodles placed around the remaining slot edges
+        for (idx, s) in slotRects.enumerated() where !featuredIndices.contains(idx) {
+            let unit = min(s.width, s.height)
+            let accent = max(14.0, unit * 0.14)
+            switch idx % 6 {
+            case 1:
+                drawWhiteRibbonBow(cg: cg, center: CGPoint(x: s.maxX - accent * 0.25, y: s.minY + accent * 0.15), size: accent * 1.15, angle: 0.42, color: chalk, lineWidth: fineStroke)
+                drawWhiteSketchStar(cg: cg, center: CGPoint(x: s.minX + s.width * 0.60, y: s.minY + accent * 0.05), radius: accent * 0.26, color: chalk, lineWidth: fineStroke * 0.85)
+                drawWhiteMiniPineTree(cg: cg, center: CGPoint(x: s.minX + accent * 0.35, y: s.maxY - accent * 0.45), size: accent * 1.05, color: chalk, lineWidth: fineStroke)
+            case 2:
+                drawWhiteSketchStar(cg: cg, center: CGPoint(x: s.minX + accent * 0.42, y: s.minY + accent * 0.28), radius: accent * 0.38, color: chalk, lineWidth: fineStroke)
+                drawWhiteBauble(cg: cg, center: CGPoint(x: s.minX + accent * 0.12, y: s.minY + accent * 0.95), radius: accent * 0.32, color: chalk, lineWidth: fineStroke)
+                drawMiniWhiteHeart(cg: cg, center: CGPoint(x: s.maxX - accent * 0.18, y: s.maxY - accent * 0.15), size: accent * 0.38, color: chalk)
+            case 3:
+                drawWhiteGingerbread(cg: cg, center: CGPoint(x: s.maxX - accent * 0.42, y: s.minY + accent * 0.36), size: accent * 1.10, color: chalk, lineWidth: fineStroke)
+                drawWhiteCornerSquiggle(cg: cg, corner: CGPoint(x: s.minX, y: s.maxY), armX: s.width * 0.32, armY: -s.height * 0.34, color: chalk, lineWidth: fineStroke)
+            case 4:
+                drawWhiteRibbonBow(cg: cg, center: CGPoint(x: s.minX + accent * 0.28, y: s.minY + accent * 0.14), size: accent * 1.10, angle: -0.45, color: chalk, lineWidth: fineStroke)
+                drawWhiteSketchStar(cg: cg, center: CGPoint(x: s.minX + accent * 0.16, y: s.maxY - accent * 0.24), radius: accent * 0.34, color: chalk, lineWidth: fineStroke)
+                drawMiniWhiteHeart(cg: cg, center: CGPoint(x: s.maxX - accent * 0.18, y: s.maxY - accent * 0.25), size: accent * 0.34, color: chalk)
+            case 5:
+                drawWhiteSketchStar(cg: cg, center: CGPoint(x: s.minX + accent * 0.20, y: s.midY - accent * 0.2), radius: accent * 0.32, color: chalk, lineWidth: fineStroke)
+                drawWhiteBauble(cg: cg, center: CGPoint(x: s.minX + accent * 0.15, y: s.maxY - accent * 0.30), radius: accent * 0.30, color: chalk, lineWidth: fineStroke)
+                drawWhiteRibbonBow(cg: cg, center: CGPoint(x: s.maxX - accent * 0.24, y: s.minY + accent * 0.12), size: accent * 0.95, angle: 0.38, color: chalk, lineWidth: fineStroke)
+            default:
+                drawWhiteRibbonBow(cg: cg, center: CGPoint(x: s.midX, y: s.minY + accent * 0.05), size: accent * 1.25, angle: 0.0, color: chalk, lineWidth: fineStroke)
+                drawMiniWhiteHeart(cg: cg, center: CGPoint(x: s.minX + accent * 0.10, y: s.maxY - accent * 0.42), size: accent * 0.38, color: chalk)
+                drawWhiteMiniPineTree(cg: cg, center: CGPoint(x: s.maxX - accent * 0.32, y: s.maxY - accent * 0.38), size: accent * 0.95, color: chalk, lineWidth: fineStroke)
+            }
+        }
+    }
+
+    private static func drawScallopedWaveBorder(
+        cg: CGContext,
+        slotRect: CGRect,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        let r = slotRect.insetBy(dx: -lineWidth * 0.35, dy: -lineWidth * 0.35)
+        let amp = max(4.0, min(r.width, r.height) * 0.022)
+        let wavesX = max(5, Int(round(r.width / (amp * 9.5))))
+        let wavesY = max(4, Int(round(r.height / (amp * 9.5))))
+        let samplesPerWave = 14
+
+        let path = CGMutablePath()
+        var started = false
+        func addEdge(from p0: CGPoint, to p1: CGPoint, normal: CGPoint, count: Int) {
+            let total = count * samplesPerWave
+            for i in 0...total {
+                let t = CGFloat(i) / CGFloat(total)
+                let wave = sin(t * CGFloat(count) * .pi * 2.0) * amp
+                let pt = CGPoint(
+                    x: p0.x + (p1.x - p0.x) * t + normal.x * wave,
+                    y: p0.y + (p1.y - p0.y) * t + normal.y * wave
+                )
+                if !started {
+                    path.move(to: pt)
+                    started = true
+                } else {
+                    path.addLine(to: pt)
+                }
+            }
+        }
+        addEdge(from: CGPoint(x: r.minX, y: r.minY), to: CGPoint(x: r.maxX, y: r.minY), normal: CGPoint(x: 0, y: -1), count: wavesX)
+        addEdge(from: CGPoint(x: r.maxX, y: r.minY), to: CGPoint(x: r.maxX, y: r.maxY), normal: CGPoint(x: 1, y: 0), count: wavesY)
+        addEdge(from: CGPoint(x: r.maxX, y: r.maxY), to: CGPoint(x: r.minX, y: r.maxY), normal: CGPoint(x: 0, y: 1), count: wavesX)
+        addEdge(from: CGPoint(x: r.minX, y: r.maxY), to: CGPoint(x: r.minX, y: r.minY), normal: CGPoint(x: -1, y: 0), count: wavesY)
+        path.closeSubpath()
+
+        cg.saveGState()
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+        cg.addPath(path)
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteRibbonBow(
+        cg: CGContext,
+        center: CGPoint,
+        size: CGFloat,
+        angle: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        cg.saveGState()
+        cg.translateBy(x: center.x, y: center.y)
+        cg.rotate(by: angle)
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+
+        let p = CGMutablePath()
+        // Left & right ribbon loops
+        p.move(to: .zero)
+        p.addCurve(to: .zero, control1: CGPoint(x: -size * 0.78, y: -size * 0.44), control2: CGPoint(x: -size * 0.72, y: size * 0.28))
+        p.addCurve(to: .zero, control1: CGPoint(x: size * 0.78, y: -size * 0.44), control2: CGPoint(x: size * 0.72, y: size * 0.28))
+        // Flowing tails
+        p.move(to: .zero)
+        p.addQuadCurve(to: CGPoint(x: -size * 0.46, y: size * 0.72), control: CGPoint(x: -size * 0.14, y: size * 0.38))
+        p.move(to: .zero)
+        p.addQuadCurve(to: CGPoint(x: size * 0.48, y: size * 0.70), control: CGPoint(x: size * 0.16, y: size * 0.36))
+        cg.addPath(p)
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteSketchStar(
+        cg: CGContext,
+        center: CGPoint,
+        radius: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        let p = makeFivePointStarPath(center: center, outerRadius: radius, innerRadius: radius * 0.42)
+        cg.saveGState()
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineJoin(.round)
+        cg.setLineCap(.round)
+        cg.addPath(p)
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteBauble(
+        cg: CGContext,
+        center: CGPoint,
+        radius: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        cg.saveGState()
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        cg.strokeEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        cg.stroke(CGRect(x: center.x - radius * 0.28, y: center.y - radius * 1.24, width: radius * 0.56, height: radius * 0.26))
+        cg.move(to: CGPoint(x: center.x, y: center.y - radius * 1.24))
+        cg.addLine(to: CGPoint(x: center.x, y: center.y - radius * 2.05))
+        cg.move(to: CGPoint(x: center.x - radius * 0.88, y: center.y))
+        cg.addQuadCurve(to: CGPoint(x: center.x + radius * 0.88, y: center.y), control: CGPoint(x: center.x, y: center.y + radius * 0.32))
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteMiniPineTree(
+        cg: CGContext,
+        center: CGPoint,
+        size: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        cg.saveGState()
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+        let topY = center.y - size * 0.55
+        let botY = center.y + size * 0.45
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: center.x, y: topY))
+        p.addLine(to: CGPoint(x: center.x - size * 0.28, y: topY + size * 0.34))
+        p.addLine(to: CGPoint(x: center.x + size * 0.28, y: topY + size * 0.34))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: center.x, y: topY + size * 0.24))
+        p.addLine(to: CGPoint(x: center.x - size * 0.38, y: topY + size * 0.64))
+        p.addLine(to: CGPoint(x: center.x + size * 0.38, y: topY + size * 0.64))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: center.x, y: topY + size * 0.52))
+        p.addLine(to: CGPoint(x: center.x - size * 0.46, y: botY))
+        p.addLine(to: CGPoint(x: center.x + size * 0.46, y: botY))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: center.x, y: botY))
+        p.addLine(to: CGPoint(x: center.x, y: botY + size * 0.16))
+        cg.addPath(p)
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteGingerbread(
+        cg: CGContext,
+        center: CGPoint,
+        size: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        cg.saveGState()
+        cg.translateBy(x: center.x, y: center.y)
+        cg.rotate(by: 0.22)
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+        let headR = size * 0.20
+        cg.strokeEllipse(in: CGRect(x: -headR, y: -size * 0.48, width: headR * 2, height: headR * 2))
+        let body = UIBezierPath(roundedRect: CGRect(x: -size * 0.24, y: -size * 0.08, width: size * 0.48, height: size * 0.46), cornerRadius: size * 0.14)
+        body.lineWidth = lineWidth
+        body.stroke()
+        cg.move(to: CGPoint(x: -size * 0.44, y: size * 0.04))
+        cg.addLine(to: CGPoint(x: -size * 0.22, y: size * 0.08))
+        cg.move(to: CGPoint(x: size * 0.22, y: size * 0.08))
+        cg.addLine(to: CGPoint(x: size * 0.44, y: size * 0.04))
+        cg.move(to: CGPoint(x: -size * 0.12, y: size * 0.36))
+        cg.addLine(to: CGPoint(x: -size * 0.18, y: size * 0.56))
+        cg.move(to: CGPoint(x: size * 0.12, y: size * 0.36))
+        cg.addLine(to: CGPoint(x: size * 0.18, y: size * 0.56))
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteCornerSquiggle(
+        cg: CGContext,
+        corner: CGPoint,
+        armX: CGFloat,
+        armY: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        cg.saveGState()
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: corner.x, y: corner.y + armY))
+        p.addCurve(
+            to: corner,
+            control1: CGPoint(x: corner.x - abs(armX) * 0.08, y: corner.y + armY * 0.65),
+            control2: CGPoint(x: corner.x + abs(armX) * 0.08, y: corner.y + armY * 0.30)
+        )
+        p.addCurve(
+            to: CGPoint(x: corner.x + armX, y: corner.y),
+            control1: CGPoint(x: corner.x + armX * 0.35, y: corner.y + abs(armY) * 0.08),
+            control2: CGPoint(x: corner.x + armX * 0.70, y: corner.y - abs(armY) * 0.08)
+        )
+        cg.addPath(p)
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    private static func drawMiniWhiteHeart(cg: CGContext, center: CGPoint, size: CGFloat, color: UIColor) {
+        let path = makeHeartPath(center: center, size: size)
+        cg.saveGState()
+        color.setFill()
+        cg.addPath(path)
+        cg.fillPath()
+        cg.restoreGState()
+    }
+
+    private static func drawWhiteCameraHeartIcon(
+        cg: CGContext,
+        center: CGPoint,
+        width: CGFloat,
+        color: UIColor,
+        lineWidth: CGFloat
+    ) {
+        let h = width * 0.72
+        let bodyRect = CGRect(x: center.x - width * 0.5, y: center.y - h * 0.45, width: width, height: h)
+        cg.saveGState()
+        color.setStroke()
+        cg.setLineWidth(lineWidth)
+        cg.setLineCap(.round)
+        cg.setLineJoin(.round)
+        let box = UIBezierPath(roundedRect: bodyRect, cornerRadius: h * 0.22)
+        box.lineWidth = lineWidth
+        box.stroke()
+        let topBump = UIBezierPath(roundedRect: CGRect(x: center.x - width * 0.22, y: bodyRect.minY - h * 0.18, width: width * 0.44, height: h * 0.18), cornerRadius: h * 0.06)
+        topBump.lineWidth = lineWidth
+        topBump.stroke()
+        let heart = makeHeartPath(center: CGPoint(x: center.x, y: bodyRect.midY + h * 0.04), size: h * 0.48)
+        cg.addPath(heart)
+        cg.strokePath()
+        // Ribbon flourish below camera icon
+        let fy = bodyRect.maxY + h * 0.36
+        cg.move(to: CGPoint(x: center.x - width * 0.56, y: fy))
+        cg.addCurve(to: CGPoint(x: center.x + width * 0.56, y: fy), control1: CGPoint(x: center.x - width * 0.18, y: fy - h * 0.28), control2: CGPoint(x: center.x + width * 0.18, y: fy + h * 0.28))
+        cg.strokePath()
+        cg.restoreGState()
+    }
+
+    // MARK: - Frame 2: Việt Nam 2/9 (300 DPI Kraft Paper + Air Mail Postmark + Calendar + Ao Dai Couple)
+
+    private static func drawVietnamSeptember2Background(
+        cg: CGContext,
+        rect: CGRect,
+        assetManager: PhotoboothAssetManager
+    ) {
+        let w = rect.width
+        let h = rect.height
+        // Warm vintage parchment cream base
+        UIColor(red: 0.918, green: 0.882, blue: 0.788, alpha: 1.0).setFill()
+        cg.fill(rect)
+
+        // Blend bundled authentic matte stationery paper fibers for natural non-AI grain
+        if let washi = assetManager.bundledFrameTextureImage(filename: "StudioTextures/pb_studio_tex_washi_cream.jpg"),
+           let washiCG = washi.cgImage {
+            cg.saveGState()
+            cg.setAlpha(0.36)
+            drawAspectFillCGImage(washiCG, in: rect, mirrored: false, context: cg)
+            cg.restoreGState()
+        }
+
+        // Layered torn-kraft side strips along left & right edges
+        let kraftSide = UIColor(red: 0.768, green: 0.692, blue: 0.545, alpha: 0.92)
+        let sideWidth = w * 0.044
+        let segs = 32
+        cg.saveGState()
+        kraftSide.setFill()
+        for isRight in [false, true] {
+            let p = CGMutablePath()
+            if !isRight {
+                p.move(to: CGPoint(x: 0, y: 0))
+                for i in 0...segs {
+                    let t = CGFloat(i) / CGFloat(segs)
+                    let jitter = sin(t * 23.0 + 0.7) * (w * 0.008) + cos(t * 47.0) * (w * 0.004)
+                    p.addLine(to: CGPoint(x: sideWidth + jitter, y: t * h))
+                }
+                p.addLine(to: CGPoint(x: 0, y: h))
+            } else {
+                p.move(to: CGPoint(x: w, y: 0))
+                for i in 0...segs {
+                    let t = CGFloat(i) / CGFloat(segs)
+                    let jitter = sin(t * 19.0 + 1.9) * (w * 0.008) + cos(t * 41.0) * (w * 0.004)
+                    p.addLine(to: CGPoint(x: w - sideWidth - jitter, y: t * h))
+                }
+                p.addLine(to: CGPoint(x: w, y: h))
+            }
+            p.closeSubpath()
+            cg.addPath(p)
+            cg.fillPath()
+        }
+        cg.restoreGState()
+    }
+
+    private static func drawVietnamSeptember2OverDetails(
+        cg: CGContext,
+        rect: CGRect,
+        slotRects: [CGRect]
+    ) {
+        let w = rect.width
+        let h = rect.height
+        let topSlotY = slotRects.map(\.minY).min() ?? (h * 0.06)
+        let bottomSlotY = slotRects.map(\.maxY).max() ?? (h * 0.88)
+        let flagRed = UIColor(red: 0.796, green: 0.133, blue: 0.165, alpha: 1.0)
+        let starGold = UIColor(red: 0.976, green: 0.820, blue: 0.173, alpha: 1.0)
+        let stampInk = UIColor(red: 0.18, green: 0.14, blue: 0.11, alpha: 0.78)
+
+        // 1. Top-left circular Vietnam Air Mail postmark + wavy cancel lines
+        let badgeR = min(w * 0.072, max(24.0, topSlotY * 0.92))
+        let stampCenter = CGPoint(x: w * 0.115, y: max(badgeR * 1.15, topSlotY * 0.64))
+        cg.saveGState()
+        stampInk.withAlphaComponent(0.42).setStroke()
+        cg.setLineWidth(max(1.2, w * 0.0020))
+        for row in 0..<5 {
+            let ly = stampCenter.y - badgeR * 0.55 + CGFloat(row) * (badgeR * 0.27)
+            let wave = CGMutablePath()
+            let startX = stampCenter.x + badgeR * 0.70
+            let spanW = w * 0.24
+            wave.move(to: CGPoint(x: startX, y: ly))
+            for k in 1...8 {
+                let x0 = startX + spanW * (CGFloat(k - 1) / 8.0)
+                let x1 = startX + spanW * (CGFloat(k) / 8.0)
+                let dir: CGFloat = (k % 2 == 0) ? -1 : 1
+                wave.addQuadCurve(to: CGPoint(x: x1, y: ly), control: CGPoint(x: (x0 + x1) * 0.5, y: ly + dir * badgeR * 0.11))
+            }
+            cg.addPath(wave)
+            cg.strokePath()
+        }
+
+        // Red flag circle + 5-point golden star
+        flagRed.setFill()
+        cg.fillEllipse(in: CGRect(x: stampCenter.x - badgeR * 0.72, y: stampCenter.y - badgeR * 0.72, width: badgeR * 1.44, height: badgeR * 1.44))
+        starGold.setFill()
+        cg.addPath(makeFivePointStarPath(center: stampCenter, outerRadius: badgeR * 0.42, innerRadius: badgeR * 0.17))
+        cg.fillPath()
+
+        // Outer circular postmark ring + "AIR MAIL" label
+        stampInk.withAlphaComponent(0.55).setStroke()
+        cg.setLineWidth(max(1.0, w * 0.0018))
+        cg.setLineDash(phase: 0, lengths: [max(3, w * 0.006), max(2, w * 0.004)])
+        cg.strokeEllipse(in: CGRect(x: stampCenter.x - badgeR, y: stampCenter.y - badgeR, width: badgeR * 2, height: badgeR * 2))
+        cg.setLineDash(phase: 0, lengths: [])
+        let airPara = NSMutableParagraphStyle()
+        airPara.alignment = .center
+        let airFont = UIFont.monospacedSystemFont(ofSize: max(6.0, badgeR * 0.23), weight: .bold)
+        NSString(string: "AIR MAIL").draw(
+            in: CGRect(x: stampCenter.x - badgeR, y: stampCenter.y + badgeR * 0.74, width: badgeR * 2, height: badgeR * 0.34),
+            withAttributes: [.font: airFont, .foregroundColor: stampInk, .paragraphStyle: airPara]
+        )
+        cg.restoreGState()
+
+        // 2. Top-center cute pastel peach arched hands framing a Vietnam star heart
+        let archW = min(w * 0.20, max(54.0, badgeR * 2.5))
+        let archCenter = CGPoint(x: w * 0.50, y: max(topSlotY - archW * 0.14, badgeR * 0.95))
+        drawVietnamHandHeartArch(cg: cg, center: archCenter, width: archW, flagRed: flagRed, starGold: starGold)
+
+        // 3. Top-right stacked "VIET / NAM / ESE" bold red editorial block
+        let vBlockW = min(w * 0.22, max(58.0, badgeR * 2.4))
+        let vFontSize = max(9.0, vBlockW * 0.24)
+        let vPara = NSMutableParagraphStyle()
+        vPara.alignment = .center
+        vPara.maximumLineHeight = vFontSize * 0.96
+        let vAttrs: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: vFontSize, weight: .black),
+            .foregroundColor: UIColor(red: 0.77, green: 0.19, blue: 0.15, alpha: 0.94),
+            .kern: NSNumber(value: Double(vFontSize * 0.06)),
+            .paragraphStyle: vPara
+        ]
+        cg.saveGState()
+        let vOrigin = CGPoint(x: w - w * 0.06 - vBlockW * 0.5, y: stampCenter.y)
+        cg.translateBy(x: vOrigin.x, y: vOrigin.y)
+        cg.rotate(by: -0.04)
+        NSString(string: "VIET\nNAM\nESE").draw(
+            in: CGRect(x: -vBlockW * 0.5, y: -vFontSize * 1.55, width: vBlockW, height: vFontSize * 3.3),
+            withAttributes: vAttrs
+        )
+        cg.restoreGState()
+
+        // 4. Center mini tear-off calendar badge ("2 SEPTEMBER")
+        let calW = min(w * 0.135, max(44.0, w * 0.115))
+        let calH = calW * 1.12
+        let calCenter: CGPoint = {
+            if slotRects.count >= 4 {
+                let minX = slotRects.map(\.minX).min() ?? 0
+                let maxX = slotRects.map(\.maxX).max() ?? w
+                let minY = slotRects.map(\.minY).min() ?? 0
+                let maxY = slotRects.map(\.maxY).max() ?? h
+                return CGPoint(x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5)
+            } else if slotRects.count >= 2 {
+                return CGPoint(x: w * 0.5, y: (slotRects[0].maxY + slotRects[1].minY) * 0.5)
+            }
+            return CGPoint(x: w * 0.82, y: bottomSlotY - calH * 0.35)
+        }()
+        drawSeptember2CalendarCard(cg: cg, center: calCenter, size: CGSize(width: calW, height: calH), flagRed: flagRed)
+
+        // 5. Bottom-center cute Ao Dai couple raising mini Vietnam flags
+        let footerH = max(24.0, h - bottomSlotY)
+        let coupleH = min(footerH * 1.15, w * 0.18)
+        let coupleBaseY = min(h - max(4.0, h * 0.005), bottomSlotY + footerH * 0.94)
+        drawVietnamAoDaiCouple(
+            cg: cg,
+            bottomCenter: CGPoint(x: w * 0.50, y: coupleBaseY),
+            height: coupleH,
+            flagRed: flagRed,
+            starGold: starGold
+        )
+    }
+
+    private static func drawVietnamHandHeartArch(
+        cg: CGContext,
+        center: CGPoint,
+        width: CGFloat,
+        flagRed: UIColor,
+        starGold: UIColor
+    ) {
+        let h = width * 0.62
+        let peach = UIColor(red: 0.96, green: 0.77, blue: 0.61, alpha: 1.0)
+        let peachOutline = UIColor(red: 0.80, green: 0.58, blue: 0.43, alpha: 0.75)
+
+        cg.saveGState()
+        peach.setStroke()
+        cg.setLineWidth(max(5.0, width * 0.145))
+        cg.setLineCap(.round)
+        let arch = CGMutablePath()
+        arch.move(to: CGPoint(x: center.x - width * 0.38, y: center.y + h * 0.34))
+        arch.addCurve(
+            to: CGPoint(x: center.x + width * 0.38, y: center.y + h * 0.34),
+            control1: CGPoint(x: center.x - width * 0.32, y: center.y - h * 0.54),
+            control2: CGPoint(x: center.x + width * 0.32, y: center.y - h * 0.54)
+        )
+        cg.addPath(arch)
+        cg.strokePath()
+
+        // Delicate knuckle notch in top center
+        peachOutline.setStroke()
+        cg.setLineWidth(max(1.0, width * 0.015))
+        cg.move(to: CGPoint(x: center.x, y: center.y - h * 0.34))
+        cg.addLine(to: CGPoint(x: center.x, y: center.y - h * 0.16))
+        cg.strokePath()
+
+        // Crimson heart with golden 5-point star centered inside the arch
+        let heartCenter = CGPoint(x: center.x, y: center.y - h * 0.16)
+        let heartSize = width * 0.36
+        flagRed.setFill()
+        cg.addPath(makeHeartPath(center: heartCenter, size: heartSize))
+        cg.fillPath()
+        starGold.setFill()
+        cg.addPath(makeFivePointStarPath(center: CGPoint(x: heartCenter.x, y: heartCenter.y + heartSize * 0.02), outerRadius: heartSize * 0.25, innerRadius: heartSize * 0.10))
+        cg.fillPath()
+        cg.restoreGState()
+    }
+
+    private static func drawSeptember2CalendarCard(
+        cg: CGContext,
+        center: CGPoint,
+        size: CGSize,
+        flagRed: UIColor
+    ) {
+        cg.saveGState()
+        cg.translateBy(x: center.x, y: center.y)
+        cg.rotate(by: -0.045)
+        let cardRect = CGRect(x: -size.width * 0.5, y: -size.height * 0.5, width: size.width, height: size.height)
+
+        cg.setShadow(offset: CGSize(width: 0, height: max(2.0, size.height * 0.04)), blur: max(4.0, size.width * 0.08), color: UIColor.black.withAlphaComponent(0.24).cgColor)
+        UIColor(red: 0.985, green: 0.968, blue: 0.932, alpha: 1.0).setFill()
+        cg.fill(cardRect)
+        cg.setShadow(offset: .zero, blur: 0, color: nil)
+
+        // Crimson top binding bar + 3 tiny spiral rings
+        let barH = size.height * 0.24
+        flagRed.setFill()
+        cg.fill(CGRect(x: cardRect.minX, y: cardRect.minY, width: size.width, height: barH))
+        UIColor(red: 0.98, green: 0.96, blue: 0.92, alpha: 0.95).setFill()
+        let ringW = max(2.5, size.width * 0.075)
+        let ringH = max(5.0, barH * 0.58)
+        for frac in [0.24, 0.50, 0.76] as [CGFloat] {
+            cg.fill(CGRect(x: cardRect.minX + size.width * frac - ringW * 0.5, y: cardRect.minY - ringH * 0.30, width: ringW, height: ringH))
+        }
+
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        let numFont = UIFont.systemFont(ofSize: max(12.0, size.height * 0.40), weight: .black)
+        let monthFont = UIFont.systemFont(ofSize: max(5.5, size.width * 0.135), weight: .bold)
+        let ink = UIColor(red: 0.18, green: 0.13, blue: 0.10, alpha: 0.95)
+        NSString(string: "2").draw(
+            in: CGRect(x: cardRect.minX, y: cardRect.minY + barH + size.height * 0.02, width: size.width, height: size.height * 0.46),
+            withAttributes: [.font: numFont, .foregroundColor: ink, .paragraphStyle: para]
+        )
+        NSString(string: "SEPTEMBER").draw(
+            in: CGRect(x: cardRect.minX, y: cardRect.maxY - size.height * 0.25, width: size.width, height: size.height * 0.22),
+            withAttributes: [.font: monthFont, .foregroundColor: ink.withAlphaComponent(0.84), .kern: NSNumber(value: Double(size.width * 0.01)), .paragraphStyle: para]
+        )
+        cg.restoreGState()
+    }
+
+    private static func drawVietnamAoDaiCouple(
+        cg: CGContext,
+        bottomCenter: CGPoint,
+        height: CGFloat,
+        flagRed: UIColor,
+        starGold: UIColor
+    ) {
+        let h = height
+        let inkDark = UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1.0)
+        let aoDaiWhite = UIColor(red: 0.985, green: 0.980, blue: 0.965, alpha: 1.0)
+        let peach = UIColor(red: 0.96, green: 0.80, blue: 0.67, alpha: 1.0)
+
+        cg.saveGState()
+        cg.translateBy(x: bottomCenter.x, y: bottomCenter.y)
+
+        // Left figure: girl in flowing white Ao Dai + dark hair bun
+        let lx = -h * 0.30
+        aoDaiWhite.setFill()
+        let dress = CGMutablePath()
+        dress.move(to: CGPoint(x: lx - h * 0.10, y: -h * 0.48))
+        dress.addLine(to: CGPoint(x: lx + h * 0.10, y: -h * 0.48))
+        dress.addQuadCurve(to: CGPoint(x: lx + h * 0.18, y: 0), control: CGPoint(x: lx + h * 0.14, y: -h * 0.22))
+        dress.addLine(to: CGPoint(x: lx - h * 0.20, y: 0))
+        dress.addQuadCurve(to: CGPoint(x: lx - h * 0.10, y: -h * 0.48), control: CGPoint(x: lx - h * 0.16, y: -h * 0.24))
+        dress.closeSubpath()
+        cg.addPath(dress)
+        cg.fillPath()
+        inkDark.withAlphaComponent(0.28).setStroke()
+        cg.setLineWidth(max(1.0, h * 0.012))
+        cg.addPath(dress)
+        cg.strokePath()
+
+        let headR = h * 0.105
+        peach.setFill()
+        cg.fillEllipse(in: CGRect(x: lx - headR, y: -h * 0.67, width: headR * 2, height: headR * 2))
+        inkDark.setFill()
+        cg.fillEllipse(in: CGRect(x: lx - headR * 1.15, y: -h * 0.69, width: headR * 1.7, height: headR * 1.6))
+        cg.fillEllipse(in: CGRect(x: lx - headR * 1.55, y: -h * 0.60, width: headR * 0.72, height: headR * 0.72))
+
+        // Right figure: boy in charcoal traditional tunic
+        let rx = h * 0.30
+        inkDark.setFill()
+        let tunic = CGMutablePath()
+        tunic.move(to: CGPoint(x: rx - h * 0.11, y: -h * 0.50))
+        tunic.addLine(to: CGPoint(x: rx + h * 0.11, y: -h * 0.50))
+        tunic.addLine(to: CGPoint(x: rx + h * 0.16, y: 0))
+        tunic.addLine(to: CGPoint(x: rx - h * 0.16, y: 0))
+        tunic.closeSubpath()
+        cg.addPath(tunic)
+        cg.fillPath()
+        peach.setFill()
+        cg.fillEllipse(in: CGRect(x: rx - headR, y: -h * 0.69, width: headR * 2, height: headR * 2))
+        inkDark.setFill()
+        cg.fillEllipse(in: CGRect(x: rx - headR * 0.55, y: -h * 0.71, width: headR * 1.65, height: headR * 1.50))
+
+        // Raised arms meeting in center holding mini Vietnam flags
+        aoDaiWhite.setStroke()
+        cg.setLineWidth(max(2.6, h * 0.068))
+        cg.setLineCap(.round)
+        cg.move(to: CGPoint(x: lx + h * 0.08, y: -h * 0.44))
+        cg.addLine(to: CGPoint(x: -h * 0.04, y: -h * 0.56))
+        cg.strokePath()
+
+        inkDark.setStroke()
+        cg.move(to: CGPoint(x: rx - h * 0.08, y: -h * 0.46))
+        cg.addLine(to: CGPoint(x: h * 0.04, y: -h * 0.56))
+        cg.strokePath()
+
+        // Two fluttering mini Vietnam flags
+        let poleStroke = max(1.4, h * 0.018)
+        let flagW = h * 0.32
+        let flagH = h * 0.21
+        for (dir, tilt) in [(-1.0 as CGFloat, -0.26 as CGFloat), (1.0 as CGFloat, 0.26 as CGFloat)] {
+            cg.saveGState()
+            cg.translateBy(x: dir * h * 0.04, y: -h * 0.56)
+            cg.rotate(by: tilt)
+            UIColor(red: 0.45, green: 0.32, blue: 0.20, alpha: 1.0).setStroke()
+            cg.setLineWidth(poleStroke)
+            cg.move(to: .zero)
+            cg.addLine(to: CGPoint(x: 0, y: -h * 0.42))
+            cg.strokePath()
+
+            let fx: CGFloat = dir < 0 ? -flagW : 0
+            let fRect = CGRect(x: fx, y: -h * 0.42, width: flagW, height: flagH)
+            flagRed.setFill()
+            cg.fill(fRect)
+            starGold.setFill()
+            cg.addPath(makeFivePointStarPath(center: CGPoint(x: fRect.midX, y: fRect.midY), outerRadius: flagH * 0.30, innerRadius: flagH * 0.12))
+            cg.fillPath()
+            cg.restoreGState()
+        }
+        cg.restoreGState()
+    }
+
+    private static func makeFivePointStarPath(center: CGPoint, outerRadius: CGFloat, innerRadius: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        for i in 0..<10 {
+            let angle = -CGFloat.pi * 0.5 + CGFloat(i) * (.pi / 5.0)
+            let rad = (i % 2 == 0) ? outerRadius : innerRadius
+            let pt = CGPoint(x: center.x + cos(angle) * rad, y: center.y + sin(angle) * rad)
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    private static func makeHeartPath(center: CGPoint, size: CGFloat) -> CGPath {
+        let s = size * 0.5
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: center.x, y: center.y + s * 0.85))
+        p.addCurve(
+            to: CGPoint(x: center.x, y: center.y - s * 0.32),
+            control1: CGPoint(x: center.x - s * 1.15, y: center.y + s * 0.18),
+            control2: CGPoint(x: center.x - s * 0.92, y: center.y - s * 0.98)
+        )
+        p.addCurve(
+            to: CGPoint(x: center.x, y: center.y + s * 0.85),
+            control1: CGPoint(x: center.x + s * 0.92, y: center.y - s * 0.98),
+            control2: CGPoint(x: center.x + s * 1.15, y: center.y + s * 0.18)
+        )
+        p.closeSubpath()
+        return p
     }
 
     private static func drawFilmFrameIndex(index: Int, slotRect: CGRect, canvasWidth: CGFloat) {
@@ -1430,6 +2155,8 @@ public enum PhotoboothStripRenderer {
         let defaultCaption: String = {
             switch config.frameStyle {
             case .denimScrapbook: return "Photo Story"
+            case .christmasCrimsonDoodle: return "Merry Christmas"
+            case .vietnamSeptember2: return "ALIGN STUDIO"
             case .boardingPass: return "PHOTO TIME"
             case .oldmoonWhite: return "ALIGN STUDIO"
             case .seoulSubwaySign: return "SEOUL METRO 02"
@@ -1455,7 +2182,12 @@ public enum PhotoboothStripRenderer {
             default: return "ALIGN STUDIO"
             }
         }()
-        let displayCaption = rawCaption.isEmpty ? defaultCaption : rawCaption
+        let displayCaption: String = {
+            if config.frameStyle == .christmasCrimsonDoodle && (rawCaption.isEmpty || rawCaption.uppercased() == "ALIGN STUDIO") {
+                return defaultCaption
+            }
+            return rawCaption.isEmpty ? defaultCaption : rawCaption
+        }()
 
         let df = DateFormatter()
         df.dateFormat = "yyyy . MM . dd"
@@ -1478,11 +2210,24 @@ public enum PhotoboothStripRenderer {
             ? [CGRect(x: 0, y: footerTop, width: w * 0.5, height: footerH), CGRect(x: w * 0.5, y: footerTop, width: w * 0.5, height: footerH)]
             : [CGRect(x: 0, y: footerTop, width: w, height: footerH)]
 
-        for colRect in footerColumns {
+        for (colIdx, colRect) in footerColumns.enumerated() {
             let cw = colRect.width
             let cx0 = colRect.minX
             let qrInFooter = shouldDrawQR && (config.qrPosition != .topCorner)
             let qrOnLeft = (config.qrPosition == .footerLeft)
+
+            // Giáng Sinh Đỏ: vẽ biểu tượng máy ảnh trái tim trắng ở dải phải bản 2×4 Đôi
+            if config.frameStyle == .christmasCrimsonDoodle && config.layout == .twin2x4 && colIdx == 1 && !qrInFooter {
+                let iconW = min(cw * 0.22, footerH * 0.62)
+                drawWhiteCameraHeartIcon(
+                    cg: cg,
+                    center: CGPoint(x: cx0 + cw * 0.5, y: footerTop + footerH * 0.44),
+                    width: iconW,
+                    color: UIColor(red: 0.99, green: 0.97, blue: 0.94, alpha: 0.94),
+                    lineWidth: max(1.6, cw * 0.0045)
+                )
+                continue
+            }
 
             let isReceiptBarcodeStyle = (
                 config.frameStyle == .thermalReceipt ||
@@ -1598,7 +2343,9 @@ public enum PhotoboothStripRenderer {
             let dateFontSize = max(7.0, cw * 0.017)
 
             let para = NSMutableParagraphStyle()
-            if (qrReservedLeft > 0 || qrReservedRight > 0) && isReceiptBarcodeStyle {
+            if config.frameStyle == .vietnamSeptember2 && !qrOnLeft {
+                para.alignment = .left
+            } else if (qrReservedLeft > 0 || qrReservedRight > 0) && isReceiptBarcodeStyle {
                 para.alignment = qrOnLeft ? .right : .left
             } else {
                 para.alignment = .center
@@ -1606,8 +2353,9 @@ public enum PhotoboothStripRenderer {
             para.lineBreakMode = .byTruncatingTail
 
             let titleFont: UIFont = {
-                if config.frameStyle == .denimScrapbook {
-                    return UIFont(name: "Georgia-BoldItalic", size: titleFontSize) ?? UIFont.italicSystemFont(ofSize: titleFontSize)
+                if config.frameStyle == .denimScrapbook || config.frameStyle == .christmasCrimsonDoodle {
+                    return UIFont(name: "Georgia-BoldItalic", size: titleFontSize * (config.frameStyle == .christmasCrimsonDoodle ? 1.16 : 1.0))
+                        ?? UIFont.italicSystemFont(ofSize: titleFontSize)
                 } else if config.frameStyle == .oldmoonWhite || config.frameStyle == .editorialMonograph || config.frameStyle == .galleryExhibition {
                     return UIFont(name: "Georgia-Bold", size: titleFontSize * 0.94) ?? UIFont.boldSystemFont(ofSize: titleFontSize * 0.94)
                 }
@@ -1617,16 +2365,18 @@ public enum PhotoboothStripRenderer {
             let titleAttrs: [NSAttributedString.Key: Any] = [
                 .font: titleFont,
                 .foregroundColor: ink,
-                .kern: NSNumber(value: Double(cw * (config.frameStyle == .denimScrapbook ? 0.001 : 0.0035))),
+                .kern: NSNumber(value: Double(cw * ((config.frameStyle == .denimScrapbook || config.frameStyle == .christmasCrimsonDoodle) ? 0.001 : 0.0035))),
                 .paragraphStyle: para
             ]
-            let textToDraw = (config.frameStyle == .denimScrapbook) ? displayCaption : displayCaption.uppercased()
+            let textToDraw = (config.frameStyle == .denimScrapbook || config.frameStyle == .christmasCrimsonDoodle)
+                ? displayCaption
+                : displayCaption.uppercased()
 
-            // Giữ vùng chữ tách khỏi tem QR để không bao giờ đè lên mã QR
             let baseInset = cw * 0.075
             let textMinX = cx0 + baseInset + qrReservedLeft
             let textMaxX = cx0 + cw - baseInset - qrReservedRight
-            let textW = max(cw * 0.36, textMaxX - textMinX)
+            let vnLeftCapW = (config.frameStyle == .vietnamSeptember2 && !qrOnLeft) ? (cw * 0.34) : max(cw * 0.36, textMaxX - textMinX)
+            let textW = min(max(cw * 0.28, textMaxX - textMinX), vnLeftCapW)
 
             let titleY: CGFloat = {
                 if isReceiptBarcodeStyle { return footerTop + footerH * 0.10 }

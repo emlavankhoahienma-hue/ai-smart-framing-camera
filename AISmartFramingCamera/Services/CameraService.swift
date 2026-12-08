@@ -210,6 +210,10 @@ public final class CameraService: NSObject {
     private var savedSingleSessionCamera: AVCaptureDevice?
     private var savedPrimaryActiveFormat: AVCaptureDevice.Format?
     public var onDualCameraStateChanged: ((Bool) -> Void)?
+    private var photoboothRotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var photoboothRotationDeviceID: String?
+    private var photoboothHorizonRotationEnabled: Bool = false
+    private var photoboothFallbackRotationAngle: CGFloat = 90
 
     // MARK: - Intelligent Optical Lens State Machine (Hysteresis & Google Pixel-style Switching)
     public enum OpticalLensTarget: Equatable {
@@ -4620,10 +4624,44 @@ public final class CameraService: NSObject {
         }
     }
 
+    public func setPhotoboothHorizonRotation(enabled: Bool, fallbackAngle: CGFloat = 90) {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.photoboothHorizonRotationEnabled = enabled
+            self.photoboothFallbackRotationAngle = fallbackAngle
+            if enabled, let device = self.activeCamera {
+                if self.photoboothRotationDeviceID != device.uniqueID || self.photoboothRotationCoordinator == nil {
+                    self.photoboothRotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+                    self.photoboothRotationDeviceID = device.uniqueID
+                }
+            } else if !enabled {
+                self.photoboothRotationCoordinator = nil
+                self.photoboothRotationDeviceID = nil
+            }
+        }
+    }
+
+    private func resolvedHorizonCaptureRotationAngle(for device: AVCaptureDevice, fallbackAngle: CGFloat) -> CGFloat {
+        if photoboothRotationDeviceID != device.uniqueID || photoboothRotationCoordinator == nil {
+            photoboothRotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+            photoboothRotationDeviceID = device.uniqueID
+        }
+        if let angle = photoboothRotationCoordinator?.videoRotationAngleForHorizonLevelCapture {
+            return angle
+        }
+        return fallbackAngle
+    }
+
     private func configurePhotoConnection(_ connection: AVCaptureConnection) {
-        // The app's viewfinder is portrait. Let AVFoundation write EXIF once;
-        // processed preview decoding applies that EXIF once, DNG stays untouched.
-        if connection.isVideoRotationAngleSupported(90) {
+        let targetAngle: CGFloat = {
+            if photoboothHorizonRotationEnabled, let device = activeCamera {
+                return resolvedHorizonCaptureRotationAngle(for: device, fallbackAngle: photoboothFallbackRotationAngle)
+            }
+            return 90
+        }()
+        if connection.isVideoRotationAngleSupported(targetAngle) {
+            connection.videoRotationAngle = targetAngle
+        } else if connection.isVideoRotationAngleSupported(90) {
             connection.videoRotationAngle = 90
         }
         if connection.isVideoMirroringSupported {

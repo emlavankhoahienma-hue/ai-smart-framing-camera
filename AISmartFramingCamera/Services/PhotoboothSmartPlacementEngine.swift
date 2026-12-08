@@ -2338,6 +2338,40 @@ public enum PhotoboothQRCodeEngine {
         CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
     }()
 
+    private final class QRCardCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private let maxEntries = 36
+        private var store: [String: CGImage] = [:]
+        private var order: [String] = []
+
+        func get(_ key: String) -> CGImage? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let img = store[key] else { return nil }
+            if let idx = order.firstIndex(of: key) {
+                order.remove(at: idx)
+            }
+            order.append(key)
+            return img
+        }
+
+        func set(_ image: CGImage, for key: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            store[key] = image
+            if let idx = order.firstIndex(of: key) {
+                order.remove(at: idx)
+            }
+            order.append(key)
+            while order.count > maxEntries {
+                let evicted = order.removeFirst()
+                store.removeValue(forKey: evicted)
+            }
+        }
+    }
+
+    private static let cardCache = QRCardCache()
+
     /// Trích xuất ma trận bit QR thật từ `CIQRCodeGenerator` (`row = 0` là cạnh trên nhìn thấy).
     public static func extractQRMatrix(payload: String) -> Matrix? {
         let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2415,15 +2449,19 @@ public enum PhotoboothQRCodeEngine {
         return Matrix(size: croppedW, modules: modules)
     }
 
-    /// Kết xuất thẻ mã QR vector sắc nét ở độ phân giải `pixelSize × pixelSize`, sẵn sàng vẽ lên mọi khung in 300 DPI & xem trước SwiftUI.
     public static func renderStudioQRCard(
         payload: String,
         style: PhotoboothQRStyle,
         frameStyle: PhotoboothFrameStyle,
         pixelSize: Int = 256
     ) -> CGImage? {
-        guard let matrix = extractQRMatrix(payload: payload) else { return nil }
         let side = max(128, min(1024, pixelSize))
+        let trimmedKey = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cacheKey = "\(trimmedKey)|\(style.rawValue)|\(frameStyle.rawValue)|\(side)"
+        if let cached = cardCache.get(cacheKey) {
+            return cached
+        }
+        guard let matrix = extractQRMatrix(payload: payload) else { return nil }
         let fSide = CGFloat(side)
         let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
@@ -2559,6 +2597,20 @@ public enum PhotoboothQRCodeEngine {
                 case .softDots:
                     let inset = cell * 0.08
                     cg.fillEllipse(in: cellRect.insetBy(dx: inset, dy: inset))
+                case .liquidPill:
+                    let inset = cell * 0.075
+                    let pill = cellRect.insetBy(dx: inset, dy: inset)
+                    let r = min(pill.width, pill.height) * 0.5
+                    cg.addPath(CGPath(roundedRect: pill, cornerWidth: r, cornerHeight: r, transform: nil))
+                    cg.fillPath()
+                    if col + 1 < n, !isInsideFinderPattern(row: row, col: col + 1, size: n),
+                       matrix.modules[row * n + (col + 1)] {
+                        cg.fill(CGRect(x: cellRect.midX, y: pill.minY, width: cell, height: pill.height))
+                    }
+                    if row + 1 < n, !isInsideFinderPattern(row: row + 1, col: col, size: n),
+                       matrix.modules[(row + 1) * n + col] {
+                        cg.fill(CGRect(x: pill.minX, y: cellRect.midY - cell, width: pill.width, height: cell))
+                    }
                 case .studioRounded, .framedCard:
                     let inset = cell * 0.055
                     let dotRect = cellRect.insetBy(dx: inset, dy: inset)
@@ -2570,7 +2622,9 @@ public enum PhotoboothQRCodeEngine {
             }
         }
 
-        return cg.makeImage()
+        guard let out = cg.makeImage() else { return nil }
+        cardCache.set(out, for: cacheKey)
+        return out
     }
 
     private static func isInsideFinderPattern(row: Int, col: Int, size: Int) -> Bool {
