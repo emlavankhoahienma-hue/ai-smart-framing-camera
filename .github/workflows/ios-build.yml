@@ -374,13 +374,17 @@ jobs:
           fi
           if [ -d "AISmartFramingCamera/Resources/PhotoboothAssets" ]; then
             mkdir -p Payload/AISmartFramingCamera.app/PhotoboothAssets
-            cp AISmartFramingCamera/Resources/PhotoboothAssets/*.png Payload/AISmartFramingCamera.app/PhotoboothAssets/
-            cp AISmartFramingCamera/Resources/PhotoboothAssets/*.jpg Payload/AISmartFramingCamera.app/PhotoboothAssets/
-            PB_PNG_COUNT=$(ls -1 Payload/AISmartFramingCamera.app/PhotoboothAssets/*.png | wc -l | tr -d ' ')
-            PB_JPG_COUNT=$(ls -1 Payload/AISmartFramingCamera.app/PhotoboothAssets/*.jpg | wc -l | tr -d ' ')
+            cp -Rf AISmartFramingCamera/Resources/PhotoboothAssets/. Payload/AISmartFramingCamera.app/PhotoboothAssets/
+            PB_PNG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')
+            PB_FLUENT_PNG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/FluentStickers -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')
+            PB_JPG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets -maxdepth 1 -type f -name '*.jpg' | wc -l | tr -d ' ')
+            PB_STUDIO_JPG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/StudioTextures -maxdepth 1 -type f -name '*.jpg' | wc -l | tr -d ' ')
             test "$PB_PNG_COUNT" -ge 36
+            test "$PB_FLUENT_PNG_COUNT" -ge 34
             test "$PB_JPG_COUNT" -ge 8
-            echo " Đã tích hợp $PB_PNG_COUNT Photobooth Studio Stickers & $PB_JPG_COUNT Frame Textures vào App Bundle!"
+            test "$PB_STUDIO_JPG_COUNT" -ge 12
+            test -s Payload/AISmartFramingCamera.app/PhotoboothAssets/FluentStickers/LICENSE_FLUENTUI_EMOJI_MIT.txt
+            echo " Đã tích hợp $PB_PNG_COUNT Root + $PB_FLUENT_PNG_COUNT Fluent Photobooth Stickers & $PB_JPG_COUNT Root + $PB_STUDIO_JPG_COUNT Studio Frame Textures vào App Bundle!"
           fi
           test -d Payload/AISmartFramingCamera.app/SigLIPBaseImage.mlmodelc
           test -s Payload/AISmartFramingCamera.app/SigLIPPrompts.json
