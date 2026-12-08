@@ -227,9 +227,6 @@ public enum CameraFeatureGate {
             if ctx.isDualCameraActive {
                 return .disabled(shortHint: "Tắt Dual Cam", detailReason: "Tắt Dual Cam để dùng chế độ Photobooth")
             }
-            if ctx.selectedPhotoFormat == .dng {
-                return .disabled(shortHint: "Đổi khỏi RAW", detailReason: "Đổi định dạng khỏi RAW DNG để chụp Photobooth")
-            }
             return .available
         }
     }

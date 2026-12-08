@@ -2122,7 +2122,19 @@ struct CameraFunctionDrawerView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 24)
-                .padding(.bottom, 36)
+                .padding(.bottom, viewModel.captureMode.isVideo ? 36 : 16)
+
+                if !viewModel.captureMode.isVideo {
+                    Rectangle()
+                        .fill(AlignTheme.studioHairlineSubtle)
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 20)
+
+                    photoboothEntryButton
+                        .padding(.horizontal, 20)
+                        .padding(.top, 14)
+                        .padding(.bottom, 34)
+                }
             }
             .background(
                 RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -2157,6 +2169,68 @@ struct CameraFunctionDrawerView: View {
         ) { color in
             AlignSettingsHexIcon(color: color)
         }
+    }
+
+    private var photoboothEntryButton: some View {
+        let availability = viewModel.featureAvailability(.photobooth)
+        let isEnabled = availability.isAvailable
+        let inkColor: Color = isEnabled ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary
+
+        return Button(action: {
+            if !isEnabled {
+                handleBlocked(availability.detailReason ?? "Tính năng tạm khóa ở chế độ hiện tại")
+                return
+            }
+            let generator = UISelectionFeedbackGenerator()
+            generator.prepare()
+            generator.selectionChanged()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                viewModel.isFunctionDrawerOpen = false
+            }
+            viewModel.enterPhotoboothMode()
+        }) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(isEnabled ? 0.09 : 0.04))
+                        .frame(width: 40, height: 40)
+
+                    Image(systemName: "rectangle.split.1x2")
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundColor(inkColor)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Photobooth")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundColor(inkColor)
+                    Text(isEnabled ? "Chụp nhiều khung · Chọn ảnh đẹp" : (availability.shortHint ?? "Đang tạm khóa"))
+                        .font(.system(size: 12, weight: .regular, design: .rounded))
+                        .foregroundColor(isEnabled ? AlignTheme.studioInkSecondary : AlignTheme.studioInkTertiary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(isEnabled ? AlignTheme.studioInkTertiary : AlignTheme.studioInkTertiary.opacity(0.5))
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 54)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(AlignTheme.studioSurface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityLabel("Mở chế độ Photobooth")
     }
 
     private func handleBlocked(_ reason: String) {

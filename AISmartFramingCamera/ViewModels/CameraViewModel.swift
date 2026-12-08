@@ -390,9 +390,11 @@ private struct CameraFrameProcessingConfiguration: Sendable {
     var isQRScannerActive = true
     var isPhotoboothTimelapseRecording = false
     var photoboothActiveSlotIndex = 0
+    var photoboothActiveTakeID: UUID? = nil
     var activeFilmPreset: FilmPreset = .standard
     var activeFilmIntensity: Float = 1.0
     var isFilmSimulationActive = false
+    var activePhotographicStyle: PhotographicStyleState = .standard
 }
 
 /// Owns frame-rate work on AVFoundation's serial sample-buffer queue. UI state is
@@ -493,7 +495,9 @@ private final class CameraFrameProcessor: @unchecked Sendable {
                     slotIndex: snapshot.photoboothActiveSlotIndex,
                     activeFilmPreset: snapshot.activeFilmPreset,
                     filmIntensity: snapshot.activeFilmIntensity,
-                    isFilmActive: snapshot.isFilmSimulationActive
+                    isFilmActive: snapshot.isFilmSimulationActive,
+                    takeID: snapshot.photoboothActiveTakeID,
+                    photographicStyle: snapshot.activePhotographicStyle
                 )
                 return
             }
@@ -1461,7 +1465,18 @@ public final class CameraViewModel: ObservableObject {
         MechanicalShutterEngine.shared.firePreviewTest(profile: p)
     }
 
-    // MARK: - Photobooth Studio Mode (Chụp 1-6 khung liên hoàn + Trang trí Sticker / AI Studio + Xuất 300 DPI)
+    // MARK: - Photobooth Studio Mode (Chụp 1–10 tấm · Chọn ảnh đẹp · Trang trí Sticker / AI Studio · Xuất 300 DPI)
+    private static let photoboothPoseCueCatalog: [String] = [
+        "Chữ V (Peace)",
+        "Thả tim",
+        "Nháy mắt",
+        "Nghiêng đầu nhẹ",
+        "Cười tự nhiên",
+        "Tựa cằm",
+        "Nhìn sang bên",
+        "Tạo dáng tự do"
+    ]
+
     @Published public var isPhotoboothModeActive: Bool = false {
         didSet {
             guard isPhotoboothModeActive != oldValue else { return }
@@ -1472,27 +1487,50 @@ public final class CameraViewModel: ObservableObject {
                 if isProPhotoModeEnabled { isProPhotoModeEnabled = false }
                 if isWindowedZoomActive { isWindowedZoomActive = false }
                 if aiSessionState.isSessionActive { cancelAISession() }
+                // Tạm tắt Live Photo khi vào Photobooth (giữ nguyên cài đặt UserDefaults của người dùng và khôi phục khi thoát)
+                if photoboothSavedLivePhotoEnabled == nil {
+                    photoboothSavedLivePhotoEnabled = isLivePhotoEnabled
+                }
+                cameraService.setLivePhotoCaptureEnabled(false)
                 ensurePhotoboothSlotArraySize()
-                if photoboothFilledCount == 0 {
+                if photoboothCapturedTakes.isEmpty && photoboothFilledCount == 0 {
                     PhotoboothTimelapseRecorder.shared.resetAll()
+                    photoboothActiveRecordingTakeID = UUID()
                 }
             } else {
-                cancelPhotoboothSequence()
-                isPhotoboothLiveFramePickerOpen = false
+                cleanupPhotoboothStateOnExit()
             }
             updateFrameProcessingConfiguration()
         }
     }
     @Published public var isShowingPhotoboothEditor: Bool = false {
         didSet {
+            if !isShowingPhotoboothEditor && isPhotoboothModeActive {
+                // Theo dõi camera wake từ DeepFreeze để nút chụp không bị bỏ qua im lặng sau khi bấm Chụp lại
+                if !isCameraReady && !cameraService.isAnySessionRunning {
+                    photoboothIsWaitingCameraResume = true
+                    startPhotoboothCameraResumeWatcher()
+                } else {
+                    photoboothIsWaitingCameraResume = false
+                }
+            }
             updateCameraHibernationState()
             updateFrameProcessingConfiguration()
         }
     }
     @Published public var isPhotoboothLiveFramePickerOpen: Bool = false
     @Published public var photoboothTimer: PhotoboothTimerOption = .sec6
+    @Published public var photoboothCapturePoolMode: PhotoboothCapturePoolMode = .plusTwo
+    @Published public var photoboothCapturedTakes: [PhotoboothCaptureTake] = []
+    @Published public var photoboothSelectedTakeIDs: [UUID?] = Array(repeating: nil, count: 4)
     @Published public var photoboothSlots: [PhotoboothSlotPhoto?] = Array(repeating: nil, count: 4)
     @Published public var photoboothActiveSlotIndex: Int = 0 {
+        didSet { updateFrameProcessingConfiguration() }
+    }
+    @Published public var photoboothActiveRecordingTakeID: UUID = UUID() {
+        didSet { updateFrameProcessingConfiguration() }
+    }
+    @Published public var photoboothRetakeTargetSlotIndex: Int? = nil {
         didSet { updateFrameProcessingConfiguration() }
     }
     @Published public var photoboothCountdownRemaining: Int = 0
@@ -1507,6 +1545,24 @@ public final class CameraViewModel: ObservableObject {
     @Published public var photoboothFlashBlink: Bool = false
     @Published public var photoboothStripConfig: PhotoboothStripConfig = PhotoboothStripConfig()
     @Published public var photoboothPlacedStickers: [PlacedPhotoboothSticker] = []
+    @Published public var isPhotoboothPoseCueEnabled: Bool = false {
+        didSet {
+            if !isPhotoboothPoseCueEnabled {
+                photoboothCurrentPoseCue = nil
+            }
+        }
+    }
+    @Published public var photoboothCurrentPoseCue: String? = nil
+    @Published public var isPhotoboothManualQuickReviewEnabled: Bool = true
+    @Published public var photoboothPendingReviewTake: PhotoboothCaptureTake? = nil {
+        didSet { updateFrameProcessingConfiguration() }
+    }
+    @Published public var photoboothIsWaitingCameraResume: Bool = false
+    @Published public var photoboothEditorShouldStartOnSelection: Bool = false
+    @Published public var photoboothHasAutoRankedCurrentPool: Bool = false
+    @Published public var photoboothSlotsRevision: Int = 0
+
+    private var photoboothSavedLivePhotoEnabled: Bool? = nil
     private var isAwaitingPhotoboothShot: Bool = false {
         didSet {
             if isAwaitingPhotoboothShot != oldValue {
@@ -1514,7 +1570,26 @@ public final class CameraViewModel: ObservableObject {
             }
         }
     }
+    private var isPhotoboothShotProcessing: Bool = false {
+        didSet {
+            if isPhotoboothShotProcessing != oldValue {
+                updateFrameProcessingConfiguration()
+            }
+        }
+    }
+    private var photoboothPendingTakeIDForCapture: UUID? = nil
+    private var photoboothPendingRetakeSlotForCapture: Int? = nil
+    private var photoboothPendingReplacedTakeID: UUID? = nil
     private var photoboothSequenceTask: Task<Void, Never>? = nil
+    private var photoboothRetakeResumeTask: Task<Void, Never>? = nil
+    private var photoboothResumeWatchTask: Task<Void, Never>? = nil
+
+    public var photoboothTargetTakeCount: Int {
+        if photoboothRetakeTargetSlotIndex != nil {
+            return 1
+        }
+        return photoboothCapturePoolMode.targetTakeCount(for: photoboothStripConfig.layout)
+    }
 
     public var photoboothFilledCount: Int {
         photoboothSlots.prefix(photoboothStripConfig.layout.slotCount).compactMap { $0 }.count
@@ -1528,6 +1603,25 @@ public final class CameraViewModel: ObservableObject {
         haptics.triggerSelectionChange()
         photoboothStripConfig.customBackgroundHex = nil
         photoboothStripConfig.frameStyle = style
+    }
+
+    public func setPhotoboothCapturePoolMode(_ mode: PhotoboothCapturePoolMode) {
+        guard photoboothCapturePoolMode != mode else { return }
+        cancelPhotoboothSequence()
+        haptics.triggerSelectionChange()
+        photoboothCapturePoolMode = mode
+        updateFrameProcessingConfiguration()
+    }
+
+    public func togglePhotoboothPoseCue() {
+        haptics.triggerSelectionChange()
+        isPhotoboothPoseCueEnabled.toggle()
+        if isPhotoboothPoseCueEnabled {
+            let idx = photoboothCapturedTakes.count % Self.photoboothPoseCueCatalog.count
+            photoboothCurrentPoseCue = Self.photoboothPoseCueCatalog[idx]
+        } else {
+            photoboothCurrentPoseCue = nil
+        }
     }
 
     public func enterPhotoboothMode() {
@@ -1547,8 +1641,47 @@ public final class CameraViewModel: ObservableObject {
 
     public func exitPhotoboothMode() {
         cancelPhotoboothSequence()
+        isShowingPhotoboothEditor = false
         withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
             isPhotoboothModeActive = false
+        }
+    }
+
+    private func cleanupPhotoboothStateOnExit() {
+        cancelPhotoboothSequence()
+        photoboothRetakeResumeTask?.cancel()
+        photoboothRetakeResumeTask = nil
+        photoboothResumeWatchTask?.cancel()
+        photoboothResumeWatchTask = nil
+        isPhotoboothLiveFramePickerOpen = false
+        photoboothRetakeTargetSlotIndex = nil
+        photoboothPendingReviewTake = nil
+        photoboothCurrentPoseCue = nil
+        photoboothIsWaitingCameraResume = false
+        photoboothHasAutoRankedCurrentPool = false
+        photoboothPendingTakeIDForCapture = nil
+        photoboothPendingRetakeSlotForCapture = nil
+        photoboothPendingReplacedTakeID = nil
+        isPhotoboothShotProcessing = false
+
+        // Giải phóng triệt để toàn bộ ảnh chụp thô trong kho Photobooth, khung timelapse và bộ đệm mask nền
+        let count = photoboothStripConfig.layout.slotCount
+        photoboothCapturedTakes.removeAll()
+        photoboothSelectedTakeIDs = Array(repeating: nil, count: count)
+        photoboothSlots = Array(repeating: nil, count: count)
+        photoboothPlacedStickers.removeAll()
+        photoboothActiveSlotIndex = 0
+        photoboothSlotsRevision &+= 1
+        PhotoboothTimelapseRecorder.shared.resetAll()
+        PhotoboothAssetManager.shared.clearCaches()
+        PhotoboothColorGradingEngine.clearCaches()
+        PhotoboothSmartPlacementEngine.clearBackdropMaskCache()
+
+        // Khôi phục trạng thái Live Photo trước khi vào Photobooth
+        if let savedLive = photoboothSavedLivePhotoEnabled {
+            photoboothSavedLivePhotoEnabled = nil
+            let effectiveLive = savedLive && selectedPhotoFormat != .dng && !isDirectRAWEnabled
+            cameraService.setLivePhotoCaptureEnabled(effectiveLive)
         }
     }
 
@@ -1557,6 +1690,16 @@ public final class CameraViewModel: ObservableObject {
         haptics.triggerSelectionChange()
         photoboothStripConfig.layout = layout
         ensurePhotoboothSlotArraySize()
+        // Nếu đã có sẵn kho ảnh chụp, tự động điền các ô trống mới phát sinh khi đổi sang bố cục nhiều khung hơn
+        if !photoboothCapturedTakes.isEmpty {
+            let assigned = Set(photoboothSelectedTakeIDs.compactMap { $0 })
+            var unused = photoboothCapturedTakes.filter { !assigned.contains($0.id) }
+            for idx in 0..<photoboothSelectedTakeIDs.count where photoboothSelectedTakeIDs[idx] == nil {
+                guard !unused.isEmpty else { break }
+                photoboothSelectedTakeIDs[idx] = unused.removeFirst().id
+            }
+        }
+        syncPhotoboothSlotsFromSelection()
     }
 
     public func cyclePhotoboothTimer() {
@@ -1569,14 +1712,255 @@ public final class CameraViewModel: ObservableObject {
 
     private func ensurePhotoboothSlotArraySize() {
         let count = photoboothStripConfig.layout.slotCount
+        if photoboothSelectedTakeIDs.count < count {
+            photoboothSelectedTakeIDs.append(contentsOf: Array(repeating: nil, count: count - photoboothSelectedTakeIDs.count))
+        } else if photoboothSelectedTakeIDs.count > count {
+            photoboothSelectedTakeIDs = Array(photoboothSelectedTakeIDs.prefix(count))
+        }
         if photoboothSlots.count < count {
             photoboothSlots.append(contentsOf: Array(repeating: nil, count: count - photoboothSlots.count))
         } else if photoboothSlots.count > count {
             photoboothSlots = Array(photoboothSlots.prefix(count))
         }
         photoboothActiveSlotIndex = min(photoboothActiveSlotIndex, max(0, count - 1))
+        if let retakeIdx = photoboothRetakeTargetSlotIndex {
+            if retakeIdx >= count {
+                photoboothRetakeTargetSlotIndex = nil
+            } else {
+                photoboothActiveSlotIndex = retakeIdx
+                return
+            }
+        }
         if let nextEmpty = photoboothSlots.firstIndex(where: { $0 == nil }) {
             photoboothActiveSlotIndex = nextEmpty
+        }
+    }
+
+    public func syncPhotoboothSlotsFromSelection() {
+        let count = photoboothStripConfig.layout.slotCount
+        if photoboothSelectedTakeIDs.count < count {
+            photoboothSelectedTakeIDs.append(contentsOf: Array(repeating: nil, count: count - photoboothSelectedTakeIDs.count))
+        } else if photoboothSelectedTakeIDs.count > count {
+            photoboothSelectedTakeIDs = Array(photoboothSelectedTakeIDs.prefix(count))
+        }
+        let takesByID: [UUID: PhotoboothCaptureTake] = Dictionary(
+            uniqueKeysWithValues: photoboothCapturedTakes.map { ($0.id, $0) }
+        )
+        var rebuilt: [PhotoboothSlotPhoto?] = Array(repeating: nil, count: count)
+        for i in 0..<count {
+            if let tid = photoboothSelectedTakeIDs[i], let take = takesByID[tid] {
+                rebuilt[i] = take.toSlotPhoto()
+            } else if i < photoboothSlots.count, let legacy = photoboothSlots[i], legacy.takeID == nil {
+                rebuilt[i] = legacy
+            } else {
+                photoboothSelectedTakeIDs[i] = nil
+            }
+        }
+        photoboothSlots = rebuilt
+        if let retakeIdx = photoboothRetakeTargetSlotIndex, retakeIdx < count {
+            photoboothActiveSlotIndex = retakeIdx
+        } else if let nextEmpty = rebuilt.firstIndex(where: { $0 == nil }) {
+            photoboothActiveSlotIndex = nextEmpty
+        } else {
+            photoboothActiveSlotIndex = min(photoboothActiveSlotIndex, max(0, count - 1))
+        }
+        photoboothSlotsRevision &+= 1
+        updateFrameProcessingConfiguration()
+    }
+
+    public func assignTakeToPhotoboothSlot(takeID: UUID, slotIndex: Int) {
+        ensurePhotoboothSlotArraySize()
+        let count = photoboothStripConfig.layout.slotCount
+        guard slotIndex >= 0 && slotIndex < count,
+              photoboothCapturedTakes.contains(where: { $0.id == takeID }) else { return }
+        if let existingIdx = photoboothSelectedTakeIDs.firstIndex(of: takeID) {
+            if existingIdx == slotIndex { return }
+            let previousAtTarget = photoboothSelectedTakeIDs[slotIndex]
+            photoboothSelectedTakeIDs[slotIndex] = takeID
+            photoboothSelectedTakeIDs[existingIdx] = previousAtTarget
+        } else {
+            photoboothSelectedTakeIDs[slotIndex] = takeID
+        }
+        haptics.triggerSelectionChange()
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func toggleTakeInPhotoboothSelection(takeID: UUID, focusedSlotIndex: Int?) {
+        ensurePhotoboothSlotArraySize()
+        let count = photoboothStripConfig.layout.slotCount
+        guard photoboothCapturedTakes.contains(where: { $0.id == takeID }) else { return }
+
+        if let existingIdx = photoboothSelectedTakeIDs.firstIndex(of: takeID) {
+            if let focused = focusedSlotIndex, focused >= 0 && focused < count, focused != existingIdx {
+                swapPhotoboothSlots(existingIdx, focused)
+            } else {
+                photoboothSelectedTakeIDs[existingIdx] = nil
+                haptics.triggerSelectionChange()
+                syncPhotoboothSlotsFromSelection()
+            }
+            return
+        }
+
+        if let focused = focusedSlotIndex, focused >= 0 && focused < count, photoboothSelectedTakeIDs[focused] == nil {
+            photoboothSelectedTakeIDs[focused] = takeID
+        } else if let firstEmpty = photoboothSelectedTakeIDs.firstIndex(where: { $0 == nil }) {
+            photoboothSelectedTakeIDs[firstEmpty] = takeID
+        } else if let focused = focusedSlotIndex, focused >= 0 && focused < count {
+            photoboothSelectedTakeIDs[focused] = takeID
+        } else if count > 0 {
+            photoboothSelectedTakeIDs[count - 1] = takeID
+        }
+        haptics.triggerSelectionChange()
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func swapPhotoboothSlots(_ indexA: Int, _ indexB: Int) {
+        ensurePhotoboothSlotArraySize()
+        let count = photoboothStripConfig.layout.slotCount
+        guard indexA >= 0 && indexA < count && indexB >= 0 && indexB < count && indexA != indexB else { return }
+        photoboothSelectedTakeIDs.swapAt(indexA, indexB)
+        haptics.triggerSelectionChange()
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func applyPhotoboothSelectedTakeIDs(_ ids: [UUID]) {
+        ensurePhotoboothSlotArraySize()
+        let count = photoboothStripConfig.layout.slotCount
+        let validSet = Set(photoboothCapturedTakes.map { $0.id })
+        var nextSelection: [UUID?] = Array(repeating: nil, count: count)
+        var cursor = 0
+        for id in ids where validSet.contains(id) && cursor < count {
+            if !nextSelection.contains(id) {
+                nextSelection[cursor] = id
+                cursor += 1
+            }
+        }
+        photoboothSelectedTakeIDs = nextSelection
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func updatePhotoboothTakeQualityScores(_ scoresByTakeID: [UUID: PhotoboothTakeQualityScore]) {
+        guard !scoresByTakeID.isEmpty else { return }
+        var changed = false
+        for i in photoboothCapturedTakes.indices {
+            let id = photoboothCapturedTakes[i].id
+            if let score = scoresByTakeID[id], photoboothCapturedTakes[i].quality != score {
+                photoboothCapturedTakes[i].quality = score
+                changed = true
+            }
+        }
+        if changed {
+            syncPhotoboothSlotsFromSelection()
+        }
+    }
+
+    public func updatePhotoboothTake(_ takeID: UUID, mutate: (inout PhotoboothCaptureTake) -> Void) {
+        guard let idx = photoboothCapturedTakes.firstIndex(where: { $0.id == takeID }) else { return }
+        mutate(&photoboothCapturedTakes[idx])
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func toggleMirrorPhotoboothSlot(at slotIndex: Int) {
+        ensurePhotoboothSlotArraySize()
+        guard slotIndex >= 0 && slotIndex < photoboothSlots.count else { return }
+        if let tid = photoboothSelectedTakeIDs[slotIndex] {
+            updatePhotoboothTake(tid) { $0.isMirrored.toggle() }
+            haptics.triggerSelectionChange()
+        } else if var slot = photoboothSlots[slotIndex] {
+            slot.isMirrored.toggle()
+            photoboothSlots[slotIndex] = slot
+            photoboothSlotsRevision &+= 1
+            haptics.triggerSelectionChange()
+        }
+    }
+
+    public func updatePhotoboothSlotCrop(at slotIndex: Int, offsetX: CGFloat, offsetY: CGFloat, zoomScale: CGFloat) {
+        ensurePhotoboothSlotArraySize()
+        guard slotIndex >= 0 && slotIndex < photoboothSlots.count else { return }
+        let cx = min(1.0, max(-1.0, offsetX))
+        let cy = min(1.0, max(-1.0, offsetY))
+        let zs = min(2.0, max(1.0, zoomScale))
+        if let tid = photoboothSelectedTakeIDs[slotIndex] {
+            updatePhotoboothTake(tid) { take in
+                take.cropOffsetX = cx
+                take.cropOffsetY = cy
+                take.zoomScale = zs
+            }
+        } else if var slot = photoboothSlots[slotIndex] {
+            slot.cropOffsetX = cx
+            slot.cropOffsetY = cy
+            slot.zoomScale = zs
+            photoboothSlots[slotIndex] = slot
+            photoboothSlotsRevision &+= 1
+        }
+    }
+
+    public func removePhotoboothTake(_ takeID: UUID) {
+        photoboothCapturedTakes.removeAll { $0.id == takeID }
+        for i in photoboothSelectedTakeIDs.indices where photoboothSelectedTakeIDs[i] == takeID {
+            photoboothSelectedTakeIDs[i] = nil
+        }
+        if photoboothPendingReviewTake?.id == takeID {
+            photoboothPendingReviewTake = nil
+        }
+        PhotoboothTimelapseRecorder.shared.clearTake(takeID)
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func keepPendingPhotoboothTake(autoOpenEditor: Bool = true) {
+        guard photoboothPendingReviewTake != nil else { return }
+        let wasRetake = (photoboothPendingRetakeSlotForCapture != nil)
+        photoboothPendingReviewTake = nil
+        photoboothPendingRetakeSlotForCapture = nil
+        photoboothPendingReplacedTakeID = nil
+        photoboothRetakeTargetSlotIndex = nil
+        haptics.triggerSelectionChange()
+        guard autoOpenEditor else { return }
+        let targetCount = photoboothCapturePoolMode.targetTakeCount(for: photoboothStripConfig.layout)
+        if wasRetake || photoboothCapturedTakes.count >= targetCount {
+            openPhotoboothEditor()
+        }
+    }
+
+    public func retryPendingPhotoboothTake() {
+        guard let pending = photoboothPendingReviewTake else { return }
+        let retakeSlot = photoboothPendingRetakeSlotForCapture
+        let previousTakeID = photoboothPendingReplacedTakeID
+        photoboothPendingReviewTake = nil
+        photoboothPendingRetakeSlotForCapture = nil
+        // Hoàn tác tấm vừa chụp khỏi kho và khôi phục trạng thái trước đó nếu đang chụp lại 1 khung
+        photoboothCapturedTakes.removeAll { $0.id == pending.id }
+        for i in photoboothSelectedTakeIDs.indices where photoboothSelectedTakeIDs[i] == pending.id {
+            photoboothSelectedTakeIDs[i] = nil
+        }
+        PhotoboothTimelapseRecorder.shared.clearTake(pending.id)
+        if let retakeSlot {
+            if retakeSlot >= 0 && retakeSlot < photoboothSelectedTakeIDs.count {
+                photoboothSelectedTakeIDs[retakeSlot] = previousTakeID
+            }
+            photoboothRetakeTargetSlotIndex = retakeSlot
+            photoboothActiveSlotIndex = retakeSlot
+        }
+        photoboothActiveRecordingTakeID = UUID()
+        haptics.triggerSelectionChange()
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    private func startPhotoboothCameraResumeWatcher() {
+        photoboothResumeWatchTask?.cancel()
+        photoboothResumeWatchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for _ in 0..<45 {
+                guard !Task.isCancelled, self.isPhotoboothModeActive else { return }
+                if (self.isCameraReady || self.cameraService.isAnySessionRunning) && !self.isCameraHibernating {
+                    self.photoboothIsWaitingCameraResume = false
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 60_000_000)
+            }
+            if !Task.isCancelled {
+                self.photoboothIsWaitingCameraResume = false
+            }
         }
     }
 
@@ -1586,15 +1970,57 @@ public final class CameraViewModel: ObservableObject {
             cancelPhotoboothSequence()
             return
         }
+        // Nếu người dùng đang ở bảng xem nhanh "Giữ / Chụp lại" và bấm tiếp nút chụp, tự động giữ ảnh đó để chụp tiếp mượt mà
+        if photoboothPendingReviewTake != nil {
+            keepPendingPhotoboothTake(autoOpenEditor: false)
+        }
+
+        // Sau khi đóng Editor để Chụp lại, camera thức dậy từ DeepFreeze bất đồng bộ: đợi gọn tối đa 2.5s rồi tự chụp thay vì bỏ qua im lặng
+        let cameraReadyNow = (isCameraReady || cameraService.isAnySessionRunning) && !isCameraHibernating && pendingCaptureMode == nil
+        if !cameraReadyNow {
+            photoboothIsWaitingCameraResume = true
+            photoboothRetakeResumeTask?.cancel()
+            photoboothRetakeResumeTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                for _ in 0..<42 {
+                    guard !Task.isCancelled, self.isPhotoboothModeActive, !self.isShowingPhotoboothEditor else {
+                        self.photoboothIsWaitingCameraResume = false
+                        return
+                    }
+                    if (self.isCameraReady || self.cameraService.isAnySessionRunning)
+                        && !self.isCameraHibernating
+                        && self.pendingCaptureMode == nil {
+                        self.photoboothIsWaitingCameraResume = false
+                        self.executePhotoboothCaptureOrSequenceNow()
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                }
+                guard !Task.isCancelled else { return }
+                self.photoboothIsWaitingCameraResume = false
+                self.showHUDNotice("Camera đang khởi động lại, vui lòng bấm chụp lại.")
+            }
+            return
+        }
+
+        executePhotoboothCaptureOrSequenceNow()
+    }
+
+    private func executePhotoboothCaptureOrSequenceNow() {
         ensurePhotoboothSlotArraySize()
-        let total = photoboothStripConfig.layout.slotCount
-        if photoboothFilledCount >= total {
-            photoboothSlots = Array(repeating: nil, count: total)
-            photoboothActiveSlotIndex = 0
+        let isSingleRetake = (photoboothRetakeTargetSlotIndex != nil)
+        let targetTakes = photoboothCapturePoolMode.targetTakeCount(for: photoboothStripConfig.layout)
+
+        if !isSingleRetake && photoboothCapturedTakes.count >= targetTakes {
+            resetPhotoboothSession()
         }
 
         if photoboothTimer == .manual {
-            triggerSinglePhotoboothShot()
+            if isPhotoboothPoseCueEnabled {
+                let cueIdx = photoboothCapturedTakes.count % Self.photoboothPoseCueCatalog.count
+                photoboothCurrentPoseCue = Self.photoboothPoseCueCatalog[cueIdx]
+            }
+            _ = triggerSinglePhotoboothShot()
             return
         }
 
@@ -1602,12 +2028,35 @@ public final class CameraViewModel: ObservableObject {
         photoboothSequenceTask?.cancel()
         photoboothSequenceTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            let targetSessionCount = isSingleRetake
+                ? (self.photoboothCapturedTakes.count + 1)
+                : self.photoboothCapturePoolMode.targetTakeCount(for: self.photoboothStripConfig.layout)
+
             while self.isPhotoboothSequenceRunning && !Task.isCancelled {
-                guard let nextSlot = self.photoboothSlots.firstIndex(where: { $0 == nil }) else {
+                if self.photoboothCapturedTakes.count >= targetSessionCount {
                     break
                 }
-                PhotoboothTimelapseRecorder.shared.clearSlot(nextSlot)
-                self.photoboothActiveSlotIndex = nextSlot
+                let nextSlotIdx: Int
+                if let retakeIdx = self.photoboothRetakeTargetSlotIndex {
+                    nextSlotIdx = retakeIdx
+                } else {
+                    nextSlotIdx = min(
+                        self.photoboothStripConfig.layout.slotCount - 1,
+                        self.photoboothCapturedTakes.count
+                    )
+                }
+                let takeID = UUID()
+                self.photoboothActiveRecordingTakeID = takeID
+                self.photoboothActiveSlotIndex = nextSlotIdx
+                if self.photoboothCapturedTakes.count < self.photoboothStripConfig.layout.slotCount || isSingleRetake {
+                    PhotoboothTimelapseRecorder.shared.clearSlot(nextSlotIdx)
+                }
+
+                if self.isPhotoboothPoseCueEnabled {
+                    let cueIdx = self.photoboothCapturedTakes.count % Self.photoboothPoseCueCatalog.count
+                    self.photoboothCurrentPoseCue = Self.photoboothPoseCueCatalog[cueIdx]
+                }
+
                 let secs = max(1, self.photoboothTimer.rawValue)
                 for rem in stride(from: secs, through: 1, by: -1) {
                     guard !Task.isCancelled && self.isPhotoboothSequenceRunning else { return }
@@ -1617,27 +2066,52 @@ public final class CameraViewModel: ObservableObject {
                 }
                 guard !Task.isCancelled && self.isPhotoboothSequenceRunning else { return }
                 self.photoboothCountdownRemaining = 0
-                self.triggerSinglePhotoboothShot()
 
-                // Đợi ảnh vừa chụp đi qua pipeline (tối đa ~4s) trước khi đếm nhịp khung kế tiếp
+                var fired = self.triggerSinglePhotoboothShot()
+                if !fired {
+                    // Đợi nhẹ tối đa 600ms nếu pipeline vừa mới giải phóng
+                    for _ in 0..<6 {
+                        guard !Task.isCancelled && self.isPhotoboothSequenceRunning else { return }
+                        try? await Task.sleep(nanoseconds: 100_000_000)
+                        fired = self.triggerSinglePhotoboothShot()
+                        if fired { break }
+                    }
+                }
+                guard fired else {
+                    self.isPhotoboothSequenceRunning = false
+                    self.photoboothCountdownRemaining = 0
+                    self.showHUDNotice("Camera đang bận, đã tạm dừng chuỗi chụp.")
+                    return
+                }
+
+                // Đợi ảnh vừa chụp đi qua pipeline (tối đa ~4s) trước khi đếm nhịp kế tiếp
                 var waitedMs = 0
-                while self.isAwaitingPhotoboothShot && waitedMs < 4000 && !Task.isCancelled && self.isPhotoboothSequenceRunning {
-                    try? await Task.sleep(nanoseconds: 100_000_000)
-                    waitedMs += 100
+                while (self.isAwaitingPhotoboothShot || self.isPhotoboothShotProcessing)
+                        && waitedMs < 4000
+                        && !Task.isCancelled
+                        && self.isPhotoboothSequenceRunning {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    waitedMs += 80
                 }
                 guard !Task.isCancelled && self.isPhotoboothSequenceRunning else { return }
-                if self.isAwaitingPhotoboothShot {
+                if self.isAwaitingPhotoboothShot || self.isPhotoboothShotProcessing {
                     self.isAwaitingPhotoboothShot = false
+                    self.isPhotoboothShotProcessing = false
                 }
-                if self.photoboothFilledCount >= self.photoboothStripConfig.layout.slotCount {
+                if self.photoboothCapturedTakes.count >= targetSessionCount {
                     break
                 }
-                try? await Task.sleep(nanoseconds: 450_000_000)
+                if self.isPhotoboothPoseCueEnabled {
+                    let nextCueIdx = self.photoboothCapturedTakes.count % Self.photoboothPoseCueCatalog.count
+                    self.photoboothCurrentPoseCue = Self.photoboothPoseCueCatalog[nextCueIdx]
+                }
+                try? await Task.sleep(nanoseconds: 650_000_000)
             }
             guard !Task.isCancelled else { return }
             self.isPhotoboothSequenceRunning = false
             self.photoboothCountdownRemaining = 0
-            if self.photoboothFilledCount >= self.photoboothStripConfig.layout.slotCount {
+            self.photoboothCurrentPoseCue = nil
+            if isSingleRetake || self.photoboothCapturedTakes.count >= targetSessionCount {
                 self.openPhotoboothEditor()
             }
         }
@@ -1646,15 +2120,35 @@ public final class CameraViewModel: ObservableObject {
     public func cancelPhotoboothSequence() {
         photoboothSequenceTask?.cancel()
         photoboothSequenceTask = nil
+        photoboothRetakeResumeTask?.cancel()
+        photoboothRetakeResumeTask = nil
         isPhotoboothSequenceRunning = false
         photoboothCountdownRemaining = 0
+        photoboothCurrentPoseCue = nil
+        photoboothIsWaitingCameraResume = false
         isAwaitingPhotoboothShot = false
+        isPhotoboothShotProcessing = false
     }
 
-    private func triggerSinglePhotoboothShot() {
-        guard (isCameraReady || cameraService.isAnySessionRunning),
-              !isCameraHibernating, !isShutterPressing else { return }
+    @discardableResult
+    private func triggerSinglePhotoboothShot() -> Bool {
+        // Kiểm tra đủ mọi guard của performStandardDirectPhotoCapture TRƯỚC khi bật isAwaitingPhotoboothShot
+        // để tránh bị nuốt lệnh chụp và treo 4 giây / kẹt vĩnh viễn ở chế độ chụp tay
+        guard isPhotoboothModeActive,
+              (isCameraReady || cameraService.isAnySessionRunning),
+              !isCameraHibernating,
+              pendingCaptureMode == nil,
+              recordingState == .idle,
+              !isShutterPressing,
+              aiSessionState != .capturing,
+              !isAwaitingPhotoboothShot,
+              !isPhotoboothShotProcessing else { return false }
+
+        let takeID = photoboothActiveRecordingTakeID
+        photoboothPendingTakeIDForCapture = takeID
+        photoboothPendingRetakeSlotForCapture = photoboothRetakeTargetSlotIndex
         isAwaitingPhotoboothShot = true
+        isPhotoboothShotProcessing = true
         haptics.triggerPhotoboothFlashPop()
         withAnimation(.easeIn(duration: 0.06)) {
             photoboothFlashBlink = true
@@ -1666,79 +2160,225 @@ public final class CameraViewModel: ObservableObject {
             }
         }
         performDirectPhotoCapture()
+        return true
     }
 
-    private func handlePhotoboothShotCaptured(_ item: CapturedPhotoItem?) {
-        guard isPhotoboothModeActive, isAwaitingPhotoboothShot, let item else { return }
+    private func handlePhotoboothDownscaledCapture(_ downscaledCG: CGImage) {
+        guard isPhotoboothModeActive else {
+            isAwaitingPhotoboothShot = false
+            isPhotoboothShotProcessing = false
+            photoboothPendingTakeIDForCapture = nil
+            photoboothPendingRetakeSlotForCapture = nil
+            return
+        }
+        let takeID = photoboothPendingTakeIDForCapture ?? photoboothActiveRecordingTakeID
+        let retakeSlot = photoboothPendingRetakeSlotForCapture ?? photoboothRetakeTargetSlotIndex
+        photoboothPendingTakeIDForCapture = nil
         isAwaitingPhotoboothShot = false
-        ensurePhotoboothSlotArraySize()
-        let idx = max(0, min(photoboothStripConfig.layout.slotCount - 1, photoboothActiveSlotIndex))
-        photoboothSlots[idx] = PhotoboothSlotPhoto(image: item.processedImage, isMirrored: false)
-        // Release full-res rawImage + processedImage holder so Photobooth does not retain duplicate 12MP/48MP CGImages
-        latestCapturedPhoto = nil
+        isPhotoboothShotProcessing = false
 
-        if let nextEmpty = photoboothSlots.firstIndex(where: { $0 == nil }) {
-            photoboothActiveSlotIndex = nextEmpty
-        } else if !isPhotoboothSequenceRunning {
-            openPhotoboothEditor()
+        ensurePhotoboothSlotArraySize()
+        let newTake = PhotoboothCaptureTake(
+            id: takeID,
+            image: downscaledCG,
+            originalImage: downscaledCG,
+            isMirrored: false,
+            capturedAt: Date()
+        )
+        photoboothCapturedTakes.append(newTake)
+
+        if let retakeIdx = retakeSlot, retakeIdx >= 0 && retakeIdx < photoboothSelectedTakeIDs.count {
+            // Chụp lại 1 khung không xóa ảnh cũ trong kho — chỉ gán tấm mới vào đúng vị trí khung đó
+            photoboothSelectedTakeIDs[retakeIdx] = newTake.id
+        } else {
+            photoboothHasAutoRankedCurrentPool = false
+            if let firstEmpty = photoboothSelectedTakeIDs.firstIndex(where: { $0 == nil }) {
+                photoboothSelectedTakeIDs[firstEmpty] = newTake.id
+            }
+        }
+
+        // Chuẩn bị mã takeID mới cho lượt chụp kế tiếp
+        photoboothActiveRecordingTakeID = UUID()
+        syncPhotoboothSlotsFromSelection()
+
+        // Ở chế độ chụp tay (.manual): hiển thị thanh xác nhận nhanh Giữ / Chụp lại nếu người dùng bật,
+        // hoặc mở thẳng Editor khi hoàn tất
+        if !isPhotoboothSequenceRunning {
+            let targetCount = photoboothCapturePoolMode.targetTakeCount(for: photoboothStripConfig.layout)
+            if photoboothTimer == .manual && isPhotoboothManualQuickReviewEnabled {
+                photoboothPendingRetakeSlotForCapture = retakeSlot
+                photoboothPendingReviewTake = newTake
+            } else {
+                photoboothPendingRetakeSlotForCapture = nil
+                photoboothPendingReplacedTakeID = nil
+                photoboothRetakeTargetSlotIndex = nil
+                if retakeSlot != nil || photoboothCapturedTakes.count >= targetCount {
+                    openPhotoboothEditor()
+                }
+            }
+        } else {
+            photoboothPendingRetakeSlotForCapture = nil
+            photoboothPendingReplacedTakeID = nil
+            if retakeSlot != nil {
+                photoboothRetakeTargetSlotIndex = nil
+            }
         }
     }
 
     public func retakePhotoboothSlot(_ index: Int) {
         cancelPhotoboothSequence()
         ensurePhotoboothSlotArraySize()
-        guard index >= 0 && index < photoboothSlots.count else { return }
-        photoboothSlots[index] = nil
+        guard index >= 0 && index < photoboothStripConfig.layout.slotCount else { return }
+        // Chụp lại 1 khung KHÔNG xóa các ảnh cũ trong kho để người dùng vẫn có thể đổi lại bất cứ lúc nào
+        photoboothPendingReviewTake = nil
+        photoboothPendingReplacedTakeID = (index < photoboothSelectedTakeIDs.count) ? photoboothSelectedTakeIDs[index] : nil
+        photoboothRetakeTargetSlotIndex = index
         photoboothActiveSlotIndex = index
+        photoboothActiveRecordingTakeID = UUID()
         PhotoboothTimelapseRecorder.shared.clearSlot(index)
         isShowingPhotoboothEditor = false
         updateFrameProcessingConfiguration()
         haptics.triggerSelectionChange()
     }
 
-    public func replacePhotoboothSlot(_ index: Int, cgImage: CGImage) {
-        ensurePhotoboothSlotArraySize()
-        guard index >= 0 && index < photoboothSlots.count else { return }
-        photoboothSlots[index] = PhotoboothSlotPhoto(image: cgImage, isMirrored: false)
+    public func cancelPhotoboothRetakeTarget() {
+        photoboothRetakeTargetSlotIndex = nil
+        photoboothPendingReviewTake = nil
+        photoboothPendingReplacedTakeID = nil
+        updateFrameProcessingConfiguration()
     }
 
-    public func importPhotoboothPhotos(_ images: [CGImage]) {
+    public func replacePhotoboothSlot(_ index: Int, cgImage: CGImage) {
+        ensurePhotoboothSlotArraySize()
+        let count = photoboothStripConfig.layout.slotCount
+        guard index >= 0 && index < count else { return }
+        let safeCG = Self.downscalePhotoboothCGImage(cgImage, maxPixelDimension: 2048.0)
+        let importedTake = PhotoboothCaptureTake(
+            id: UUID(),
+            image: safeCG,
+            originalImage: safeCG,
+            isMirrored: false,
+            capturedAt: Date()
+        )
+        photoboothCapturedTakes.append(importedTake)
+        photoboothSelectedTakeIDs[index] = importedTake.id
+        syncPhotoboothSlotsFromSelection()
+    }
+
+    public func importPhotoboothPhotos(_ images: [CGImage], openEditorIfReady: Bool = true) {
         guard !images.isEmpty else { return }
         cancelPhotoboothSequence()
+        photoboothPendingReviewTake = nil
+        photoboothRetakeTargetSlotIndex = nil
+        photoboothPendingReplacedTakeID = nil
+        photoboothHasAutoRankedCurrentPool = false
         ensurePhotoboothSlotArraySize()
-        var cursor = 0
+
         for img in images {
-            while cursor < photoboothSlots.count && photoboothSlots[cursor] != nil {
-                cursor += 1
+            let safeCG = Self.downscalePhotoboothCGImage(img, maxPixelDimension: 2048.0)
+            let take = PhotoboothCaptureTake(
+                id: UUID(),
+                image: safeCG,
+                originalImage: safeCG,
+                isMirrored: false,
+                capturedAt: Date()
+            )
+            photoboothCapturedTakes.append(take)
+            if let firstEmpty = photoboothSelectedTakeIDs.firstIndex(where: { $0 == nil }) {
+                photoboothSelectedTakeIDs[firstEmpty] = take.id
             }
-            if cursor >= photoboothSlots.count { break }
-            photoboothSlots[cursor] = PhotoboothSlotPhoto(image: img, isMirrored: false)
-            cursor += 1
         }
-        if let nextEmpty = photoboothSlots.firstIndex(where: { $0 == nil }) {
-            photoboothActiveSlotIndex = nextEmpty
-        }
+        syncPhotoboothSlotsFromSelection()
         haptics.triggerMedium()
-        if photoboothFilledCount >= photoboothStripConfig.layout.slotCount {
+        if openEditorIfReady && photoboothFilledCount >= photoboothStripConfig.layout.slotCount {
             openPhotoboothEditor()
         }
     }
 
-    public func openPhotoboothEditor() {
+    public func openPhotoboothEditor(startOnSelection: Bool? = nil) {
         cancelPhotoboothSequence()
+        photoboothPendingReviewTake = nil
+        photoboothRetakeTargetSlotIndex = nil
+        photoboothPendingReplacedTakeID = nil
+        photoboothHasAutoRankedCurrentPool = false
+        ensurePhotoboothSlotArraySize()
+        let shouldSelect = startOnSelection
+            ?? (photoboothCapturedTakes.count > photoboothStripConfig.layout.slotCount || !photoboothIsComplete)
+        photoboothEditorShouldStartOnSelection = shouldSelect
         isShowingPhotoboothEditor = true
     }
 
     public func resetPhotoboothSession() {
         cancelPhotoboothSequence()
         let count = photoboothStripConfig.layout.slotCount
+        photoboothCapturedTakes.removeAll()
+        photoboothSelectedTakeIDs = Array(repeating: nil, count: count)
         photoboothSlots = Array(repeating: nil, count: count)
         photoboothActiveSlotIndex = 0
+        photoboothRetakeTargetSlotIndex = nil
+        photoboothPendingReviewTake = nil
+        photoboothPendingReplacedTakeID = nil
+        photoboothHasAutoRankedCurrentPool = false
+        photoboothActiveRecordingTakeID = UUID()
         photoboothPlacedStickers.removeAll()
         photoboothStripConfig.customBackgroundHex = nil
+        photoboothSlotsRevision &+= 1
         PhotoboothTimelapseRecorder.shared.resetAll()
+        PhotoboothSmartPlacementEngine.clearBackdropMaskCache()
         updateFrameProcessingConfiguration()
         haptics.triggerLight()
+    }
+
+    public nonisolated static func downscalePhotoboothCGImage(_ image: CGImage, maxPixelDimension: CGFloat = 2048.0) -> CGImage {
+        let srcW = CGFloat(image.width)
+        let srcH = CGFloat(image.height)
+        let maxSide = max(srcW, srcH)
+        guard maxSide > maxPixelDimension, maxSide > 1 else { return image }
+        let scale = maxPixelDimension / maxSide
+        let dstW = max(1, Int((srcW * scale).rounded()))
+        let dstH = max(1, Int((srcH * scale).rounded()))
+        let colorSpace: CGColorSpace = {
+            if let cs = image.colorSpace, cs.model == .rgb, cs.supportsOutput {
+                return cs
+            }
+            return CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        }()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: dstW,
+            height: dstH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: dstW, height: dstH))
+        return ctx.makeImage() ?? image
+    }
+
+    private nonisolated static func addAssetPlaceholderToAlignStudioAlbum(_ placeholder: PHObjectPlaceholder?) {
+        guard let placeholder else { return }
+        let albumTitle = "Align Studio"
+        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+        var targetAlbum: PHAssetCollection? = nil
+        collections.enumerateObjects { col, _, stop in
+            if col.localizedTitle == albumTitle || col.localizedTitle == "AlignAI Studio" {
+                targetAlbum = col
+                stop.pointee = true
+            }
+        }
+        if let album = targetAlbum {
+            if let albumChange = PHAssetCollectionChangeRequest(for: album) {
+                albumChange.addAssets([placeholder] as NSArray)
+            }
+        } else {
+            let albumChange = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumTitle)
+            albumChange.addAssets([placeholder] as NSArray)
+        }
     }
 
     public func savePhotoboothTimelapseVideoToLibrary(url: URL, completion: @escaping (Bool) -> Void) {
@@ -1753,7 +2393,8 @@ public final class CameraViewModel: ObservableObject {
                     return
                 }
                 PHPhotoLibrary.shared().performChanges({
-                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                    let req = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                    Self.addAssetPlaceholderToAlignStudioAlbum(req?.placeholderForCreatedAsset)
                 }) { [weak self] success, _ in
                     Task { @MainActor [weak self] in
                         guard let self else {
@@ -1762,7 +2403,7 @@ public final class CameraViewModel: ObservableObject {
                         }
                         if success {
                             self.haptics.triggerSuccess()
-                            self.showHUDNotice("Đã lưu Video Tua Nhanh Photobooth vào Thư viện!")
+                            self.showHUDNotice("Đã lưu Video Photobooth vào album Align Studio!")
                         } else {
                             self.haptics.triggerError()
                         }
@@ -1784,55 +2425,115 @@ public final class CameraViewModel: ObservableObject {
     }
 
     public func savePhotoboothStripToLibrary(completion: @escaping (Bool) -> Void) {
-        guard let stripCG = renderFinalPhotoboothStrip() else {
-            completion(false)
-            return
-        }
-        let uiImg = UIImage(cgImage: stripCG)
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let outputData: Data? = autoreleasepool {
-                Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
-                    ?? uiImg.jpegData(compressionQuality: 0.96)
-            }
-            guard let outputData else {
-                DispatchQueue.main.async { completion(false) }
+        let slotsSnapshot = photoboothSlots
+        let configSnapshot = photoboothStripConfig
+        let stickersSnapshot = photoboothPlacedStickers
+        let assetManager = PhotoboothAssetManager.shared
+
+        Task { @MainActor [weak self] in
+            guard let self else {
+                completion(false)
                 return
             }
-            let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
-            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
-                Task { @MainActor [weak self] in
-                    guard let self else {
-                        completion(false)
-                        return
-                    }
-                    guard status == .authorized || status == .limited else {
-                        completion(false)
-                        return
-                    }
-                    PHPhotoLibrary.shared().performChanges({
-                        let req = PHAssetCreationRequest.forAsset()
-                        let opts = PHAssetResourceCreationOptions()
-                        opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
-                        opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
-                        req.addResource(with: .photo, data: outputData, options: opts)
-                    }) { [weak self] success, _ in
-                        Task { @MainActor [weak self] in
-                            guard let self else {
-                                completion(false)
-                                return
+            guard let stripCG = await Self.renderPhotoboothStripAsync(
+                slots: slotsSnapshot,
+                config: configSnapshot,
+                stickers: stickersSnapshot,
+                assetManager: assetManager,
+                targetWidth: nil
+            ) else {
+                completion(false)
+                return
+            }
+            let uiImg = UIImage(cgImage: stripCG)
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let outputData: Data? = autoreleasepool {
+                    Self.encodeRenderedPhoto(stripCG, sourceData: nil, format: .heif)
+                        ?? uiImg.jpegData(compressionQuality: 0.96)
+                }
+                guard let outputData else {
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
+                let typeInfo = RAWCaptureCapabilityEngine.detectCompanionImageType(data: outputData)
+                let savedFormat: PhotoSaveFormat = (typeInfo.fileExtension.lowercased() == "jpg" || typeInfo.fileExtension.lowercased() == "jpeg") ? .jpeg : .heif
+
+                // Lưu bản in vào kho nội bộ AppPhotoStorageService để hiện trong Thư viện của app
+                autoreleasepool {
+                    _ = AppPhotoStorageService.shared.persistCapture(
+                        id: UUID(),
+                        image: stripCG,
+                        mainData: outputData,
+                        format: savedFormat,
+                        sceneType: .portrait,
+                        preset: .standard,
+                        compositionRule: .ruleOfThirds,
+                        score: 1.0
+                    )
+                }
+
+                PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self else {
+                            completion(false)
+                            return
+                        }
+                        guard status == .authorized || status == .limited else {
+                            completion(false)
+                            return
+                        }
+                        PHPhotoLibrary.shared().performChanges({
+                            let req = PHAssetCreationRequest.forAsset()
+                            let opts = PHAssetResourceCreationOptions()
+                            opts.uniformTypeIdentifier = typeInfo.utTypeIdentifier
+                            opts.originalFilename = "AlignAI_Photobooth_\(Int(Date().timeIntervalSince1970)).\(typeInfo.fileExtension)"
+                            req.addResource(with: .photo, data: outputData, options: opts)
+                            Self.addAssetPlaceholderToAlignStudioAlbum(req.placeholderForCreatedAsset)
+                        }) { [weak self] success, _ in
+                            Task { @MainActor [weak self] in
+                                guard let self else {
+                                    completion(false)
+                                    return
+                                }
+                                if success {
+                                    self.haptics.triggerSuccess()
+                                    self.latestAlbumThumbnail = uiImg
+                                    self.showHUDNotice("Đã lưu dải ảnh Photobooth 300 DPI vào Align Studio!")
+                                } else {
+                                    self.haptics.triggerError()
+                                }
+                                completion(success)
                             }
-                            if success {
-                                self.haptics.triggerSuccess()
-                                self.latestAlbumThumbnail = uiImg
-                                self.showHUDNotice("Đã lưu dải ảnh Photobooth 300 DPI!")
-                            } else {
-                                self.haptics.triggerError()
-                            }
-                            completion(success)
                         }
                     }
                 }
             }
+        }
+    }
+
+    public nonisolated static func renderPhotoboothStripAsync(
+        slots: [PhotoboothSlotPhoto?],
+        config: PhotoboothStripConfig,
+        stickers: [PlacedPhotoboothSticker],
+        assetManager: PhotoboothAssetManager,
+        targetWidth: CGFloat? = nil
+    ) async -> CGImage? {
+        let workerTask = Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard !Task.isCancelled else { return nil }
+            return autoreleasepool {
+                PhotoboothStripRenderer.renderStrip(
+                    slots: slots,
+                    config: config,
+                    stickers: stickers,
+                    assetManager: assetManager,
+                    targetWidth: targetWidth
+                )
+            }
+        }
+        return await withTaskCancellationHandler {
+            await workerTask.value
+        } onCancel: {
+            workerTask.cancel()
         }
     }
 
@@ -2826,6 +3527,13 @@ public final class CameraViewModel: ObservableObject {
         PhotoDarkroomRenderEngine.shared.clearCaches()
         UnifiedMetalColorEngine.shared.flushCaches()
         PhotoboothAssetManager.shared.clearCaches()
+        PhotoboothColorGradingEngine.clearCaches()
+        PhotoboothSmartPlacementEngine.clearBackdropMaskCache()
+        if isPhotoboothModeActive {
+            PhotoboothTimelapseRecorder.shared.trimForMemoryWarning()
+        } else {
+            PhotoboothTimelapseRecorder.shared.resetAll()
+        }
         UltraWideWarpEngine.shared.clearCaches()
         DualCameraAssetRecorder.shared.clearCaches()
         EffectVideoAssetRecorder.shared.clearCaches()
@@ -4292,13 +5000,7 @@ public final class CameraViewModel: ObservableObject {
     }
 
     // Capture & Review
-    @Published public var latestCapturedPhoto: CapturedPhotoItem? {
-        didSet {
-            if isPhotoboothModeActive && isAwaitingPhotoboothShot {
-                handlePhotoboothShotCaptured(latestCapturedPhoto)
-            }
-        }
-    }
+    @Published public var latestCapturedPhoto: CapturedPhotoItem?
     @Published public var isShowingPhotoDetail: Bool = false {
         didSet {
             updateCameraHibernationState()
@@ -5431,11 +6133,20 @@ public final class CameraViewModel: ObservableObject {
                 isVideo: captureMode.isVideo,
                 isDualCameraActive: isDualCameraActive,
                 isQRScannerActive: qrActive,
-                isPhotoboothTimelapseRecording: isPhotoboothModeActive && !isShowingPhotoboothEditor && !isCameraHibernating && !captureMode.isVideo && !isAwaitingPhotoboothShot && (photoboothFilledCount < photoboothStripConfig.layout.slotCount),
+                isPhotoboothTimelapseRecording: isPhotoboothModeActive
+                    && !isShowingPhotoboothEditor
+                    && !isCameraHibernating
+                    && !captureMode.isVideo
+                    && !isAwaitingPhotoboothShot
+                    && !isPhotoboothShotProcessing
+                    && photoboothPendingReviewTake == nil
+                    && (photoboothRetakeTargetSlotIndex != nil || photoboothCapturedTakes.count < photoboothCapturePoolMode.targetTakeCount(for: photoboothStripConfig.layout)),
                 photoboothActiveSlotIndex: photoboothActiveSlotIndex,
+                photoboothActiveTakeID: photoboothActiveRecordingTakeID,
                 activeFilmPreset: selectedFilmPreset,
                 activeFilmIntensity: Float(filmSimulationIntensity),
-                isFilmSimulationActive: isFilmSimulationActive
+                isFilmSimulationActive: isFilmSimulationActive,
+                activePhotographicStyle: effectivePhotographicStyle
             )
         )
     }
@@ -6075,7 +6786,7 @@ public final class CameraViewModel: ObservableObject {
                 return
             }
             self.cameraService.updateCaptureMode(self.captureMode)
-            self.cameraService.setLivePhotoCaptureEnabled(self.isLivePhotoEnabled)
+            self.cameraService.setLivePhotoCaptureEnabled(self.isLivePhotoEnabled && !self.isPhotoboothModeActive)
             self.cameraService.setPhotoFormatWantsDNG(self.selectedPhotoFormat == .dng)
             self.displayZoom = self.cameraService.defaultDisplayZoom
             self.currentZoom = self.cameraService.currentZoom
@@ -10029,9 +10740,9 @@ public final class CameraViewModel: ObservableObject {
         hasTriggeredInstantShutterForCurrentCapture = false
         _ = enqueuePhotoCaptureSettings()
         cameraService.capturePhoto(
-            isDNG: selectedPhotoFormat == .dng,
+            isDNG: selectedPhotoFormat == .dng && !isPhotoboothModeActive,
             isHEIF: true,
-            highResolution: highResolution
+            highResolution: highResolution && !isPhotoboothModeActive
         )
     }
 
@@ -10057,6 +10768,8 @@ public final class CameraViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self else { return }
             guard self.isScreenFlashOverlayVisible else {
+                self.isAwaitingPhotoboothShot = false
+                self.isPhotoboothShotProcessing = false
                 if self.isShutterPressing || self.aiSessionState == .capturing {
                     self.isShutterPressing = false
                     self.unlockHardTargetLock()
@@ -10383,7 +11096,7 @@ extension CameraViewModel: CameraServiceDelegate {
         withAnimation(.easeOut(duration: 0.16)) {
             aiSessionState = .done
         }
-        if let previewImage {
+        if let previewImage, !isPhotoboothModeActive {
             latestAlbumThumbnail = UIImage(cgImage: previewImage)
         }
     }
@@ -10391,7 +11104,8 @@ extension CameraViewModel: CameraServiceDelegate {
     public func cameraService(_ service: CameraService, didCapturePhoto photo: CGImage, rawData: Data?, processedCompanionData: Data?, livePhotoMovieURL: URL?, iso: Float, shutterSpeed: Double, format: PhotoSaveFormat, requestedHighResolution: Bool) {
         deactivateScreenFlash()
         photoCapturePhase = .processing
-        CameraLogger.info("Bắt đầu xử lý bộ lọc ảnh màu AI (Kích thước: \(photo.width)x\(photo.height), LivePhoto: \(livePhotoMovieURL != nil ? "CÓ" : "KHÔNG"))", category: .capture)
+        let isPhotoboothCapture = isPhotoboothModeActive && (isAwaitingPhotoboothShot || isPhotoboothShotProcessing)
+        CameraLogger.info("Bắt đầu xử lý bộ lọc ảnh màu AI (Kích thước: \(photo.width)x\(photo.height), LivePhoto: \(livePhotoMovieURL != nil ? "CÓ" : "KHÔNG"), Booth: \(isPhotoboothCapture ? "1" : "0"))", category: .capture)
 
         let consumedCapture = pendingPhotoCaptureQueue.isEmpty ? nil : pendingPhotoCaptureQueue.removeFirst()
         let directRAWOverrideMeta = pendingDirectRAWMetadata
@@ -10415,7 +11129,7 @@ extension CameraViewModel: CameraServiceDelegate {
         let appliedIntensity = settings.filmIntensity
         let isHorizonLock = settings.isHorizonLock
         let horizonMotion = isHorizonLock ? DeviceMotionService.shared.currentHorizonParams() : (roll: Float(0), zoom: Float(1), shakeX: Float(0), shakeY: Float(0))
-        let isMasterWatermark = settings.isMasterWatermark && format != .dng
+        let isMasterWatermark = settings.isMasterWatermark && format != .dng && !isPhotoboothModeActive && !isPhotoboothCapture
         let watermarkDevice = settings.watermarkDevice
         let watermarkTheme = settings.watermarkTheme
         let watermarkLogo = settings.watermarkLogo
@@ -10495,6 +11209,35 @@ extension CameraViewModel: CameraServiceDelegate {
                     processedImageResult = FilmFilterEngine.shared.applyPresetAndAIParameters(
                         to: photoAfterCropOrSim, preset: effectivePreset, params: finalColorParams, intensity: appliedIntensity) ?? photoAfterCropOrSim
                 }
+            }
+
+            // Nhánh riêng cho Photobooth: giảm kích thước <= 2048px ngoài MainActor,
+            // tuyệt đối không lưu ảnh thô vào Photos / AppPhotoStorageService và không rò rỉ pendingPhotoPreview
+            if isPhotoboothCapture {
+                let boothCG = autoreleasepool {
+                    Self.downscalePhotoboothCGImage(processedImageResult, maxPixelDimension: 2048.0)
+                }
+                DispatchQueue.main.async {
+                    let isLatestCapture = (captureSeq == nil || captureSeq == self.activePhotoCaptureSequenceID)
+                    if isLatestCapture {
+                        self.isShutterPressing = false
+                        if !self.hasTriggeredInstantShutterForCurrentCapture {
+                            self.hasTriggeredInstantShutterForCurrentCapture = true
+                            self.haptics.triggerShutterClick()
+                        }
+                        self.unlockHardTargetLock()
+                        if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
+                            self.setExposure(0.0)
+                            self.plannedEVBias = 0.0
+                            self.plannedLightingScene = "normal"
+                            self.plannedLightingDescription = ""
+                        }
+                        self.aiSessionState = .done
+                        self.applyPendingCaptureModeIfPossible()
+                    }
+                    self.handlePhotoboothDownscaledCapture(boothCG)
+                }
+                return
             }
 
             let preWatermarkImage: CGImage = processedImageResult
@@ -10649,6 +11392,14 @@ extension CameraViewModel: CameraServiceDelegate {
     }
 
     public func cameraService(_ service: CameraService, didFailCaptureWithError error: Error) {
+        // Luôn xả cờ đợi chụp Photobooth ngay cả khi gặp busy reject hoặc trả về sớm (chống treo 4s / khóa kẹt chế độ Tay)
+        if isAwaitingPhotoboothShot || isPhotoboothShotProcessing {
+            isAwaitingPhotoboothShot = false
+            isPhotoboothShotProcessing = false
+            photoboothPendingTakeIDForCapture = nil
+            photoboothPendingRetakeSlotForCapture = nil
+        }
+
         let isBusyReject: Bool
         if case .captureAlreadyInProgress = error as? CameraServiceError {
             isBusyReject = true

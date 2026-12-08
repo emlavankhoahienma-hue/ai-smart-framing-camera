@@ -602,6 +602,11 @@ struct MainCaptureButton: View {
                     .fill(AlignTheme.studioRecordRed)
                     .frame(width: 22, height: 22)
                     .offset(x: dragOffset)
+            } else if viewModel.photoboothIsWaitingCameraResume {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioCanvas))
+                    .scaleEffect(0.92)
+                    .offset(x: dragOffset)
             } else if case .capturing = viewModel.aiSessionState {
                 ProgressView()
                     .progressViewStyle(CircularProgressViewStyle(tint: AlignTheme.studioCanvas))
