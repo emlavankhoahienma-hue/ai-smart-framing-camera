@@ -13,10 +13,25 @@ private enum PhotoboothFocusedDrawer: String, CaseIterable, Identifiable, Equata
     var id: String { rawValue }
 }
 
+private enum PhotoboothFrameSubTab: String, CaseIterable, Identifiable {
+    case frames = "Khung"
+    case layout = "Bố cục"
+    case captionQR = "Chữ & QR"
+
+    var id: String { rawValue }
+}
+
 private enum PhotoboothColorSubTab: String, CaseIterable, Identifiable {
     case colorLook = "Màu ảnh"
     case backdrop = "Phông nền"
-    case outfitHarmony = "Khớp màu"
+    case aiPortrait = "Chân dung AI"
+
+    var id: String { rawValue }
+}
+
+private enum PhotoboothAIGeneratorMode: String, Identifiable {
+    case sticker
+    case frame
 
     var id: String { rawValue }
 }
@@ -30,10 +45,11 @@ public struct PhotoboothEditorSheetView: View {
     @ObservedObject private var assetManager = PhotoboothAssetManager.shared
     @Environment(\.dismiss) private var dismiss
 
-    // Focused Drawer & Secondary Sheet
     @State private var activeDrawer: PhotoboothFocusedDrawer? = nil
+    @State private var frameSubTab: PhotoboothFrameSubTab = .frames
     @State private var colorSubTab: PhotoboothColorSubTab = .colorLook
-    @State private var showMoreOptionsSheet: Bool = false
+    @State private var aiGeneratorMode: PhotoboothAIGeneratorMode? = nil
+    @State private var showResetSessionAlert: Bool = false
 
     // Post-Capture Selection & Slot Micro-Adjustment State
     @State private var focusedSlotIndex: Int = 0
@@ -64,9 +80,7 @@ public struct PhotoboothEditorSheetView: View {
     @State private var showReplacePhotoPicker: Bool = false
     @State private var replacePhotoItem: PhotosPickerItem? = nil
 
-    // Frame & Sticker Browser State
     @State private var selectedFrameCategory: PhotoboothFrameCategory = .all
-    @State private var showInlineQRControls: Bool = false
     @State private var stickerCategory: PhotoboothAssetCategory = .coquette
     @State private var selectedOnlinePack: PhotoboothOnlinePackCategory = .bowsPastel
 
@@ -292,10 +306,33 @@ public struct PhotoboothEditorSheetView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showMoreOptionsSheet) {
-                moreOptionsSheet
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+            .sheet(item: $aiGeneratorMode, onDismiss: {
+                aiFeedbackMessage = nil
+            }) { mode in
+                PhotoboothAIGeneratorSheet(
+                    mode: mode,
+                    isGenerating: assetManager.isGeneratingAI,
+                    feedbackMessage: aiFeedbackMessage ?? assetManager.lastStatusMessage,
+                    stickerPrompt: $aiStickerPrompt,
+                    framePrompt: $aiFramePrompt,
+                    selectedStickerPreset: $selectedAIStickerPreset,
+                    selectedFramePreset: $selectedAIFramePreset,
+                    onGenerateSticker: runGenerateAISticker,
+                    onGenerateFrame: runGenerateAIFrame,
+                    onClose: { aiGeneratorMode = nil }
+                )
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+            .alert("Chụp lượt mới?", isPresented: $showResetSessionAlert) {
+                Button("Xóa & chụp mới", role: .destructive) {
+                    viewModel.resetPhotoboothSession()
+                    viewModel.isShowingPhotoboothEditor = false
+                    dismiss()
+                }
+                Button("Hủy", role: .cancel) {}
+            } message: {
+                Text("Các ảnh trong phiên chụp hiện tại sẽ được xóa để bắt đầu lượt mới.")
             }
             .sheet(isPresented: $showSlotCropAdjuster) {
                 slotCropEditorSheet
@@ -447,10 +484,22 @@ public struct PhotoboothEditorSheetView: View {
 
             Spacer(minLength: 4)
 
-            Button(action: {
-                HapticFeedbackService.shared.triggerSelectionChange()
-                showMoreOptionsSheet = true
-            }) {
+            Menu {
+                Button(action: {
+                    prepareShareStrip()
+                }) {
+                    Label("Chia sẻ ảnh", systemImage: "square.and.arrow.up")
+                }
+                .disabled(viewModel.photoboothFilledCount == 0)
+
+                Divider()
+
+                Button(role: .destructive, action: {
+                    showResetSessionAlert = true
+                }) {
+                    Label("Chụp lượt mới", systemImage: "arrow.counterclockwise")
+                }
+            } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(AlignTheme.studioInkPrimary)
@@ -463,8 +512,7 @@ public struct PhotoboothEditorSheetView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Tùy chọn bản in")
+            .accessibilityLabel("Thêm tùy chọn")
 
             Button(action: {
                 HapticFeedbackService.shared.triggerSelectionChange()
@@ -789,10 +837,9 @@ public struct PhotoboothEditorSheetView: View {
         let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 8), count: takes.count >= 10 ? 4 : 3)
 
         return GeometryReader { outerGeo in
-            let stageHeight = min(max(190, outerGeo.size.height * 0.36), 310)
+            let stageHeight = min(max(180, outerGeo.size.height * 0.34), 296)
 
             VStack(spacing: 0) {
-                // 1. Thanh đỉnh gọn gàng: Đóng · Chọn ảnh (4/6) · Tiếp tục →
                 HStack(spacing: 8) {
                     Button(action: {
                         viewModel.isShowingPhotoboothEditor = false
@@ -819,9 +866,31 @@ public struct PhotoboothEditorSheetView: View {
                         Text("Chọn ảnh (\(filled)/\(totalSlots))")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundColor(AlignTheme.studioInkPrimary)
-                        Text(layout.displayName)
-                            .font(.system(size: 11, weight: .regular, design: .rounded))
+
+                        Menu {
+                            ForEach(PhotoboothLayout.allCases) { lay in
+                                Button(action: {
+                                    viewModel.selectPhotoboothLayout(lay)
+                                    focusedSlotIndex = viewModel.photoboothSelectedTakeIDs.firstIndex(where: { $0 == nil }) ?? 0
+                                }) {
+                                    if lay == layout {
+                                        Label("\(lay.shortBadge) · \(lay.displayName)", systemImage: "checkmark")
+                                    } else {
+                                        Text("\(lay.shortBadge) · \(lay.displayName)")
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("\(layout.shortBadge) · \(layout.displayName)")
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5, weight: .semibold))
+                            }
                             .foregroundColor(AlignTheme.studioInkSecondary)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                        }
                     }
 
                     Spacer(minLength: 4)
@@ -850,20 +919,15 @@ public struct PhotoboothEditorSheetView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 6)
 
-                // 2. Khu vực xem trước bố cục 120 FPS (SwiftUI thuần + thumbnail cache 280px — 0ms lag!)
                 fastSelectionStripStage(layout: layout, focusedIdx: safeFocusedIdx)
                     .frame(height: stageHeight)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
 
-                // 3. Thanh công cụ ô đang chọn (1 hàng duy nhất, gọn & dễ bấm)
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Text("Ô #\(safeFocusedIdx + 1)")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 30)
-                        .background(Capsule().fill(AlignTheme.studioElevated))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
 
                     Spacer(minLength: 4)
 
@@ -873,16 +937,12 @@ public struct PhotoboothEditorSheetView: View {
                         }) {
                             HStack(spacing: 4) {
                                 Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                                    .font(.system(size: 11, weight: .medium))
-                                Text(focusedSlot.isMirrored ? "Đã lật" : "Lật")
-                                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                Text("Lật")
+                                    .font(.system(size: 12, weight: focusedSlot.isMirrored ? .semibold : .medium, design: .rounded))
                             }
-                            .foregroundColor(focusedSlot.isMirrored ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 32)
-                            .background(
-                                Capsule().fill(focusedSlot.isMirrored ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                            )
+                            .foregroundColor(focusedSlot.isMirrored ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 8)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
@@ -894,60 +954,79 @@ public struct PhotoboothEditorSheetView: View {
                         }) {
                             HStack(spacing: 4) {
                                 Image(systemName: "crop")
-                                    .font(.system(size: 11, weight: .medium))
-                                Text("Căn khung")
-                                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                Text("Căn")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
                             }
                             .foregroundColor(AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 32)
-                            .background(Capsule().fill(AlignTheme.studioSurface))
+                            .padding(.horizontal, 8)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
-                        Button(action: {
-                            viewModel.retakePhotoboothSlot(safeFocusedIdx)
-                            dismiss()
-                        }) {
-                            Text("Chụp lại")
-                                .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                .padding(.horizontal, 10)
-                                .frame(minHeight: 32)
-                                .background(Capsule().fill(AlignTheme.studioSurface))
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    } else {
                         Button(action: {
                             viewModel.retakePhotoboothSlot(safeFocusedIdx)
                             dismiss()
                         }) {
                             HStack(spacing: 4) {
                                 Image(systemName: "camera")
-                                    .font(.system(size: 11, weight: .medium))
-                                Text("Chụp thêm ô #\(safeFocusedIdx + 1)")
-                                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                Text("Chụp lại")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
                             }
                             .foregroundColor(AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 32)
-                            .background(Capsule().fill(AlignTheme.studioSurface))
+                            .padding(.horizontal, 8)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button(action: {
+                            hasUserEditedSelection = true
+                            if safeFocusedIdx < viewModel.photoboothSelectedTakeIDs.count,
+                               let tid = viewModel.photoboothSelectedTakeIDs[safeFocusedIdx] {
+                                viewModel.toggleTakeInPhotoboothSelection(takeID: tid, focusedSlotIndex: safeFocusedIdx)
+                            }
+                        }) {
+                            Image(systemName: "xmark.circle")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(AlignTheme.studioInkSecondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Bỏ ảnh khỏi ô #\(safeFocusedIdx + 1)")
+                    } else {
+                        Button(action: {
+                            viewModel.retakePhotoboothSlot(safeFocusedIdx)
+                            dismiss()
+                        }) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "camera")
+                                    .font(.system(size: 12, weight: .medium))
+                                Text("Chụp thêm ô #\(safeFocusedIdx + 1)")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                            }
+                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .padding(.horizontal, 10)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 16)
+                .frame(height: 44)
 
-                // 4. Khay lưới ảnh vừa chụp rộng rãi, chạm 1 lần để gán / bỏ chọn cực mượt
                 VStack(spacing: 8) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("Kho ảnh (\(takes.count))")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkSecondary)
+
+                        Spacer(minLength: 4)
+
                         Button(action: {
                             runVisionQualityEvaluation(autoAssignBest: true, userInitiated: true)
                         }) {
@@ -981,7 +1060,7 @@ public struct PhotoboothEditorSheetView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "plus")
                                     .font(.system(size: 11, weight: .semibold))
-                                Text("Thư viện")
+                                Text("Thêm")
                                     .font(.system(size: 12, weight: .medium, design: .rounded))
                             }
                             .foregroundColor(AlignTheme.studioInkPrimary)
@@ -991,36 +1070,6 @@ public struct PhotoboothEditorSheetView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
-
-                        Menu {
-                            ForEach(PhotoboothLayout.allCases) { lay in
-                                Button(action: {
-                                    viewModel.selectPhotoboothLayout(lay)
-                                    focusedSlotIndex = viewModel.photoboothSelectedTakeIDs.firstIndex(where: { $0 == nil }) ?? 0
-                                }) {
-                                    if lay == layout {
-                                        Label("\(lay.shortBadge) (\(lay.slotCount) ảnh)", systemImage: "checkmark")
-                                    } else {
-                                        Text("\(lay.shortBadge) (\(lay.slotCount) ảnh)")
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(layout.shortBadge)
-                                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
-                            }
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 34)
-                            .background(Capsule().fill(AlignTheme.studioElevated))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-
-                        Spacer(minLength: 2)
 
                         if filled > 0 {
                             Button(action: {
@@ -1031,15 +1080,15 @@ public struct PhotoboothEditorSheetView: View {
                                 Text("Bỏ chọn")
                                     .font(.system(size: 12, weight: .medium, design: .rounded))
                                     .foregroundColor(AlignTheme.studioInkSecondary)
-                                    .padding(.horizontal, 8)
-                                    .frame(minWidth: 44, minHeight: 44)
+                                    .padding(.horizontal, 4)
+                                    .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.top, 6)
+                    .padding(.top, 4)
 
                     if takes.isEmpty {
                         VStack(spacing: 8) {
@@ -1164,22 +1213,6 @@ public struct PhotoboothEditorSheetView: View {
                                                 Circle().fill(isFocused ? AlignTheme.studioActivePillFill : AlignTheme.studioCanvas.opacity(0.72))
                                             )
                                         Spacer()
-                                        if isFocused {
-                                            Button(action: {
-                                                hasUserEditedSelection = true
-                                                if photoIdx < viewModel.photoboothSelectedTakeIDs.count,
-                                                   let tid = viewModel.photoboothSelectedTakeIDs[photoIdx] {
-                                                    viewModel.toggleTakeInPhotoboothSelection(takeID: tid, focusedSlotIndex: photoIdx)
-                                                }
-                                            }) {
-                                                Image(systemName: "xmark")
-                                                    .font(.system(size: 8.5, weight: .bold))
-                                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                                    .frame(width: 18, height: 18)
-                                                    .background(Circle().fill(AlignTheme.studioCanvas.opacity(0.78)))
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
                                     }
                                     .padding(3)
                                     Spacer()
@@ -1467,7 +1500,6 @@ public struct PhotoboothEditorSheetView: View {
         }
     }
 
-    // MARK: Drawer 2 — Khung & Bố cục (10 Layouts + 72 Curated Frames + Print Details Shortcut)
     private var framesFocusedDrawer: some View {
         let activeLayout = viewModel.photoboothStripConfig.layout
         let visibleFrames: [PhotoboothFrameStyle] = selectedFrameCategory == .all
@@ -1475,176 +1507,260 @@ public struct PhotoboothEditorSheetView: View {
             : PhotoboothFrameStyle.allCases.filter { $0.category == selectedFrameCategory }
 
         return VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Text("Khung & Bố cục")
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
+            HStack(spacing: 14) {
+                ForEach(PhotoboothFrameSubTab.allCases) { tab in
+                    let isSel = (frameSubTab == tab)
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            frameSubTab = tab
+                        }
+                    }) {
+                        VStack(spacing: 4) {
+                            Text(tab.rawValue)
+                                .font(.system(size: 13, weight: isSel ? .semibold : .regular, design: .rounded))
+                                .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                            Rectangle()
+                                .fill(isSel ? AlignTheme.studioInkPrimary : Color.clear)
+                                .frame(height: 1.5)
+                        }
+                        .frame(minHeight: 40)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 Spacer()
 
-                let qrActive = viewModel.photoboothStripConfig.showQRStamp
-                Button(action: {
-                    HapticFeedbackService.shared.triggerSelectionChange()
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                        if !qrActive {
-                            viewModel.photoboothStripConfig.showQRStamp = true
-                            showInlineQRControls = true
-                        } else {
-                            showInlineQRControls.toggle()
-                        }
-                    }
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text("QR")
-                            .font(.system(size: 12, weight: (qrActive || showInlineQRControls) ? .semibold : .medium, design: .rounded))
-                    }
-                    .foregroundColor((qrActive || showInlineQRControls) ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                    .padding(.horizontal, 11)
-                    .frame(minHeight: 34)
-                    .background(Capsule().fill((qrActive || showInlineQRControls) ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(qrActive ? "Tùy chỉnh mã QR trên khung" : "Thêm mã QR vào khung")
-
-                Button(action: {
-                    showMoreOptionsSheet = true
-                }) {
-                    Text("Chữ & QR")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 34)
-                        .background(Capsule().fill(AlignTheme.studioElevated))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
                 Button(action: {
                     withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                        showInlineQRControls = false
                         activeDrawer = nil
                     }
                 }) {
                     Text("Xong")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioActivePillInk)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 34)
-                        .background(Capsule().fill(AlignTheme.studioActivePillFill))
-                        .frame(minHeight: 44)
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 6)
+            .padding(.top, 4)
 
-            if showInlineQRControls {
-                smoothInlineQRPickerContent
-                    .transition(.opacity)
-            } else {
-            // Layouts Row
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(PhotoboothLayout.allCases) { lay in
-                        let isSel = activeLayout == lay
-                        Button(action: {
-                            viewModel.selectPhotoboothLayout(lay)
-                        }) {
-                            Text(lay.shortBadge)
-                                .font(.system(size: 12, weight: isSel ? .semibold : .medium, design: .rounded))
-                                .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                                .padding(.horizontal, 13)
-                                .frame(minWidth: 44, minHeight: 34)
-                                .background(Capsule().fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-
-            // 6 Category Tabs
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(PhotoboothFrameCategory.allCases) { cat in
-                        let isSel = selectedFrameCategory == cat
-                        Button(action: {
-                            HapticFeedbackService.shared.triggerSelectionChange()
-                            selectedFrameCategory = cat
-                        }) {
-                            VStack(spacing: 4) {
-                                Text(cat.rawValue)
-                                    .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
-                                    .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                                Rectangle()
-                                    .fill(isSel ? AlignTheme.studioInkPrimary : Color.clear)
-                                    .frame(height: 1.5)
-                            }
-                            .frame(minHeight: 40)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-
-            // 72 Curated Frames Strip (Layout-Accurate Previews)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(visibleFrames) { frame in
-                        let isSel = viewModel.photoboothStripConfig.frameStyle == frame
-                            && viewModel.photoboothStripConfig.customBackgroundHex == nil
-                        Button(action: {
-                            HapticFeedbackService.shared.triggerSelectionChange()
-                            viewModel.photoboothStripConfig.customBackgroundHex = nil
-                            viewModel.photoboothStripConfig.frameStyle = frame
-                            if frame == .customAITexture && viewModel.photoboothStripConfig.customAITextureFilename == nil {
-                                if let firstSaved = assetManager.customAIFrameFilenames.first {
-                                    viewModel.photoboothStripConfig.customAITextureFilename = firstSaved
-                                } else {
-                                    activeDrawer = nil
-                                    showMoreOptionsSheet = true
+            switch frameSubTab {
+            case .frames:
+                VStack(spacing: 10) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(PhotoboothFrameCategory.allCases) { cat in
+                                let isSel = (selectedFrameCategory == cat)
+                                Button(action: {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    selectedFrameCategory = cat
+                                }) {
+                                    Text(cat.rawValue)
+                                        .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
+                                        .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                        .padding(.horizontal, 10)
+                                        .frame(minHeight: 30)
+                                        .background(
+                                            Capsule().fill(isSel ? AlignTheme.studioElevated : Color.clear)
+                                        )
+                                        .frame(minHeight: 38)
+                                        .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                             }
-                        }) {
-                            VStack(spacing: 5) {
-                                PhotoboothFrameThumbPreview(
-                                    frame: frame,
-                                    layout: activeLayout,
-                                    width: 58,
-                                    height: 76,
-                                    isSelected: isSel
-                                )
-
-                                Text(frame.displayName)
-                                    .font(.system(size: 10.5, weight: isSel ? .semibold : .regular, design: .rounded))
-                                    .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                                    .lineLimit(1)
-                                    .frame(width: 62)
-                            }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
                     }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            let isOutfitMatched = viewModel.photoboothStripConfig.customBackgroundHex != nil
+                            Button(action: {
+                                if isOutfitMatched {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    viewModel.photoboothStripConfig.customBackgroundHex = nil
+                                } else {
+                                    applyAutoOutfitColor()
+                                }
+                            }) {
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(AlignTheme.studioElevated)
+                                        .frame(width: 58, height: 76)
+                                        .overlay {
+                                            Image(systemName: "eyedropper")
+                                                .font(.system(size: 18, weight: .regular))
+                                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                        }
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(
+                                                    isOutfitMatched ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                                    lineWidth: isOutfitMatched ? 1.6 : 0.5
+                                                )
+                                        )
+                                    Text("Khớp màu")
+                                        .font(.system(size: 10.5, weight: isOutfitMatched ? .semibold : .regular, design: .rounded))
+                                        .foregroundColor(isOutfitMatched ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                        .lineLimit(1)
+                                        .frame(width: 62)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(viewModel.photoboothFilledCount == 0)
+
+                            Button(action: {
+                                HapticFeedbackService.shared.triggerSelectionChange()
+                                aiGeneratorMode = .frame
+                            }) {
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(AlignTheme.studioElevated)
+                                        .frame(width: 58, height: 76)
+                                        .overlay {
+                                            Image(systemName: "sparkles")
+                                                .font(.system(size: 18, weight: .regular))
+                                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                        }
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
+                                        )
+                                    Text("Tạo AI")
+                                        .font(.system(size: 10.5, weight: .regular, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkSecondary)
+                                        .lineLimit(1)
+                                        .frame(width: 62)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            ForEach(visibleFrames) { frame in
+                                let isSel = viewModel.photoboothStripConfig.frameStyle == frame
+                                    && viewModel.photoboothStripConfig.customBackgroundHex == nil
+                                Button(action: {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    viewModel.photoboothStripConfig.customBackgroundHex = nil
+                                    viewModel.photoboothStripConfig.frameStyle = frame
+                                    if frame == .customAITexture && viewModel.photoboothStripConfig.customAITextureFilename == nil {
+                                        if let firstSaved = assetManager.customAIFrameFilenames.first {
+                                            viewModel.photoboothStripConfig.customAITextureFilename = firstSaved
+                                        } else {
+                                            aiGeneratorMode = .frame
+                                        }
+                                    }
+                                }) {
+                                    VStack(spacing: 5) {
+                                        PhotoboothFrameThumbPreview(
+                                            frame: frame,
+                                            layout: activeLayout,
+                                            width: 58,
+                                            height: 76,
+                                            isSelected: isSel
+                                        )
+
+                                        Text(frame.displayName)
+                                            .font(.system(size: 10.5, weight: isSel ? .semibold : .regular, design: .rounded))
+                                            .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                            .lineLimit(1)
+                                            .frame(width: 62)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 16)
-            }
-            .padding(.bottom, 12)
+
+            case .layout:
+                VStack(alignment: .leading, spacing: 14) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(PhotoboothLayout.allCases) { lay in
+                                let isSel = (activeLayout == lay)
+                                Button(action: {
+                                    viewModel.selectPhotoboothLayout(lay)
+                                }) {
+                                    VStack(spacing: 3) {
+                                        Text(lay.shortBadge)
+                                            .font(.system(size: 12.5, weight: isSel ? .semibold : .medium, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                        Text("\(lay.slotCount) ảnh")
+                                            .font(.system(size: 10, weight: .regular, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkSecondary)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .frame(minWidth: 58, minHeight: 46)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(AlignTheme.studioElevated)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                    .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.5 : 0.5)
+                                            )
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Chất liệu giấy")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkSecondary)
+                            .padding(.horizontal, 16)
+
+                        HStack(spacing: 8) {
+                            ForEach(PhotoboothPaperFinish.allCases) { finish in
+                                let isSel = (viewModel.photoboothStripConfig.paperFinish == finish)
+                                Button(action: {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    viewModel.photoboothStripConfig.paperFinish = finish
+                                }) {
+                                    Text(finish.displayName)
+                                        .font(.system(size: 12.5, weight: isSel ? .semibold : .regular, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(minHeight: 42)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(AlignTheme.studioElevated)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
+                                                )
+                                        )
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .padding(.bottom, 14)
+                }
+
+            case .captionQR:
+                liveCaptionAndQRDrawerContent
             }
         }
     }
 
-    private var smoothInlineQRPickerContent: some View {
+    private var liveCaptionAndQRDrawerContent: some View {
         let previewPayload: String = {
             let raw = viewModel.photoboothStripConfig.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines)
             if !raw.isEmpty { return raw }
@@ -1652,141 +1768,193 @@ public struct PhotoboothEditorSheetView: View {
             return cap.isEmpty ? "ALIGN STUDIO" : cap
         }()
 
-        return VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Button(action: {
-                    HapticFeedbackService.shared.triggerSelectionChange()
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        viewModel.photoboothStripConfig.showQRStamp.toggle()
-                    }
-                }) {
-                    Text(viewModel.photoboothStripConfig.showQRStamp ? "Đang bật QR" : "Đã tắt QR")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(viewModel.photoboothStripConfig.showQRStamp ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                        .background(
-                            Capsule().fill(viewModel.photoboothStripConfig.showQRStamp ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
-                        )
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        return ScrollView(.vertical, showsIndicators: true) {
+            VStack(spacing: 10) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        TextField("Chữ ký chân trang (vd: ALIGN STUDIO)", text: $viewModel.photoboothStripConfig.customCaption)
+                            .font(.system(size: 13.5, weight: .regular, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkPrimary)
 
-                ForEach(PhotoboothQRPosition.allCases) { pos in
-                    let isSel = viewModel.photoboothStripConfig.qrPosition == pos
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        if !viewModel.photoboothStripConfig.showQRStamp {
-                            viewModel.photoboothStripConfig.showQRStamp = true
-                        }
-                        viewModel.photoboothStripConfig.qrPosition = pos
-                    }) {
-                        Text(pos.displayName)
-                            .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
-                            .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 36)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
-                            )
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(PhotoboothQRStyle.allCases) { qrStyle in
-                        let isSel = viewModel.photoboothStripConfig.qrStyle == qrStyle && viewModel.photoboothStripConfig.showQRStamp
                         Button(action: {
                             HapticFeedbackService.shared.triggerSelectionChange()
-                            if !viewModel.photoboothStripConfig.showQRStamp {
-                                viewModel.photoboothStripConfig.showQRStamp = true
-                            }
-                            viewModel.photoboothStripConfig.qrStyle = qrStyle
+                            viewModel.photoboothStripConfig.showDateStamp.toggle()
                         }) {
-                            VStack(spacing: 5) {
-                                if let qrCG = PhotoboothQRCodeEngine.renderStudioQRCard(
-                                    payload: previewPayload,
-                                    style: qrStyle,
-                                    frameStyle: viewModel.photoboothStripConfig.frameStyle,
-                                    pixelSize: 144
-                                ) {
-                                    Image(uiImage: UIImage(cgImage: qrCG))
-                                        .resizable()
-                                        .interpolation(.high)
-                                        .aspectRatio(1, contentMode: .fit)
-                                        .frame(width: 56, height: 56)
-                                }
-                                Text(qrStyle.displayName)
-                                    .font(.system(size: 11, weight: isSel ? .semibold : .regular, design: .rounded))
-                                    .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                                    .lineLimit(1)
+                            let dateOn = viewModel.photoboothStripConfig.showDateStamp
+                            HStack(spacing: 4) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 11, weight: .medium))
+                                Text("Ngày")
+                                    .font(.system(size: 11.5, weight: dateOn ? .semibold : .regular, design: .rounded))
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 7)
+                            .foregroundColor(dateOn ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary)
+                            .padding(.horizontal, 9)
+                            .frame(minHeight: 30)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(AlignTheme.studioElevated)
+                                Capsule()
+                                    .fill(dateOn ? AlignTheme.studioElevated : Color.clear)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
+                                        Capsule().stroke(
+                                            dateOn ? AlignTheme.studioInkPrimary.opacity(0.65) : AlignTheme.studioHairlineSubtle,
+                                            lineWidth: dateOn ? 1.0 : 0.5
+                                        )
                                     )
                             )
+                            .frame(minHeight: 40)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
-                }
-                .padding(.horizontal, 16)
-            }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
 
-            HStack(spacing: 8) {
-                Button(action: {
-                    if let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !pasted.isEmpty {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        viewModel.photoboothStripConfig.showQRStamp = true
-                        viewModel.photoboothStripConfig.qrPayload = pasted
-                    }
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 12, weight: .medium))
-                        Text("Dán link QR")
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                    }
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 40)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(AlignTheme.studioElevated))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                    Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 12)
 
-                Button(action: {
-                    showMoreOptionsSheet = true
-                }) {
-                    Text("Nhập nội dung & Chữ")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                    TextField("Phụ đề ngắn (tùy chọn)", text: $viewModel.photoboothStripConfig.footerSubtitle)
+                        .font(.system(size: 13.5, weight: .regular, design: .rounded))
                         .foregroundColor(AlignTheme.studioInkPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 40)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(AlignTheme.studioElevated))
-                        .contentShape(Rectangle())
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 42)
+
+                    Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 12)
+
+                    Toggle(isOn: $viewModel.photoboothStripConfig.showQRStamp) {
+                        Text("Thêm mã QR vào khung")
+                            .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkPrimary)
+                    }
+                    .tint(AlignTheme.studioPositive)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 46)
                 }
-                .buttonStyle(.plain)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(AlignTheme.studioCanvas.opacity(0.65))
+                )
+                .padding(.horizontal, 16)
+
+                if viewModel.photoboothStripConfig.showQRStamp {
+                    HStack(spacing: 6) {
+                        ForEach(PhotoboothQRPosition.allCases) { pos in
+                            let isSel = (viewModel.photoboothStripConfig.qrPosition == pos)
+                            Button(action: {
+                                HapticFeedbackService.shared.triggerSelectionChange()
+                                viewModel.photoboothStripConfig.qrPosition = pos
+                            }) {
+                                Text(pos.displayName)
+                                    .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(minHeight: 36)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(AlignTheme.studioElevated)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
+                                            )
+                                    )
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(PhotoboothQRStyle.allCases) { qrStyle in
+                                let isSel = (viewModel.photoboothStripConfig.qrStyle == qrStyle)
+                                Button(action: {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    viewModel.photoboothStripConfig.qrStyle = qrStyle
+                                }) {
+                                    VStack(spacing: 4) {
+                                        if let qrCG = PhotoboothQRCodeEngine.renderStudioQRCard(
+                                            payload: previewPayload,
+                                            style: qrStyle,
+                                            frameStyle: viewModel.photoboothStripConfig.frameStyle,
+                                            pixelSize: 144
+                                        ) {
+                                            Image(uiImage: UIImage(cgImage: qrCG))
+                                                .resizable()
+                                                .interpolation(.high)
+                                                .aspectRatio(1, contentMode: .fit)
+                                                .frame(width: 48, height: 48)
+                                        }
+                                        Text(qrStyle.displayName)
+                                            .font(.system(size: 10.5, weight: isSel ? .semibold : .regular, design: .rounded))
+                                            .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(AlignTheme.studioElevated)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                    .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
+                                            )
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+
+                    HStack(spacing: 6) {
+                        TextField("Link hoặc lời nhắn QR (để trống = tên & ngày)", text: $viewModel.photoboothStripConfig.qrPayload)
+                            .font(.system(size: 13, weight: .regular, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+
+                        if !viewModel.photoboothStripConfig.qrPayload.isEmpty {
+                            Button(action: {
+                                viewModel.photoboothStripConfig.qrPayload = ""
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundColor(AlignTheme.studioInkTertiary)
+                                    .frame(width: 32, height: 32)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Button(action: {
+                                if let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !pasted.isEmpty {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    viewModel.photoboothStripConfig.qrPayload = pasted
+                                }
+                            }) {
+                                Text("Dán")
+                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 28)
+                                    .background(Capsule().fill(AlignTheme.studioSurface))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 42)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(AlignTheme.studioElevated)
+                    )
+                    .padding(.horizontal, 16)
+                }
             }
-            .padding(.horizontal, 16)
             .padding(.bottom, 12)
         }
+        .frame(height: viewModel.photoboothStripConfig.showQRStamp ? 248 : 154)
     }
 
-    // MARK: Drawer 3 — Màu & Nền (8 Studio Color Looks + 8 Vision Korean Studio Backdrops + Auto Outfit Color)
     private var colorBackdropFocusedDrawer: some View {
         let activeLook = viewModel.photoboothStripConfig.colorLook
         let focusedBackdrop: PhotoboothStudioBackdrop = {
@@ -1798,28 +1966,29 @@ public struct PhotoboothEditorSheetView: View {
             return .original
         }()
 
-        return VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    ForEach(PhotoboothColorSubTab.allCases) { tab in
-                        let isSel = colorSubTab == tab
-                        Button(action: {
-                            HapticFeedbackService.shared.triggerSelectionChange()
+        return VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                ForEach(PhotoboothColorSubTab.allCases) { tab in
+                    let isSel = (colorSubTab == tab)
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerSelectionChange()
+                        withAnimation(.easeInOut(duration: 0.18)) {
                             colorSubTab = tab
-                        }) {
-                            Text(tab.rawValue)
-                                .font(.system(size: 12, weight: isSel ? .semibold : .medium, design: .rounded))
-                                .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
-                                .padding(.horizontal, 11)
-                                .frame(minHeight: 34)
-                                .background(
-                                    Capsule().fill(isSel ? AlignTheme.studioActivePillFill : Color.clear)
-                                )
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                    }) {
+                        VStack(spacing: 4) {
+                            Text(tab.rawValue)
+                                .font(.system(size: 13, weight: isSel ? .semibold : .regular, design: .rounded))
+                                .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
+                            Rectangle()
+                                .fill(isSel ? AlignTheme.studioInkPrimary : Color.clear)
+                                .frame(height: 1.5)
+                        }
+                        .frame(minHeight: 40)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
 
                 Spacer()
@@ -1830,18 +1999,16 @@ public struct PhotoboothEditorSheetView: View {
                     }
                 }) {
                     Text("Xong")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioActivePillInk)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 34)
-                        .background(Capsule().fill(AlignTheme.studioActivePillFill))
-                        .frame(minHeight: 44)
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 6)
+            .padding(.top, 4)
 
             switch colorSubTab {
             case .colorLook:
@@ -1918,10 +2085,19 @@ public struct PhotoboothEditorSheetView: View {
                         }) {
                             Text("Ô #\(focusedSlotIndex + 1)")
                                 .font(.system(size: 11.5, weight: !applyBackdropToAllSlots ? .semibold : .regular, design: .rounded))
-                                .foregroundColor(!applyBackdropToAllSlots ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                .foregroundColor(!applyBackdropToAllSlots ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
                                 .padding(.horizontal, 10)
                                 .frame(minHeight: 30)
-                                .background(Capsule().fill(!applyBackdropToAllSlots ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                                .background(
+                                    Capsule()
+                                        .fill(AlignTheme.studioElevated)
+                                        .overlay(
+                                            Capsule().stroke(
+                                                !applyBackdropToAllSlots ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                                lineWidth: !applyBackdropToAllSlots ? 1.2 : 0.5
+                                            )
+                                        )
+                                )
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -1933,10 +2109,19 @@ public struct PhotoboothEditorSheetView: View {
                         }) {
                             Text("Tất cả")
                                 .font(.system(size: 11.5, weight: applyBackdropToAllSlots ? .semibold : .regular, design: .rounded))
-                                .foregroundColor(applyBackdropToAllSlots ? AlignTheme.studioActivePillInk : AlignTheme.studioInkSecondary)
+                                .foregroundColor(applyBackdropToAllSlots ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
                                 .padding(.horizontal, 10)
                                 .frame(minHeight: 30)
-                                .background(Capsule().fill(applyBackdropToAllSlots ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
+                                .background(
+                                    Capsule()
+                                        .fill(AlignTheme.studioElevated)
+                                        .overlay(
+                                            Capsule().stroke(
+                                                applyBackdropToAllSlots ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                                lineWidth: applyBackdropToAllSlots ? 1.2 : 0.5
+                                            )
+                                        )
+                                )
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -2022,48 +2207,58 @@ public struct PhotoboothEditorSheetView: View {
                 }
                 .padding(.bottom, 14)
 
-            case .outfitHarmony:
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Tự động trích sắc độ hài hòa từ trang phục của toàn bộ khung ảnh để phối nền khung in.")
-                        .font(.system(size: 12.5, weight: .regular, design: .rounded))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                        .padding(.horizontal, 16)
-
-                    HStack(spacing: 10) {
-                        Button(action: applyAutoOutfitColor) {
-                            Text("Khớp màu theo ảnh")
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .foregroundColor(AlignTheme.studioActivePillInk)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 44)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                        .fill(AlignTheme.studioActivePillFill)
-                                )
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(viewModel.photoboothFilledCount == 0)
-
-                        if viewModel.photoboothStripConfig.customBackgroundHex != nil {
-                            Button(action: {
-                                HapticFeedbackService.shared.triggerSelectionChange()
-                                viewModel.photoboothStripConfig.customBackgroundHex = nil
-                            }) {
-                                Text("Khung gốc")
-                                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 44)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .fill(AlignTheme.studioElevated)
-                                    )
-                                    .contentShape(Rectangle())
+            case .aiPortrait:
+                VStack(alignment: .leading, spacing: 12) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(PhotoboothAIStylePreset.allCases) { st in
+                                let isSel = (selectedAIPortraitStyle == st)
+                                Button(action: {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    selectedAIPortraitStyle = st
+                                }) {
+                                    Text(st.displayName)
+                                        .font(.system(size: 12.5, weight: isSel ? .semibold : .regular, design: .rounded))
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
+                                        .padding(.horizontal, 14)
+                                        .frame(minHeight: 38)
+                                        .background(
+                                            Capsule()
+                                                .fill(AlignTheme.studioElevated)
+                                                .overlay(
+                                                    Capsule().stroke(
+                                                        isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                                        lineWidth: isSel ? 1.4 : 0.5
+                                                    )
+                                                )
+                                        )
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 16)
                     }
+
+                    Button(action: runStylizeBoothSlots) {
+                        Text("Áp dụng \(selectedAIPortraitStyle.displayName)")
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .background(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(AlignTheme.studioElevated)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
+                                    )
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.photoboothFilledCount == 0 || isStylizingSlots || assetManager.isGeneratingAI)
                     .padding(.horizontal, 16)
                 }
                 .padding(.bottom, 16)
@@ -2157,12 +2352,10 @@ public struct PhotoboothEditorSheetView: View {
                     }
                 }) {
                     Text("Xong")
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioActivePillInk)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 34)
-                        .background(Capsule().fill(AlignTheme.studioActivePillFill))
-                        .frame(minHeight: 44)
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -2251,17 +2444,28 @@ public struct PhotoboothEditorSheetView: View {
                 .disabled(viewModel.photoboothFilledCount == 0)
 
                 Button(action: {
-                    activeDrawer = nil
-                    showMoreOptionsSheet = true
+                    HapticFeedbackService.shared.triggerSelectionChange()
+                    aiGeneratorMode = .sticker
                 }) {
-                    Text("Tạo Sticker AI")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioActivePillInk)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 40)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AlignTheme.studioActivePillFill))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Tạo Sticker AI")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 40)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(AlignTheme.studioElevated)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
+                            )
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -2383,511 +2587,6 @@ public struct PhotoboothEditorSheetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - 5. Clean Native Grouped "Tùy chọn bản in" Sheet (Zero AI-Slop, Clean Guarded AI Controls)
-
-    private var moreOptionsSheet: some View {
-        NavigationStack {
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 22) {
-                    // Quick Actions: Share & New Session
-                    HStack(spacing: 10) {
-                        Button(action: {
-                            showMoreOptionsSheet = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                prepareShareStrip()
-                            }
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                Text("Chia sẻ ảnh")
-                                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                            }
-                            .foregroundColor(AlignTheme.studioActivePillInk)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 46)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AlignTheme.studioActivePillFill))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(viewModel.photoboothFilledCount == 0)
-
-                        Button(action: {
-                            showMoreOptionsSheet = false
-                            viewModel.resetPhotoboothSession()
-                            viewModel.isShowingPhotoboothEditor = false
-                            dismiss()
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.counterclockwise")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                Text("Chụp lượt mới")
-                                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                            }
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 46)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(AlignTheme.studioSurface)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
-                                    )
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if let msg = aiFeedbackMessage ?? assetManager.lastStatusMessage {
-                        Text(msg)
-                            .font(.system(size: 12.5, weight: .regular, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(AlignTheme.studioSurface)
-                            )
-                    }
-
-                    // Section 1: Bản in, Chân trang & Mã QR thật
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Bản in & Chân trang")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
-
-                        VStack(spacing: 0) {
-                            TextField("Chữ ký chân trang (vd: ALIGN STUDIO)", text: $viewModel.photoboothStripConfig.customCaption)
-                                .font(.system(size: 14, weight: .regular, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 46)
-
-                            Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
-
-                            TextField("Phụ đề ngắn (tùy chọn)", text: $viewModel.photoboothStripConfig.footerSubtitle)
-                                .font(.system(size: 14, weight: .regular, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 46)
-
-                            Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
-
-                            Toggle(isOn: $viewModel.photoboothStripConfig.showDateStamp) {
-                                Text("In dấu ngày ở chân dải ảnh")
-                                    .font(.system(size: 14, weight: .regular, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                            }
-                            .tint(AlignTheme.studioPositive)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-
-                            Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
-
-                            Toggle(isOn: $viewModel.photoboothStripConfig.showQRStamp) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Thêm mã QR vào khung")
-                                        .font(.system(size: 14, weight: .regular, design: .rounded))
-                                        .foregroundColor(AlignTheme.studioInkPrimary)
-                                    Text("Hỗ trợ mọi khung in & bố cục")
-                                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
-                                        .foregroundColor(AlignTheme.studioInkSecondary)
-                                }
-                            }
-                            .tint(AlignTheme.studioPositive)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .frame(minHeight: 50)
-
-                            if viewModel.photoboothStripConfig.showQRStamp {
-                                Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
-
-                                HStack(alignment: .center, spacing: 12) {
-                                    // Xem trước đúng thẻ QR vector thật sẽ in ra ở 300 DPI
-                                    let previewPayload: String = {
-                                        let raw = viewModel.photoboothStripConfig.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        if !raw.isEmpty { return raw }
-                                        let cap = viewModel.photoboothStripConfig.customCaption.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        return cap.isEmpty ? "ALIGN STUDIO" : cap
-                                    }()
-                                    if let qrCG = PhotoboothQRCodeEngine.renderStudioQRCard(
-                                        payload: previewPayload,
-                                        style: viewModel.photoboothStripConfig.qrStyle,
-                                        frameStyle: viewModel.photoboothStripConfig.frameStyle,
-                                        pixelSize: 220
-                                    ) {
-                                        Image(uiImage: UIImage(cgImage: qrCG))
-                                            .resizable()
-                                            .interpolation(.high)
-                                            .aspectRatio(1, contentMode: .fit)
-                                            .frame(width: 72, height: 72)
-                                            .overlay(
-                                                Rectangle()
-                                                    .stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5)
-                                            )
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack(spacing: 6) {
-                                            TextField("Nhập link hoặc lời nhắn QR", text: $viewModel.photoboothStripConfig.qrPayload)
-                                                .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                                                .foregroundColor(AlignTheme.studioInkPrimary)
-                                                .textInputAutocapitalization(.never)
-                                                .autocorrectionDisabled(true)
-
-                                            if !viewModel.photoboothStripConfig.qrPayload.isEmpty {
-                                                Button(action: {
-                                                    viewModel.photoboothStripConfig.qrPayload = ""
-                                                }) {
-                                                    Image(systemName: "xmark.circle.fill")
-                                                        .font(.system(size: 15))
-                                                        .foregroundColor(AlignTheme.studioInkTertiary)
-                                                        .frame(width: 28, height: 28)
-                                                        .contentShape(Rectangle())
-                                                }
-                                                .buttonStyle(.plain)
-                                            } else {
-                                                Button(action: {
-                                                    if let pasted = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !pasted.isEmpty {
-                                                        HapticFeedbackService.shared.triggerSelectionChange()
-                                                        viewModel.photoboothStripConfig.qrPayload = pasted
-                                                    }
-                                                }) {
-                                                    Text("Dán")
-                                                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                                        .foregroundColor(AlignTheme.studioInkPrimary)
-                                                        .padding(.horizontal, 8)
-                                                        .frame(minHeight: 28)
-                                                        .background(Capsule().fill(AlignTheme.studioSurface))
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                        .padding(.horizontal, 10)
-                                        .frame(minHeight: 40)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .fill(AlignTheme.studioElevated)
-                                        )
-
-                                        Text("Để trống sẽ tự tạo mã theo tên khung & ngày chụp.")
-                                            .font(.system(size: 11, weight: .regular, design: .rounded))
-                                            .foregroundColor(AlignTheme.studioInkSecondary)
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-
-                                Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
-
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("Kiểu mã QR")
-                                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                                        .foregroundColor(AlignTheme.studioInkSecondary)
-
-                                    let stylePreviewText: String = {
-                                        let raw = viewModel.photoboothStripConfig.qrPayload.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        if !raw.isEmpty { return raw }
-                                        let cap = viewModel.photoboothStripConfig.customCaption.trimmingCharacters(in: .whitespacesAndNewlines)
-                                        return cap.isEmpty ? "ALIGN STUDIO" : cap
-                                    }()
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 8) {
-                                            ForEach(PhotoboothQRStyle.allCases) { qrStyle in
-                                                let isSel = (viewModel.photoboothStripConfig.qrStyle == qrStyle)
-                                                Button(action: {
-                                                    HapticFeedbackService.shared.triggerSelectionChange()
-                                                    viewModel.photoboothStripConfig.qrStyle = qrStyle
-                                                }) {
-                                                    VStack(spacing: 5) {
-                                                        if let qrCG = PhotoboothQRCodeEngine.renderStudioQRCard(
-                                                            payload: stylePreviewText,
-                                                            style: qrStyle,
-                                                            frameStyle: viewModel.photoboothStripConfig.frameStyle,
-                                                            pixelSize: 144
-                                                        ) {
-                                                            Image(uiImage: UIImage(cgImage: qrCG))
-                                                                .resizable()
-                                                                .interpolation(.high)
-                                                                .aspectRatio(1, contentMode: .fit)
-                                                                .frame(width: 48, height: 48)
-                                                        }
-                                                        Text(qrStyle.displayName)
-                                                            .font(.system(size: 11, weight: isSel ? .semibold : .regular, design: .rounded))
-                                                            .foregroundColor(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioInkSecondary)
-                                                            .lineLimit(1)
-                                                    }
-                                                    .padding(.horizontal, 8)
-                                                    .padding(.vertical, 6)
-                                                    .background(
-                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                            .fill(AlignTheme.studioElevated)
-                                                            .overlay(
-                                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                                    .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
-                                                            )
-                                                    )
-                                                    .contentShape(Rectangle())
-                                                }
-                                                .buttonStyle(.plain)
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-
-                                Rectangle().fill(AlignTheme.studioHairlineSubtle).frame(height: 0.5).padding(.leading, 14)
-
-                                // Vị trí đặt mã QR trên khung
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("Vị trí mã QR")
-                                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                                        .foregroundColor(AlignTheme.studioInkSecondary)
-
-                                    HStack(spacing: 6) {
-                                        ForEach(PhotoboothQRPosition.allCases) { pos in
-                                            let isSel = (viewModel.photoboothStripConfig.qrPosition == pos)
-                                            Button(action: {
-                                                HapticFeedbackService.shared.triggerSelectionChange()
-                                                viewModel.photoboothStripConfig.qrPosition = pos
-                                            }) {
-                                                Text(pos.displayName)
-                                                    .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
-                                                    .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                                                    .lineLimit(1)
-                                                    .frame(maxWidth: .infinity)
-                                                    .frame(minHeight: 40)
-                                                    .background(
-                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                            .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated)
-                                                    )
-                                                    .contentShape(Rectangle())
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                            }
-                        }
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(AlignTheme.studioSurface)
-                        )
-
-                        // Chất liệu giấy
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Chất liệu giấy")
-                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkSecondary)
-
-                            HStack(spacing: 8) {
-                                ForEach(PhotoboothPaperFinish.allCases) { finish in
-                                    let isSel = viewModel.photoboothStripConfig.paperFinish == finish
-                                    Button(action: {
-                                        HapticFeedbackService.shared.triggerSelectionChange()
-                                        viewModel.photoboothStripConfig.paperFinish = finish
-                                    }) {
-                                        Text(finish.displayName)
-                                            .font(.system(size: 13, weight: isSel ? .semibold : .regular, design: .rounded))
-                                            .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                                            .frame(maxWidth: .infinity)
-                                            .frame(minHeight: 44)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                    .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
-                                            )
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-
-                    // Section 2: Tạo tài nguyên AI (Sạch, chọn mẫu trước rồi mới bấm Tạo — chống bấm nhầm gọi mạng liên tiếp)
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Tạo Sticker & Khung bằng AI")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .foregroundColor(AlignTheme.studioInkSecondary)
-
-                        // 1. Tạo Sticker tách nền
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Sticker tách nền")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(PhotoboothAIStickerPreset.allCases) { preset in
-                                        let isSel = selectedAIStickerPreset == preset && aiStickerPrompt.isEmpty
-                                        Button(action: {
-                                            HapticFeedbackService.shared.triggerSelectionChange()
-                                            selectedAIStickerPreset = preset
-                                            aiStickerPrompt = ""
-                                        }) {
-                                            Text(preset.displayTitle)
-                                                .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
-                                                .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                                                .padding(.horizontal, 12)
-                                                .frame(minHeight: 36)
-                                                .background(Capsule().fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
-                                                .frame(minHeight: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            HStack(spacing: 8) {
-                                TextField("Mô tả sticker (vd: mèo trắng nơ hồng)", text: $aiStickerPrompt)
-                                    .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 44)
-                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AlignTheme.studioElevated))
-
-                                Button(action: runGenerateAISticker) {
-                                    Text("Tạo")
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        .foregroundColor(AlignTheme.studioActivePillInk)
-                                        .padding(.horizontal, 18)
-                                        .frame(minHeight: 44)
-                                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AlignTheme.studioActivePillFill))
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(assetManager.isGeneratingAI)
-                            }
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AlignTheme.studioSurface))
-
-                        // 2. Tạo nền khung in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Nền khung in")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(PhotoboothAIFramePreset.allCases) { preset in
-                                        let isSel = selectedAIFramePreset == preset && aiFramePrompt.isEmpty
-                                        Button(action: {
-                                            HapticFeedbackService.shared.triggerSelectionChange()
-                                            selectedAIFramePreset = preset
-                                            aiFramePrompt = ""
-                                        }) {
-                                            Text(preset.displayTitle)
-                                                .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
-                                                .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                                                .padding(.horizontal, 12)
-                                                .frame(minHeight: 36)
-                                                .background(Capsule().fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
-                                                .frame(minHeight: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            HStack(spacing: 8) {
-                                TextField("Mô tả chất liệu (vd: vải lanh kem)", text: $aiFramePrompt)
-                                    .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 44)
-                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AlignTheme.studioElevated))
-
-                                Button(action: runGenerateAIFrame) {
-                                    Text("Áp khung")
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        .foregroundColor(AlignTheme.studioActivePillInk)
-                                        .padding(.horizontal, 14)
-                                        .frame(minHeight: 44)
-                                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AlignTheme.studioActivePillFill))
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(assetManager.isGeneratingAI)
-                            }
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AlignTheme.studioSurface))
-
-                        // 3. Phong cách chân dung AI
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Phong cách chân dung")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundColor(AlignTheme.studioInkPrimary)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(PhotoboothAIStylePreset.allCases) { st in
-                                        let isSel = selectedAIPortraitStyle == st
-                                        Button(action: {
-                                            HapticFeedbackService.shared.triggerSelectionChange()
-                                            selectedAIPortraitStyle = st
-                                        }) {
-                                            Text(st.displayName)
-                                                .font(.system(size: 12, weight: isSel ? .semibold : .regular, design: .rounded))
-                                                .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-                                                .padding(.horizontal, 12)
-                                                .frame(minHeight: 36)
-                                                .background(Capsule().fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioElevated))
-                                                .frame(minHeight: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            Button(action: {
-                                showMoreOptionsSheet = false
-                                runStylizeBoothSlots()
-                            }) {
-                                Text("Áp dụng \(selectedAIPortraitStyle.displayName)")
-                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    .foregroundColor(AlignTheme.studioInkPrimary)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(minHeight: 44)
-                                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(AlignTheme.studioElevated))
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(viewModel.photoboothFilledCount == 0 || isStylizingSlots || assetManager.isGeneratingAI)
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(AlignTheme.studioSurface))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-            }
-            .background(AlignTheme.studioCanvas.ignoresSafeArea())
-            .navigationTitle("Tùy chọn bản in")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .compatibleTopBarTrailing) {
-                    Button("Xong") {
-                        showMoreOptionsSheet = false
-                    }
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundColor(AlignTheme.studioInkPrimary)
-                }
-            }
-            .preferredColorScheme(.dark)
-        }
     }
 
     // MARK: - Zoom & Pan Geometry Helpers
@@ -3238,7 +2937,8 @@ public struct PhotoboothEditorSheetView: View {
             if let created = result.asset {
                 placeSticker(created)
                 aiStickerPrompt = ""
-                aiFeedbackMessage = "Đã tạo sticker '\(created.title)' và đặt lên khung."
+                aiGeneratorMode = nil
+                showTransientFeedback("Đã tạo sticker '\(created.title)' và đặt lên khung.")
             } else {
                 aiFeedbackMessage = assetManager.lastStatusMessage
             }
@@ -3259,7 +2959,8 @@ public struct PhotoboothEditorSheetView: View {
                 viewModel.photoboothStripConfig.customAITextureFilename = fname
                 viewModel.photoboothStripConfig.frameStyle = .customAITexture
                 aiFramePrompt = ""
-                aiFeedbackMessage = "Đã áp dụng nền khung AI mới."
+                aiGeneratorMode = nil
+                showTransientFeedback("Đã áp dụng nền khung AI mới.")
             } else {
                 aiFeedbackMessage = assetManager.lastStatusMessage
             }
@@ -3311,9 +3012,9 @@ public struct PhotoboothEditorSheetView: View {
             isStylizingSlots = false
             if updatedCount > 0 {
                 baseStripRevision &+= 1
-                aiFeedbackMessage = "Đã chuyển đổi \(updatedCount) khung sang \(targetStyle.displayName)."
+                showTransientFeedback("Đã áp dụng \(targetStyle.displayName) cho \(updatedCount) ảnh.")
             } else {
-                aiFeedbackMessage = firstError ?? "Không thể chuyển đổi phong cách lúc này."
+                showTransientFeedback(firstError ?? "Không thể chuyển đổi phong cách lúc này.")
             }
         }
     }
@@ -4098,6 +3799,170 @@ private struct PhotoboothTimelapsePreviewSheet: View {
         viewModel.savePhotoboothTimelapseVideoToLibrary(url: url) { ok in
             isSavingVideo = false
             hasSavedVideo = ok
+        }
+    }
+}
+
+private struct PhotoboothAIGeneratorSheet: View {
+    let mode: PhotoboothAIGeneratorMode
+    let isGenerating: Bool
+    let feedbackMessage: String?
+    @Binding var stickerPrompt: String
+    @Binding var framePrompt: String
+    @Binding var selectedStickerPreset: PhotoboothAIStickerPreset
+    @Binding var selectedFramePreset: PhotoboothAIFramePreset
+    let onGenerateSticker: () -> Void
+    let onGenerateFrame: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        let isSticker = (mode == .sticker)
+
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                if let feedbackMessage, !feedbackMessage.isEmpty {
+                    Text(feedbackMessage)
+                        .font(.system(size: 12.5, weight: .regular, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(AlignTheme.studioSurface)
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Gợi ý nhanh")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            if isSticker {
+                                ForEach(PhotoboothAIStickerPreset.allCases) { preset in
+                                    let isSel = (selectedStickerPreset == preset && stickerPrompt.isEmpty)
+                                    Button(action: {
+                                        HapticFeedbackService.shared.triggerSelectionChange()
+                                        selectedStickerPreset = preset
+                                        stickerPrompt = ""
+                                    }) {
+                                        Text(preset.displayTitle)
+                                            .font(.system(size: 12.5, weight: isSel ? .semibold : .regular, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                            .padding(.horizontal, 13)
+                                            .frame(minHeight: 38)
+                                            .background(
+                                                Capsule()
+                                                    .fill(AlignTheme.studioElevated)
+                                                    .overlay(
+                                                        Capsule().stroke(
+                                                            isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                                            lineWidth: isSel ? 1.4 : 0.5
+                                                        )
+                                                    )
+                                            )
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            } else {
+                                ForEach(PhotoboothAIFramePreset.allCases) { preset in
+                                    let isSel = (selectedFramePreset == preset && framePrompt.isEmpty)
+                                    Button(action: {
+                                        HapticFeedbackService.shared.triggerSelectionChange()
+                                        selectedFramePreset = preset
+                                        framePrompt = ""
+                                    }) {
+                                        Text(preset.displayTitle)
+                                            .font(.system(size: 12.5, weight: isSel ? .semibold : .regular, design: .rounded))
+                                            .foregroundColor(AlignTheme.studioInkPrimary)
+                                            .padding(.horizontal, 13)
+                                            .frame(minHeight: 38)
+                                            .background(
+                                                Capsule()
+                                                    .fill(AlignTheme.studioElevated)
+                                                    .overlay(
+                                                        Capsule().stroke(
+                                                            isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                                            lineWidth: isSel ? 1.4 : 0.5
+                                                        )
+                                                    )
+                                            )
+                                            .frame(minHeight: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Hoặc tự mô tả")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+
+                    TextField(
+                        isSticker ? "Ví dụ: mèo trắng đeo nơ hồng" : "Ví dụ: giấy vải lanh kem mịn",
+                        text: isSticker ? $stickerPrompt : $framePrompt
+                    )
+                    .font(.system(size: 14, weight: .regular, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(AlignTheme.studioSurface)
+                    )
+                }
+
+                Spacer(minLength: 8)
+
+                Button(action: {
+                    if isSticker {
+                        onGenerateSticker()
+                    } else {
+                        onGenerateFrame()
+                    }
+                }) {
+                    HStack(spacing: 8) {
+                        if isGenerating {
+                            ProgressView()
+                                .tint(AlignTheme.studioActivePillInk)
+                                .scaleEffect(0.85)
+                        }
+                        Text(isSticker ? "Tạo Sticker" : "Tạo nền khung")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundColor(AlignTheme.studioActivePillInk)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(AlignTheme.studioActivePillFill)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isGenerating)
+            }
+            .padding(16)
+            .background(AlignTheme.studioCanvas.ignoresSafeArea())
+            .navigationTitle(isSticker ? "Tạo Sticker AI" : "Tạo nền khung AI")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .compatibleTopBarTrailing) {
+                    Button("Đóng") {
+                        onClose()
+                    }
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                }
+            }
+            .preferredColorScheme(.dark)
         }
     }
 }

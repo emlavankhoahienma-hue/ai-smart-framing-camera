@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import PhotosUI
+import AVFoundation
 
 // MARK: - Photobooth Top Bar (Tối giản chuẩn máy ảnh studio: Thoát · Bố cục/Khung & Chế độ chọn & Hẹn giờ · Thư viện)
 public struct PhotoboothTopBar: View {
@@ -283,16 +284,15 @@ public struct PhotoboothViewfinderOverlay: View {
                 }
 
                 VStack(spacing: 0) {
-                    // 2. Thanh đỉnh khung ngắm tối giản: Chỉ báo tiến độ chụp (trái/giữa) + Nút Phông nền gọn (phải)
                     VStack(spacing: 6) {
                         HStack(spacing: 8) {
                             HStack(spacing: 6) {
                                 Circle()
-                                    .fill(viewModel.isPhotoboothSequenceRunning ? AlignTheme.studioRecordRed : AlignTheme.studioInkPrimary.opacity(0.75))
+                                    .fill(viewModel.isPhotoboothSequenceRunning ? AlignTheme.studioRecordRed : AlignTheme.studioInkPrimary.opacity(0.78))
                                     .frame(width: 5.5, height: 5.5)
 
                                 if let retakeIdx {
-                                    Text("Chụp lại khung \(retakeIdx + 1)")
+                                    Text("Chụp lại ô #\(retakeIdx + 1)")
                                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                                         .foregroundColor(AlignTheme.studioInkPrimary)
                                 } else {
@@ -300,11 +300,6 @@ public struct PhotoboothViewfinderOverlay: View {
                                     Text("\(stepDisplay) / \(targetTakes)")
                                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                                         .foregroundColor(AlignTheme.studioInkPrimary)
-                                    if targetTakes > layout.slotCount {
-                                        Text("· chọn \(layout.slotCount)")
-                                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                                            .foregroundColor(AlignTheme.studioInkSecondary)
-                                    }
                                 }
                             }
                             .padding(.horizontal, 10)
@@ -316,9 +311,6 @@ public struct PhotoboothViewfinderOverlay: View {
                             )
 
                             Spacer(minLength: 4)
-
-                            // Nút Phông nền Studio Realtime gọn gàng (vùng chạm >= 44pt, không gây chật khung ngắm)
-                            liveBackdropTriggerButton
                         }
                         .padding(.horizontal, 12)
 
@@ -400,58 +392,7 @@ public struct PhotoboothViewfinderOverlay: View {
         }
     }
 
-    // MARK: - Live Studio Backdrop Trigger & Single-Row Swatch Tray
-
-    private var liveBackdropTriggerButton: some View {
-        let activeBG = viewModel.photoboothLiveBackdrop
-        let isTrayOpen = viewModel.isPhotoboothBackdropTrayOpen
-        let isOn = activeBG != .original
-
-        return Button(action: {
-            viewModel.togglePhotoboothBackdropTray()
-        }) {
-            HStack(spacing: 6) {
-                if isOn {
-                    if let thumb = PhotoboothAssetManager.shared.bundledBackdropThumbImage(for: activeBG) {
-                        Image(uiImage: thumb)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: 16, height: 16)
-                            .clipShape(Circle())
-                    } else {
-                        Circle()
-                            .fill(activeBG.swatchColor)
-                            .frame(width: 14, height: 14)
-                    }
-                } else {
-                    Image(systemName: "person.crop.rectangle")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                Text(isOn ? activeBG.displayName : "Phông nền")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-            }
-            .foregroundColor(isTrayOpen ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
-            .padding(.horizontal, 11)
-            .frame(minHeight: 32)
-            .background(
-                Capsule()
-                    .fill(isTrayOpen ? AlignTheme.studioActivePillFill : AlignTheme.studioCanvas.opacity(0.64))
-                    .overlay(
-                        Capsule()
-                            .stroke(
-                                isOn ? AlignTheme.studioInkPrimary.opacity(0.55) : AlignTheme.studioHairlineSubtle,
-                                lineWidth: isOn ? 1.0 : 0.5
-                            )
-                    )
-            )
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(viewModel.isPhotoboothSequenceRunning)
-        .accessibilityLabel("Chọn phông nền studio giả lập trực tiếp")
-    }
+    // MARK: - Live Studio Backdrop Tray
 
     private var liveStudioBackdropTray: some View {
         let activeBG = viewModel.photoboothLiveBackdrop
@@ -693,114 +634,90 @@ public struct PhotoboothViewfinderOverlay: View {
     ) -> some View {
         let totalCells = max(targetTakes, capturedCount)
         let takes = viewModel.photoboothCapturedTakes
-        let hasAny = capturedCount > 0 || filledSlots > 0
+        let _ = filledSlots
+        let cellW: CGFloat = totalCells > 6 ? 30 : 34
+        let cellH: CGFloat = totalCells > 6 ? 36 : 40
 
-        return HStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(0..<totalCells, id: \.self) { idx in
-                        let take: PhotoboothCaptureTake? = idx < takes.count ? takes[idx] : nil
-                        let fallbackSlot: PhotoboothSlotPhoto? = (take == nil && takes.isEmpty && idx < viewModel.photoboothSlots.count)
-                            ? viewModel.photoboothSlots[idx]
-                            : nil
-                        let isCurrentNext = (idx == capturedCount)
-                        let assignedSlotNum = take.flatMap { t in
-                            viewModel.photoboothSelectedTakeIDs.firstIndex(of: t.id).map { $0 + 1 }
-                        }
-
-                        Button(action: {
-                            if take != nil || fallbackSlot != nil {
-                                viewModel.openPhotoboothEditor(startOnSelection: true)
-                            }
-                        }) {
-                            ZStack(alignment: .topTrailing) {
-                                Rectangle()
-                                    .fill(AlignTheme.studioCanvas.opacity(0.60))
-                                    .frame(width: 34, height: 40)
-
-                                if let take {
-                                    let cellThumb = PhotoboothAssetManager.shared.cachedTakeThumbnail(
-                                        takeID: take.id,
-                                        cgImage: take.displayImage,
-                                        variantKey: "\(take.studioBackdrop.rawValue)_\(take.isAIStyleActive)",
-                                        maxSide: 120
-                                    )
-                                    Image(uiImage: cellThumb)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .scaleEffect(x: take.isMirrored ? -1 : 1, y: 1)
-                                        .frame(width: 34, height: 40)
-                                        .clipped()
-                                } else if let fallbackSlot {
-                                    let slotThumb = PhotoboothAssetManager.shared.cachedTakeThumbnail(
-                                        takeID: fallbackSlot.id,
-                                        cgImage: fallbackSlot.displayImage,
-                                        variantKey: "\(fallbackSlot.studioBackdrop.rawValue)_\(fallbackSlot.isAIStyleActive)",
-                                        maxSide: 120
-                                    )
-                                    Image(uiImage: slotThumb)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .scaleEffect(x: fallbackSlot.isMirrored ? -1 : 1, y: 1)
-                                        .frame(width: 34, height: 40)
-                                        .clipped()
-                                } else {
-                                    Text("\(idx + 1)")
-                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                        .foregroundColor(isCurrentNext ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary)
-                                        .frame(width: 34, height: 40)
-                                }
-
-                                if let num = assignedSlotNum, targetTakes > layout.slotCount {
-                                    Text("\(num)")
-                                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                        .foregroundColor(AlignTheme.studioActivePillInk)
-                                        .frame(width: 14, height: 14)
-                                        .background(Circle().fill(AlignTheme.studioActivePillFill))
-                                        .padding(2)
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .stroke(
-                                        isCurrentNext ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
-                                        lineWidth: isCurrentNext ? 1.2 : 0.5
-                                    )
-                            )
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Ảnh số \(idx + 1)")
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: totalCells > 6 ? 4 : 6) {
+                ForEach(0..<totalCells, id: \.self) { idx in
+                    let take: PhotoboothCaptureTake? = idx < takes.count ? takes[idx] : nil
+                    let fallbackSlot: PhotoboothSlotPhoto? = (take == nil && takes.isEmpty && idx < viewModel.photoboothSlots.count)
+                        ? viewModel.photoboothSlots[idx]
+                        : nil
+                    let isCurrentNext = (idx == capturedCount)
+                    let assignedSlotNum = take.flatMap { t in
+                        viewModel.photoboothSelectedTakeIDs.firstIndex(of: t.id).map { $0 + 1 }
                     }
-                }
-            }
 
-            if hasAny {
-                Button(action: {
-                    viewModel.openPhotoboothEditor()
-                }) {
-                    let actionTitle: String = {
-                        if capturedCount > layout.slotCount {
-                            return "Chọn (\(capturedCount))"
+                    Button(action: {
+                        if take != nil || fallbackSlot != nil {
+                            viewModel.openPhotoboothEditor(startOnSelection: true)
                         }
-                        if filledSlots >= layout.slotCount {
-                            return "Chỉnh sửa"
+                    }) {
+                        ZStack(alignment: .topTrailing) {
+                            Rectangle()
+                                .fill(AlignTheme.studioCanvas.opacity(0.64))
+                                .frame(width: cellW, height: cellH)
+
+                            if let take {
+                                let cellThumb = PhotoboothAssetManager.shared.cachedTakeThumbnail(
+                                    takeID: take.id,
+                                    cgImage: take.displayImage,
+                                    variantKey: "\(take.studioBackdrop.rawValue)_\(take.isAIStyleActive)",
+                                    maxSide: 120
+                                )
+                                Image(uiImage: cellThumb)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .scaleEffect(x: take.isMirrored ? -1 : 1, y: 1)
+                                    .frame(width: cellW, height: cellH)
+                                    .clipped()
+                            } else if let fallbackSlot {
+                                let slotThumb = PhotoboothAssetManager.shared.cachedTakeThumbnail(
+                                    takeID: fallbackSlot.id,
+                                    cgImage: fallbackSlot.displayImage,
+                                    variantKey: "\(fallbackSlot.studioBackdrop.rawValue)_\(fallbackSlot.isAIStyleActive)",
+                                    maxSide: 120
+                                )
+                                Image(uiImage: slotThumb)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .scaleEffect(x: fallbackSlot.isMirrored ? -1 : 1, y: 1)
+                                    .frame(width: cellW, height: cellH)
+                                    .clipped()
+                            } else {
+                                Text("\(idx + 1)")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(isCurrentNext ? AlignTheme.studioInkPrimary : AlignTheme.studioInkTertiary)
+                                    .frame(width: cellW, height: cellH)
+                            }
+
+                            if let num = assignedSlotNum, targetTakes > layout.slotCount {
+                                Text("\(num)")
+                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                    .foregroundColor(AlignTheme.studioActivePillInk)
+                                    .frame(width: 14, height: 14)
+                                    .background(Circle().fill(AlignTheme.studioActivePillFill))
+                                    .padding(2)
+                            }
                         }
-                        return "Xem (\(max(capturedCount, filledSlots)))"
-                    }()
-                    Text(actionTitle)
-                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                        .foregroundColor(AlignTheme.studioActivePillInk)
-                        .padding(.horizontal, 14)
-                        .frame(minWidth: 44, minHeight: 40)
-                        .background(Capsule().fill(AlignTheme.studioActivePillFill))
-                        .frame(minHeight: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .stroke(
+                                    isCurrentNext ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
+                                    lineWidth: isCurrentNext ? 1.4 : 0.5
+                                )
+                        )
+                        .frame(minWidth: 38, minHeight: 44)
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Ảnh số \(idx + 1)")
                 }
-                .buttonStyle(.plain)
             }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -928,19 +845,19 @@ public struct PhotoboothViewfinderOverlay: View {
                                 VStack(spacing: 3) {
                                     Text(item.shortBadge)
                                         .font(.system(size: 12.5, weight: isSel ? .semibold : .medium, design: .rounded))
-                                        .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+                                        .foregroundColor(AlignTheme.studioInkPrimary)
                                     Text("\(item.slotCount) ảnh")
                                         .font(.system(size: 10, weight: .regular, design: .rounded))
-                                        .foregroundColor(isSel ? AlignTheme.studioActivePillInk.opacity(0.72) : AlignTheme.studioInkSecondary)
+                                        .foregroundColor(isSel ? AlignTheme.studioInkPrimary.opacity(0.75) : AlignTheme.studioInkSecondary)
                                 }
                                 .padding(.horizontal, 14)
                                 .frame(minWidth: 56, minHeight: 44)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
+                                        .fill(isSel ? AlignTheme.studioElevated : AlignTheme.studioSurface)
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .stroke(AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 0 : 0.5)
+                                                .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
                                         )
                                 )
                                 .contentShape(Rectangle())
@@ -971,14 +888,18 @@ public struct PhotoboothViewfinderOverlay: View {
                         }) {
                             Text(label)
                                 .font(.system(size: 12, weight: isSel ? .semibold : .medium, design: .rounded))
-                                .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+                                .foregroundColor(AlignTheme.studioInkPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 44)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
+                                        .fill(isSel ? AlignTheme.studioElevated : AlignTheme.studioSurface)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .stroke(isSel ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle, lineWidth: isSel ? 1.4 : 0.5)
+                                        )
                                 )
                                 .contentShape(Rectangle())
                         }
@@ -1140,5 +1061,261 @@ struct PhotoboothFrameThumbPreview: View {
                     lineWidth: isSelected ? 1.5 : 0.5
                 )
         )
+    }
+}
+
+public struct PhotoboothBottomControlDeck: View {
+    @ObservedObject var viewModel: CameraViewModel
+    let compact: Bool
+
+    public init(viewModel: CameraViewModel, compact: Bool = false) {
+        self.viewModel = viewModel
+        self.compact = compact
+    }
+
+    private var deckHeight: CGFloat { compact ? 148 : 156 }
+
+    public var body: some View {
+        let isRunning = viewModel.isPhotoboothSequenceRunning
+        let activeFrame = viewModel.photoboothStripConfig.frameStyle
+        let flashMode = viewModel.activeFlashMode
+
+        VStack(spacing: compact ? 6 : 8) {
+            HStack(alignment: .center, spacing: 0) {
+                HStack {
+                    sessionPreviewTriggerButton
+                        .frame(width: 50, height: 50)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity)
+
+                MainCaptureButton(viewModel: viewModel)
+                    .frame(width: 80, height: 80)
+
+                HStack {
+                    Spacer()
+                    CameraFlipButton(viewModel: viewModel)
+                        .frame(width: 50, height: 50)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, compact ? 16 : 22)
+
+            HStack(spacing: 8) {
+                Button(action: {
+                    HapticFeedbackService.shared.triggerSelectionChange()
+                    viewModel.isPhotoboothLiveFramePickerOpen = true
+                }) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(activeFrame.swatchColors.first ?? AlignTheme.studioInkPrimary)
+                            .frame(width: 12, height: 12)
+                            .overlay(Circle().stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5))
+                        Text("Khung")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkPrimary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 36)
+                    .background(
+                        Capsule()
+                            .fill(AlignTheme.studioSurface)
+                            .overlay(Capsule().stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5))
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isRunning)
+                .accessibilityLabel("Chọn bố cục và khung Photobooth")
+
+                liveBackdropTriggerButton
+                    .frame(maxWidth: .infinity)
+
+                Button(action: {
+                    viewModel.toggleFlash()
+                }) {
+                    let flashIcon: String = {
+                        switch flashMode {
+                        case .on: return "bolt.fill"
+                        case .auto: return "bolt.badge.a.fill"
+                        case .off: return "bolt.slash"
+                        @unknown default: return "bolt.badge.a.fill"
+                        }
+                    }()
+                    let flashLabel: String = {
+                        switch flashMode {
+                        case .on: return "Đèn bật"
+                        case .auto: return "Đèn tự động"
+                        case .off: return "Tắt đèn"
+                        @unknown default: return "Đèn"
+                        }
+                    }()
+                    let flashActive = (flashMode == .on)
+
+                    HStack(spacing: 5) {
+                        Image(systemName: flashIcon)
+                            .font(.system(size: 12, weight: .medium))
+                        Text(flashLabel)
+                            .font(.system(size: 11.5, weight: flashActive ? .semibold : .medium, design: .rounded))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .foregroundColor(flashMode == .off ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 36)
+                    .background(
+                        Capsule()
+                            .fill(flashActive ? AlignTheme.studioElevated : AlignTheme.studioSurface)
+                            .overlay(
+                                Capsule().stroke(
+                                    flashActive ? AlignTheme.studioInkPrimary.opacity(0.65) : AlignTheme.studioHairlineSubtle,
+                                    lineWidth: flashActive ? 1.0 : 0.5
+                                )
+                            )
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isRunning)
+                .accessibilityLabel("Chuyển chế độ đèn Flash")
+            }
+            .padding(.horizontal, compact ? 16 : 22)
+            .padding(.bottom, 4)
+            .opacity(isRunning ? 0.45 : 1.0)
+        }
+        .padding(.top, compact ? 2 : 4)
+        .padding(.bottom, compact ? 4 : 6)
+        .frame(height: deckHeight)
+        .frame(maxWidth: .infinity)
+        .background(AlignTheme.studioCanvas.ignoresSafeArea(edges: .bottom))
+    }
+
+    private var sessionPreviewTriggerButton: some View {
+        let takes = viewModel.photoboothCapturedTakes
+        let filled = viewModel.photoboothFilledCount
+        let count = max(takes.count, filled)
+        let latestTake = takes.last
+        let fallbackSlot = viewModel.photoboothSlots.compactMap { $0 }.last
+        let hasPhotos = (count > 0)
+
+        return Button(action: {
+            guard hasPhotos else { return }
+            HapticFeedbackService.shared.triggerSelectionChange()
+            viewModel.openPhotoboothEditor()
+        }) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let latestTake {
+                        let thumb = PhotoboothAssetManager.shared.cachedTakeThumbnail(
+                            takeID: latestTake.id,
+                            cgImage: latestTake.displayImage,
+                            variantKey: "\(latestTake.studioBackdrop.rawValue)_\(latestTake.isAIStyleActive)",
+                            maxSide: 140
+                        )
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .scaleEffect(x: latestTake.isMirrored ? -1 : 1, y: 1)
+                    } else if let fallbackSlot {
+                        let thumb = PhotoboothAssetManager.shared.cachedTakeThumbnail(
+                            takeID: fallbackSlot.id,
+                            cgImage: fallbackSlot.displayImage,
+                            variantKey: "\(fallbackSlot.studioBackdrop.rawValue)_\(fallbackSlot.isAIStyleActive)",
+                            maxSide: 140
+                        )
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .scaleEffect(x: fallbackSlot.isMirrored ? -1 : 1, y: 1)
+                    } else {
+                        AlignTheme.studioSurface
+                            .overlay {
+                                Image(systemName: "photo.stack")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundColor(AlignTheme.studioInkTertiary)
+                            }
+                    }
+                }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(
+                            hasPhotos ? AlignTheme.studioInkPrimary.opacity(0.60) : AlignTheme.studioHairlineSubtle,
+                            lineWidth: hasPhotos ? 1.0 : 0.5
+                        )
+                )
+
+                if hasPhotos {
+                    Text("\(count)")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundColor(AlignTheme.studioActivePillInk)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Capsule().fill(AlignTheme.studioActivePillFill))
+                        .offset(x: 4, y: -4)
+                }
+            }
+            .frame(width: 50, height: 50)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasPhotos || viewModel.isPhotoboothSequenceRunning)
+        .accessibilityLabel(hasPhotos ? "Mở trình chỉnh sửa Photobooth (\(count) ảnh)" : "Chưa có ảnh Photobooth")
+    }
+
+    private var liveBackdropTriggerButton: some View {
+        let activeBG = viewModel.photoboothLiveBackdrop
+        let isTrayOpen = viewModel.isPhotoboothBackdropTrayOpen
+        let isOn = activeBG != .original
+
+        return Button(action: {
+            viewModel.togglePhotoboothBackdropTray()
+        }) {
+            HStack(spacing: 5) {
+                if isOn {
+                    if let thumb = PhotoboothAssetManager.shared.bundledBackdropThumbImage(for: activeBG) {
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 15, height: 15)
+                            .clipShape(Circle())
+                    } else {
+                        Circle()
+                            .fill(activeBG.swatchColor)
+                            .frame(width: 13, height: 13)
+                    }
+                } else {
+                    Image(systemName: "person.crop.rectangle")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                Text(isOn ? activeBG.displayName : "Phông nền")
+                    .font(.system(size: 11.5, weight: (isTrayOpen || isOn) ? .semibold : .medium, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundColor(isTrayOpen ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 36)
+            .background(
+                Capsule()
+                    .fill(isTrayOpen ? AlignTheme.studioActivePillFill : (isOn ? AlignTheme.studioElevated : AlignTheme.studioSurface))
+                    .overlay(
+                        Capsule().stroke(
+                            isOn && !isTrayOpen ? AlignTheme.studioInkPrimary.opacity(0.65) : AlignTheme.studioHairlineSubtle,
+                            lineWidth: isOn && !isTrayOpen ? 1.0 : 0.5
+                        )
+                    )
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isPhotoboothSequenceRunning)
+        .accessibilityLabel("Chọn phông nền studio giả lập trực tiếp")
     }
 }

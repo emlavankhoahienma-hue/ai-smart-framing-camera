@@ -735,7 +735,13 @@ enum PhotoboothRegression {
         expect(arOverlaySource.contains("!viewModel.isPhotoboothModeActive"), "ARFramingOverlayView must suppress HorizonLevelerView/grids during Photobooth")
         expect(liveEngineSource.contains("CIRenderDestination(mtlTexture:"), "PhotoboothLiveBackdropEngine must use CIRenderDestination(mtlTexture:commandBuffer:)")
         expect(overlaySource.contains("if !isLandscape"), "PhotoboothCameraOverlayView must hide boothCropMatteLayer in landscape for full-frame capture")
+        expect(overlaySource.contains("struct PhotoboothBottomControlDeck"), "PhotoboothCameraOverlayView must provide dedicated PhotoboothBottomControlDeck")
+        expect(cameraMainSource.contains("PhotoboothBottomControlDeck("), "CameraMainView must mount PhotoboothBottomControlDeck in Photobooth mode")
+        expect(cameraMainSource.contains("!viewModel.isAIComposeV2SessionActive && !viewModel.isPhotoboothModeActive"), "CameraMainView must suppress AIStatusHUDView inside Photobooth")
         expect(editorSource.contains("Lưu ảnh") && editorSource.contains("Lưu để in máy in màu"), "PhotoboothEditorSheetView must offer both photo save and color-printer save choices")
+        expect(editorSource.contains("enum PhotoboothFrameSubTab") && editorSource.contains("struct PhotoboothAIGeneratorSheet"), "PhotoboothEditorSheetView must use structured frame sub-tabs and dedicated AI generator sheet")
+        expect(!editorSource.contains("private var moreOptionsSheet"), "Legacy overloaded moreOptionsSheet must remain removed")
+        expect(editorSource.contains("showResetSessionAlert"), "Session reset must require confirmation alert")
 
         // 7a2. Photobooth-only physical orientation gravity resolution & hysteresis
         let oLeft = PhotoboothPhysicalOrientation.resolveFromGravity(gx: -0.98, gy: -0.10, gz: 0.0, previous: .portrait)

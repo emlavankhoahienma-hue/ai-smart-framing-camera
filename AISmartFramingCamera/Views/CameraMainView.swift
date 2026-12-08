@@ -373,7 +373,7 @@ public struct CameraMainView: View {
                                         .transition(.move(edge: .top).combined(with: .opacity))
                                 }
 
-                                if !viewModel.isAIComposeV2SessionActive {
+                                if !viewModel.isAIComposeV2SessionActive && !viewModel.isPhotoboothModeActive {
                                     AIStatusHUDView(viewModel: viewModel)
                                 }
 
@@ -498,6 +498,9 @@ public struct CameraMainView: View {
                                 if isPhotoStylePadActive {
                                     PhotographicStylesBottomControlDeck(viewModel: viewModel, compact: layout.isCompact)
                                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                                } else if viewModel.isPhotoboothModeActive && !viewModel.captureMode.isVideo {
+                                    PhotoboothBottomControlDeck(viewModel: viewModel, compact: layout.isCompact)
+                                        .transition(.opacity)
                                 } else {
                                     CameraControlsView(viewModel: viewModel, compact: layout.isCompact)
                                         .transition(.opacity)
