@@ -377,14 +377,20 @@ jobs:
             cp -Rf AISmartFramingCamera/Resources/PhotoboothAssets/. Payload/AISmartFramingCamera.app/PhotoboothAssets/
             PB_PNG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')
             PB_FLUENT_PNG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/FluentStickers -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')
+            PB_CRAFT_PNG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/CraftStickers -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')
             PB_JPG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets -maxdepth 1 -type f -name '*.jpg' | wc -l | tr -d ' ')
             PB_STUDIO_JPG_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/StudioTextures -maxdepth 1 -type f -name '*.jpg' | wc -l | tr -d ' ')
+            PB_CRAFT_FRAME_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/CraftFrames -maxdepth 1 -type f -name '*.jpg' | wc -l | tr -d ' ')
+            PB_BACKDROP_COUNT=$(find Payload/AISmartFramingCamera.app/PhotoboothAssets/StudioBackdrops -maxdepth 1 -type f -name '*.jpg' | wc -l | tr -d ' ')
             test "$PB_PNG_COUNT" -ge 36
             test "$PB_FLUENT_PNG_COUNT" -ge 34
+            test "$PB_CRAFT_PNG_COUNT" -ge 16
             test "$PB_JPG_COUNT" -ge 8
             test "$PB_STUDIO_JPG_COUNT" -ge 12
+            test "$PB_CRAFT_FRAME_COUNT" -ge 8
+            test "$PB_BACKDROP_COUNT" -ge 9
             test -s Payload/AISmartFramingCamera.app/PhotoboothAssets/FluentStickers/LICENSE_FLUENTUI_EMOJI_MIT.txt
-            echo " Đã tích hợp $PB_PNG_COUNT Root + $PB_FLUENT_PNG_COUNT Fluent Photobooth Stickers & $PB_JPG_COUNT Root + $PB_STUDIO_JPG_COUNT Studio Frame Textures vào App Bundle!"
+            echo " Đã tích hợp $PB_PNG_COUNT Root + $PB_FLUENT_PNG_COUNT Fluent + $PB_CRAFT_PNG_COUNT Craft Stickers, $PB_JPG_COUNT Root + $PB_STUDIO_JPG_COUNT Studio + $PB_CRAFT_FRAME_COUNT Craft Frames & $PB_BACKDROP_COUNT Studio Backdrops vào App Bundle!"
           fi
           test -d Payload/AISmartFramingCamera.app/SigLIPBaseImage.mlmodelc
           test -s Payload/AISmartFramingCamera.app/SigLIPPrompts.json
