@@ -1854,7 +1854,7 @@ public struct PhotoboothPrintSheetPlan: Equatable, Sendable {
             switch paper {
             case .photo4x6:
                 switch layout {
-                case .strip4x1, .strip3x1, .strip2x1:
+                case .strip4x1, .strip3x1:
                     return (2, 1)
                 default:
                     return (1, 1)
@@ -1863,7 +1863,7 @@ public struct PhotoboothPrintSheetPlan: Equatable, Sendable {
                 switch layout {
                 case .strip4x1:
                     return (4, 2)
-                case .strip3x1, .strip2x1:
+                case .strip3x1:
                     return (3, 2)
                 default:
                     return (2, 2)
