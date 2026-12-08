@@ -1507,7 +1507,7 @@ public final class CameraViewModel: ObservableObject {
                 cameraService.setLivePhotoCaptureEnabled(false)
                 cameraService.setPhotoboothHorizonRotation(
                     enabled: true,
-                    fallbackAngle: photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: cameraPosition == .front)
+                    fallbackAngle: photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: isFrontCamera)
                 )
                 startPhotoboothOrientationObserver()
                 ensurePhotoboothSlotArraySize()
@@ -1597,7 +1597,7 @@ public final class CameraViewModel: ObservableObject {
             if isPhotoboothModeActive {
                 cameraService.setPhotoboothHorizonRotation(
                     enabled: true,
-                    fallbackAngle: photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: cameraPosition == .front)
+                    fallbackAngle: photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: isFrontCamera)
                 )
             }
             updateFrameProcessingConfiguration()
@@ -10928,7 +10928,7 @@ public final class CameraViewModel: ObservableObject {
         cameraService.setPhotoboothHorizonRotation(
             enabled: isPhotoboothModeActive,
             fallbackAngle: isPhotoboothModeActive
-                ? photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: cameraPosition == .front)
+                ? photoboothPhysicalOrientation.captureVideoRotationAngle(isFrontCamera: isFrontCamera)
                 : 90
         )
         cameraService.capturePhoto(
