@@ -34,6 +34,7 @@ SUITES=(
   "raw-capability-format"
   "camera-freeze-lifecycle"
   "photo-darkroom"
+  "photobooth"
   "ai-compose-v2"
   "ai-compose-v2-benchmark-build"
   "real-photo-benchmark-build"
@@ -289,6 +290,17 @@ run_suite() {
           tests/PhotoDarkroomEngineRegression.swift \
           -o "${RUNNER_TEMP}/photo-darkroom-regressions"
         "${RUNNER_TEMP}/photo-darkroom-regressions"
+        ;;
+
+      photobooth)
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          -framework SwiftUI -framework CoreGraphics -framework CoreImage -framework CoreVideo -framework Vision -framework Accelerate -framework ImageIO \
+          AISmartFramingCamera/Models/PhotoboothModels.swift \
+          AISmartFramingCamera/Services/PhotoboothSmartPlacementEngine.swift \
+          tests/PhotoboothRegression.swift \
+          -o "${RUNNER_TEMP}/photobooth-regressions"
+        "${RUNNER_TEMP}/photobooth-regressions"
         ;;
 
       ai-compose-v2)
