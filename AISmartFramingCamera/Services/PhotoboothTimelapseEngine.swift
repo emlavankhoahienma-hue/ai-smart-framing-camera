@@ -61,7 +61,7 @@ public final class PhotoboothTimelapseRecorder: @unchecked Sendable {
 
     public func clearTake(_ id: UUID) {
         lock.withLock {
-            framesByTakeID.removeValue(forKey: id)
+            _ = framesByTakeID.removeValue(forKey: id)
         }
     }
 
