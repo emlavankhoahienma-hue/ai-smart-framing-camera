@@ -459,7 +459,8 @@ public enum PhotoboothSmartPlacementEngine {
             existingStickers: existingStickers,
             config: config,
             canvasSize: canvasSize,
-            restrictToLeftHalf: restrictToLeftHalf
+            restrictToLeftHalf: restrictToLeftHalf,
+            forAutoDecorate: false
         )
     }
 
@@ -476,7 +477,6 @@ public enum PhotoboothSmartPlacementEngine {
 
         let canvasSize = config.layout.canvasSize
 
-        // Bố cục đôi `.twin2x4`: trang trí gọn chuẩn trên dải trái [0...0.5] rồi nhân bản đối xứng y hệt sang dải phải [+0.5]
         if config.layout == .twin2x4 {
             let leftMaps: [PhotoboothSlotSemanticMap] = {
                 let directLeft = maps.filter { $0.slotRectInStrip.midX < 0.5 }
@@ -492,7 +492,7 @@ public enum PhotoboothSmartPlacementEngine {
             }()
 
             let leftSlotCount = max(config.layout.slotCount, leftMaps.count)
-            let pairTargetCount = min(chosenAssets.count, max(3, min(5, leftSlotCount)))
+            let pairTargetCount = min(chosenAssets.count, max(3, min(4, leftSlotCount)))
             var leftPlaced: [PlacedPhotoboothSticker] = []
             leftPlaced.reserveCapacity(pairTargetCount)
 
@@ -510,7 +510,8 @@ public enum PhotoboothSmartPlacementEngine {
                     existingStickers: leftPlaced,
                     config: config,
                     canvasSize: canvasSize,
-                    restrictToLeftHalf: true
+                    restrictToLeftHalf: true,
+                    forAutoDecorate: true
                 )
 
                 let candidatePt = CGPoint(x: candidate.normalizedX, y: candidate.normalizedY)
@@ -519,7 +520,7 @@ public enum PhotoboothSmartPlacementEngine {
                     candidateScale: candidate.scale,
                     existing: leftPlaced,
                     canvasSize: canvasSize
-                ) > 0.35 {
+                ) > 0.30 {
                     candidate = suggestPlacementInternal(
                         for: asset,
                         preferredZone: zone,
@@ -528,11 +529,11 @@ public enum PhotoboothSmartPlacementEngine {
                         existingStickers: leftPlaced,
                         config: config,
                         canvasSize: canvasSize,
-                        restrictToLeftHalf: true
+                        restrictToLeftHalf: true,
+                        forAutoDecorate: true
                     )
                 }
 
-                // Khóa chắc trong nửa dải trái (không cắt qua đường kẻ cắt đôi 0.5)
                 let clampedLeftX = max(0.035, min(0.465, candidate.normalizedX))
                 let leftSticker = PlacedPhotoboothSticker(
                     assetID: candidate.assetID,
@@ -565,9 +566,8 @@ public enum PhotoboothSmartPlacementEngine {
             return symmetricResult
         }
 
-        // Các bố cục đơn / lưới thông thường
         let renderedCount = max(config.layout.slotCount, maps.count)
-        let targetCount = min(chosenAssets.count, max(3, min(8, renderedCount)))
+        let targetCount = min(chosenAssets.count, max(2, min(6, renderedCount)))
         var placed: [PlacedPhotoboothSticker] = []
         placed.reserveCapacity(targetCount)
 
@@ -585,7 +585,8 @@ public enum PhotoboothSmartPlacementEngine {
                 existingStickers: placed,
                 config: config,
                 canvasSize: canvasSize,
-                restrictToLeftHalf: false
+                restrictToLeftHalf: false,
+                forAutoDecorate: true
             )
 
             let candidatePt = CGPoint(x: candidate.normalizedX, y: candidate.normalizedY)
@@ -594,7 +595,7 @@ public enum PhotoboothSmartPlacementEngine {
                 candidateScale: candidate.scale,
                 existing: placed,
                 canvasSize: canvasSize
-            ) > 0.35 {
+            ) > 0.30 {
                 candidate = suggestPlacementInternal(
                     for: asset,
                     preferredZone: zone,
@@ -603,7 +604,8 @@ public enum PhotoboothSmartPlacementEngine {
                     existingStickers: placed,
                     config: config,
                     canvasSize: canvasSize,
-                    restrictToLeftHalf: false
+                    restrictToLeftHalf: false,
+                    forAutoDecorate: true
                 )
             }
             placed.append(candidate)
@@ -1505,7 +1507,7 @@ public enum PhotoboothSmartPlacementEngine {
 
         let observations = (faceRequest.results ?? [])
             .sorted { ($0.boundingBox.width * $0.boundingBox.height) > ($1.boundingBox.width * $1.boundingBox.height) }
-            .prefix(3)
+            .prefix(6)
 
         for face in observations {
             let bb = face.boundingBox
@@ -1681,20 +1683,47 @@ public enum PhotoboothSmartPlacementEngine {
             )
         }
 
-        // Chấm điểm 6 vùng góc trống trong ô bằng khoảng cách PIXEL thực (sửa hoàn toàn méo 3x trên dải dọc 1:3)
-        let rawSlotCorners: [CGPoint] = [
-            CGPoint(x: normSlotRect.minX + normSlotRect.width * 0.13, y: normSlotRect.minY + normSlotRect.height * 0.15),
-            CGPoint(x: normSlotRect.maxX - normSlotRect.width * 0.13, y: normSlotRect.minY + normSlotRect.height * 0.15),
-            CGPoint(x: normSlotRect.minX + normSlotRect.width * 0.14, y: normSlotRect.maxY - normSlotRect.height * 0.15),
-            CGPoint(x: normSlotRect.maxX - normSlotRect.width * 0.14, y: normSlotRect.maxY - normSlotRect.height * 0.15),
-            CGPoint(x: normSlotRect.midX, y: normSlotRect.minY + normSlotRect.height * 0.10),
-            CGPoint(x: normSlotRect.midX, y: normSlotRect.maxY - normSlotRect.height * 0.10)
+        let clutterGrid = computeSlotClutterGrid(
+            cgImage: cgImage,
+            isMirrored: isMirrored,
+            cropOffsetX: clampedPanX,
+            cropOffsetY: clampedPanY,
+            zoomScale: effectiveZoom,
+            slotRect: slotRect
+        )
+
+        let localCandidates: [(u: CGFloat, v: CGFloat, frameBonus: Double)] = [
+            (0.06, 0.07, 11.0),
+            (0.94, 0.07, 11.0),
+            (0.06, 0.93, 10.0),
+            (0.94, 0.93, 10.0),
+            (0.12, 0.13, 8.0),
+            (0.88, 0.13, 8.0),
+            (0.12, 0.87, 7.0),
+            (0.88, 0.87, 7.0),
+            (0.28, 0.08, 4.0),
+            (0.72, 0.08, 4.0),
+            (0.28, 0.92, 3.0),
+            (0.72, 0.92, 3.0),
+            (0.08, 0.36, 4.0),
+            (0.92, 0.36, 4.0),
+            (0.08, 0.64, 3.0),
+            (0.92, 0.64, 3.0)
         ]
 
-        let scoredCorners = rawSlotCorners.sorted { a, b in
-            minPixelDistanceToFaces(a, faces: detectedFaces, canvasSize: canvasSize)
-                > minPixelDistanceToFaces(b, faces: detectedFaces, canvasSize: canvasSize)
+        let scoredCorners: [CGPoint] = localCandidates.map { item -> (pt: CGPoint, score: Double) in
+            let nx = max(columnMinXNorm, min(columnMaxXNorm, normSlotRect.minX + normSlotRect.width * item.u))
+            let ny = max(0.035, min(0.965, normSlotRect.minY + normSlotRect.height * item.v))
+            let pt = CGPoint(x: nx, y: ny)
+            let distPx = Double(minPixelDistanceToExpandedFaces(pt, faces: detectedFaces, canvasSize: canvasSize))
+            let insidePenalty = distPx <= 0.5 ? -10_000.0 : 0.0
+            let clutter = Double(sampleClutter(grid: clutterGrid, u: item.u, v: item.v))
+            let smoothSpaceBonus = (1.0 - clutter) * 42.0
+            let score = min(distPx, 240.0) * 0.55 + smoothSpaceBonus + item.frameBonus + insidePenalty
+            return (pt, score)
         }
+        .sorted { $0.score > $1.score }
+        .map(\.pt)
 
         return PhotoboothSlotSemanticMap(
             slotIndex: slotIndex,
@@ -1704,7 +1733,7 @@ public enum PhotoboothSmartPlacementEngine {
         )
     }
 
-    // MARK: - Private Placement Scoring (Pixel-Space Overlap, Bounding-Box IoU & Face Clearance)
+    // MARK: - Private Placement Scoring (Face-Safe Negative Space, Pixel Overlap & QR Clearance)
 
     private static func suggestPlacementInternal(
         for asset: PhotoboothStickerAsset,
@@ -1714,220 +1743,261 @@ public enum PhotoboothSmartPlacementEngine {
         existingStickers: [PlacedPhotoboothSticker],
         config: PhotoboothStripConfig,
         canvasSize: CGSize,
-        restrictToLeftHalf: Bool
+        restrictToLeftHalf: Bool,
+        forAutoDecorate: Bool
     ) -> PlacedPhotoboothSticker {
         let canvasW = max(1.0, canvasSize.width)
-        var candidates: [(point: CGPoint, scale: CGFloat, rotation: Double, score: Double)] = []
+        let canvasH = max(1.0, canvasSize.height)
+        let effectiveZone: PhotoboothStickerAnchorZone = (forAutoDecorate && preferredZone == .eyeBridge)
+            ? .safeCorner
+            : preferredZone
+
+        let maxAllowedX: CGFloat = restrictToLeftHalf ? 0.465 : 0.955
+        let minAllowedX: CGFloat = restrictToLeftHalf ? 0.035 : 0.045
+
+        struct ScoredCandidate {
+            let point: CGPoint
+            let scale: CGFloat
+            let rotation: Double
+            let score: Double
+            let faceOverlap: Double
+        }
+
+        var candidates: [ScoredCandidate] = []
+        candidates.reserveCapacity(48)
+
+        func addCandidate(
+            point rawPoint: CGPoint,
+            scale: CGFloat,
+            rotation: Double,
+            baseScore: Double,
+            allowCrownAboveFace: Bool = false
+        ) {
+            let pt = CGPoint(
+                x: max(minAllowedX, min(maxAllowedX, rawPoint.x)),
+                y: max(0.035, min(0.965, rawPoint.y))
+            )
+            let overlap = pixelOverlapPenalty(
+                candidateCenter: pt,
+                candidateScale: scale,
+                existing: existingStickers,
+                canvasSize: canvasSize
+            )
+            let faceOverlap = strictFaceOverlapRatio(
+                candidateCenter: pt,
+                candidateScale: scale,
+                allMaps: allMapsForFaceCheck,
+                canvasSize: canvasSize,
+                allowCrownAboveFace: allowCrownAboveFace
+            )
+            let qrPenalty = qrStampOverlapPenalty(
+                candidateCenter: pt,
+                candidateScale: scale,
+                config: config,
+                canvasSize: canvasSize
+            )
+            let totalScore = baseScore
+                - overlap * 185.0
+                - faceOverlap * 900.0
+                - qrPenalty * 260.0
+            candidates.append(
+                ScoredCandidate(
+                    point: pt,
+                    scale: scale,
+                    rotation: rotation,
+                    score: totalScore,
+                    faceOverlap: faceOverlap
+                )
+            )
+        }
 
         for map in maps {
             let slotWNorm = map.slotRectInStrip.width
-            switch preferredZone {
+            let slotHNorm = map.slotRectInStrip.height
+
+            switch effectiveZone {
             case .headCrown:
-                for face in map.faces where isEligibleForHeadAndEyeProps(face) {
-                    let ipdPx = resolvedIPDPx(for: face, canvasW: canvasW)
-                    let mult = headCrownIPDMultiplier(for: asset.id)
-                    let rawScale = (ipdPx * mult) / canvasW
-                    let s = clampScale(rawScale, min: max(0.06, slotWNorm * 0.13), max: min(0.52, slotWNorm * 0.76))
-                    let overlap = pixelOverlapPenalty(
-                        candidateCenter: face.headCrown,
-                        candidateScale: s,
-                        existing: existingStickers,
-                        canvasSize: canvasSize
-                    )
-                    let otherFaceOcclusion = otherSlotFaceOcclusionPenalty(
-                        candidateCenter: face.headCrown,
-                        candidateScale: s,
-                        anchorSlotIndex: map.slotIndex,
-                        allMaps: allMapsForFaceCheck,
-                        canvasSize: canvasSize
-                    )
-                    let score = 104.0 - overlap * 180.0 - otherFaceOcclusion * 110.0
-                    candidates.append((face.headCrown, s, face.rollDegrees, score))
+                let allowHead = map.faces.count <= 2
+                if allowHead {
+                    for face in map.faces where isEligibleForHeadAndEyeProps(face) && abs(face.yawDegrees) <= 24.0 && face.confidence >= 0.78 {
+                        let ipdPx = resolvedIPDPx(for: face, canvasW: canvasW)
+                        let mult = headCrownIPDMultiplier(for: asset.id) * 0.80
+                        let rawScale = (ipdPx * mult) / canvasW
+                        let s = clampScale(rawScale, min: max(0.055, slotWNorm * 0.14), max: min(0.28, slotWNorm * 0.36))
+                        let stickerHalfHNorm = (s * canvasW * 0.5) / canvasH
+                        let crownY = min(face.headCrown.y, face.faceBoxInStrip.minY - stickerHalfHNorm * 1.02)
+                        let minCrownY = max(0.038, map.slotRectInStrip.minY - slotHNorm * 0.12)
+                        if crownY >= minCrownY {
+                            let pt = CGPoint(x: face.headCrown.x, y: crownY)
+                            let faceOv = strictFaceOverlapRatio(
+                                candidateCenter: pt,
+                                candidateScale: s,
+                                allMaps: allMapsForFaceCheck,
+                                canvasSize: canvasSize,
+                                allowCrownAboveFace: true
+                            )
+                            if faceOv <= 0.0001 {
+                                addCandidate(point: pt, scale: s, rotation: face.rollDegrees, baseScore: 108.0, allowCrownAboveFace: true)
+                            }
+                        }
+                    }
                 }
 
             case .eyeBridge:
                 for face in map.faces where isEligibleForHeadAndEyeProps(face) {
                     let ipdPx = resolvedIPDPx(for: face, canvasW: canvasW)
                     let rawScale = (ipdPx * 2.15) / canvasW
-                    let s = clampScale(rawScale, min: max(0.055, slotWNorm * 0.12), max: min(0.48, slotWNorm * 0.72))
-                    let overlap = pixelOverlapPenalty(
-                        candidateCenter: face.eyeBridge,
-                        candidateScale: s,
-                        existing: existingStickers,
-                        canvasSize: canvasSize
+                    let s = clampScale(rawScale, min: max(0.055, slotWNorm * 0.12), max: min(0.42, slotWNorm * 0.66))
+                    candidates.append(
+                        ScoredCandidate(
+                            point: face.eyeBridge,
+                            scale: s,
+                            rotation: face.rollDegrees,
+                            score: 104.0 - pixelOverlapPenalty(candidateCenter: face.eyeBridge, candidateScale: s, existing: existingStickers, canvasSize: canvasSize) * 180.0,
+                            faceOverlap: 0.0
+                        )
                     )
-                    let score = 104.0 - overlap * 180.0
-                    candidates.append((face.eyeBridge, s, face.rollDegrees, score))
                 }
 
             case .hairTemple:
-                for face in map.faces where abs(face.yawDegrees) <= 50.0 && face.confidence >= 0.55 {
+                for face in map.faces where abs(face.yawDegrees) <= 40.0 && face.confidence >= 0.60 {
                     let ipdPx = resolvedIPDPx(for: face, canvasW: canvasW)
-                    let rawScale = (ipdPx * 1.05) / canvasW
-                    let s = clampScale(rawScale, min: max(0.05, slotWNorm * 0.10), max: min(0.28, slotWNorm * 0.36))
-                    let primary = face.openSideIsRight ? face.rightTemple : face.leftTemple
-                    let secondary = face.openSideIsRight ? face.leftTemple : face.rightTemple
-                    for (idx, pt) in [primary, secondary].enumerated() {
-                        let bias = idx == 0 ? 6.0 : 0.0
-                        let tilt = face.rollDegrees + (pt == face.rightTemple ? 10.0 : -10.0)
-                        let overlap = pixelOverlapPenalty(
-                            candidateCenter: pt,
-                            candidateScale: s,
-                            existing: existingStickers,
-                            canvasSize: canvasSize
-                        )
-                        let score = 96.0 + bias - overlap * 165.0
-                        candidates.append((pt, s, tilt, score))
+                    let rawScale = (ipdPx * 0.72) / canvasW
+                    let s = clampScale(rawScale, min: max(0.05, slotWNorm * 0.095), max: min(0.18, slotWNorm * 0.22))
+                    let halfWNorm = s * 0.5
+                    let halfHNorm = (s * canvasW * 0.5) / canvasH
+                    let rightPt = CGPoint(
+                        x: face.faceBoxInStrip.maxX + halfWNorm * 1.18,
+                        y: face.faceBoxInStrip.minY - halfHNorm * 0.20
+                    )
+                    let leftPt = CGPoint(
+                        x: face.faceBoxInStrip.minX - halfWNorm * 1.18,
+                        y: face.faceBoxInStrip.minY - halfHNorm * 0.20
+                    )
+                    let ordered = face.openSideIsRight ? [(rightPt, 10.0), (leftPt, -10.0)] : [(leftPt, -10.0), (rightPt, 10.0)]
+                    for (idx, item) in ordered.enumerated() {
+                        if item.0.x >= map.slotRectInStrip.minX && item.0.x <= map.slotRectInStrip.maxX {
+                            addCandidate(
+                                point: item.0,
+                                scale: s,
+                                rotation: face.rollDegrees * 0.5 + item.1,
+                                baseScore: 98.0 - Double(idx) * 4.0
+                            )
+                        }
                     }
                 }
 
             case .cheekAccent:
                 for face in map.faces where abs(face.yawDegrees) <= 45.0 && face.confidence >= 0.60 {
                     let ipdPx = resolvedIPDPx(for: face, canvasW: canvasW)
-                    let rawScale = (ipdPx * 0.72) / canvasW
-                    let s = clampScale(rawScale, min: max(0.045, slotWNorm * 0.085), max: min(0.20, slotWNorm * 0.26))
-                    let primary = face.openSideIsRight ? face.rightCheek : face.leftCheek
-                    let secondary = face.openSideIsRight ? face.leftCheek : face.rightCheek
-                    for (idx, pt) in [primary, secondary].enumerated() {
-                        let bias = idx == 0 ? 5.0 : 0.0
-                        let tilt = face.rollDegrees + (pt == face.rightCheek ? 8.0 : -8.0)
-                        let overlap = pixelOverlapPenalty(
-                            candidateCenter: pt,
-                            candidateScale: s,
-                            existing: existingStickers,
-                            canvasSize: canvasSize
-                        )
-                        let score = 94.0 + bias - overlap * 165.0
-                        candidates.append((pt, s, tilt, score))
+                    let rawScale = (ipdPx * 0.58) / canvasW
+                    let s = clampScale(rawScale, min: max(0.048, slotWNorm * 0.085), max: min(0.155, slotWNorm * 0.19))
+                    let halfWNorm = s * 0.5
+                    let cheekY = face.faceBoxInStrip.minY + face.faceBoxInStrip.height * 0.42
+                    let rightPt = CGPoint(x: face.faceBoxInStrip.maxX + halfWNorm * 1.32, y: cheekY)
+                    let leftPt = CGPoint(x: face.faceBoxInStrip.minX - halfWNorm * 1.32, y: cheekY)
+                    let ordered = face.openSideIsRight ? [(rightPt, 8.0), (leftPt, -8.0)] : [(leftPt, -8.0), (rightPt, 8.0)]
+                    for (idx, item) in ordered.enumerated() {
+                        if item.0.x >= map.slotRectInStrip.minX && item.0.x <= map.slotRectInStrip.maxX {
+                            addCandidate(
+                                point: item.0,
+                                scale: s,
+                                rotation: face.rollDegrees * 0.4 + item.1,
+                                baseScore: 95.0 - Double(idx) * 4.0
+                            )
+                        }
                     }
                 }
 
             case .shoulderBack:
                 for face in map.faces {
                     let ipdPx = resolvedIPDPx(for: face, canvasW: canvasW)
-                    let rawScale = (ipdPx * 1.45) / canvasW
-                    let s = clampScale(rawScale, min: max(0.075, slotWNorm * 0.16), max: min(0.32, slotWNorm * 0.44))
+                    let rawScale = (ipdPx * 0.95) / canvasW
+                    let s = clampScale(rawScale, min: max(0.065, slotWNorm * 0.115), max: min(0.21, slotWNorm * 0.26))
                     let primary = face.openSideIsRight ? face.rightShoulder : face.leftShoulder
                     let secondary = face.openSideIsRight ? face.leftShoulder : face.rightShoulder
                     for (idx, pt) in [primary, secondary].enumerated() {
-                        let bias = idx == 0 ? 5.0 : 0.0
-                        let overlap = pixelOverlapPenalty(
-                            candidateCenter: pt,
-                            candidateScale: s,
-                            existing: existingStickers,
-                            canvasSize: canvasSize
+                        addCandidate(
+                            point: pt,
+                            scale: s,
+                            rotation: face.rollDegrees * 0.35 + (idx == 0 ? 5.0 : -5.0),
+                            baseScore: 92.0 - Double(idx) * 4.0
                         )
-                        let faceOcclusion = allFacesOcclusionPenalty(
-                            candidateCenter: pt,
-                            candidateScale: s,
-                            allMaps: allMapsForFaceCheck,
-                            canvasSize: canvasSize
-                        )
-                        let score = 90.0 + bias - overlap * 165.0 - faceOcclusion * 120.0
-                        candidates.append((pt, s, face.rollDegrees * 0.4, score))
                     }
                 }
 
             case .safeCorner:
-                let cornerScale = clampScale(slotWNorm * 0.22, min: 0.10, max: 0.24)
-                for (cIdx, pt) in map.safeCornersInStrip.enumerated() {
-                    let orderBonus = Double(max(0, 6 - cIdx)) * 3.0
-                    let tilt = (cIdx % 2 == 0) ? -7.0 : 7.0
-                    let overlap = pixelOverlapPenalty(
-                        candidateCenter: pt,
-                        candidateScale: cornerScale,
-                        existing: existingStickers,
-                        canvasSize: canvasSize
-                    )
-                    let faceOcclusion = allFacesOcclusionPenalty(
-                        candidateCenter: pt,
-                        candidateScale: cornerScale,
-                        allMaps: allMapsForFaceCheck,
-                        canvasSize: canvasSize
-                    )
-                    let score = 82.0 + orderBonus - overlap * 175.0 - faceOcclusion * 160.0
-                    candidates.append((pt, cornerScale, tilt, score))
-                }
+                break
             }
 
-            // Fallback góc trống nếu không có khuôn mặt phù hợp (vd: không có mặt hoặc mặt quay ngang > 35° bị chặn gắn kính/vương miện)
-            let hasEligibleFaceForZone: Bool = {
-                switch preferredZone {
-                case .headCrown, .eyeBridge:
-                    return map.faces.contains(where: isEligibleForHeadAndEyeProps)
-                case .hairTemple:
-                    return map.faces.contains { abs($0.yawDegrees) <= 50.0 && $0.confidence >= 0.55 }
-                case .cheekAccent:
-                    return map.faces.contains { abs($0.yawDegrees) <= 45.0 && $0.confidence >= 0.60 }
-                case .shoulderBack:
-                    return !map.faces.isEmpty
-                case .safeCorner:
-                    return true
-                }
-            }()
+            // Always add crisp face-free corner & border-straddling candidates for every slot
+            let cornerScale = clampScale(slotWNorm * 0.145, min: 0.075, max: 0.185)
+            let compactScale = clampScale(slotWNorm * 0.112, min: 0.062, max: 0.145)
+            let baseCornerScore = (effectiveZone == .safeCorner) ? 94.0 : 86.0
 
-            if !hasEligibleFaceForZone && preferredZone != .safeCorner {
-                let fallbackScale = clampScale(slotWNorm * 0.21, min: 0.10, max: 0.24)
-                for (cIdx, pt) in map.safeCornersInStrip.prefix(3).enumerated() {
-                    let overlap = pixelOverlapPenalty(
-                        candidateCenter: pt,
-                        candidateScale: fallbackScale,
-                        existing: existingStickers,
-                        canvasSize: canvasSize
-                    )
-                    let faceOcclusion = allFacesOcclusionPenalty(
-                        candidateCenter: pt,
-                        candidateScale: fallbackScale,
-                        allMaps: allMapsForFaceCheck,
-                        canvasSize: canvasSize
-                    )
-                    let score = 48.0 - Double(cIdx) * 3.0 - overlap * 160.0 - faceOcclusion * 150.0
-                    candidates.append((pt, fallbackScale, cIdx % 2 == 0 ? -6.0 : 6.0, score))
+            for (cIdx, pt) in map.safeCornersInStrip.prefix(8).enumerated() {
+                let orderBonus = Double(max(0, 8 - cIdx)) * 2.4
+                let tilt = (cIdx % 2 == 0) ? -7.0 : 7.0
+                addCandidate(point: pt, scale: cornerScale, rotation: tilt, baseScore: baseCornerScore + orderBonus)
+                if cIdx < 4 {
+                    addCandidate(point: pt, scale: compactScale, rotation: tilt, baseScore: baseCornerScore - 3.5 + orderBonus)
                 }
             }
         }
 
-        // Bổ sung góc chân trang an toàn (chia riêng theo từng dải khi là `.twin2x4`)
+        // Frame margin & footer anchor points strictly outside photo slots (guaranteed zero face overlap)
         let footerPoints: [CGPoint]
         let footerScale: CGFloat
         if config.layout == .twin2x4 {
-            footerScale = 0.11
+            footerScale = 0.088
             if restrictToLeftHalf {
                 footerPoints = [
-                    CGPoint(x: 0.09, y: 0.935),
-                    CGPoint(x: 0.41, y: 0.935)
+                    CGPoint(x: 0.08, y: 0.942),
+                    CGPoint(x: 0.42, y: 0.942),
+                    CGPoint(x: 0.055, y: 0.045),
+                    CGPoint(x: 0.445, y: 0.045)
                 ]
             } else {
                 footerPoints = [
-                    CGPoint(x: 0.09, y: 0.935),
-                    CGPoint(x: 0.41, y: 0.935),
-                    CGPoint(x: 0.59, y: 0.935),
-                    CGPoint(x: 0.91, y: 0.935)
+                    CGPoint(x: 0.08, y: 0.942),
+                    CGPoint(x: 0.42, y: 0.942),
+                    CGPoint(x: 0.58, y: 0.942),
+                    CGPoint(x: 0.92, y: 0.942)
                 ]
             }
         } else {
-            footerScale = 0.16
+            footerScale = 0.118
             footerPoints = [
-                CGPoint(x: 0.16, y: 0.935),
-                CGPoint(x: 0.84, y: 0.935)
+                CGPoint(x: 0.12, y: 0.942),
+                CGPoint(x: 0.88, y: 0.942),
+                CGPoint(x: 0.09, y: 0.045),
+                CGPoint(x: 0.91, y: 0.045)
             ]
         }
 
         for (idx, pt) in footerPoints.enumerated() {
-            let overlap = pixelOverlapPenalty(
-                candidateCenter: pt,
-                candidateScale: footerScale,
-                existing: existingStickers,
-                canvasSize: canvasSize
+            addCandidate(
+                point: pt,
+                scale: footerScale,
+                rotation: idx % 2 == 0 ? -8.0 : 8.0,
+                baseScore: 52.0
             )
-            let score = 30.0 - overlap * 130.0
-            candidates.append((pt, footerScale, idx % 2 == 0 ? -8.0 : 8.0, score))
         }
 
-        let maxAllowedX: CGFloat = restrictToLeftHalf ? 0.465 : 0.955
-        let minAllowedX: CGFloat = restrictToLeftHalf ? 0.035 : 0.045
+        let faceFreeCandidates = candidates.filter { $0.faceOverlap <= 0.0001 }
+        let winner: ScoredCandidate?
+        if !faceFreeCandidates.isEmpty {
+            winner = faceFreeCandidates.max(by: { $0.score < $1.score })
+        } else {
+            winner = candidates.min { lhs, rhs in
+                if abs(lhs.faceOverlap - rhs.faceOverlap) > 0.001 {
+                    return lhs.faceOverlap < rhs.faceOverlap
+                }
+                return lhs.score > rhs.score
+            }
+        }
 
-        if let best = candidates.max(by: { $0.score < $1.score }) {
+        if let best = winner {
             return PlacedPhotoboothSticker(
                 assetID: asset.id,
                 assetSource: asset.source,
@@ -1945,7 +2015,7 @@ public enum PhotoboothSmartPlacementEngine {
             assetSource: asset.source,
             normalizedX: max(minAllowedX, min(maxAllowedX, fallback.x)),
             normalizedY: max(0.035, min(0.965, fallback.y)),
-            scale: config.layout == .twin2x4 ? 0.12 : 0.20,
+            scale: config.layout == .twin2x4 ? 0.09 : 0.13,
             rotationDegrees: 0,
             opacity: 1.0
         )
@@ -2039,14 +2109,13 @@ public enum PhotoboothSmartPlacementEngine {
             ]
         case .y2kRetro:
             roleGroups = [
-                ["pb_craft_star_sunglasses", "pb_fluent_sunglasses", "pb_retro_sunglasses", "pb_fluent_glasses"],
-                ["pb_craft_cat_ears", "pb_fluent_headphone", "pb_headphone_y2k", "pb_fluent_crown"],
                 ["pb_craft_chrome_butterfly", "pb_fluent_butterfly", "pb_butterfly_silver", "pb_fluent_gem_stone"],
                 ["pb_craft_vinyl_stars", "pb_fluent_mirror_ball", "pb_chrome_star", "pb_disco_ball"],
+                ["pb_craft_cat_ears", "pb_fluent_headphone", "pb_headphone_y2k", "pb_fluent_crown"],
                 ["pb_craft_silver_digicam", "pb_fluent_camera_flash", "pb_camera_mini", "pb_craft_film_roll"],
-                ["pb_fluent_optical_disk", "pb_fluent_kiss_mark", "pb_kiss_mark", "pb_fluent_shooting_star"],
-                ["pb_fluent_clapper_board", "pb_fluent_tickets", "pb_peace_hand", "pb_fluent_victory_hand"],
-                ["pb_fluent_sparkles", "pb_sparkle_trio", "pb_fluent_gem_stone"]
+                ["pb_fluent_sparkles", "pb_sparkle_trio", "pb_fluent_shooting_star", "pb_fluent_gem_stone"],
+                ["pb_fluent_optical_disk", "pb_fluent_clapper_board", "pb_fluent_tickets", "pb_peace_hand"],
+                ["pb_craft_blush_hearts", "pb_fluent_sparkling_heart", "pb_heart_gem", "pb_pastel_cloud"]
             ]
         case .minimalCafe:
             roleGroups = [
@@ -2212,57 +2281,193 @@ public enum PhotoboothSmartPlacementEngine {
         return penalty
     }
 
-    private static func allFacesOcclusionPenalty(
+    private static func computeSlotClutterGrid(
+        cgImage: CGImage,
+        isMirrored: Bool,
+        cropOffsetX: CGFloat,
+        cropOffsetY: CGFloat,
+        zoomScale: CGFloat,
+        slotRect: CGRect
+    ) -> [Float] {
+        let dim = 48
+        let cells = 8
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        var pixels = [UInt8](repeating: 128, count: dim * dim)
+        let ok: Bool = pixels.withUnsafeMutableBytes { rawBuf in
+            guard let ptr = rawBuf.baseAddress,
+                  let ctx = CGContext(
+                      data: ptr,
+                      width: dim,
+                      height: dim,
+                      bitsPerComponent: 8,
+                      bytesPerRow: dim,
+                      space: graySpace,
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue
+                  ) else {
+                return false
+            }
+            ctx.interpolationQuality = .low
+            let imgW = CGFloat(max(1, cgImage.width))
+            let imgH = CGFloat(max(1, cgImage.height))
+            let slotW = max(1.0, slotRect.width)
+            let slotH = max(1.0, slotRect.height)
+            let dstW = CGFloat(dim)
+            let dstH = CGFloat(dim)
+            let slotFill = max(slotW / imgW, slotH / imgH) * max(1.0, min(2.0, zoomScale))
+            let drawW = (imgW * slotFill / slotW) * dstW
+            let drawH = (imgH * slotFill / slotH) * dstH
+            let maxPanX = max(0.0, (drawW - dstW) * 0.5)
+            let maxPanY = max(0.0, (drawH - dstH) * 0.5)
+            let dx = (dstW - drawW) * 0.5 + cropOffsetX * maxPanX
+            let dy = (dstH - drawH) * 0.5 - cropOffsetY * maxPanY
+            ctx.saveGState()
+            if isMirrored {
+                ctx.translateBy(x: dstW, y: 0)
+                ctx.scaleBy(x: -1, y: 1)
+            }
+            ctx.draw(cgImage, in: CGRect(x: dx, y: dy, width: drawW, height: drawH))
+            ctx.restoreGState()
+            return true
+        }
+        guard ok else { return [Float](repeating: 0.25, count: cells * cells) }
+
+        var grid = [Float](repeating: 0.0, count: cells * cells)
+        let block = dim / cells
+        for cy in 0..<cells {
+            for cx in 0..<cells {
+                var sum: Float = 0
+                var count = 0
+                for py in (cy * block)..<((cy + 1) * block) {
+                    // CGContext bottom-left origin -> flip to top-left row order
+                    let row = dim - 1 - py
+                    let y0 = max(0, row - 1)
+                    let y1 = min(dim - 1, row + 1)
+                    for px in (cx * block)..<((cx + 1) * block) {
+                        let x0 = max(0, px - 1)
+                        let x1 = min(dim - 1, px + 1)
+                        let gx = abs(Int(pixels[row * dim + x1]) - Int(pixels[row * dim + x0]))
+                        let gy = abs(Int(pixels[y1 * dim + px]) - Int(pixels[y0 * dim + px]))
+                        sum += Float(gx + gy) / 510.0
+                        count += 1
+                    }
+                }
+                let avg = count > 0 ? (sum / Float(count)) : 0
+                grid[cy * cells + cx] = min(1.0, avg * 2.8)
+            }
+        }
+        return grid
+    }
+
+    private static func sampleClutter(grid: [Float], u: CGFloat, v: CGFloat) -> Float {
+        guard grid.count == 64 else { return 0.25 }
+        let cx = max(0, min(7, Int((u * 8.0).rounded(.down))))
+        let cy = max(0, min(7, Int((v * 8.0).rounded(.down))))
+        return grid[cy * 8 + cx]
+    }
+
+    private static func expandedFaceExclusionPixelRect(
+        _ faceBoxNorm: CGRect,
+        canvasSize: CGSize,
+        allowCrownAboveFace: Bool
+    ) -> CGRect {
+        let raw = facePixelRect(faceBoxNorm, canvasSize: canvasSize)
+        if allowCrownAboveFace {
+            let padX = raw.width * 0.06
+            let padBot = raw.height * 0.08
+            return CGRect(
+                x: raw.minX - padX,
+                y: raw.minY,
+                width: raw.width + padX * 2.0,
+                height: raw.height + padBot
+            )
+        }
+        let padX = raw.width * 0.14
+        let padTop = raw.height * 0.20
+        let padBot = raw.height * 0.10
+        return CGRect(
+            x: raw.minX - padX,
+            y: raw.minY - padTop,
+            width: raw.width + padX * 2.0,
+            height: raw.height + padTop + padBot
+        )
+    }
+
+    private static func strictFaceOverlapRatio(
         candidateCenter: CGPoint,
         candidateScale: CGFloat,
         allMaps: [PhotoboothSlotSemanticMap],
-        canvasSize: CGSize
+        canvasSize: CGSize,
+        allowCrownAboveFace: Bool
     ) -> Double {
         let candRect = stickerPixelRect(
             centerNormalized: candidateCenter,
             scale: candidateScale,
             canvasSize: canvasSize
         )
-        var penalty = 0.0
+        let candArea = Double(max(1.0, candRect.width * candRect.height))
+        var maxRatio = 0.0
         for map in allMaps {
             for face in map.faces {
-                let faceRect = facePixelRect(face.faceBoxInStrip, canvasSize: canvasSize)
-                    .insetBy(dx: -candRect.width * 0.08, dy: -candRect.height * 0.08)
-                let iou = rectIoU(candRect, faceRect)
-                if iou > 0 {
-                    penalty += iou * 3.5
+                let excl = expandedFaceExclusionPixelRect(
+                    face.faceBoxInStrip,
+                    canvasSize: canvasSize,
+                    allowCrownAboveFace: allowCrownAboveFace
+                )
+                let inter = candRect.intersection(excl)
+                if !inter.isNull && !inter.isEmpty {
+                    let ratio = Double(inter.width * inter.height) / candArea
+                    if ratio > maxRatio {
+                        maxRatio = ratio
+                    }
                 }
             }
         }
-        return penalty
+        return maxRatio
     }
 
-    private static func otherSlotFaceOcclusionPenalty(
+    private static func qrStampOverlapPenalty(
         candidateCenter: CGPoint,
         candidateScale: CGFloat,
-        anchorSlotIndex: Int,
-        allMaps: [PhotoboothSlotSemanticMap],
+        config: PhotoboothStripConfig,
         canvasSize: CGSize
     ) -> Double {
+        guard config.showQRStamp else { return 0.0 }
+        let w = max(1.0, canvasSize.width)
+        let h = max(1.0, canvasSize.height)
         let candRect = stickerPixelRect(
             centerNormalized: candidateCenter,
             scale: candidateScale,
             canvasSize: canvasSize
         )
-        var penalty = 0.0
-        for map in allMaps where map.slotIndex != anchorSlotIndex {
-            for face in map.faces {
-                let faceRect = facePixelRect(face.faceBoxInStrip, canvasSize: canvasSize)
-                let iou = rectIoU(candRect, faceRect)
-                if iou > 0 {
-                    penalty += iou * 3.0
-                }
+        let qrSide = min(w * 0.18, h * 0.10)
+        var qrRects: [CGRect] = []
+        if config.layout == .photoTime6Cut {
+            let x = (config.qrPosition == .footerLeft) ? (w * 0.03) : (w - w * 0.03 - qrSide)
+            qrRects.append(CGRect(x: x, y: h * 0.01, width: qrSide, height: qrSide))
+        } else if config.qrPosition == .topCorner {
+            qrRects.append(CGRect(x: w - w * 0.04 - qrSide, y: h * 0.015, width: qrSide, height: qrSide))
+        } else if config.layout == .twin2x4 {
+            let halfW = w * 0.5
+            let side = min(halfW * 0.24, h * 0.085)
+            let y = h - side - h * 0.015
+            for col in 0..<2 {
+                let x0 = CGFloat(col) * halfW
+                let x = (config.qrPosition == .footerLeft) ? (x0 + halfW * 0.05) : (x0 + halfW - halfW * 0.05 - side)
+                qrRects.append(CGRect(x: x, y: y, width: side, height: side))
             }
+        } else {
+            let y = h - qrSide - h * 0.015
+            let x = (config.qrPosition == .footerLeft) ? (w * 0.04) : (w - w * 0.04 - qrSide)
+            qrRects.append(CGRect(x: x, y: y, width: qrSide, height: qrSide))
         }
-        return penalty
+        var pen = 0.0
+        for qr in qrRects {
+            pen += rectIoU(candRect, qr.insetBy(dx: -8, dy: -8)) * 3.0
+        }
+        return pen
     }
 
-    private static func minPixelDistanceToFaces(
+    private static func minPixelDistanceToExpandedFaces(
         _ point: CGPoint,
         faces: [PhotoboothSlotSemanticMap.FaceAnchors],
         canvasSize: CGSize
@@ -2274,7 +2479,7 @@ public enum PhotoboothSmartPlacementEngine {
         let py = point.y * h
         var best = CGFloat.greatestFiniteMagnitude
         for f in faces {
-            let box = facePixelRect(f.faceBoxInStrip, canvasSize: canvasSize)
+            let box = expandedFaceExclusionPixelRect(f.faceBoxInStrip, canvasSize: canvasSize, allowCrownAboveFace: false)
             let cx = max(box.minX, min(px, box.maxX))
             let cy = max(box.minY, min(py, box.maxY))
             let d = hypot(px - cx, py - cy)
@@ -2672,6 +2877,159 @@ public enum PhotoboothQRCodeEngine {
         cg.textMatrix = .identity
         cg.textPosition = CGPoint(x: tx, y: ty)
         CTLineDraw(line, cg)
+        cg.restoreGState()
+    }
+}
+
+public enum PhotoboothPrintSheetComposer {
+
+    public static func composeColorPrintSheet(
+        stripCG: CGImage,
+        layout: PhotoboothLayout,
+        paper: PhotoboothPrintPaperSize,
+        includeSafeMargin: Bool = true,
+        includeCutGuides: Bool = true,
+        maxPreviewDimension: CGFloat? = nil
+    ) -> CGImage? {
+        let stripAspect = CGFloat(max(1, stripCG.width)) / CGFloat(max(1, stripCG.height))
+        let plan = PhotoboothPrintSheetPlan.make(
+            stripAspectRatio: stripAspect,
+            layout: layout,
+            paper: paper,
+            includeSafeMargin: includeSafeMargin
+        )
+
+        let fullW = plan.sheetSizePx.width
+        let fullH = plan.sheetSizePx.height
+        let scale: CGFloat
+        if let maxDim = maxPreviewDimension, maxDim > 64.0 {
+            scale = min(1.0, maxDim / max(fullW, fullH))
+        } else {
+            scale = 1.0
+        }
+
+        let outW = max(1, Int((fullW * scale).rounded()))
+        let outH = max(1, Int((fullH * scale).rounded()))
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+        guard let cg = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        let fOutW = CGFloat(outW)
+        let fOutH = CGFloat(outH)
+        cg.interpolationQuality = .high
+        cg.setAllowsAntialiasing(true)
+        cg.setShouldAntialias(true)
+
+        let white = CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 1.0]) ?? CGColor(gray: 1.0, alpha: 1.0)
+        cg.setFillColor(white)
+        cg.fill(CGRect(x: 0, y: 0, width: fOutW, height: fOutH))
+
+        for cell in plan.cellRects {
+            let sx = cell.minX * scale
+            let syTop = cell.minY * scale
+            let sw = cell.width * scale
+            let sh = cell.height * scale
+            let drawRect = CGRect(x: sx, y: fOutH - (syTop + sh), width: sw, height: sh)
+            cg.draw(stripCG, in: drawRect)
+        }
+
+        if includeCutGuides {
+            drawPrintCutGuides(cg: cg, plan: plan, scale: scale, fOutH: fOutH, colorSpace: cs)
+        }
+
+        return cg.makeImage()
+    }
+
+    public static func encode300DPIPrintJPEGData(cgImage: CGImage, quality: CGFloat = 0.96) -> Data? {
+        let mutableData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(mutableData as CFMutableData, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        let clampedQuality = max(0.75, min(1.0, quality))
+        let jfif: [CFString: Any] = [
+            kCGImagePropertyJFIFDensityUnit: 1,
+            kCGImagePropertyJFIFXDensity: 300,
+            kCGImagePropertyJFIFYDensity: 300
+        ]
+        let tiff: [CFString: Any] = [
+            kCGImagePropertyTIFFXResolution: 300,
+            kCGImagePropertyTIFFYResolution: 300,
+            kCGImagePropertyTIFFResolutionUnit: 2
+        ]
+        let props: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: clampedQuality,
+            kCGImagePropertyDPIWidth: 300,
+            kCGImagePropertyDPIHeight: 300,
+            kCGImagePropertyJFIFDictionary: jfif,
+            kCGImagePropertyTIFFDictionary: tiff
+        ]
+        CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return mutableData as Data
+    }
+
+    private static func drawPrintCutGuides(
+        cg: CGContext,
+        plan: PhotoboothPrintSheetPlan,
+        scale: CGFloat,
+        fOutH: CGFloat,
+        colorSpace: CGColorSpace
+    ) {
+        let hairlineColor = CGColor(colorSpace: colorSpace, components: [0.58, 0.58, 0.60, 0.55])
+            ?? CGColor(gray: 0.58, alpha: 0.55)
+        let cropColor = CGColor(colorSpace: colorSpace, components: [0.35, 0.35, 0.38, 0.72])
+            ?? CGColor(gray: 0.35, alpha: 0.72)
+
+        cg.saveGState()
+        cg.setStrokeColor(hairlineColor)
+        cg.setLineWidth(max(0.75, 1.2 * scale))
+
+        for cell in plan.cellRects {
+            let sx = cell.minX * scale
+            let syTop = cell.minY * scale
+            let sw = cell.width * scale
+            let sh = cell.height * scale
+            let r = CGRect(x: sx, y: fOutH - (syTop + sh), width: sw, height: sh)
+            cg.stroke(r)
+        }
+
+        // Subtle dashed scissor lines between tiled copies
+        if plan.columns > 1 || plan.rows > 1 {
+            cg.setStrokeColor(cropColor)
+            cg.setLineWidth(max(0.75, 1.3 * scale))
+            cg.setLineDash(phase: 0, lengths: [max(4.0, 12.0 * scale), max(3.0, 9.0 * scale)])
+
+            if plan.columns > 1 {
+                for c in 0..<(plan.columns - 1) {
+                    let leftCell = plan.cellRects[c]
+                    let rightCell = plan.cellRects[c + 1]
+                    let midX = ((leftCell.maxX + rightCell.minX) * 0.5) * scale
+                    cg.move(to: CGPoint(x: midX, y: 0))
+                    cg.addLine(to: CGPoint(x: midX, y: fOutH))
+                }
+            }
+            if plan.rows > 1 {
+                for r in 0..<(plan.rows - 1) {
+                    let topCell = plan.cellRects[r * plan.columns]
+                    let botCell = plan.cellRects[(r + 1) * plan.columns]
+                    let midYTop = ((topCell.maxY + botCell.minY) * 0.5) * scale
+                    let cgY = fOutH - midYTop
+                    cg.move(to: CGPoint(x: 0, y: cgY))
+                    cg.addLine(to: CGPoint(x: plan.sheetSizePx.width * scale, y: cgY))
+                }
+            }
+            cg.strokePath()
+        }
         cg.restoreGState()
     }
 }

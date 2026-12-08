@@ -85,8 +85,11 @@ enum PhotoboothRegression {
         logStage("6/7 Studio Vector QR (all 4 styles, all 80 frame palettes, CIDetector + Vision round-trip)")
         testCoreImageQRCodeRoundTrip()
 
-        logStage("7/7 Metal CIRenderDestination top-left Y-orientation, CIGuidedFilter & sharp-corner contracts")
+        logStage("7/8 Metal CIRenderDestination top-left Y-orientation, CIGuidedFilter & sharp-corner contracts")
         testMetalBackdropOrientationAndGuidedFilter(repoRoot: repoRoot)
+
+        logStage("8/8 Color-printer 300 DPI sheet composer & ImageIO DPI metadata")
+        testColorPrintSheetComposerAndDPI()
 
         let stats = counter.snapshot()
         print("PhotoboothRegression: \(stats.checks - stats.failures)/\(stats.checks) checks passed (\(stats.failures) failures)")
@@ -294,7 +297,7 @@ enum PhotoboothRegression {
                 }
             }
         }
-        expect(textureCount == 28, "Expected 28 textured frame styles (8 root + 12 StudioTextures + 8 CraftFrames), got \(textureCount)")
+        expect(textureCount == 30, "Expected 30 textured frame styles (8 root + 12 StudioTextures + 10 CraftFrames), got \(textureCount)")
 
         let rendererPath = repoRoot.appendingPathComponent("AISmartFramingCamera/Services/PhotoboothStripRenderer.swift")
         let editorPath = repoRoot.appendingPathComponent("AISmartFramingCamera/Views/PhotoboothEditorSheetView.swift")
@@ -322,11 +325,13 @@ enum PhotoboothRegression {
         let craftStickerDir = assetsDir.appendingPathComponent("CraftStickers")
         let studioTexDir = assetsDir.appendingPathComponent("StudioTextures")
         let craftFrameDir = assetsDir.appendingPathComponent("CraftFrames")
+        let frameDecorDir = assetsDir.appendingPathComponent("FrameDecors")
         let studioBackdropDir = assetsDir.appendingPathComponent("StudioBackdrops")
 
         let rootPNGs = listFiles(in: assetsDir, prefix: "pb_", ext: "png")
         let fluentPNGs = listFiles(in: fluentDir, prefix: "pb_fluent_", ext: "png")
         let craftPNGs = listFiles(in: craftStickerDir, prefix: "pb_craft_", ext: "png")
+        let frameDecorPNGs = listFiles(in: frameDecorDir, prefix: "pb_", ext: "png")
         let rootJPGs = listFiles(in: assetsDir, prefix: "pb_tex_", ext: "jpg")
         let studioJPGs = listFiles(in: studioTexDir, prefix: "pb_studio_tex_", ext: "jpg")
         let craftFrameJPGs = listFiles(in: craftFrameDir, prefix: "pb_craft_frame_", ext: "jpg")
@@ -335,12 +340,13 @@ enum PhotoboothRegression {
         expect(rootPNGs.count >= 36, "Expected >= 36 root pb_*.png stickers, got \(rootPNGs.count)")
         expect(fluentPNGs.count >= 34, "Expected >= 34 FluentStickers/pb_fluent_*.png stickers, got \(fluentPNGs.count)")
         expect(craftPNGs.count >= 16, "Expected >= 16 CraftStickers/pb_craft_*.png stickers, got \(craftPNGs.count)")
+        expect(frameDecorPNGs.count >= 8, "Expected >= 8 FrameDecors/pb_*.png sprites, got \(frameDecorPNGs.count)")
         expect(rootJPGs.count >= 8, "Expected >= 8 root pb_tex_*.jpg textures, got \(rootJPGs.count)")
         expect(studioJPGs.count >= 12, "Expected >= 12 StudioTextures/pb_studio_tex_*.jpg textures, got \(studioJPGs.count)")
-        expect(craftFrameJPGs.count >= 8, "Expected >= 8 CraftFrames/pb_craft_frame_*.jpg textures, got \(craftFrameJPGs.count)")
+        expect(craftFrameJPGs.count >= 10, "Expected >= 10 CraftFrames/pb_craft_frame_*.jpg textures, got \(craftFrameJPGs.count)")
         expect(backdropJPGs.count >= 9, "Expected >= 9 StudioBackdrops/pb_bg_*.jpg backdrops, got \(backdropJPGs.count)")
 
-        for url in rootPNGs + fluentPNGs + craftPNGs {
+        for url in rootPNGs + fluentPNGs + craftPNGs + frameDecorPNGs {
             if let cg = decodeCGImage(at: url) {
                 expect(cg.width >= 32 && cg.height >= 32, "Sticker \(url.lastPathComponent) invalid dimensions \(cg.width)x\(cg.height)")
             } else {
@@ -513,6 +519,53 @@ enum PhotoboothRegression {
                 }
             }
         }
+
+        // Face-clearance regression: auto-decorate must NEVER cover detected face cores across all 4 styles
+        let portraitSlots6 = (0..<6).map { _ in PhotoboothSlotPhoto(image: primarySharp) }
+        for layout in [PhotoboothLayout.strip4x1, .grid2x2, .photoTime6Cut, .twin2x4] {
+            let cfg = PhotoboothStripConfig(layout: layout, frameStyle: .oldmoonWhite, showQRStamp: true)
+            let maps = await PhotoboothSmartPlacementEngine.analyzeSlots(
+                slots: Array(portraitSlots6.prefix(layout.slotCount)),
+                config: cfg
+            )
+            let canvas = layout.canvasSize
+            for style in PhotoboothAutoDecorateStyle.allCases {
+                let placed = PhotoboothSmartPlacementEngine.generateAutoDecoratedStickers(
+                    style: style,
+                    maps: maps,
+                    availableAssets: sampleAssets,
+                    config: cfg
+                )
+                expect(!placed.isEmpty, "Face-clearance test produced empty stickers for \(style.rawValue) on \(layout.rawValue)")
+                for st in placed {
+                    let sidePx = max(16.0, canvas.width * st.scale)
+                    let stRect = CGRect(
+                        x: st.normalizedX * canvas.width - sidePx * 0.5,
+                        y: st.normalizedY * canvas.height - sidePx * 0.5,
+                        width: sidePx,
+                        height: sidePx
+                    )
+                    for m in maps {
+                        for face in m.faces {
+                            let fRect = CGRect(
+                                x: face.faceBoxInStrip.minX * canvas.width,
+                                y: face.faceBoxInStrip.minY * canvas.height,
+                                width: face.faceBoxInStrip.width * canvas.width,
+                                height: face.faceBoxInStrip.height * canvas.height
+                            )
+                            let inter = stRect.intersection(fRect)
+                            let overlapRatio = (!inter.isNull && !inter.isEmpty)
+                                ? (inter.width * inter.height) / max(1.0, stRect.width * stRect.height)
+                                : 0.0
+                            expect(
+                                overlapRatio <= 0.001,
+                                "Auto sticker \(st.assetID) covered face (ratio=\(overlapRatio)) style=\(style.rawValue) layout=\(layout.rawValue)"
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private enum ProbeResult: Equatable, CustomStringConvertible {
@@ -672,6 +725,8 @@ enum PhotoboothRegression {
         let cameraMainSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/CameraMainView.swift"), encoding: .utf8)) ?? ""
         let arOverlaySource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/ARFramingOverlayView.swift"), encoding: .utf8)) ?? ""
         let liveEngineSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Services/PhotoboothLiveBackdropEngine.swift"), encoding: .utf8)) ?? ""
+        let overlaySource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/PhotoboothCameraOverlayView.swift"), encoding: .utf8)) ?? ""
+        let editorSource = (try? String(contentsOf: repoRoot.appendingPathComponent("AISmartFramingCamera/Views/PhotoboothEditorSheetView.swift"), encoding: .utf8)) ?? ""
 
         expect(rendererSource.contains("cg.clip(to: rect)") && !rendererSource.contains("cornerRadius: slotCorner"), "PhotoboothStripRenderer must strictly clip slots to sharp 90deg rect without corner rounding")
         expect(rendererSource.contains("PhotoboothQRCodeEngine.renderStudioQRCard"), "PhotoboothStripRenderer must use PhotoboothQRCodeEngine")
@@ -679,6 +734,8 @@ enum PhotoboothRegression {
         expect(cameraMainSource.contains("viewModel.isPhotoboothModeActive ? 0 :"), "CameraMainView must remove rounded viewfinder corners in Photobooth mode")
         expect(arOverlaySource.contains("!viewModel.isPhotoboothModeActive"), "ARFramingOverlayView must suppress HorizonLevelerView/grids during Photobooth")
         expect(liveEngineSource.contains("CIRenderDestination(mtlTexture:"), "PhotoboothLiveBackdropEngine must use CIRenderDestination(mtlTexture:commandBuffer:)")
+        expect(overlaySource.contains("if !isLandscape"), "PhotoboothCameraOverlayView must hide boothCropMatteLayer in landscape for full-frame capture")
+        expect(editorSource.contains("Lưu ảnh") && editorSource.contains("Lưu để in máy in màu"), "PhotoboothEditorSheetView must offer both photo save and color-printer save choices")
 
         // 7a2. Photobooth-only physical orientation gravity resolution & hysteresis
         let oLeft = PhotoboothPhysicalOrientation.resolveFromGravity(gx: -0.98, gy: -0.10, gz: 0.0, previous: .portrait)
@@ -857,6 +914,59 @@ enum PhotoboothRegression {
         ctx.interpolationQuality = .high
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: dstW, height: dstH))
         return ctx.makeImage() ?? image
+    }
+
+    private static func testColorPrintSheetComposerAndDPI() {
+        let plan4x1On4x6 = PhotoboothPrintSheetPlan.make(stripAspectRatio: 600.0 / 1800.0, layout: .strip4x1, paper: .photo4x6, includeSafeMargin: true)
+        expect(plan4x1On4x6.copyCount == 2 && plan4x1On4x6.columns == 2 && plan4x1On4x6.rows == 1, "4x1 on 4x6 should pack 2 strips side-by-side")
+        expect(plan4x1On4x6.sheetSizePx == CGSize(width: 1200, height: 1800), "4x6 sheet must be 1200x1800 @ 300 DPI")
+
+        let plan2x2On4x6 = PhotoboothPrintSheetPlan.make(stripAspectRatio: 1200.0 / 1560.0, layout: .grid2x2, paper: .photo4x6, includeSafeMargin: true)
+        expect(plan2x2On4x6.copyCount == 1, "2x2 on 4x6 should place 1 full print")
+
+        let plan4x1OnA4 = PhotoboothPrintSheetPlan.make(stripAspectRatio: 600.0 / 1800.0, layout: .strip4x1, paper: .a4Sheet, includeSafeMargin: true)
+        expect(plan4x1OnA4.copyCount == 8 && plan4x1OnA4.columns == 4 && plan4x1OnA4.rows == 2, "4x1 on A4 should tile 8 strips")
+        expect(plan4x1OnA4.sheetSizePx == CGSize(width: 2480, height: 3508), "A4 sheet must be 2480x3508 @ 300 DPI")
+
+        let plan6CutOnA4 = PhotoboothPrintSheetPlan.make(stripAspectRatio: 1200.0 / 1800.0, layout: .photoTime6Cut, paper: .a4Sheet, includeSafeMargin: true)
+        expect(plan6CutOnA4.copyCount == 4 && plan6CutOnA4.columns == 2 && plan6CutOnA4.rows == 2, "6 Cut on A4 should tile 4 prints")
+
+        guard let stripImg = makeSyntheticPatternCGImage(width: 600, height: 1800) else {
+            expect(false, "Failed to create synthetic 4x1 strip for color print test")
+            return
+        }
+
+        for paper in PhotoboothPrintPaperSize.allCases {
+            guard let sheetCG = PhotoboothPrintSheetComposer.composeColorPrintSheet(
+                stripCG: stripImg,
+                layout: .strip4x1,
+                paper: paper,
+                includeSafeMargin: true,
+                includeCutGuides: true,
+                maxPreviewDimension: nil
+            ) else {
+                expect(false, "composeColorPrintSheet returned nil for \(paper.rawValue)")
+                continue
+            }
+            let expectedW = Int(paper.pixelSize300DPI.width)
+            let expectedH = Int(paper.pixelSize300DPI.height)
+            expect(sheetCG.width == expectedW && sheetCG.height == expectedH,
+                   "Print sheet \(paper.rawValue) expected \(expectedW)x\(expectedH), got \(sheetCG.width)x\(sheetCG.height)")
+
+            guard let jpegData = PhotoboothPrintSheetComposer.encode300DPIPrintJPEGData(cgImage: sheetCG, quality: 0.96) else {
+                expect(false, "encode300DPIPrintJPEGData returned nil for \(paper.rawValue)")
+                continue
+            }
+            expect(jpegData.count > 10_000, "Encoded 300 DPI print JPEG unexpectedly small: \(jpegData.count) bytes")
+            if let src = CGImageSourceCreateWithData(jpegData as CFData, nil),
+               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+                let dpiW = (props[kCGImagePropertyDPIWidth] as? NSNumber)?.intValue ?? 0
+                let dpiH = (props[kCGImagePropertyDPIHeight] as? NSNumber)?.intValue ?? 0
+                expect(dpiW == 300 && dpiH == 300, "Print JPEG \(paper.rawValue) DPI metadata mismatch: \(dpiW)x\(dpiH)")
+            } else {
+                expect(false, "Failed to read ImageIO properties from 300 DPI print JPEG")
+            }
+        }
     }
 
     private static func makeSyntheticPatternCGImage(width: Int, height: Int) -> CGImage? {

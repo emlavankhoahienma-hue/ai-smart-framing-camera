@@ -530,6 +530,8 @@ public enum PhotoboothFrameStyle: String, CaseIterable, Identifiable, Codable, S
         case .craftElevatorSteel: return "CraftFrames/pb_craft_frame_elevator_steel.jpg"
         case .craftMidnightStars: return "CraftFrames/pb_craft_frame_midnight_stars.jpg"
         case .craftCrimsonVelvet: return "CraftFrames/pb_craft_frame_crimson_velvet.jpg"
+        case .christmasCrimsonDoodle: return "CraftFrames/pb_craft_frame_christmas_red.jpg"
+        case .vietnamSeptember2: return "CraftFrames/pb_craft_frame_vietnam_kraft.jpg"
         default: return nil
         }
     }
@@ -1793,5 +1795,124 @@ public struct PhotoboothStripConfig: Equatable, Codable, Sendable {
         self.qrStyle = try c.decodeIfPresent(PhotoboothQRStyle.self, forKey: .qrStyle) ?? .studioRounded
         self.qrPosition = try c.decodeIfPresent(PhotoboothQRPosition.self, forKey: .qrPosition) ?? .footerRight
         self.footerSubtitle = try c.decodeIfPresent(String.self, forKey: .footerSubtitle) ?? ""
+    }
+}
+
+public enum PhotoboothPrintPaperSize: String, CaseIterable, Identifiable, Codable, Sendable {
+    case photo4x6 = "4x6"
+    case a4Sheet = "a4"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .photo4x6: return "4×6\" (10×15 cm)"
+        case .a4Sheet: return "A4 (21×29.7 cm)"
+        }
+    }
+
+    public var shortBadge: String {
+        switch self {
+        case .photo4x6: return "4×6\""
+        case .a4Sheet: return "A4"
+        }
+    }
+
+    public var shortFileTag: String {
+        switch self {
+        case .photo4x6: return "4x6_300DPI"
+        case .a4Sheet: return "A4_300DPI"
+        }
+    }
+
+    public var pixelSize300DPI: CGSize {
+        switch self {
+        case .photo4x6: return CGSize(width: 1200, height: 1800)
+        case .a4Sheet: return CGSize(width: 2480, height: 3508)
+        }
+    }
+}
+
+public struct PhotoboothPrintSheetPlan: Equatable, Sendable {
+    public let paper: PhotoboothPrintPaperSize
+    public let sheetSizePx: CGSize
+    public let columns: Int
+    public let rows: Int
+    public let cellRects: [CGRect]
+
+    public var copyCount: Int { cellRects.count }
+
+    public static func make(
+        stripAspectRatio: CGFloat,
+        layout: PhotoboothLayout,
+        paper: PhotoboothPrintPaperSize,
+        includeSafeMargin: Bool
+    ) -> PhotoboothPrintSheetPlan {
+        let safeAspect = max(0.2, min(4.0, stripAspectRatio))
+        let sheet = paper.pixelSize300DPI
+        let (cols, rows): (Int, Int) = {
+            switch paper {
+            case .photo4x6:
+                switch layout {
+                case .strip4x1, .strip3x1, .strip2x1:
+                    return (2, 1)
+                default:
+                    return (1, 1)
+                }
+            case .a4Sheet:
+                switch layout {
+                case .strip4x1:
+                    return (4, 2)
+                case .strip3x1, .strip2x1:
+                    return (3, 2)
+                default:
+                    return (2, 2)
+                }
+            }
+        }()
+
+        let outerMargin: CGFloat = {
+            guard includeSafeMargin else { return 0.0 }
+            return paper == .photo4x6 ? 36.0 : 60.0
+        }()
+
+        let gap: CGFloat = {
+            guard cols * rows > 1 else { return 0.0 }
+            if paper == .photo4x6 && cols == 2 && rows == 1 {
+                return includeSafeMargin ? 24.0 : 0.0
+            }
+            return includeSafeMargin ? 28.0 : 12.0
+        }()
+
+        let availW = max(64.0, sheet.width - outerMargin * 2.0 - gap * CGFloat(cols - 1))
+        let availH = max(64.0, sheet.height - outerMargin * 2.0 - gap * CGFloat(rows - 1))
+        let cellMaxW = availW / CGFloat(cols)
+        let cellMaxH = availH / CGFloat(rows)
+
+        let drawW = min(cellMaxW, cellMaxH * safeAspect)
+        let drawH = drawW / safeAspect
+
+        let blockW = CGFloat(cols) * drawW + CGFloat(cols - 1) * gap
+        let blockH = CGFloat(rows) * drawH + CGFloat(rows - 1) * gap
+        let startX = (sheet.width - blockW) * 0.5
+        let startY = (sheet.height - blockH) * 0.5
+
+        var rects: [CGRect] = []
+        rects.reserveCapacity(cols * rows)
+        for r in 0..<rows {
+            for c in 0..<cols {
+                let x = startX + CGFloat(c) * (drawW + gap)
+                let y = startY + CGFloat(r) * (drawH + gap)
+                rects.append(CGRect(x: x, y: y, width: drawW, height: drawH))
+            }
+        }
+
+        return PhotoboothPrintSheetPlan(
+            paper: paper,
+            sheetSizePx: sheet,
+            columns: cols,
+            rows: rows,
+            cellRects: rects
+        )
     }
 }

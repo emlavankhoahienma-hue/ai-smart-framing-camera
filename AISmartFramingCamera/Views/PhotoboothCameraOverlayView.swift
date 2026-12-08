@@ -263,23 +263,24 @@ public struct PhotoboothViewfinderOverlay: View {
             let physOrientation = viewModel.photoboothPhysicalOrientation
             let isLandscape = physOrientation.isLandscape
             let uiRot = physOrientation.uiRotationDegrees
-            let effectiveScreenAspect = isLandscape ? (1.0 / max(0.3, slotAspect)) : slotAspect
             let topClearance = topInset + 48
             let bottomClearance = bottomInset + 56
             let usableH = max(120, h - 2.0 * max(topClearance, bottomClearance))
-            let guideW = min(w * (isLandscape ? 0.94 : 0.88), usableH * effectiveScreenAspect)
-            let guideH = guideW / max(0.3, effectiveScreenAspect)
+            let guideW = min(w * 0.88, usableH * slotAspect)
+            let guideH = guideW / max(0.3, slotAspect)
             let windowCenterY = h * 0.5
 
             ZStack {
-                boothCropMatteLayer(
-                    canvasSize: CGSize(width: w, height: h),
-                    windowSize: CGSize(width: guideW, height: guideH),
-                    windowCenterY: windowCenterY,
-                    frameStyle: activeFrame
-                )
-                .animation(.easeInOut(duration: 0.22), value: isLandscape)
-                .allowsHitTesting(false)
+                if !isLandscape {
+                    boothCropMatteLayer(
+                        canvasSize: CGSize(width: w, height: h),
+                        windowSize: CGSize(width: guideW, height: guideH),
+                        windowCenterY: windowCenterY,
+                        frameStyle: activeFrame
+                    )
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                }
 
                 VStack(spacing: 0) {
                     // 2. Thanh đỉnh khung ngắm tối giản: Chỉ báo tiến độ chụp (trái/giữa) + Nút Phông nền gọn (phải)
@@ -390,6 +391,7 @@ public struct PhotoboothViewfinderOverlay: View {
                         .transition(.opacity)
                 }
             }
+            .animation(.easeInOut(duration: 0.2), value: isLandscape)
         }
         .sheet(isPresented: $viewModel.isPhotoboothLiveFramePickerOpen) {
             liveFramePickerSheet

@@ -80,9 +80,17 @@ public struct PhotoboothEditorSheetView: View {
     @State private var isStylizingSlots: Bool = false
     @State private var stylizeTask: Task<Void, Never>? = nil
 
-    // Save / Share / Timelapse
+    // Save / Print / Share / Timelapse
     @State private var isSavingStrip: Bool = false
     @State private var justSavedStrip: Bool = false
+    @State private var showSaveChoiceDialog: Bool = false
+    @State private var showColorPrintSheet: Bool = false
+    @State private var selectedPrintPaper: PhotoboothPrintPaperSize = .photo4x6
+    @State private var printSafeMargin: Bool = true
+    @State private var printCutGuides: Bool = true
+    @State private var printPreviewImage: UIImage? = nil
+    @State private var printPreviewTask: Task<Void, Never>? = nil
+    @State private var isLaunchingAirPrint: Bool = false
     @State private var shareImage: UIImage? = nil
     @State private var showShareSheet: Bool = false
     @State private var showTimelapseSheet: Bool = false
@@ -301,6 +309,15 @@ public struct PhotoboothEditorSheetView: View {
                     PhotoboothShareSheet(items: [shareImage])
                 }
             }
+            .sheet(isPresented: $showColorPrintSheet, onDismiss: {
+                printPreviewTask?.cancel()
+                printPreviewTask = nil
+                printPreviewImage = nil
+            }) {
+                colorPrintExportSheet
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
             .fullScreenCover(isPresented: $showTimelapseSheet) {
                 PhotoboothTimelapsePreviewSheet(
                     viewModel: viewModel,
@@ -345,6 +362,8 @@ public struct PhotoboothEditorSheetView: View {
                 qualityRankTask = nil
                 backdropTask?.cancel()
                 backdropTask = nil
+                printPreviewTask?.cancel()
+                printPreviewTask = nil
             }
             .onChangeCompatible(of: viewModel.photoboothStripConfig) { newConfig in
                 justSavedStrip = false
@@ -447,7 +466,10 @@ public struct PhotoboothEditorSheetView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Tùy chọn bản in")
 
-            Button(action: saveStrip) {
+            Button(action: {
+                HapticFeedbackService.shared.triggerSelectionChange()
+                showSaveChoiceDialog = true
+            }) {
                 HStack(spacing: 4.5) {
                     if justSavedStrip {
                         Image(systemName: "checkmark")
@@ -468,6 +490,19 @@ public struct PhotoboothEditorSheetView: View {
             }
             .buttonStyle(.plain)
             .disabled(isSavingStrip || viewModel.photoboothFilledCount == 0)
+            .confirmationDialog(
+                "Chọn kiểu lưu",
+                isPresented: $showSaveChoiceDialog,
+                titleVisibility: .visible
+            ) {
+                Button("Lưu ảnh") {
+                    saveStrip()
+                }
+                Button("Lưu để in máy in màu") {
+                    openColorPrintSheet()
+                }
+                Button("Hủy", role: .cancel) {}
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
@@ -3094,24 +3129,25 @@ public struct PhotoboothEditorSheetView: View {
     @MainActor
     private func applySmartAutoDecorate(style: PhotoboothAutoDecorateStyle) {
         HapticFeedbackService.shared.triggerMedium()
+        let slotsSnapshot = viewModel.photoboothSlots
+        let configSnapshot = viewModel.photoboothStripConfig
+        let available = assetManager.bundledStickers
+            + assetManager.onlineStickers.filter { assetManager.downloadedOnlineIDs.contains($0.id) }
+        isAnalyzingFaces = true
         Task {
-            var maps = slotSemanticMaps
-            if maps.isEmpty {
-                maps = await PhotoboothSmartPlacementEngine.analyzeSlots(
-                    slots: viewModel.photoboothSlots,
-                    config: viewModel.photoboothStripConfig
-                )
-            }
-            let available = assetManager.bundledStickers
-                + assetManager.onlineStickers.filter { assetManager.downloadedOnlineIDs.contains($0.id) }
+            let maps = await PhotoboothSmartPlacementEngine.analyzeSlots(
+                slots: slotsSnapshot,
+                config: configSnapshot
+            )
             let generated = PhotoboothSmartPlacementEngine.generateAutoDecoratedStickers(
                 style: style,
                 maps: maps,
                 availableAssets: available,
-                config: viewModel.photoboothStripConfig
+                config: configSnapshot
             )
             await MainActor.run {
                 self.slotSemanticMaps = maps
+                self.isAnalyzingFaces = false
                 self.pushStickerUndoSnapshot()
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
                     self.viewModel.photoboothPlacedStickers = generated
@@ -3295,6 +3331,283 @@ public struct PhotoboothEditorSheetView: View {
                 showTransientFeedback("Chưa có quyền lưu ảnh hoặc bộ nhớ bận.")
             }
         }
+    }
+
+    @MainActor
+    private func openColorPrintSheet() {
+        let plan = PhotoboothPrintSheetPlan.make(
+            stripAspectRatio: viewModel.photoboothStripConfig.layout.aspectRatio,
+            layout: viewModel.photoboothStripConfig.layout,
+            paper: selectedPrintPaper,
+            includeSafeMargin: printSafeMargin
+        )
+        printCutGuides = plan.copyCount > 1
+        showColorPrintSheet = true
+        refreshColorPrintPreview()
+    }
+
+    @MainActor
+    private func refreshColorPrintPreview() {
+        printPreviewTask?.cancel()
+        let slotsSnapshot = viewModel.photoboothSlots
+        let configSnapshot = viewModel.photoboothStripConfig
+        let stickersSnapshot = viewModel.photoboothPlacedStickers
+        let paper = selectedPrintPaper
+        let safeMargin = printSafeMargin
+        let cutGuides = printCutGuides
+        let mgr = assetManager
+
+        printPreviewTask = Task {
+            let stripCG = await CameraViewModel.renderPhotoboothStripAsync(
+                slots: slotsSnapshot,
+                config: configSnapshot,
+                stickers: stickersSnapshot,
+                assetManager: mgr,
+                targetWidth: 960
+            )
+            guard !Task.isCancelled, let stripCG else { return }
+            let previewCG = await Task.detached(priority: .userInitiated) {
+                autoreleasepool {
+                    PhotoboothPrintSheetComposer.composeColorPrintSheet(
+                        stripCG: stripCG,
+                        layout: configSnapshot.layout,
+                        paper: paper,
+                        includeSafeMargin: safeMargin,
+                        includeCutGuides: cutGuides,
+                        maxPreviewDimension: 960
+                    )
+                }
+            }.value
+            guard !Task.isCancelled, let previewCG else { return }
+            await MainActor.run {
+                self.printPreviewImage = UIImage(cgImage: previewCG)
+            }
+        }
+    }
+
+    @MainActor
+    private func saveColorPrintSheet() {
+        isSavingStrip = true
+        let paper = selectedPrintPaper
+        let safeMargin = printSafeMargin
+        let cutGuides = printCutGuides
+        viewModel.savePhotoboothColorPrintToLibrary(
+            paper: paper,
+            includeSafeMargin: safeMargin,
+            includeCutGuides: cutGuides
+        ) { success in
+            isSavingStrip = false
+            if success {
+                showColorPrintSheet = false
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    justSavedStrip = true
+                }
+            } else {
+                showTransientFeedback("Chưa có quyền lưu ảnh hoặc bộ nhớ bận.")
+            }
+        }
+    }
+
+    @MainActor
+    private func launchAirPrintSheet() {
+        guard !isLaunchingAirPrint else { return }
+        isLaunchingAirPrint = true
+        let paper = selectedPrintPaper
+        let safeMargin = printSafeMargin
+        let cutGuides = printCutGuides
+        Task { @MainActor in
+            let rendered = await viewModel.renderPhotoboothColorPrintDataAsync(
+                paper: paper,
+                includeSafeMargin: safeMargin,
+                includeCutGuides: cutGuides
+            )
+            isLaunchingAirPrint = false
+            guard let jpegData = rendered?.jpegData else {
+                showTransientFeedback("Không thể tạo bản in lúc này.")
+                return
+            }
+            let controller = UIPrintInteractionController.shared
+            let info = UIPrintInfo(dictionary: nil)
+            info.outputType = .photo
+            info.jobName = "Align Studio \(paper.shortBadge)"
+            controller.printInfo = info
+            controller.printingItem = jpegData
+            controller.present(animated: true, completionHandler: nil)
+        }
+    }
+
+    private var colorPrintExportSheet: some View {
+        let layout = viewModel.photoboothStripConfig.layout
+        let plan = PhotoboothPrintSheetPlan.make(
+            stripAspectRatio: layout.aspectRatio,
+            layout: layout,
+            paper: selectedPrintPaper,
+            includeSafeMargin: printSafeMargin
+        )
+        let sheetAspect = plan.sheetSizePx.width / max(1.0, plan.sheetSizePx.height)
+
+        return NavigationStack {
+            ZStack {
+                AlignTheme.studioCanvas.ignoresSafeArea()
+
+                VStack(spacing: 16) {
+                    VStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.white)
+                                .aspectRatio(sheetAspect, contentMode: .fit)
+                                .overlay {
+                                    if let printPreviewImage {
+                                        Image(uiImage: printPreviewImage)
+                                            .resizable()
+                                            .interpolation(.high)
+                                            .scaledToFit()
+                                    } else {
+                                        ProgressView()
+                                            .tint(Color.black.opacity(0.6))
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .shadow(color: Color.black.opacity(0.45), radius: 14, y: 6)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+
+                        Text("\(selectedPrintPaper.displayName) · \(plan.copyCount) bản ghép · 300 DPI sRGB")
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                            .foregroundColor(AlignTheme.studioInkSecondary)
+                    }
+                    .frame(maxHeight: .infinity)
+
+                    VStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            ForEach(PhotoboothPrintPaperSize.allCases) { paper in
+                                let isSel = (selectedPrintPaper == paper)
+                                Button(action: {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                    selectedPrintPaper = paper
+                                    let updatedPlan = PhotoboothPrintSheetPlan.make(
+                                        stripAspectRatio: layout.aspectRatio,
+                                        layout: layout,
+                                        paper: paper,
+                                        includeSafeMargin: printSafeMargin
+                                    )
+                                    printCutGuides = updatedPlan.copyCount > 1
+                                    refreshColorPrintPreview()
+                                }) {
+                                    Text(paper.displayName)
+                                        .font(.system(size: 13, weight: isSel ? .semibold : .medium, design: .rounded))
+                                        .foregroundColor(isSel ? AlignTheme.studioActivePillInk : AlignTheme.studioInkPrimary)
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .fill(isSel ? AlignTheme.studioActivePillFill : AlignTheme.studioSurface)
+                                        )
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        VStack(spacing: 0) {
+                            Toggle(isOn: $printSafeMargin) {
+                                Text("Viền trắng an toàn (chống cắt lẹm)")
+                                    .font(.system(size: 14, weight: .regular, design: .rounded))
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
+                            }
+                            .tint(AlignTheme.studioPositive)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 46)
+
+                            Rectangle()
+                                .fill(AlignTheme.studioHairlineSubtle)
+                                .frame(height: 0.5)
+                                .padding(.leading, 14)
+
+                            Toggle(isOn: $printCutGuides) {
+                                Text("Vạch cắt mờ")
+                                    .font(.system(size: 14, weight: .regular, design: .rounded))
+                                    .foregroundColor(AlignTheme.studioInkPrimary)
+                            }
+                            .tint(AlignTheme.studioPositive)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 46)
+                        }
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(AlignTheme.studioSurface)
+                        )
+                        .onChangeCompatible(of: printSafeMargin) { _ in
+                            refreshColorPrintPreview()
+                        }
+                        .onChangeCompatible(of: printCutGuides) { _ in
+                            refreshColorPrintPreview()
+                        }
+
+                        HStack(spacing: 10) {
+                            Button(action: launchAirPrintSheet) {
+                                HStack(spacing: 6) {
+                                    if isLaunchingAirPrint {
+                                        ProgressView()
+                                            .tint(AlignTheme.studioInkPrimary)
+                                            .scaleEffect(0.85)
+                                    } else {
+                                        Image(systemName: "printer")
+                                            .font(.system(size: 14, weight: .medium))
+                                    }
+                                    Text("In ngay")
+                                        .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                                }
+                                .foregroundColor(AlignTheme.studioInkPrimary)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(AlignTheme.studioElevated)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSavingStrip || isLaunchingAirPrint)
+
+                            Button(action: saveColorPrintSheet) {
+                                HStack(spacing: 6) {
+                                    if isSavingStrip {
+                                        ProgressView()
+                                            .tint(AlignTheme.studioActivePillInk)
+                                            .scaleEffect(0.85)
+                                    }
+                                    Text("Lưu bản in")
+                                        .font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                                }
+                                .foregroundColor(AlignTheme.studioActivePillInk)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(AlignTheme.studioActivePillFill)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSavingStrip || isLaunchingAirPrint)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+                }
+            }
+            .navigationTitle("Lưu để in máy in màu")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Đóng") {
+                        showColorPrintSheet = false
+                    }
+                    .foregroundColor(AlignTheme.studioInkPrimary)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 
     @MainActor

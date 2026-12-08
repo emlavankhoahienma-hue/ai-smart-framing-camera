@@ -2683,6 +2683,124 @@ public final class CameraViewModel: ObservableObject {
         }
     }
 
+    public func renderPhotoboothColorPrintDataAsync(
+        paper: PhotoboothPrintPaperSize,
+        includeSafeMargin: Bool,
+        includeCutGuides: Bool
+    ) async -> (image: CGImage, jpegData: Data)? {
+        let slotsSnapshot = photoboothSlots
+        let configSnapshot = photoboothStripConfig
+        let stickersSnapshot = photoboothPlacedStickers
+        let assetManager = PhotoboothAssetManager.shared
+
+        guard let stripCG = await Self.renderPhotoboothStripAsync(
+            slots: slotsSnapshot,
+            config: configSnapshot,
+            stickers: stickersSnapshot,
+            assetManager: assetManager,
+            targetWidth: nil
+        ) else {
+            return nil
+        }
+
+        let layout = configSnapshot.layout
+        return await Task.detached(priority: .userInitiated) {
+            autoreleasepool {
+                guard let sheetCG = PhotoboothPrintSheetComposer.composeColorPrintSheet(
+                    stripCG: stripCG,
+                    layout: layout,
+                    paper: paper,
+                    includeSafeMargin: includeSafeMargin,
+                    includeCutGuides: includeCutGuides,
+                    maxPreviewDimension: nil
+                ),
+                let jpegData = PhotoboothPrintSheetComposer.encode300DPIPrintJPEGData(
+                    cgImage: sheetCG,
+                    quality: 0.96
+                ) else {
+                    return nil
+                }
+                return (sheetCG, jpegData)
+            }
+        }.value
+    }
+
+    public func savePhotoboothColorPrintToLibrary(
+        paper: PhotoboothPrintPaperSize,
+        includeSafeMargin: Bool,
+        includeCutGuides: Bool,
+        completion: @escaping (Bool) -> Void
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self else {
+                completion(false)
+                return
+            }
+            guard let result = await self.renderPhotoboothColorPrintDataAsync(
+                paper: paper,
+                includeSafeMargin: includeSafeMargin,
+                includeCutGuides: includeCutGuides
+            ) else {
+                completion(false)
+                return
+            }
+            let sheetCG = result.image
+            let printData = result.jpegData
+            let uiImg = UIImage(cgImage: sheetCG)
+
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                autoreleasepool {
+                    _ = AppPhotoStorageService.shared.persistCapture(
+                        id: UUID(),
+                        image: sheetCG,
+                        mainData: printData,
+                        format: .jpeg,
+                        sceneType: .portrait,
+                        preset: .standard,
+                        compositionRule: .ruleOfThirds,
+                        score: 1.0
+                    )
+                }
+
+                PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+                    Task { @MainActor [weak self] in
+                        guard let self else {
+                            completion(false)
+                            return
+                        }
+                        guard status == .authorized || status == .limited else {
+                            completion(false)
+                            return
+                        }
+                        PHPhotoLibrary.shared().performChanges({
+                            let req = PHAssetCreationRequest.forAsset()
+                            let opts = PHAssetResourceCreationOptions()
+                            opts.uniformTypeIdentifier = "public.jpeg"
+                            opts.originalFilename = "AlignAI_Print_\(paper.shortFileTag)_\(Int(Date().timeIntervalSince1970)).jpg"
+                            req.addResource(with: .photo, data: printData, options: opts)
+                            Self.addAssetPlaceholderToAlignStudioAlbum(req.placeholderForCreatedAsset)
+                        }) { [weak self] success, _ in
+                            Task { @MainActor [weak self] in
+                                guard let self else {
+                                    completion(false)
+                                    return
+                                }
+                                if success {
+                                    self.haptics.triggerSuccess()
+                                    self.latestAlbumThumbnail = uiImg
+                                    self.showHUDNotice("Đã lưu bản in màu \(paper.shortBadge) 300 DPI!")
+                                } else {
+                                    self.haptics.triggerError()
+                                }
+                                completion(success)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public nonisolated static func renderPhotoboothStripAsync(
         slots: [PhotoboothSlotPhoto?],
         config: PhotoboothStripConfig,
@@ -10892,7 +11010,7 @@ public final class CameraViewModel: ObservableObject {
         return PhotoProcessingSettings(preset: preset, scene: detectedScene, rule: activeCompositionRule,
             params: isAIFullColorEnabled ?
                 (geminiColorRecipe?.asAIColorParameters ?? currentAIColorParams ?? detectedScene.aiFullColorParameters) : nil,
-            applyFilm: apply, crop: isWindowedZoomActive, focalLength: windowedZoomFocalLength,
+            applyFilm: apply, crop: isWindowedZoomActive && !isPhotoboothModeActive, focalLength: windowedZoomFocalLength,
             aspect: windowedZoomAspectRatio,
             score: stateBeforeCapture == .alignmentPerfect ? 1 : (framingResult?.alignmentScore ?? 0.8),
             baseOpticalZoom: isWindowedZoomActive ? 1.0 : displayZoom,
@@ -10900,7 +11018,7 @@ public final class CameraViewModel: ObservableObject {
             simulatedUltraWideFactor: simulatedUltraWideFactor,
             windowCenter: windowedZoomNormalizedCenter,
             filmIntensity: Float(filmSimulationIntensity),
-            isHorizonLock: isHorizonLockEnabled,
+            isHorizonLock: isHorizonLockEnabled && !isPhotoboothModeActive,
             isMasterWatermark: isMasterWatermarkEnabled,
             watermarkDevice: masterWatermarkDeviceName,
             watermarkTheme: masterWatermarkTheme,
