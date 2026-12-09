@@ -1,0 +1,66 @@
+# Build errors - run 48237732526 - bdca81e3b036d68c6e308c46fd3dbd291240dafa
+
+=== Swift/clang error lines ===
+592:/Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotoboothCameraOverlayView.swift:251:13: error: initialization of immutable value 'filledSlots' was never used; consider replacing with assignment to '_' or removing it
+
+=== Last 60 lines of xcodebuild output ===
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/PhotographicStyleMetalKernel.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotographicStylesPadView.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmicColorScienceKernel.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Models/VintageCameraModels.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/UnifiedMetalColorEngine.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/VintageCameraDrawerView.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/MechanicalShutterEngine.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Models/PhotoboothModels.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/PhotoboothAssetManager.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/PhotoboothStripRenderer.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+
+SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotoboothCameraOverlayView.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+    cd /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera
+    
+/Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotoboothCameraOverlayView.swift:251:13: error: initialization of immutable value 'filledSlots' was never used; consider replacing with assignment to '_' or removing it
+        let filledSlots = viewModel.photoboothFilledCount
+        ~~~~^~~~~~~~~~~
+        _
+
+SwiftDriverJobDiscovery normal arm64 Compiling LiveColorHistogramHUDView.swift, StreetSpatialTrackingEngine.swift, VideoInfoFrameCompositor.swift, HighFidelityVideoExporter.swift, MasterWatermarkRenderer.swift, MasterWatermarkConfigSheet.swift, ProVideoManualControlsService.swift, UltraWideWarpEngine.swift, UltraSharpProtocols.swift, CameraFreezeCoordinator.swift, UltraSharpMetalEngine.swift, UltraSharpFrameSelector.swift, UltraSharpCaptureController.swift, UltraSharpService.swift, PhotoGallerySheetView.swift, WindowedZoomOverlayView.swift, TargetPatchFlow.swift, SuperResolutionMetalShaders.swift, SuperResolutionRAWEngine.swift, RAWCaptureCapabilityEngine.swift, AudioVULevelMeterView.swift, FujiFilmSimulations.swift, KodakFilmSimulations.swift, RicohGRSimulations.swift, CanonCCDSimulations.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+
+** BUILD FAILED **
+
+
+The following build commands failed:
+	SwiftCompile normal arm64 Compiling\ CCDDigicamSimulations.swift,\ VintagePhoneSimulations.swift,\ InstantPolaroidSimulations.swift,\ VintageCamSimulations.swift,\ AnalogDVSimulations.swift,\ CinemaAndStudioSimulations.swift,\ LiveEntityTracker.swift,\ CompositionAestheticSearch.swift,\ CameraFramingDirector.swift,\ OpenWorldSubjectDetector.swift,\ ProPhotoManualControlsService.swift,\ ProPhotoControlsOverlayView.swift,\ HorizonLevelerService.swift,\ PhotographicStyleModels.swift,\ PhotographicStyleMetalKernel.swift,\ PhotographicStylesPadView.swift,\ FilmicColorScienceKernel.swift,\ VintageCameraModels.swift,\ UnifiedMetalColorEngine.swift,\ VintageCameraDrawerView.swift,\ MechanicalShutterEngine.swift,\ PhotoboothModels.swift,\ PhotoboothAssetManager.swift,\ PhotoboothStripRenderer.swift,\ PhotoboothCameraOverlayView.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmSimulations/CCDDigicamSimulations.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmSimulations/VintagePhoneSimulations.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmSimulations/InstantPolaroidSimulations.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmSimulations/VintageCamSimulations.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmSimulations/AnalogDVSimulations.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmSimulations/CinemaAndStudioSimulations.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/LiveEntityTracker.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/CompositionAestheticSearch.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/CameraFramingDirector.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/OpenWorldSubjectDetector.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/ProPhotoManualControlsService.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/ProPhotoControlsOverlayView.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/HorizonLevelerService.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Models/PhotographicStyleModels.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/PhotographicStyleMetalKernel.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotographicStylesPadView.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/FilmicColorScienceKernel.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Models/VintageCameraModels.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/UnifiedMetalColorEngine.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/VintageCameraDrawerView.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/MechanicalShutterEngine.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Models/PhotoboothModels.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/PhotoboothAssetManager.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Services/PhotoboothStripRenderer.swift /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotoboothCameraOverlayView.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+	SwiftCompile normal arm64 /Users/runner/work/ai-smart-framing-camera/ai-smart-framing-camera/AISmartFramingCamera/Views/PhotoboothCameraOverlayView.swift (in target 'AISmartFramingCamera' from project 'AISmartFramingCamera')
+	Building project AISmartFramingCamera with scheme AISmartFramingCamera and configuration Release
+(3 failures)
