@@ -248,7 +248,6 @@ public struct PhotoboothViewfinderOverlay: View {
         let activeFrame = viewModel.photoboothStripConfig.frameStyle
         let targetTakes = viewModel.photoboothCapturePoolMode.targetTakeCount(for: layout)
         let capturedCount = viewModel.photoboothCapturedTakes.count
-        let filledSlots = viewModel.photoboothFilledCount
         let retakeIdx = viewModel.photoboothRetakeTargetSlotIndex
 
         GeometryReader { geo in
