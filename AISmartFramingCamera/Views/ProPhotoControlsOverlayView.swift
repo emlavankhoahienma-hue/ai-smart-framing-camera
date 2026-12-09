@@ -200,7 +200,6 @@ public struct ProPhotoTelemetryHUDView: View {
     }
 }
 
-// MARK: - Bottom Unified Pro Photo Manual Control Deck (Minimalist Obsidian Studio)
 public struct ProPhotoManualDeckView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var pro: ProPhotoManualControlsService
@@ -212,15 +211,25 @@ public struct ProPhotoManualDeckView: View {
 
     public var body: some View {
         VStack(spacing: 8) {
-            if viewModel.isProPhotoPanelExpanded {
-                ProPhotoAdjustmentDrawer(viewModel: viewModel, pro: pro)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
+            if !viewModel.isProPhotoPanelExpanded {
                 ViewfinderZoomSelectorPill(viewModel: viewModel)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
-            ProPhotoParameterBar(viewModel: viewModel, pro: pro)
+            VStack(spacing: 0) {
+                if viewModel.isProPhotoPanelExpanded {
+                    ProPhotoAdjustmentDrawer(viewModel: viewModel, pro: pro)
+                        .transition(.opacity)
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.09))
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 10)
+                }
+
+                ProPhotoParameterBar(viewModel: viewModel, pro: pro)
+            }
+            .background(ProStudioSurface(cornerRadius: 18, fillOpacity: viewModel.isProPhotoPanelExpanded ? 0.92 : 0.88))
         }
         .padding(.horizontal, 8)
         .animation(.spring(response: 0.26, dampingFraction: 0.86), value: viewModel.isProPhotoPanelExpanded)
@@ -228,7 +237,6 @@ public struct ProPhotoManualDeckView: View {
     }
 }
 
-// MARK: - Clean 7-Column Obsidian Pro Photo Instrument Bar
 private struct ProPhotoParameterBar: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject var pro: ProPhotoManualControlsService
@@ -261,15 +269,15 @@ private struct ProPhotoParameterBar: View {
                         if isSelected {
                             Capsule()
                                 .fill(Color.white)
-                                .frame(width: 18, height: 2.0)
+                                .frame(width: 20, height: 2.0)
                                 .matchedGeometryEffect(id: "proPhotoTopIndicator", in: activeBarNamespace)
-                                .padding(.top, 2)
+                                .padding(.top, 3)
                         }
 
                         VStack(spacing: 2.5) {
                             HStack(spacing: 2.5) {
                                 Text(tab.rawValue)
-                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                    .font(.system(size: 8.8, weight: .semibold, design: .monospaced))
                                     .tracking(0.4)
                                     .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
 
@@ -281,16 +289,16 @@ private struct ProPhotoParameterBar: View {
                             }
 
                             Text(valueText(for: tab))
-                                .font(.system(size: 10.6, weight: (isManual || isSelected) ? .bold : .medium, design: .monospaced))
+                                .font(.system(size: 11.0, weight: (isManual || isSelected) ? .bold : .medium, design: .monospaced))
                                 .monospacedDigit()
-                                .foregroundColor(isSelected ? .white : (isManual ? .white : AlignTheme.studioInkPrimary.opacity(0.76)))
+                                .foregroundColor(isSelected ? .white : (isManual ? .white : AlignTheme.studioInkPrimary.opacity(0.78)))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.66)
+                                .minimumScaleFactor(0.68)
                         }
-                        .padding(.top, 4)
+                        .padding(.top, 5)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 46)
+                    .frame(height: 50)
                     .background(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .fill(isSelected ? Color.white.opacity(0.09) : Color.clear)
@@ -304,7 +312,6 @@ private struct ProPhotoParameterBar: View {
             }
         }
         .padding(.horizontal, 4)
-        .background(ProStudioSurface(cornerRadius: 15, fillOpacity: 0.88))
     }
 
     private func isTabOverridden(_ tab: ProPhotoParameterTab) -> Bool {
@@ -605,8 +612,8 @@ private struct ProPhotoAdjustmentDrawer: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(ProStudioSurface(cornerRadius: 18, fillOpacity: 0.92))
+        .padding(.top, 12)
+        .padding(.bottom, 10)
     }
 
     private var activeHeaderValue: String {
@@ -1292,138 +1299,218 @@ private struct ProPhotoAdjustmentDrawer: View {
     }
 }
 
-// MARK: - Silky Relative-Drag Mechanical Optical Tape Ruler (Leica / Blackmagic / Final Cut Camera Style)
-/// Touching anywhere NEVER jumps the value — dragging left/right glides smoothly 1:1 while the tick-mark tape
-/// rolls under a fixed centered white reticle needle with soft cylindrical edge fade & double-tap reset!
+// MARK: - Precision Horizontal Ruler Slider
 struct ProPrecisionRulerDial: View {
     let normalizedValue: Double
     let tickCount: Int
     let majorEvery: Int
     var centerHighlight: Bool = false
     var accentHairline: LinearGradient? = nil
+    var showsSteppers: Bool = true
+    var height: CGFloat = 46
+    var stepDelta: Double? = nil
     var onDoubleTapReset: (() -> Void)? = nil
     let onChanged: (Double) -> Void
 
     @State private var dragStartNorm: Double? = nil
+    @State private var isDirectThumbGrab: Bool = false
+    @State private var hasDragged: Bool = false
     @State private var lastHapticBucket: Int = -1
     @State private var isActivelyDragging: Bool = false
 
+    private var clampedValue: Double {
+        max(0.0, min(1.0, normalizedValue.isFinite ? normalizedValue : 0.5))
+    }
+
+    private func nudge(direction: Double) {
+        let count = max(5, tickCount)
+        let delta = stepDelta ?? (1.0 / Double(max(12, count - 1)))
+        var next = max(0.0, min(1.0, clampedValue + direction * delta))
+        if centerHighlight && abs(next - 0.5) < delta * 0.45 {
+            next = 0.5
+            HapticFeedbackService.shared.triggerLight()
+        } else {
+            HapticFeedbackService.shared.triggerSelectionChange()
+        }
+        onChanged(next)
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            let width = max(1, geo.size.width)
-            let clamped = max(0.0, min(1.0, normalizedValue.isFinite ? normalizedValue : 0.5))
-            let count = max(5, tickCount)
-            // Generous virtual tape length (1.08x view width) gives silky sub-step precision without cramping ticks
-            let tapeSpan = max(width * 0.92, CGFloat(count - 1) * 7.5)
-
-            ZStack {
-                // Moving mechanical tick-mark tape centered on `clamped` under the fixed reticle needle
-                Canvas { context, size in
-                    let midX = size.width * 0.5
-                    let baseY = size.height - 6.0
-                    let offsetX = midX - CGFloat(clamped) * tapeSpan
-                    let majorStep = max(1, majorEvery)
-                    let centerIdx = count / 2
-
-                    for i in 0..<count {
-                        let t = CGFloat(i) / CGFloat(count - 1)
-                        let x = offsetX + t * tapeSpan
-                        if x < -4 || x > size.width + 4 { continue }
-
-                        let distFromCenter = abs(x - midX) / max(1, size.width * 0.5)
-                        let edgeFade = max(0.0, 1.0 - distFromCenter * distFromCenter * 0.92)
-                        let isCenter = centerHighlight && (i == centerIdx)
-                        let isMajor = (i % majorStep == 0) || i == count - 1
-                        let tickH: CGFloat = isCenter ? 16.0 : (isMajor ? 12.0 : 6.8)
-                        let tickW: CGFloat = isCenter ? 1.6 : (isMajor ? 1.15 : 0.85)
-                        let baseAlpha: Double = isCenter ? 0.92 : (isMajor ? 0.58 : 0.28)
-                        let rect = CGRect(x: x - tickW * 0.5, y: baseY - tickH, width: tickW, height: tickH)
-                        context.fill(Path(rect), with: .color(Color.white.opacity(baseAlpha * Double(edgeFade))))
-                    }
+        HStack(spacing: 8) {
+            if showsSteppers {
+                stepperButton(systemName: "minus", accessibility: "Giảm một bước") {
+                    nudge(direction: -1)
                 }
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .black, location: 0.14),
-                            .init(color: .black, location: 0.86),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-
-                // Subtle optional color guide hairline (Kelvin / Tint)
-                if let hairline = accentHairline {
-                    Capsule()
-                        .fill(hairline)
-                        .frame(width: max(20, width - 24), height: 1.8)
-                        .position(x: width * 0.5, y: geo.size.height - 2.0)
-                }
-
-                // Fixed Center Precision Reticle Needle
-                VStack(spacing: 1.5) {
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: isActivelyDragging ? 5.5 : 4.2, height: isActivelyDragging ? 5.5 : 4.2)
-                    Capsule()
-                        .fill(Color.white)
-                        .frame(width: isActivelyDragging ? 2.2 : 1.8, height: 18)
-                }
-                .position(x: width * 0.5, y: geo.size.height * 0.44)
-                .animation(.easeOut(duration: 0.14), value: isActivelyDragging)
             }
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                TapGesture(count: 2)
-                    .onEnded {
-                        if let reset = onDoubleTapReset {
-                            HapticFeedbackService.shared.triggerLight()
-                            reset()
-                        }
-                    }
-            )
-            .gesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { gesture in
-                        if dragStartNorm == nil {
-                            dragStartNorm = clamped
-                            isActivelyDragging = true
-                            lastHapticBucket = Int((clamped * Double(count - 1)).rounded())
-                        }
-                        let start = dragStartNorm ?? clamped
-                        // Dragging finger RIGHT moves tape RIGHT -> reveals lower values on the left (natural physical wheel!)
-                        // Wait: intuitive cinema convention matches slider direction: drag right = increase, drag left = decrease
-                        let deltaNorm = Double(gesture.translation.width) / Double(max(120, tapeSpan * 0.90))
-                        let nextNorm = max(0.0, min(1.0, start + deltaNorm))
-                        let bucket = Int((nextNorm * Double(count - 1)).rounded())
-                        if bucket != lastHapticBucket {
-                            lastHapticBucket = bucket
-                            if centerHighlight && bucket == count / 2 {
-                                HapticFeedbackService.shared.triggerLight()
-                            } else {
-                                HapticFeedbackService.shared.triggerSelectionChange()
+
+            GeometryReader { geo in
+                let width = max(1, geo.size.width)
+                let totalH = max(24, geo.size.height)
+                let trackH = min(34, max(22, totalH - 6))
+                let trackY = (totalH - trackH) * 0.5
+                let pad: CGFloat = 12
+                let usableW = max(1, width - pad * 2)
+                let clamped = clampedValue
+                let count = max(5, tickCount)
+                let thumbX = pad + CGFloat(clamped) * usableW
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.075))
+                        .frame(width: width, height: trackH)
+                        .overlay(
+                            Canvas { context, size in
+                                let midX = size.width * 0.5
+                                let curX = pad + CGFloat(clamped) * max(1, size.width - pad * 2)
+
+                                if centerHighlight {
+                                    let left = min(midX, curX)
+                                    let fillW = abs(curX - midX)
+                                    if fillW > 0.5 {
+                                        let fillRect = CGRect(x: left, y: 0, width: fillW, height: size.height)
+                                        context.fill(Path(fillRect), with: .color(Color.white.opacity(0.18)))
+                                    }
+                                } else if curX > 0.5 {
+                                    let fillRect = CGRect(x: 0, y: 0, width: curX, height: size.height)
+                                    context.fill(Path(fillRect), with: .color(Color.white.opacity(0.15)))
+                                }
+
+                                let majorStep = max(1, majorEvery)
+                                let centerIdx = count / 2
+                                let innerUsable = max(1, size.width - pad * 2)
+                                let centerY = size.height * 0.5
+
+                                for i in 0..<count {
+                                    let t = CGFloat(i) / CGFloat(count - 1)
+                                    let x = pad + t * innerUsable
+                                    let isCenter = centerHighlight && (i == centerIdx)
+                                    let isMajor = (i % majorStep == 0) || i == count - 1
+                                    let tickH: CGFloat = isCenter ? min(size.height * 0.54, 16) : (isMajor ? min(size.height * 0.36, 11) : min(size.height * 0.22, 6.5))
+                                    let tickW: CGFloat = isCenter ? 1.5 : (isMajor ? 1.1 : 0.85)
+                                    let alpha: Double = isCenter ? 0.85 : (isMajor ? 0.45 : 0.20)
+                                    let rect = CGRect(x: x - tickW * 0.5, y: centerY - tickH * 0.5, width: tickW, height: tickH)
+                                    context.fill(Path(rect), with: .color(Color.white.opacity(alpha)))
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        )
+                        .overlay(alignment: .bottom) {
+                            if let hairline = accentHairline {
+                                Capsule()
+                                    .fill(hairline)
+                                    .frame(height: 2.2)
+                                    .padding(.horizontal, 10)
+                                    .padding(.bottom, 1.5)
                             }
                         }
-                        onChanged(nextNorm)
-                    }
-                    .onEnded { _ in
-                        dragStartNorm = nil
-                        lastHapticBucket = -1
-                        isActivelyDragging = false
-                    }
-            )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.white.opacity(isActivelyDragging ? 0.22 : 0.10), lineWidth: 0.5)
+                        )
+                        .position(x: width * 0.5, y: trackY + trackH * 0.5)
+
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(
+                            width: isActivelyDragging ? 5.0 : 3.8,
+                            height: isActivelyDragging ? min(trackH - 2, 26) : min(trackH - 6, 22)
+                        )
+                        .shadow(color: Color.black.opacity(0.55), radius: 3, x: 0, y: 1)
+                        .position(x: thumbX, y: trackY + trackH * 0.5)
+                        .animation(.easeOut(duration: 0.12), value: isActivelyDragging)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { gesture in
+                            if dragStartNorm == nil {
+                                dragStartNorm = clamped
+                                isDirectThumbGrab = abs(gesture.startLocation.x - thumbX) <= 28
+                                hasDragged = false
+                                isActivelyDragging = true
+                                lastHapticBucket = Int((clamped * Double(count - 1)).rounded())
+                            }
+
+                            if abs(gesture.translation.width) >= 2.5 || hasDragged {
+                                hasDragged = true
+                                let rawNorm: Double
+                                if isDirectThumbGrab {
+                                    rawNorm = Double(gesture.location.x - pad) / Double(usableW)
+                                } else {
+                                    let start = dragStartNorm ?? clamped
+                                    rawNorm = start + Double(gesture.translation.width) / Double(usableW)
+                                }
+                                var nextNorm = max(0.0, min(1.0, rawNorm))
+                                if centerHighlight && abs(nextNorm - 0.5) < 0.016 {
+                                    nextNorm = 0.5
+                                }
+
+                                let bucket = Int((nextNorm * Double(count - 1)).rounded())
+                                if bucket != lastHapticBucket {
+                                    lastHapticBucket = bucket
+                                    if centerHighlight && bucket == count / 2 {
+                                        HapticFeedbackService.shared.triggerLight()
+                                    } else {
+                                        HapticFeedbackService.shared.triggerSelectionChange()
+                                    }
+                                }
+                                onChanged(nextNorm)
+                            }
+                        }
+                        .onEnded { gesture in
+                            if !hasDragged && abs(gesture.translation.width) < 6 && abs(gesture.translation.height) < 12 {
+                                var tappedNorm = max(0.0, min(1.0, Double(gesture.location.x - pad) / Double(usableW)))
+                                if centerHighlight && abs(tappedNorm - 0.5) < 0.025 {
+                                    tappedNorm = 0.5
+                                    HapticFeedbackService.shared.triggerLight()
+                                } else {
+                                    HapticFeedbackService.shared.triggerSelectionChange()
+                                }
+                                onChanged(tappedNorm)
+                            }
+                            dragStartNorm = nil
+                            isDirectThumbGrab = false
+                            hasDragged = false
+                            lastHapticBucket = -1
+                            isActivelyDragging = false
+                        }
+                )
+            }
+            .frame(height: height)
+
+            if showsSteppers {
+                stepperButton(systemName: "plus", accessibility: "Tăng một bước") {
+                    nudge(direction: 1)
+                }
+            }
         }
-        .frame(height: 36)
+        .frame(height: height)
+    }
+
+    private func stepperButton(systemName: String, accessibility: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(AlignTheme.studioInkPrimary.opacity(0.88))
+                .frame(width: 32, height: min(34, max(24, height - 6)))
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+                        )
+                )
+                .frame(width: 36, height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibility)
     }
 }
 
-// =========================================================================
-// MARK: - PRO VIDEO CINEMA STUDIO UI (Smooth, Optimized, Clean Obsidian Form)
-// =========================================================================
+// MARK: - Pro Video Controls
 
-// MARK: - 1-Tap Compact PRO Toggle Pill inside Video Viewfinder
 public struct ProVideoModeToggleButton: View {
     @ObservedObject var viewModel: CameraViewModel
 
@@ -1438,19 +1525,19 @@ public struct ProVideoModeToggleButton: View {
                 viewModel.isProVideoModeEnabled.toggle()
             }
         }) {
-            HStack(spacing: 4) {
+            HStack(spacing: 4.5) {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                 Text("PRO")
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .tracking(0.5)
             }
             .foregroundColor(viewModel.isProVideoModeEnabled ? .black : .white)
-            .padding(.horizontal, 11)
-            .frame(height: 34)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
             .background(
                 Capsule()
-                    .fill(viewModel.isProVideoModeEnabled ? Color.white : Color(red: 0.08, green: 0.08, blue: 0.09).opacity(0.82))
+                    .fill(viewModel.isProVideoModeEnabled ? Color.white : Color(red: 0.08, green: 0.08, blue: 0.09).opacity(0.84))
                     .overlay(
                         Capsule()
                             .strokeBorder(Color.white.opacity(viewModel.isProVideoModeEnabled ? 0.0 : 0.14), lineWidth: 0.5)
@@ -1462,7 +1549,6 @@ public struct ProVideoModeToggleButton: View {
     }
 }
 
-// MARK: - Top Single-Strip Cinema Video Telemetry HUD
 public struct ProVideoTelemetryHUDView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var pro: ProVideoManualControlsService
@@ -1514,8 +1600,7 @@ public struct ProVideoTelemetryHUDView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            // Tappable Resolution / FPS / Codec badge (disabled while recording)
+        HStack(spacing: 8) {
             Button(action: {
                 guard !viewModel.isRecordingVideo else { return }
                 viewModel.attemptFeature(.videoQualityAndCodec) {
@@ -1523,11 +1608,13 @@ public struct ProVideoTelemetryHUDView: View {
                 }
             }) {
                 Text(formatTag)
-                    .font(.system(size: 9.0, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10.0, weight: .bold, design: .monospaced))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 3.5)
                     .background(Capsule().fill(Color.white.opacity(0.12)))
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -1535,22 +1622,28 @@ public struct ProVideoTelemetryHUDView: View {
 
             Button(action: { openTab(.shutter) }) {
                 Text(shutterLabel)
-                    .font(.system(size: 9.8, weight: pro.isAutoShutter ? .medium : .bold, design: .monospaced))
+                    .font(.system(size: 10.8, weight: pro.isAutoShutter ? .medium : .bold, design: .monospaced))
                     .foregroundColor(pro.isAutoShutter ? AlignTheme.studioInkSecondary : .white)
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             Button(action: { openTab(.iso) }) {
                 Text(isoLabel)
-                    .font(.system(size: 9.8, weight: pro.isAutoISO ? .medium : .bold, design: .monospaced))
+                    .font(.system(size: 10.8, weight: pro.isAutoISO ? .medium : .bold, design: .monospaced))
                     .foregroundColor(pro.isAutoISO ? AlignTheme.studioInkSecondary : .white)
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             Button(action: { openTab(.wb) }) {
                 Text(wbLabel)
-                    .font(.system(size: 9.8, weight: pro.isAutoWB ? .medium : .bold, design: .monospaced))
+                    .font(.system(size: 10.8, weight: pro.isAutoWB ? .medium : .bold, design: .monospaced))
                     .foregroundColor(pro.isAutoWB ? AlignTheme.studioInkSecondary : .white)
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -1569,10 +1662,12 @@ public struct ProVideoTelemetryHUDView: View {
                     }
                 }) {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 9.0, weight: .bold))
+                        .font(.system(size: 10.0, weight: .bold))
                         .foregroundColor(.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
                         .background(Circle().fill(Color.white.opacity(0.14)))
+                        .frame(width: 30, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Đặt lại toàn bộ thông số Video Pro về Tự động")
@@ -1580,29 +1675,32 @@ public struct ProVideoTelemetryHUDView: View {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.76)
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(ProStudioCapsuleSurface(fillOpacity: 0.80))
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .background(ProStudioCapsuleSurface(fillOpacity: 0.84))
         .padding(.horizontal, 8)
     }
 
     private var divider: some View {
         Rectangle()
             .fill(Color.white.opacity(0.14))
-            .frame(width: 0.5, height: 10)
+            .frame(width: 0.5, height: 12)
     }
 
     private func statusTag(_ label: String) -> some View {
         Text(label)
-            .font(.system(size: 8.2, weight: .bold, design: .monospaced))
-            .foregroundColor(.black)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.8)
-            .background(Capsule().fill(Color.white))
+            .font(.system(size: 9.0, weight: .bold, design: .monospaced))
+            .foregroundColor(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(
+                Capsule()
+                    .fill(Color.white.opacity(0.16))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.6))
+            )
     }
 }
 
-// MARK: - Bottom Unified Pro Video Cinema Control Deck
 public struct ProVideoManualDeckView: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var pro: ProVideoManualControlsService
@@ -1617,104 +1715,111 @@ public struct ProVideoManualDeckView: View {
 
     public var body: some View {
         VStack(spacing: 8) {
-            if viewModel.isProVideoPanelExpanded {
-                ProVideoAdjustmentDrawer(viewModel: viewModel, pro: pro)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
+            if !viewModel.isProVideoPanelExpanded {
                 ViewfinderZoomSelectorPill(viewModel: viewModel)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
-            // 5-Column Breathable Cinema Instrument Bar + Compact Close Pill
-            HStack(spacing: 0) {
-                ForEach(Array(Self.orderedTabs.enumerated()), id: \.element.id) { idx, tab in
-                    let isSelected = viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab
-                    let isManual = isTabOverridden(tab)
+            VStack(spacing: 0) {
+                if viewModel.isProVideoPanelExpanded {
+                    ProVideoAdjustmentDrawer(viewModel: viewModel, pro: pro)
+                        .transition(.opacity)
 
-                    if idx > 0 {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.07))
-                            .frame(width: 0.5, height: 22)
-                    }
+                    Rectangle()
+                        .fill(Color.white.opacity(0.09))
+                        .frame(height: 0.5)
+                        .padding(.horizontal, 10)
+                }
 
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-                            if viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab {
-                                viewModel.isProVideoPanelExpanded = false
-                            } else {
-                                viewModel.selectedProTab = tab
-                                viewModel.isProVideoPanelExpanded = true
-                            }
+                HStack(spacing: 0) {
+                    ForEach(Array(Self.orderedTabs.enumerated()), id: \.element.id) { idx, tab in
+                        let isSelected = viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab
+                        let isManual = isTabOverridden(tab)
+
+                        if idx > 0 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.07))
+                                .frame(width: 0.5, height: 24)
                         }
-                    }) {
-                        ZStack(alignment: .top) {
-                            if isSelected {
-                                Capsule()
-                                    .fill(Color.white)
-                                    .frame(width: 20, height: 2.0)
-                                    .matchedGeometryEffect(id: "proVideoTopIndicator", in: activeVideoBarNS)
-                                    .padding(.top, 2)
+
+                        Button(action: {
+                            HapticFeedbackService.shared.triggerSelectionChange()
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                if viewModel.isProVideoPanelExpanded && viewModel.selectedProTab == tab {
+                                    viewModel.isProVideoPanelExpanded = false
+                                } else {
+                                    viewModel.selectedProTab = tab
+                                    viewModel.isProVideoPanelExpanded = true
+                                }
                             }
-
-                            VStack(spacing: 2.5) {
-                                HStack(spacing: 3) {
-                                    Text(shortLabel(for: tab))
-                                        .font(.system(size: 8.8, weight: .semibold, design: .monospaced))
-                                        .tracking(0.5)
-                                        .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
-
-                                    if isManual {
-                                        Circle()
-                                            .fill(Color.white)
-                                            .frame(width: 3.5, height: 3.5)
-                                    }
+                        }) {
+                            ZStack(alignment: .top) {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(Color.white)
+                                        .frame(width: 24, height: 2.0)
+                                        .matchedGeometryEffect(id: "proVideoTopIndicator", in: activeVideoBarNS)
+                                        .padding(.top, 3)
                                 }
 
-                                Text(valueText(for: tab))
-                                    .font(.system(size: 11.0, weight: (isManual || isSelected) ? .bold : .medium, design: .monospaced))
-                                    .monospacedDigit()
-                                    .foregroundColor(isSelected ? .white : (isManual ? .white : AlignTheme.studioInkPrimary.opacity(0.76)))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.68)
+                                VStack(spacing: 3) {
+                                    HStack(spacing: 3) {
+                                        Text(shortLabel(for: tab))
+                                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                            .tracking(0.5)
+                                            .foregroundColor(isSelected ? .white : AlignTheme.studioInkSecondary)
+
+                                        if isManual {
+                                            Circle()
+                                                .fill(Color.white)
+                                                .frame(width: 4, height: 4)
+                                        }
+                                    }
+
+                                    Text(valueText(for: tab))
+                                        .font(.system(size: 12.0, weight: (isManual || isSelected) ? .bold : .medium, design: .monospaced))
+                                        .monospacedDigit()
+                                        .foregroundColor(isSelected ? .white : (isManual ? .white : AlignTheme.studioInkPrimary.opacity(0.78)))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.70)
+                                }
+                                .padding(.top, 5)
                             }
-                            .padding(.top, 4)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(isSelected ? Color.white.opacity(0.10) : Color.clear)
+                                    .padding(.vertical, 3)
+                                    .padding(.horizontal, 2)
+                            )
+                            .contentShape(Rectangle())
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(isSelected ? Color.white.opacity(0.09) : Color.clear)
-                                .padding(.vertical, 3)
-                                .padding(.horizontal, 2)
-                        )
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                    }
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(width: 0.5, height: 24)
+
+                    Button(action: {
+                        HapticFeedbackService.shared.triggerLight()
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                            viewModel.isProVideoModeEnabled = false
+                        }
+                    }) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(AlignTheme.studioInkSecondary)
+                            .frame(width: 42, height: 52)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Đóng bảng quay Video Pro")
                 }
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.08))
-                    .frame(width: 0.5, height: 22)
-
-                // Compact 1-tap exit back to standard clean Video viewfinder
-                Button(action: {
-                    HapticFeedbackService.shared.triggerLight()
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                        viewModel.isProVideoModeEnabled = false
-                    }
-                }) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(AlignTheme.studioInkSecondary)
-                        .frame(width: 38, height: 46)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Đóng bảng quay Video Pro")
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 4)
-            .background(ProStudioSurface(cornerRadius: 15, fillOpacity: 0.88))
+            .background(ProStudioSurface(cornerRadius: 18, fillOpacity: viewModel.isProVideoPanelExpanded ? 0.92 : 0.88))
         }
         .padding(.horizontal, 8)
         .animation(.spring(response: 0.26, dampingFraction: 0.86), value: viewModel.isProVideoPanelExpanded)
@@ -1767,7 +1872,6 @@ public struct ProVideoManualDeckView: View {
     }
 }
 
-// MARK: - Pro Video Cinema Parameter Adjustment Drawer
 private struct ProVideoAdjustmentDrawer: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject var pro: ProVideoManualControlsService
@@ -1784,83 +1888,45 @@ private struct ProVideoAdjustmentDrawer: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            // Sleek Cinema Header Row
             HStack(spacing: 8) {
-                Text(headerTitle)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundColor(AlignTheme.studioInkSecondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(headerTitle)
+                        .font(.system(size: 11.0, weight: .medium, design: .rounded))
+                        .foregroundColor(AlignTheme.studioInkSecondary)
+                        .lineLimit(1)
 
-                Text(headerValue)
-                    .font(.system(size: 13.0, weight: .bold, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundColor(.white)
+                    Text(headerValue)
+                        .font(.system(size: 15.0, weight: .bold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                }
 
                 Spacer(minLength: 4)
 
-                // Contextual Cinema Quick Controls
                 if viewModel.selectedProTab == .shutter && pro.isCustomExposureSupported {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
+                    headerTogglePill(label: "180°", isActive: pro.isShutter180Locked) {
                         if pro.isShutter180Locked {
                             pro.setAutoShutter(true)
                         } else {
                             pro.apply180DegreeShutter(forFPS: activeFPS)
                         }
-                    }) {
-                        Text("180°")
-                            .font(.system(size: 9.8, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isShutter180Locked ? .black : .white)
-                            .padding(.horizontal, 8.5)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule()
-                                    .fill(pro.isShutter180Locked ? Color.white : Color.white.opacity(0.10))
-                            )
                     }
-                    .buttonStyle(.plain)
                 }
 
                 if (viewModel.selectedProTab == .iso || viewModel.selectedProTab == .aperture) && pro.isExposureLockSupported {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
+                    headerTogglePill(label: "AE-L", isActive: pro.isExposureLocked) {
                         pro.toggleExposureLock()
-                    }) {
-                        Text("AE-L")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isExposureLocked ? .black : AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(pro.isExposureLocked ? Color.white : Color.white.opacity(0.08)))
                     }
-                    .buttonStyle(.plain)
                 } else if viewModel.selectedProTab == .focus && pro.isFocusLockSupported {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerSelectionChange()
+                    headerTogglePill(label: "AF-L", isActive: pro.isFocusLocked) {
                         pro.toggleFocusLock()
-                    }) {
-                        Text("AF-L")
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(pro.isFocusLocked ? .black : AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(pro.isFocusLocked ? Color.white : Color.white.opacity(0.08)))
                     }
-                    .buttonStyle(.plain)
                 }
 
-                // Auto Toggle
-                Button(action: {
-                    HapticFeedbackService.shared.triggerSelectionChange()
+                headerTogglePill(label: autoLabelForActiveTab, isActive: isActiveTabAuto) {
                     toggleAutoForActiveTab()
-                }) {
-                    Text(autoLabelForActiveTab)
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(isActiveTabAuto ? .black : .white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(isActiveTabAuto ? Color.white : Color.white.opacity(0.10)))
                 }
-                .buttonStyle(.plain)
 
                 Button(action: {
                     HapticFeedbackService.shared.triggerLight()
@@ -1869,13 +1935,15 @@ private struct ProVideoAdjustmentDrawer: View {
                     }
                 }) {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(AlignTheme.studioInkSecondary)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(Color.white.opacity(0.07)))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.white.opacity(0.08)))
+                        .frame(width: 38, height: 38)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Thu gọn bảng chỉnh Video Pro")
             }
 
             switch viewModel.selectedProTab {
@@ -1892,8 +1960,34 @@ private struct ProVideoAdjustmentDrawer: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(ProStudioSurface(cornerRadius: 18, fillOpacity: 0.92))
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    private func headerTogglePill(label: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: {
+            HapticFeedbackService.shared.triggerSelectionChange()
+            action()
+        }) {
+            Text(label)
+                .font(.system(size: 11.0, weight: .bold, design: .monospaced))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundColor(isActive ? .white : AlignTheme.studioInkSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(
+                    Capsule()
+                        .fill(isActive ? Color.white.opacity(0.18) : Color.white.opacity(0.07))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(isActive ? 0.65 : 0.08), lineWidth: isActive ? 1.0 : 0.5)
+                        )
+                )
+                .frame(minHeight: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var headerTitle: String {
@@ -1902,7 +1996,7 @@ private struct ProVideoAdjustmentDrawer: View {
         case .shutter: return "Tốc độ màn trập"
         case .iso: return "Độ nhạy ISO"
         case .wb: return "Cân bằng trắng"
-        case .focus: return "Lấy nét & Kéo nét"
+        case .focus: return "Lấy nét thủ công"
         }
     }
 
@@ -1968,10 +2062,10 @@ private struct ProVideoAdjustmentDrawer: View {
             let norm = max(0, min(1, Double(pro.currentEVBias - pro.minEVBias) / span))
             ProPrecisionRulerDial(
                 normalizedValue: norm,
-                tickCount: 33,
-                majorEvery: 4,
+                tickCount: 41,
+                majorEvery: 5,
                 centerHighlight: true,
-                onDoubleTapReset: { pro.setAutoEV(true) },
+                stepDelta: 0.1 / span,
                 onChanged: { newNorm in
                     let raw = Double(pro.minEVBias) + newNorm * span
                     let stepped = (raw * 10.0).rounded() / 10.0
@@ -1982,7 +2076,11 @@ private struct ProVideoAdjustmentDrawer: View {
                 ForEach([-2.0, -1.0, 0.0, 1.0, 2.0], id: \.self) { stop in
                     let f = Float(stop)
                     if f >= pro.minEVBias - 0.05 && f <= pro.maxEVBias + 0.05 {
-                        videoChip(label: stop == 0 ? "0" : String(format: "%+.0f", stop), isActive: abs(pro.currentEVBias - f) < 0.08) {
+                        videoChip(
+                            label: stop == 0 ? "0 EV" : String(format: "%+.0f", stop),
+                            isActive: abs(pro.currentEVBias - f) < 0.08,
+                            expand: true
+                        ) {
                             pro.setManualEVBias(f)
                         }
                     }
@@ -2001,10 +2099,10 @@ private struct ProVideoAdjustmentDrawer: View {
 
             ProPrecisionRulerDial(
                 normalizedValue: norm,
-                tickCount: 41,
-                majorEvery: 5,
+                tickCount: 37,
+                majorEvery: 4,
                 centerHighlight: false,
-                onDoubleTapReset: { pro.apply180DegreeShutter(forFPS: activeFPS) },
+                stepDelta: (1.0 / 3.0) / max(1.0, logSpan),
                 onChanged: { newNorm in
                     let speed = lo * pow(2.0, newNorm * logSpan)
                     if speed.isFinite {
@@ -2014,15 +2112,20 @@ private struct ProVideoAdjustmentDrawer: View {
             )
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     let rec180 = pro.recommended180Shutter(forFPS: activeFPS)
-                    videoChip(label: "1/\(Int(rec180)) (180°)", isActive: pro.isShutter180Locked) {
-                        pro.apply180DegreeShutter(forFPS: activeFPS)
-                    }
                     ForEach(pro.supportedCinemaShutters, id: \.self) { stop in
-                        let isAct = !pro.isAutoShutter && !pro.isShutter180Locked && abs(pro.currentShutterSpeed - stop) <= max(2, stop * 0.08)
-                        videoChip(label: "1/\(Int(stop))", isActive: isAct) {
-                            pro.setManualShutterSpeed(stop)
+                        let is180Match = abs(stop - rec180) <= 1.0
+                        let isAct = !pro.isAutoShutter && abs(pro.currentShutterSpeed - stop) <= max(2, stop * 0.08)
+                        videoChip(
+                            label: is180Match ? "1/\(Int(stop))·180°" : "1/\(Int(stop))",
+                            isActive: isAct
+                        ) {
+                            if is180Match {
+                                pro.apply180DegreeShutter(forFPS: activeFPS)
+                            } else {
+                                pro.setManualShutterSpeed(stop)
+                            }
                         }
                     }
                 }
@@ -2043,7 +2146,7 @@ private struct ProVideoAdjustmentDrawer: View {
                 tickCount: 37,
                 majorEvery: 4,
                 centerHighlight: false,
-                onDoubleTapReset: { pro.setAutoISO(true) },
+                stepDelta: (1.0 / 3.0) / max(1.0, logSpan),
                 onChanged: { newNorm in
                     let target = lo * pow(2.0, newNorm * logSpan)
                     if target.isFinite {
@@ -2053,7 +2156,7 @@ private struct ProVideoAdjustmentDrawer: View {
             )
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     ForEach(pro.supportedCinemaISOs, id: \.self) { stop in
                         let isAct = !pro.isAutoISO && abs(pro.currentISO - stop) <= max(8, stop * 0.12)
                         videoChip(label: "\(Int(stop))", isActive: isAct) {
@@ -2067,7 +2170,7 @@ private struct ProVideoAdjustmentDrawer: View {
 
     private var videoWBPanel: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 HStack(spacing: 2) {
                     ForEach(VideoWBAxis.allCases, id: \.self) { axis in
                         let isSel = (wbAxis == axis)
@@ -2076,33 +2179,32 @@ private struct ProVideoAdjustmentDrawer: View {
                             withAnimation(.easeInOut(duration: 0.16)) { wbAxis = axis }
                         }) {
                             Text(axis.rawValue)
-                                .font(.system(size: 9.8, weight: isSel ? .bold : .medium))
-                                .foregroundColor(isSel ? .black : AlignTheme.studioInkSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Capsule().fill(isSel ? Color.white : Color.clear))
+                                .font(.system(size: 11.0, weight: isSel ? .semibold : .medium, design: .rounded))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundColor(isSel ? .white : AlignTheme.studioInkSecondary)
+                                .padding(.horizontal, 12)
+                                .frame(height: 28)
+                                .background(
+                                    Capsule()
+                                        .fill(isSel ? Color.white.opacity(0.16) : Color.clear)
+                                )
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(2)
-                .background(Capsule().fill(Color.white.opacity(0.07)))
+                .background(Capsule().fill(Color.white.opacity(0.06)))
 
                 Spacer(minLength: 4)
 
                 if pro.isWhiteBalanceLockSupported {
-                    Button(action: {
-                        HapticFeedbackService.shared.triggerLight()
+                    headerTogglePill(
+                        label: pro.isWhiteBalanceLocked ? "AWB-L" : "Khóa AWB",
+                        isActive: pro.isWhiteBalanceLocked
+                    ) {
                         pro.toggleWhiteBalanceLock()
-                    }) {
-                        Text(pro.isWhiteBalanceLocked ? "AWB-L" : "Khóa AWB")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundColor(pro.isWhiteBalanceLocked ? .black : AlignTheme.studioInkPrimary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
-                            .background(Capsule().fill(pro.isWhiteBalanceLocked ? Color.white : Color.white.opacity(0.09)))
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -2111,8 +2213,8 @@ private struct ProVideoAdjustmentDrawer: View {
                 let norm = max(0, min(1, (activeK - 2500.0) / 6500.0))
                 ProPrecisionRulerDial(
                     normalizedValue: norm,
-                    tickCount: 41,
-                    majorEvery: 5,
+                    tickCount: 37,
+                    majorEvery: 4,
                     centerHighlight: false,
                     accentHairline: LinearGradient(
                         colors: [
@@ -2123,7 +2225,7 @@ private struct ProVideoAdjustmentDrawer: View {
                         startPoint: .leading,
                         endPoint: .trailing
                     ),
-                    onDoubleTapReset: { pro.setAutoWB(true) },
+                    stepDelta: 100.0 / 6500.0,
                     onChanged: { newNorm in
                         let k = ((2500.0 + newNorm * 6500.0) / 50.0).rounded() * 50.0
                         pro.setManualWhiteBalance(kelvin: Float(k))
@@ -2146,7 +2248,7 @@ private struct ProVideoAdjustmentDrawer: View {
                         startPoint: .leading,
                         endPoint: .trailing
                     ),
-                    onDoubleTapReset: { pro.setManualTint(0) },
+                    stepDelta: 2.0 / 100.0,
                     onChanged: { newNorm in
                         let t = (-50.0 + newNorm * 100.0).rounded()
                         pro.setManualTint(abs(t) <= 1 ? 0 : Float(t))
@@ -2154,13 +2256,11 @@ private struct ProVideoAdjustmentDrawer: View {
                 )
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(ProVideoManualControlsService.standardWBPresets, id: \.kelvin) { preset in
-                        let isAct = !pro.isAutoWB && abs(pro.currentKelvin - preset.kelvin) < 150
-                        videoChip(label: preset.label, isActive: isAct) {
-                            pro.setManualWhiteBalance(kelvin: preset.kelvin, tint: 0)
-                        }
+            HStack(spacing: 6) {
+                ForEach(ProVideoManualControlsService.standardWBPresets, id: \.kelvin) { preset in
+                    let isAct = !pro.isAutoWB && abs(pro.currentKelvin - preset.kelvin) < 150
+                    videoChip(label: preset.label, isActive: isAct, expand: true) {
+                        pro.setManualWhiteBalance(kelvin: preset.kelvin, tint: 0)
                     }
                 }
             }
@@ -2176,13 +2276,12 @@ private struct ProVideoAdjustmentDrawer: View {
                     tickCount: 41,
                     majorEvery: 5,
                     centerHighlight: false,
-                    onDoubleTapReset: { pro.setAutoFocus(true) },
+                    stepDelta: 0.02,
                     onChanged: { newNorm in
                         pro.setManualFocus(Float(newNorm))
                     }
                 )
 
-                // Cinema A / B Rack Focus Pull Bar (smooth cubic motor follow-focus during live recording!)
                 HStack(spacing: 6) {
                     videoChip(
                         label: pro.focusPointA == nil ? "Đặt A" : String(format: "A %.2f", pro.focusPointA ?? 0),
@@ -2214,9 +2313,8 @@ private struct ProVideoAdjustmentDrawer: View {
                         pro.markFocusPointB()
                     }
 
-                    Spacer(minLength: 2)
+                    Spacer(minLength: 4)
 
-                    // Rack pull speed cycle (0.8s / 1.6s / 2.8s)
                     Button(action: {
                         HapticFeedbackService.shared.triggerSelectionChange()
                         if pro.rackFocusDurationSeconds < 1.1 {
@@ -2228,11 +2326,15 @@ private struct ProVideoAdjustmentDrawer: View {
                         }
                     }) {
                         Text(String(format: "%.1fs", pro.rackFocusDurationSeconds))
-                            .font(.system(size: 9.8, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 11.0, weight: .semibold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundColor(AlignTheme.studioInkSecondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
                             .background(Capsule().fill(Color.white.opacity(0.08)))
+                            .frame(minHeight: 38)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
@@ -2243,17 +2345,19 @@ private struct ProVideoAdjustmentDrawer: View {
                             pro.focusPointB = nil
                         }) {
                             Image(systemName: "xmark")
-                                .font(.system(size: 9.5, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(AlignTheme.studioInkSecondary)
-                                .frame(width: 24, height: 24)
+                                .frame(width: 30, height: 30)
                                 .background(Circle().fill(Color.white.opacity(0.08)))
+                                .frame(width: 36, height: 38)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
             } else {
                 Text("Ống kính hiện tại không hỗ trợ kéo nét thủ công.")
-                    .font(.system(size: 11, weight: .regular))
+                    .font(.system(size: 12, weight: .regular))
                     .foregroundColor(AlignTheme.studioInkSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 6)
@@ -2261,20 +2365,25 @@ private struct ProVideoAdjustmentDrawer: View {
         }
     }
 
-    private func videoChip(label: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+    private func videoChip(label: String, isActive: Bool, expand: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: {
             HapticFeedbackService.shared.triggerSelectionChange()
             action()
         }) {
             Text(label)
-                .font(.system(size: 10.2, weight: isActive ? .bold : .medium, design: .monospaced))
+                .font(.system(size: 11.2, weight: isActive ? .bold : .medium, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
                 .foregroundColor(isActive ? .black : AlignTheme.studioInkPrimary.opacity(0.86))
-                .padding(.horizontal, 9.5)
-                .padding(.vertical, 5.0)
+                .padding(.horizontal, expand ? 4 : 11)
+                .frame(maxWidth: expand ? .infinity : nil)
+                .frame(height: 32)
                 .background(
                     Capsule()
                         .fill(isActive ? Color.white : Color.white.opacity(0.08))
                 )
+                .frame(minHeight: 38)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

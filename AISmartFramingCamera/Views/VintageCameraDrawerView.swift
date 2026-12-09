@@ -1218,11 +1218,12 @@ public struct VintageCameraDrawerView: View {
                 tickCount: 31,
                 majorEvery: 5,
                 centerHighlight: activeAxis.isBipolar,
+                showsSteppers: false,
+                height: 32,
                 onChanged: { newNorm in
                     activeAxis.applyNormalized(newNorm, to: viewModel)
                 }
             )
-            .frame(height: 26)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {

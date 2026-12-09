@@ -285,7 +285,8 @@ public struct PhotoboothViewfinderOverlay: View {
 
                 VStack(spacing: 0) {
                     VStack(spacing: 6) {
-                        HStack(spacing: 8) {
+                        HStack {
+                            Spacer(minLength: 4)
                             HStack(spacing: 6) {
                                 Circle()
                                     .fill(viewModel.isPhotoboothSequenceRunning ? AlignTheme.studioRecordRed : AlignTheme.studioInkPrimary.opacity(0.78))
@@ -302,14 +303,13 @@ public struct PhotoboothViewfinderOverlay: View {
                                         .foregroundColor(AlignTheme.studioInkPrimary)
                                 }
                             }
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 11)
                             .padding(.vertical, 6)
                             .background(
                                 Capsule()
-                                    .fill(AlignTheme.studioCanvas.opacity(0.58))
+                                    .fill(AlignTheme.studioCanvas.opacity(0.60))
                                     .overlay(Capsule().stroke(AlignTheme.studioHairlineSubtle, lineWidth: 0.5))
                             )
-
                             Spacer(minLength: 4)
                         }
                         .padding(.horizontal, 12)
@@ -355,7 +355,7 @@ public struct PhotoboothViewfinderOverlay: View {
                             layout: layout,
                             targetTakes: targetTakes,
                             capturedCount: capturedCount,
-                            filledSlots: filledSlots
+                            availableWidth: max(120, w - 24)
                         )
                         .padding(.horizontal, 12)
                         .padding(.bottom, max(6, bottomInset - 4))
@@ -630,16 +630,15 @@ public struct PhotoboothViewfinderOverlay: View {
         layout: PhotoboothLayout,
         targetTakes: Int,
         capturedCount: Int,
-        filledSlots: Int
+        availableWidth: CGFloat
     ) -> some View {
         let totalCells = max(targetTakes, capturedCount)
         let takes = viewModel.photoboothCapturedTakes
-        let _ = filledSlots
-        let cellW: CGFloat = totalCells > 6 ? 30 : 34
-        let cellH: CGFloat = totalCells > 6 ? 36 : 40
+        let cellW: CGFloat = totalCells > 6 ? 34 : 38
+        let cellH: CGFloat = totalCells > 6 ? 40 : 44
 
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: totalCells > 6 ? 4 : 6) {
+            HStack(spacing: totalCells > 6 ? 5 : 6) {
                 ForEach(0..<totalCells, id: \.self) { idx in
                     let take: PhotoboothCaptureTake? = idx < takes.count ? takes[idx] : nil
                     let fallbackSlot: PhotoboothSlotPhoto? = (take == nil && takes.isEmpty && idx < viewModel.photoboothSlots.count)
@@ -657,7 +656,7 @@ public struct PhotoboothViewfinderOverlay: View {
                     }) {
                         ZStack(alignment: .topTrailing) {
                             Rectangle()
-                                .fill(AlignTheme.studioCanvas.opacity(0.64))
+                                .fill(AlignTheme.studioCanvas.opacity(0.66))
                                 .frame(width: cellW, height: cellH)
 
                             if let take {
@@ -702,22 +701,22 @@ public struct PhotoboothViewfinderOverlay: View {
                                     .padding(2)
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
                                 .stroke(
                                     isCurrentNext ? AlignTheme.studioInkPrimary : AlignTheme.studioHairlineSubtle,
                                     lineWidth: isCurrentNext ? 1.4 : 0.5
                                 )
                         )
-                        .frame(minWidth: 38, minHeight: 44)
+                        .frame(minWidth: cellW, minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Ảnh số \(idx + 1)")
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(minWidth: availableWidth, alignment: .center)
         }
     }
 
@@ -1099,7 +1098,7 @@ public struct PhotoboothBottomControlDeck: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, compact ? 16 : 22)
+            .padding(.horizontal, compact ? 16 : 20)
 
             HStack(spacing: 8) {
                 Button(action: {
@@ -1116,6 +1115,7 @@ public struct PhotoboothBottomControlDeck: View {
                             .foregroundColor(AlignTheme.studioInkPrimary)
                             .lineLimit(1)
                     }
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: 36)
                     .background(
@@ -1146,9 +1146,9 @@ public struct PhotoboothBottomControlDeck: View {
                     }()
                     let flashLabel: String = {
                         switch flashMode {
-                        case .on: return "Đèn bật"
-                        case .auto: return "Đèn tự động"
-                        case .off: return "Tắt đèn"
+                        case .on: return "Đèn: Bật"
+                        case .auto: return "Đèn: Auto"
+                        case .off: return "Đèn: Tắt"
                         @unknown default: return "Đèn"
                         }
                     }()
@@ -1158,11 +1158,12 @@ public struct PhotoboothBottomControlDeck: View {
                         Image(systemName: flashIcon)
                             .font(.system(size: 12, weight: .medium))
                         Text(flashLabel)
-                            .font(.system(size: 11.5, weight: flashActive ? .semibold : .medium, design: .rounded))
+                            .font(.system(size: 12, weight: flashActive ? .semibold : .medium, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
                     .foregroundColor(flashMode == .off ? AlignTheme.studioInkSecondary : AlignTheme.studioInkPrimary)
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: 36)
                     .background(
@@ -1182,7 +1183,7 @@ public struct PhotoboothBottomControlDeck: View {
                 .disabled(isRunning)
                 .accessibilityLabel("Chuyển chế độ đèn Flash")
             }
-            .padding(.horizontal, compact ? 16 : 22)
+            .padding(.horizontal, compact ? 16 : 20)
             .padding(.bottom, 4)
             .opacity(isRunning ? 0.45 : 1.0)
         }
