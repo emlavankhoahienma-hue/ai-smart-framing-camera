@@ -833,7 +833,7 @@ public final class ScreenCleanLivePhotoEngine: @unchecked Sendable {
             return !isContentID
         }
         let contentIDItem = AVMutableMetadataItem()
-        contentIDItem.key = AVMetadataKey.quickTimeMetadataKeyContentIdentifier as NSString
+        contentIDItem.key = AVMetadataKey.quickTimeMetadataKeyContentIdentifier.rawValue as NSString
         contentIDItem.keySpace = .quickTimeMetadata
         contentIDItem.value = targetAssetIdentifier as NSString
         contentIDItem.dataType = "com.apple.metadata.datatype.UTF-8"

@@ -61,6 +61,8 @@ struct SCTileMotion {
     float lumaBias;
 };
 
+constant float kSCGauss5[5] = { 0.0625f, 0.25f, 0.375f, 0.25f, 0.0625f };
+
 static inline float3 rgbToYCbCr709(float3 rgb) {
     float y = clamp(0.2126f * rgb.r + 0.7152f * rgb.g + 0.0722f * rgb.b, 0.0f, 1.0f);
     float cb = (rgb.b - y) / 1.8556f;
@@ -205,7 +207,6 @@ kernel void scSmoothGridMaskKernel(
     uint h = inQuarter.get_height();
     if (gid.x >= w || gid.y >= h) { return; }
 
-    static constant float kGauss5[5] = { 0.0625f, 0.25f, 0.375f, 0.25f, 0.0625f };
     int2 dims = int2(w, h);
     int2 center = int2(gid);
     float4 base = inQuarter.read(gid);
@@ -213,11 +214,11 @@ kernel void scSmoothGridMaskKernel(
     float sumMask = 0.0f;
     float maxLocal = base.a;
     for (int dy = -2; dy <= 2; ++dy) {
-        float wy = kGauss5[dy + 2];
+        float wy = kSCGauss5[dy + 2];
         for (int dx = -2; dx <= 2; ++dx) {
             int2 q = clamp(center + int2(dx, dy), int2(0), dims - int2(1));
             float m = inQuarter.read(uint2(q)).a;
-            sumMask += m * wy * kGauss5[dx + 2];
+            sumMask += m * wy * kSCGauss5[dx + 2];
             maxLocal = max(maxLocal, m);
         }
     }
@@ -333,7 +334,6 @@ kernel void scStructureTensorSolveKernel(
 ) {
     if (gid.x >= u.width || gid.y >= u.height) { return; }
 
-    static constant float kW[5] = { 0.0625f, 0.25f, 0.375f, 0.25f, 0.0625f };
     int2 dims = int2(u.width, u.height);
     int2 p = int2(gid);
     int step = max(1, int(round(u.scaleFactor * 0.7f)));
@@ -342,11 +342,11 @@ kernel void scStructureTensorSolveKernel(
     float jyy = 0.0f;
     float jxy = 0.0f;
     for (int dy = -2; dy <= 2; ++dy) {
-        float wy = kW[dy + 2];
+        float wy = kSCGauss5[dy + 2];
         for (int dx = -2; dx <= 2; ++dx) {
             int2 q = clamp(p + int2(dx * step, dy * step), int2(0), dims - int2(1));
             float4 t = inTensorRaw.read(uint2(q));
-            float w = wy * kW[dx + 2];
+            float w = wy * kSCGauss5[dx + 2];
             jxx += t.x * w;
             jyy += t.y * w;
             jxy += t.z * w;

@@ -255,7 +255,7 @@ struct ScreenCleanAlgorithmRegressionRunner {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
 
         let idItem = AVMutableMetadataItem()
-        idItem.key = AVMetadataKey.quickTimeMetadataKeyContentIdentifier as NSString
+        idItem.key = AVMetadataKey.quickTimeMetadataKeyContentIdentifier.rawValue as NSString
         idItem.keySpace = .quickTimeMetadata
         idItem.value = contentID as NSString
         idItem.dataType = "com.apple.metadata.datatype.UTF-8"
@@ -284,7 +284,7 @@ struct ScreenCleanAlgorithmRegressionRunner {
             kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType as String: kCMMetadataBaseDataType_SInt8 as String
         ]
         var metaDesc: CMFormatDescription?
-        CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
+        _ = CMMetadataFormatDescriptionCreateWithMetadataSpecifications(
             allocator: kCFAllocatorDefault,
             metadataType: kCMMetadataFormatType_Boxed,
             metadataSpecifications: [spec] as CFArray,
@@ -323,7 +323,7 @@ struct ScreenCleanAlgorithmRegressionRunner {
             }
             guard let pool = adaptor.pixelBufferPool else { continue }
             var pbOut: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pbOut)
+            _ = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pbOut)
             guard let pb = pbOut else { continue }
             CVPixelBufferLockBaseAddress(pb, [])
             let rgba = makeSyntheticScreenPixels(width: width, height: height, seed: UInt32(100 + f))
