@@ -1696,6 +1696,9 @@ public final class CameraViewModel: ObservableObject {
 
     public func enterPhotoboothMode() {
         attemptFeature(.photobooth) {
+            if isScreenCleanLiveModeEnabled {
+                setScreenCleanLiveModeEnabled(false)
+            }
             if captureMode.isVideo {
                 selectCaptureMode(.photo)
             }
@@ -3029,6 +3032,9 @@ public final class CameraViewModel: ObservableObject {
             windowedZoomAspectRatio = captureMode.isVideo ? .ratio16_9 : .ratio3_4
             MechanicalShutterEngine.shared.isVideoCaptureMode = captureMode.isVideo
             if captureMode.isVideo {
+                if isScreenCleanLiveModeEnabled {
+                    setScreenCleanLiveModeEnabled(false)
+                }
                 if isProPhotoModeEnabled { isProPhotoModeEnabled = false }
                 if isShowingPhotographicStylePad { isShowingPhotographicStylePad = false }
                 if isPhotoboothModeActive { exitPhotoboothMode() }
@@ -3055,7 +3061,72 @@ public final class CameraViewModel: ObservableObject {
             cameraService.setLivePhotoCaptureEnabled(isLivePhotoEnabled)
             if isLivePhotoEnabled {
                 NeuralSubjectIntelligenceEngine.shared.releaseAllModelCaches()
+            } else if isScreenCleanLiveModeEnabled {
+                isScreenCleanLiveModeEnabled = false
+                screenCleanSavedLivePhotoEnabled = nil
+                screenCleanSavedDirectRAWEnabled = nil
+                screenCleanSavedUltraSharpEnabled = nil
+                ScreenCleanLivePhotoEngine.shared.releaseAllResources()
             }
+        }
+    }
+    @Published public private(set) var isScreenCleanLiveModeEnabled: Bool = false
+    @Published public private(set) var isScreenCleanLiveProcessing: Bool = false
+    private var screenCleanSavedLivePhotoEnabled: Bool? = nil
+    private var screenCleanSavedDirectRAWEnabled: Bool? = nil
+    private var screenCleanSavedUltraSharpEnabled: Bool? = nil
+
+    public func toggleScreenCleanLiveMode() {
+        setScreenCleanLiveModeEnabled(!isScreenCleanLiveModeEnabled)
+    }
+
+    public func setScreenCleanLiveModeEnabled(_ enabled: Bool) {
+        if enabled {
+            if isPhotoboothModeActive { exitPhotoboothMode() }
+            if isProPhotoModeEnabled { isProPhotoModeEnabled = false }
+            if captureMode.isVideo { selectCaptureMode(.photo) }
+
+            if screenCleanSavedLivePhotoEnabled == nil {
+                screenCleanSavedLivePhotoEnabled = isLivePhotoEnabled
+                screenCleanSavedDirectRAWEnabled = isDirectRAWEnabled
+                screenCleanSavedUltraSharpEnabled = isUltraSharpEnabled
+            }
+            if selectedPhotoFormat == .dng { selectedPhotoFormat = .heif }
+            if isDirectRAWEnabled { isDirectRAWEnabled = false }
+            if isUltraSharpEnabled { isUltraSharpEnabled = false }
+
+            exitDualCameraIfNeeded { [weak self] in
+                guard let self else { return }
+                self.isScreenCleanLiveModeEnabled = true
+                if !self.isLivePhotoEnabled {
+                    self.isLivePhotoEnabled = true
+                } else {
+                    self.cameraService.setLivePhotoCaptureEnabled(true)
+                }
+                self.haptics.triggerSuccess()
+                self.showHUDNotice("Live · Màn hình: Đã bật (mặc định Live Photo)")
+            }
+        } else {
+            guard isScreenCleanLiveModeEnabled else { return }
+            isScreenCleanLiveModeEnabled = false
+            let restoreLive = screenCleanSavedLivePhotoEnabled
+            let restoreDirectRAW = screenCleanSavedDirectRAWEnabled
+            let restoreUltraSharp = screenCleanSavedUltraSharpEnabled
+            screenCleanSavedLivePhotoEnabled = nil
+            screenCleanSavedDirectRAWEnabled = nil
+            screenCleanSavedUltraSharpEnabled = nil
+            if let restoreLive, isLivePhotoEnabled != restoreLive {
+                isLivePhotoEnabled = restoreLive
+            }
+            if let restoreDirectRAW, restoreDirectRAW && !isDirectRAWEnabled {
+                isDirectRAWEnabled = true
+            }
+            if let restoreUltraSharp, restoreUltraSharp && !isUltraSharpEnabled {
+                isUltraSharpEnabled = true
+            }
+            ScreenCleanLivePhotoEngine.shared.releaseAllResources()
+            haptics.triggerLight()
+            showHUDNotice("Đã tắt Live · Màn hình")
         }
     }
     @Published public var selectedPhotoFormat: PhotoSaveFormat = .heif {
@@ -10972,6 +11043,7 @@ public final class CameraViewModel: ObservableObject {
         let watermarkLogo: WatermarkLogoStyle
         let watermarkCustomLogo: UIImage?
         let captureDisplayZoom: CGFloat
+        let isScreenCleanLive: Bool
     }
 
     private struct QueuedPhotoCapture {
@@ -11024,7 +11096,8 @@ public final class CameraViewModel: ObservableObject {
             watermarkTheme: masterWatermarkTheme,
             watermarkLogo: masterWatermarkLogoStyle,
             watermarkCustomLogo: masterWatermarkCustomLogoImage,
-            captureDisplayZoom: displayZoom)
+            captureDisplayZoom: displayZoom,
+            isScreenCleanLive: isScreenCleanLiveModeEnabled && !isPhotoboothModeActive)
     }
 
     private func captureNativePhoto(highResolution: Bool) {
@@ -11127,12 +11200,18 @@ public final class CameraViewModel: ObservableObject {
     /// Encodes only edited, already-upright pixels. Unedited captures and DNG
     /// bypass this function and retain the camera's file, profile and metadata.
     private nonisolated static func encodeRenderedPhoto(_ image: CGImage,
-        sourceData: Data?, format: PhotoSaveFormat, overrideMetadata: [String: Any]? = nil) -> Data? {
+        sourceData: Data?, format: PhotoSaveFormat, overrideMetadata: [String: Any]? = nil,
+        livePhotoAssetIdentifier: String? = nil) -> Data? {
         var metadata: [String: Any] = overrideMetadata ?? [:]
         if metadata.isEmpty, let data = sourceData, !SuperResolutionRAWEngine.isDNGData(data),
            let source = CGImageSourceCreateWithData(data as CFData, nil),
            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] {
             metadata = properties
+        }
+        if let assetID = livePhotoAssetIdentifier, !assetID.isEmpty {
+            var makerApple = (metadata[kCGImagePropertyMakerAppleDictionary as String] as? [String: Any]) ?? [:]
+            makerApple["17"] = assetID
+            metadata[kCGImagePropertyMakerAppleDictionary as String] = makerApple
         }
         metadata[kCGImagePropertyOrientation as String] = 1
         metadata[kCGImagePropertyPixelWidth as String] = image.width
@@ -11445,6 +11524,7 @@ extension CameraViewModel: CameraServiceDelegate {
         let watermarkLogo = settings.watermarkLogo
         let watermarkCustomLogo = settings.watermarkCustomLogo
         let captureDisplayZoom = settings.captureDisplayZoom
+        let isScreenCleanLive = settings.isScreenCleanLive && format != .dng && !isPhotoboothModeActive && !isPhotoboothCapture
         let wantsAISharpen = isAISharpenEnabled && !isDirectRAWEnabled && format != .dng && !isPhotoboothModeActive
         let geminiSharpenKey = wantsAISharpen ? geminiService.googleGeminiAPIKey() : ""
         let shouldRunAISharpen = wantsAISharpen && geminiService.hasImageEditProviderKey && NetworkMonitor.shared.checkConnection().isConnected
@@ -11513,11 +11593,33 @@ extension CameraViewModel: CameraServiceDelegate {
 
             let photoAfterCropOrSim: CGImage = effectiveSourcePhoto
 
-            var processedImageResult: CGImage = photoAfterCropOrSim
+            // 2b. Chế độ Live · Màn hình: khử lưới pixel, vân moiré và noise bằng Metal GPU trước bước màu phim
+            var screenCleanApplied = false
+            let screenCleanConfig = ScreenCleanProcessingConfig(
+                iso: iso,
+                lightweightFallback: ProcessInfo.processInfo.thermalState == .critical
+            )
+            let photoAfterScreenClean: CGImage
+            if isScreenCleanLive {
+                do {
+                    photoAfterScreenClean = try ScreenCleanLivePhotoEngine.shared.processStillImage(
+                        photoAfterCropOrSim,
+                        config: screenCleanConfig
+                    )
+                    screenCleanApplied = true
+                } catch {
+                    CameraLogger.warning("ScreenClean still fallback: \(error.localizedDescription)", category: .capture)
+                    photoAfterScreenClean = photoAfterCropOrSim
+                }
+            } else {
+                photoAfterScreenClean = photoAfterCropOrSim
+            }
+
+            var processedImageResult: CGImage = photoAfterScreenClean
             autoreleasepool {
                 if hasColorEdits {
                     processedImageResult = FilmFilterEngine.shared.applyPresetAndAIParameters(
-                        to: photoAfterCropOrSim, preset: effectivePreset, params: finalColorParams, intensity: appliedIntensity) ?? photoAfterCropOrSim
+                        to: photoAfterScreenClean, preset: effectivePreset, params: finalColorParams, intensity: appliedIntensity) ?? photoAfterScreenClean
                 }
             }
 
@@ -11570,11 +11672,172 @@ extension CameraViewModel: CameraServiceDelegate {
                 }
             }
 
-            let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock && !didApplyWatermark)) && rawData != nil
+            let finalProcessedImage: CGImage = processedImageResult
+            let finalDidApplyWatermark: Bool = didApplyWatermark
+            let finalAppliedWatermarkSpecs: PhotoWatermarkSpecs? = appliedWatermarkSpecs
+            let preservesOriginal = (format == .dng || (!isWindowed && !hasColorEdits && !isSimulatedUW && !isHorizonLock && !finalDidApplyWatermark && !screenCleanApplied)) && rawData != nil
+
+            let deliverFinalCapture: @Sendable (URL?, Data?) -> Void = { [weak self] finalMovieURL, finalEncodedData in
+                guard let self else { return }
+
+                var localRawURL: URL? = nil
+                if format == .dng, let rawData = rawData {
+                    let formatter = DateFormatter()
+                    formatter.dateFormat = "yyyyMMdd_HHmmss"
+                    let dateStr = formatter.string(from: Date())
+                    let rawFilename = "AlignAI_RAW_\(dateStr).dng"
+                    localRawURL = Self.saveRawFileToAppSandbox(data: rawData, filename: rawFilename)
+                }
+
+                let previewPrepSpan = CameraLogger.beginTrace("VM.predecodePreview", detail: "src=\(finalProcessedImage.width)x\(finalProcessedImage.height)", category: .capture)
+                let preDisplayUI: UIImage = autoreleasepool {
+                    CapturedPhotoItem.makeDownsampledDisplayImage(finalProcessedImage, maxSide: 1600)
+                }
+                let preOriginalUI: UIImage = (effectiveSourcePhoto === finalProcessedImage)
+                    ? preDisplayUI
+                    : autoreleasepool { CapturedPhotoItem.makeDownsampledDisplayImage(effectiveSourcePhoto, maxSide: 1600) }
+                let preMiniUI: UIImage = autoreleasepool {
+                    CapturedPhotoItem.makeDownsampledDisplayImage(finalProcessedImage, maxSide: 220)
+                }
+                CameraLogger.endTrace(previewPrepSpan, detail: "disp=\(Int(preDisplayUI.size.width))x\(Int(preDisplayUI.size.height))")
+
+                let item = CapturedPhotoItem(
+                    originalImage: effectiveSourcePhoto,
+                    processedImage: finalProcessedImage,
+                    rawPhotoData: rawData,
+                    processedCompanionData: finalEncodedData,
+                    saveFormat: format,
+                    preservesOriginalFile: preservesOriginal,
+                    rawLocalFileURL: localRawURL,
+                    livePhotoMovieURL: finalMovieURL,
+                    sceneType: activeScene,
+                    appliedPreset: isFilmActive ? effectivePreset : .standard,
+                    compositionRule: activeRule,
+                    alignmentScore: score,
+                    iso: iso,
+                    shutterSpeed: shutterSpeed,
+                    aiColorParameters: finalColorParams,
+                    predecodedDisplayImage: preDisplayUI,
+                    predecodedOriginalDisplayImage: preOriginalUI,
+                    predecodedMiniMapImage: preMiniUI
+                )
+
+                DispatchQueue.main.async {
+                    self.isScreenCleanLiveProcessing = false
+                    CameraLogger.success("Render bộ lọc hoàn tất, hiển thị xem trước & lưu ảnh (LivePhoto: \(item.isLivePhoto))", category: .capture)
+                    let isLatestCapture = (captureSeq == nil || captureSeq == self.activePhotoCaptureSequenceID)
+                    if isLatestCapture {
+                        self.isShutterPressing = false
+                        if !self.hasTriggeredInstantShutterForCurrentCapture {
+                            self.hasTriggeredInstantShutterForCurrentCapture = true
+                            self.haptics.triggerShutterClick()
+                        }
+                        self.unlockHardTargetLock()
+                        if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
+                            self.setExposure(0.0)
+                            self.plannedEVBias = 0.0
+                            self.plannedLightingScene = "normal"
+                            self.plannedLightingDescription = ""
+                        }
+                    }
+                    withAnimation {
+                        self.latestCapturedPhoto = item
+                        if isLatestCapture {
+                            self.aiSessionState = .done
+                        }
+                    }
+                    self.pendingPhotoPreview = true
+                    if isLatestCapture {
+                        self.applyPendingCaptureModeIfPossible()
+                    }
+                    self.presentPendingMediaPreviewIfPossible()
+                    if shouldRunAISharpen {
+                        self.startBackgroundAISharpen(
+                            for: item,
+                            sourceBeforeWatermark: preWatermarkImage,
+                            apiKey: geminiSharpenKey,
+                            watermarkSpecs: finalDidApplyWatermark ? finalAppliedWatermarkSpecs : nil,
+                            watermarkDevice: watermarkDevice,
+                            watermarkTheme: watermarkTheme,
+                            watermarkLogo: watermarkLogo,
+                            watermarkCustomLogo: watermarkCustomLogo
+                        )
+                    } else {
+                        self.savePhotoToLibrary(item)
+                    }
+                }
+
+                let persistedData: Data?
+                if format == .dng {
+                    persistedData = rawData
+                } else if item.preservesOriginalFile, let raw = rawData {
+                    persistedData = raw
+                } else {
+                    persistedData = finalEncodedData
+                }
+                if let dataToSave = persistedData {
+                    autoreleasepool {
+                        _ = AppPhotoStorageService.shared.persistCapture(
+                            id: item.id,
+                            image: finalProcessedImage,
+                            mainData: dataToSave,
+                            format: format,
+                            sceneType: activeScene,
+                            preset: isFilmActive ? effectivePreset : .standard,
+                            compositionRule: activeRule,
+                            score: score,
+                            iso: iso,
+                            shutterSpeed: shutterSpeed
+                        )
+                    }
+                }
+            }
+
+            // Khi bật Live · Màn hình và có video Live Photo: xử lý xuyên suốt toàn bộ khung hình .mov + đồng bộ UUID cặp Live Photo
+            if isScreenCleanLive, let srcMovieURL = livePhotoMovieURL,
+               FileManager.default.fileExists(atPath: srcMovieURL.path) {
+                let quickThumb = UIImage(cgImage: finalProcessedImage)
+                DispatchQueue.main.async {
+                    self.isScreenCleanLiveProcessing = true
+                    self.latestAlbumThumbnail = quickThumb
+                }
+                Task.detached(priority: .userInitiated) {
+                    var resolvedAssetID = ScreenCleanLivePhotoEngine.extractAssetIdentifier(fromPhotoData: rawData)
+                    if resolvedAssetID == nil {
+                        resolvedAssetID = await ScreenCleanLivePhotoEngine.extractAssetIdentifier(fromMovieURL: srcMovieURL)
+                    }
+                    let pairedAssetID = resolvedAssetID ?? UUID().uuidString
+
+                    let encodedStillWithPairID: Data? = autoreleasepool {
+                        Self.encodeRenderedPhoto(
+                            finalProcessedImage,
+                            sourceData: rawData,
+                            format: format,
+                            overrideMetadata: nil,
+                            livePhotoAssetIdentifier: pairedAssetID
+                        )
+                    }
+
+                    let finalMovieURL: URL
+                    do {
+                        finalMovieURL = try await ScreenCleanLivePhotoEngine.shared.processLivePhotoMovie(
+                            sourceURL: srcMovieURL,
+                            targetAssetIdentifier: pairedAssetID,
+                            config: screenCleanConfig
+                        )
+                    } catch {
+                        CameraLogger.warning("ScreenClean Live Photo .mov fallback: \(error.localizedDescription)", category: .capture)
+                        finalMovieURL = srcMovieURL
+                    }
+                    deliverFinalCapture(finalMovieURL, encodedStillWithPairID)
+                }
+                return
+            }
+
             let encodedEditedData: Data? = autoreleasepool {
                 if format != .dng && !preservesOriginal {
                     return Self.encodeRenderedPhoto(
-                        processedImageResult,
+                        finalProcessedImage,
                         sourceData: rawData,
                         format: format,
                         overrideMetadata: directRAWOverrideMeta
@@ -11582,122 +11845,7 @@ extension CameraViewModel: CameraServiceDelegate {
                 }
                 return processedCompanionData
             }
-
-            // Nếu là RAW DNG: Lưu trực tiếp tệp nguyên bản vào thư mục Documents/RAW của App ngay lập tức
-            var localRawURL: URL? = nil
-            if format == .dng, let rawData = rawData {
-                let formatter = DateFormatter()
-                formatter.dateFormat = "yyyyMMdd_HHmmss"
-                let dateStr = formatter.string(from: Date())
-                let rawFilename = "AlignAI_RAW_\(dateStr).dng"
-                localRawURL = Self.saveRawFileToAppSandbox(data: rawData, filename: rawFilename)
-            }
-
-            // Tiền giải mã đúng 1 lần trên background để CapturedPhotoPreviewView.init mở tức thì 0ms
-            // (tránh SwiftUI gọi lại init 7 lần trên Main Thread gây đơ 2.7 giây!).
-            let previewPrepSpan = CameraLogger.beginTrace("VM.predecodePreview", detail: "src=\(processedImageResult.width)x\(processedImageResult.height)", category: .capture)
-            let preDisplayUI: UIImage = autoreleasepool {
-                CapturedPhotoItem.makeDownsampledDisplayImage(processedImageResult, maxSide: 1600)
-            }
-            let preOriginalUI: UIImage = (effectiveSourcePhoto === processedImageResult)
-                ? preDisplayUI
-                : autoreleasepool { CapturedPhotoItem.makeDownsampledDisplayImage(effectiveSourcePhoto, maxSide: 1600) }
-            let preMiniUI: UIImage = autoreleasepool {
-                CapturedPhotoItem.makeDownsampledDisplayImage(processedImageResult, maxSide: 220)
-            }
-            CameraLogger.endTrace(previewPrepSpan, detail: "disp=\(Int(preDisplayUI.size.width))x\(Int(preDisplayUI.size.height))")
-
-            let item = CapturedPhotoItem(
-                originalImage: effectiveSourcePhoto,
-                processedImage: processedImageResult,
-                rawPhotoData: rawData,
-                processedCompanionData: encodedEditedData,
-                saveFormat: format,
-                preservesOriginalFile: preservesOriginal,
-                rawLocalFileURL: localRawURL,
-                livePhotoMovieURL: livePhotoMovieURL,
-                sceneType: activeScene,
-                appliedPreset: isFilmActive ? effectivePreset : .standard,
-                compositionRule: activeRule,
-                alignmentScore: score,
-                iso: iso,
-                shutterSpeed: shutterSpeed,
-                aiColorParameters: finalColorParams,
-                predecodedDisplayImage: preDisplayUI,
-                predecodedOriginalDisplayImage: preOriginalUI,
-                predecodedMiniMapImage: preMiniUI
-            )
-
-            // Mở khóa nút chụp và cập nhật UI ngay lập tức trước khi ghi đĩa nền để triệt tiêu độ trễ Live Photo
-            DispatchQueue.main.async {
-                CameraLogger.success("Render bộ lọc hoàn tất, hiển thị xem trước & lưu ảnh (LivePhoto: \(item.isLivePhoto))", category: .capture)
-                let isLatestCapture = (captureSeq == nil || captureSeq == self.activePhotoCaptureSequenceID)
-                if isLatestCapture {
-                    self.isShutterPressing = false
-                    if !self.hasTriggeredInstantShutterForCurrentCapture {
-                        self.hasTriggeredInstantShutterForCurrentCapture = true
-                        self.haptics.triggerShutterClick()
-                    }
-                    self.unlockHardTargetLock()
-                    if self.plannedEVBias != 0.0 && !self.isAEAFLocked && abs(self.activeSunExposureBias) < 0.04 {
-                        self.setExposure(0.0)
-                        self.plannedEVBias = 0.0
-                        self.plannedLightingScene = "normal"
-                        self.plannedLightingDescription = ""
-                    }
-                }
-                withAnimation {
-                    self.latestCapturedPhoto = item
-                    if isLatestCapture {
-                        self.aiSessionState = .done
-                    }
-                }
-                self.pendingPhotoPreview = true
-                if isLatestCapture {
-                    self.applyPendingCaptureModeIfPossible()
-                }
-                self.presentPendingMediaPreviewIfPossible()
-                if shouldRunAISharpen {
-                    self.startBackgroundAISharpen(
-                        for: item,
-                        sourceBeforeWatermark: preWatermarkImage,
-                        apiKey: geminiSharpenKey,
-                        watermarkSpecs: didApplyWatermark ? appliedWatermarkSpecs : nil,
-                        watermarkDevice: watermarkDevice,
-                        watermarkTheme: watermarkTheme,
-                        watermarkLogo: watermarkLogo,
-                        watermarkCustomLogo: watermarkCustomLogo
-                    )
-                } else {
-                    self.savePhotoToLibrary(item)
-                }
-            }
-
-            // Lưu vĩnh viễn ảnh vào kho nội bộ app Align Studio trên luồng nền (tái sử dụng encodedEditedData, không mã hóa lần 2)
-            let persistedData: Data?
-            if format == .dng {
-                persistedData = rawData
-            } else if item.preservesOriginalFile, let raw = rawData {
-                persistedData = raw
-            } else {
-                persistedData = encodedEditedData
-            }
-            if let dataToSave = persistedData {
-                autoreleasepool {
-                    _ = AppPhotoStorageService.shared.persistCapture(
-                        id: item.id,
-                        image: processedImageResult,
-                        mainData: dataToSave,
-                        format: format,
-                        sceneType: activeScene,
-                        preset: isFilmActive ? effectivePreset : .standard,
-                        compositionRule: activeRule,
-                        score: score,
-                        iso: iso,
-                        shutterSpeed: shutterSpeed
-                    )
-                }
-            }
+            deliverFinalCapture(livePhotoMovieURL, encodedEditedData)
         }
     }
 

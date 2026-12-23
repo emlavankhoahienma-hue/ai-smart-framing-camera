@@ -27,6 +27,7 @@ SUITES=(
   "cpp-liquid-glass"
   "metal-liquid-glass-lifecycle"
   "direct-raw-metal-pipeline"
+  "screen-clean-live-photo"
   "video-motion-tracking"
   "composition"
   "zoom-transition"
@@ -201,6 +202,23 @@ run_suite() {
           -o "${RUNNER_TEMP}/direct-raw-metal-pipeline-regressions"
         DR_TEST_METALLIB="${RUNNER_TEMP}/DirectRAWShaders_test.metallib" \
           "${RUNNER_TEMP}/direct-raw-metal-pipeline-regressions"
+        ;;
+
+      screen-clean-live-photo)
+        xcrun -sdk macosx metal -c \
+          AISmartFramingCamera/Services/ScreenCleanMetalShaders.metal \
+          -o "${RUNNER_TEMP}/ScreenCleanMetalShaders_test.air"
+        xcrun -sdk macosx metallib \
+          "${RUNNER_TEMP}/ScreenCleanMetalShaders_test.air" \
+          -o "${RUNNER_TEMP}/ScreenCleanMetalShaders_test.metallib"
+        xcrun swiftc -O -num-threads "${NCPU}" -warnings-as-errors \
+          -target "$(uname -m)-apple-macos14.0" \
+          -framework Metal -framework CoreGraphics -framework CoreVideo -framework AVFoundation -framework ImageIO -framework UniformTypeIdentifiers -framework CoreMedia \
+          AISmartFramingCamera/Services/ScreenCleanLivePhotoEngine.swift \
+          tests/ScreenCleanAlgorithmRegressionTests.swift \
+          -o "${RUNNER_TEMP}/screen-clean-live-photo-regressions"
+        SC_TEST_METALLIB="${RUNNER_TEMP}/ScreenCleanMetalShaders_test.metallib" \
+          "${RUNNER_TEMP}/screen-clean-live-photo-regressions"
         ;;
 
       video-motion-tracking)

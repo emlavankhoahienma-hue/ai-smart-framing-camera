@@ -234,42 +234,86 @@ public struct CameraMainView: View {
                                 .transition(.opacity)
                             }
 
-                            // Direct RAW / Ultra Sharp Progress HUD & Cancel Button (Borderless Frosted Monochrome)
-                            if let progressText = viewModel.directRAWProgressString ?? viewModel.ultraSharpProgressString {
-                                let isDirectRAWActiveProgress = (viewModel.directRAWProgressString != nil)
-                                VStack {
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                                            .scaleEffect(0.74)
+                            // Direct RAW / Ultra Sharp Progress HUD & Screen-Clean Live Status Capsule (Borderless Frosted Monochrome)
+                            if viewModel.directRAWProgressString != nil
+                                || viewModel.ultraSharpProgressString != nil
+                                || (viewModel.isScreenCleanLiveModeEnabled && !viewModel.captureMode.isVideo && !viewModel.isPhotoboothModeActive) {
+                                VStack(spacing: 6) {
+                                    if let progressText = viewModel.directRAWProgressString ?? viewModel.ultraSharpProgressString {
+                                        let isDirectRAWActiveProgress = (viewModel.directRAWProgressString != nil)
+                                        HStack(spacing: 8) {
+                                            ProgressView()
+                                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                                .scaleEffect(0.74)
 
-                                        Text(progressText)
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundColor(.white)
-                                            .lineLimit(1)
+                                            Text(progressText)
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundColor(.white)
+                                                .lineLimit(1)
 
-                                        Button(action: {
-                                            if isDirectRAWActiveProgress {
-                                                viewModel.cancelDirectRAWCapture()
-                                            } else {
-                                                viewModel.cancelUltraSharpCapture()
+                                            Button(action: {
+                                                if isDirectRAWActiveProgress {
+                                                    viewModel.cancelDirectRAWCapture()
+                                                } else {
+                                                    viewModel.cancelUltraSharpCapture()
+                                                }
+                                            }) {
+                                                Image(systemName: "xmark")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .foregroundColor(.white.opacity(0.82))
+                                                    .frame(width: 22, height: 22)
+                                                    .background(Circle().fill(Color.white.opacity(0.14)))
                                             }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.leading, 13)
+                                        .padding(.trailing, 7)
+                                        .padding(.vertical, 6)
+                                        .background(StudioGlassCapsule(tintOpacity: 0.44))
+                                    }
+
+                                    if viewModel.isScreenCleanLiveModeEnabled && !viewModel.captureMode.isVideo && !viewModel.isPhotoboothModeActive {
+                                        Button(action: {
+                                            viewModel.setScreenCleanLiveModeEnabled(false)
                                         }) {
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundColor(.white.opacity(0.82))
-                                                .frame(width: 22, height: 22)
-                                                .background(Circle().fill(Color.white.opacity(0.14)))
+                                            HStack(spacing: 7) {
+                                                if viewModel.isScreenCleanLiveProcessing {
+                                                    ProgressView()
+                                                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                                        .scaleEffect(0.68)
+                                                } else {
+                                                    Image(systemName: "livephoto")
+                                                        .font(.system(size: 12, weight: .medium))
+                                                        .foregroundColor(.white)
+                                                }
+
+                                                Text(viewModel.isScreenCleanLiveProcessing ? "Đang khử màn hình" : "Live · Màn hình")
+                                                    .font(.system(size: 12, weight: .medium))
+                                                    .foregroundColor(.white)
+                                                    .lineLimit(1)
+
+                                                if !viewModel.isScreenCleanLiveProcessing {
+                                                    Image(systemName: "xmark")
+                                                        .font(.system(size: 9.5, weight: .semibold))
+                                                        .foregroundColor(.white.opacity(0.76))
+                                                        .frame(width: 18, height: 18)
+                                                        .background(Circle().fill(Color.white.opacity(0.14)))
+                                                }
+                                            }
+                                            .padding(.leading, 12)
+                                            .padding(.trailing, viewModel.isScreenCleanLiveProcessing ? 12 : 7)
+                                            .frame(minHeight: 32)
+                                            .background(StudioGlassCapsule(tintOpacity: 0.36))
+                                            .padding(.vertical, 6)
+                                            .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
+                                        .disabled(viewModel.isScreenCleanLiveProcessing)
+                                        .accessibilityLabel("Tắt chế độ Live Photo khử màn hình")
                                     }
-                                    .padding(.leading, 13)
-                                    .padding(.trailing, 7)
-                                    .padding(.vertical, 6)
-                                    .background(StudioGlassCapsule(tintOpacity: 0.44))
-                                    .padding(.top, max(14, layout.viewfinderTopOverlayInset + 2))
                                     Spacer()
                                 }
+                                .padding(.top, max(10, layout.viewfinderTopOverlayInset))
                                 .transition(.opacity)
                             }
 

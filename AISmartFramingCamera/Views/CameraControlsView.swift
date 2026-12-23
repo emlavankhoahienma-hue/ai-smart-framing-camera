@@ -130,14 +130,14 @@ public struct CustomAppIconView: View {
     }
 }
 
-// MARK: - Apple Liquid Glass Sliding Mode Switcher (ẢNH / PRO / VIDEO — Tap & Interactive Drag + 5-Tap ẢNH Photobooth)
+// MARK: - Apple Liquid Glass Sliding Mode Switcher (ẢNH / PRO / VIDEO — Tap & Interactive Drag + 5-Tap Photobooth / 6-Tap Screen-Clean Live)
 struct CameraModeSegmentedSwitcher: View {
     @ObservedObject var viewModel: CameraViewModel
     @ObservedObject private var envObserver = LiquidGlassEnvironmentObserver.shared
     @Namespace private var modeAnimationNamespace
 
-    @State private var photoTabTapCount: Int = 0
-    @State private var lastPhotoTabTapTime: TimeInterval = 0
+    @State private var photoTabTapState = PhotoTabMultiTapStateMachine()
+    @State private var pendingPhotoboothWorkItem: DispatchWorkItem? = nil
 
     // Interactive 120 FPS Liquid Glass crystal droplet state (iOS 17–18 padded `.layerEffect` + iOS 26 drag scrub)
     @State private var lensCenterX: CGFloat = 34.0
@@ -213,6 +213,12 @@ struct CameraModeSegmentedSwitcher: View {
         return .video
     }
 
+    private func resetPhotoMultiTap() {
+        pendingPhotoboothWorkItem?.cancel()
+        pendingPhotoboothWorkItem = nil
+        photoTabTapState.reset()
+    }
+
     private func commitModeSelection(_ item: SwitcherMode, fromTap: Bool) {
         let generator = UISelectionFeedbackGenerator()
         generator.prepare()
@@ -222,7 +228,7 @@ struct CameraModeSegmentedSwitcher: View {
             switch item {
             case .photo:
                 if viewModel.isPhotoboothModeActive {
-                    photoTabTapCount = 0
+                    resetPhotoMultiTap()
                     viewModel.exitPhotoboothMode()
                     viewModel.selectCaptureMode(.photo)
                 } else {
@@ -230,33 +236,42 @@ struct CameraModeSegmentedSwitcher: View {
                         viewModel.selectCaptureMode(.photo)
                     }
                     if fromTap {
-                        let now = CACurrentMediaTime()
-                        if now - lastPhotoTabTapTime <= 1.45 {
-                            photoTabTapCount += 1
-                        } else {
-                            photoTabTapCount = 1
-                        }
-                        lastPhotoTabTapTime = now
-
-                        if photoTabTapCount >= 5 {
-                            photoTabTapCount = 0
-                            HapticFeedbackService.shared.triggerMedium()
-                            viewModel.enterPhotoboothMode()
-                        } else if photoTabTapCount >= 3 {
+                        pendingPhotoboothWorkItem?.cancel()
+                        pendingPhotoboothWorkItem = nil
+                        let action = photoTabTapState.registerTap(at: CACurrentMediaTime())
+                        switch action {
+                        case .none:
+                            break
+                        case .hintPhotobooth(let remain):
                             HapticFeedbackService.shared.triggerLight()
-                            let remain = 5 - photoTabTapCount
-                            viewModel.showHUDNotice("Chạm thêm \(remain) lần vào ẢNH để mở Photobooth")
+                            viewModel.showHUDNotice("Chạm thêm \(remain) lần: Photobooth · \(remain + 1) lần: Live khử màn hình")
+                        case .schedulePhotoboothOrAwaitSixth:
+                            HapticFeedbackService.shared.triggerLight()
+                            let work = DispatchWorkItem {
+                                if photoTabTapState.commitPendingFifthTapIfStillWaiting() {
+                                    HapticFeedbackService.shared.triggerMedium()
+                                    viewModel.enterPhotoboothMode()
+                                }
+                            }
+                            pendingPhotoboothWorkItem = work
+                            DispatchQueue.main.asyncAfter(
+                                deadline: .now() + PhotoTabMultiTapStateMachine.fifthTapSettleWindow,
+                                execute: work
+                            )
+                        case .triggerScreenCleanLiveToggle:
+                            HapticFeedbackService.shared.triggerMedium()
+                            viewModel.toggleScreenCleanLiveMode()
                         }
                     } else {
-                        photoTabTapCount = 0
+                        resetPhotoMultiTap()
                     }
                 }
             case .proPhoto:
-                photoTabTapCount = 0
+                resetPhotoMultiTap()
                 if viewModel.isPhotoboothModeActive { viewModel.exitPhotoboothMode() }
                 viewModel.selectProPhotoMode()
             case .video:
-                photoTabTapCount = 0
+                resetPhotoMultiTap()
                 if viewModel.isPhotoboothModeActive { viewModel.exitPhotoboothMode() }
                 viewModel.selectCaptureMode(.video)
             }
