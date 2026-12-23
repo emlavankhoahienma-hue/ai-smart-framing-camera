@@ -1,0 +1,5 @@
+# Build errors - run 51284896054 - 436f9de741438292188b4a3ae236810641e085b7
+
+=== Swift/clang error lines ===
+
+=== Last 60 lines of xcodebuild output ===
